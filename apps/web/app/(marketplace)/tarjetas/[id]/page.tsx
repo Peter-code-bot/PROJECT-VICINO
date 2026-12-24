@@ -66,7 +66,7 @@ export default async function TarjetaPage({ params }: { params: Promise<{ id: st
         negocio={negocio.nombre}
         nombre={program.nombre}
         premio={program.premio}
-        metaSellos={program.meta_sellos}
+        metaSellos={meta_canje}
         sellos={membership.sellos_disponibles}
         color={program.color}
         plantilla={program.plantilla}
@@ -75,7 +75,7 @@ export default async function TarjetaPage({ params }: { params: Promise<{ id: st
 
       <div className="mt-4 rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)] p-4">
         <p className="font-heading text-lg font-bold text-[color:var(--fg)]">
-          {membership.sellos_disponibles} de {program.meta_sellos} sellos
+          {membership.sellos_disponibles} de {meta_canje} sellos
         </p>
         <p className="text-sm text-[color:var(--fg-muted)]">
           {membership.status !== "activa"

@@ -4,12 +4,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
-  A, B, C, D, E, actorDentro, asAnon, chat, cuentaPiloto, db, en, forzarOrden, hace, nuevaVenta, ordenDentro, pa, pf,
-  ps, pv, rejects, rejectsHint, retirar, scalar, sinRastro, test,
+  A, B, C, D, E, actorDentro, asAnon, chat, cuentaPiloto, db, en, fallarAlInsertar, forzarOrden, hace, migration,
+  nombreReversa, nuevaVenta, ordenDentro, pa, pf, ps, pv, rejects, rejectsHint, retirar, reversa, scalar, sinRastro,
+  test, tramo,
 } from "./base";
 
 /** La migracion de T-03. */
 export const CLIENTE_MIGRACION = "20261217090200_pagos_rpc_cliente.sql";
+/** La respuesta a un reclamo avisa en el chat. */
+export const RESPUESTA_MIGRACION = "20261227000900_pagos_aviso_de_respuesta.sql";
 
 /** Las RPC de cliente: solo authenticated las ejecuta. */
 export const RPC_CLIENTE = [
@@ -516,6 +519,91 @@ export async function pruebasCliente(): Promise<void> {
       await actorDentro(A, reclamar, [cob, "no_coincide", DESCRIPCION, "{}"]);
       assert.equal(await estadoDe(cob), "en_disputa");
       assert.equal(await scalar("SELECT cerrada_at FROM ordenes_pago WHERE id=$1", [cob]), null);
+    });
+  });
+
+  await test("reclamos: lo que responde el vendedor llega al chat de quien compro", async () => {
+    const noLeidos = async (): Promise<unknown> => (await db.query(
+      "SELECT no_leidos_comprador AS compra, no_leidos_vendedor AS vende FROM chats WHERE id=$1", [chat])).rows[0];
+    /** Lo que escribio la base despues de abrir el reclamo. */
+    const avisos = async (venta: string): Promise<unknown[]> => (await db.query(`SELECT autor_id, message_type, texto
+      FROM messages WHERE sale_confirmation_id=$1 AND message_type <> 'pago_reclamo'`, [venta])).rows;
+    /** Un reclamo de A sobre una venta ya cobrada de B, con los no leidos del chat en cero. */
+    const conReclamo = async (enSuChat: string | null = chat) => {
+      const venta = await nuevaVenta({ chat: enSuChat });
+      const orden = await ordenDentro(venta, "cobrada");
+      const reclamo = await actorDentro(A, reclamar, [orden, "no_recibido", DESCRIPCION, "{}"]);
+      await db.query("UPDATE chats SET no_leidos_comprador = 0, no_leidos_vendedor = 0 WHERE id=$1", [chat]);
+      return { venta, orden, reclamo };
+    };
+    const guardada = (reclamo: string): Promise<string | null> => scalar("SELECT respuesta FROM ordenes_reclamos WHERE id=$1", [reclamo]);
+    const alertas = async (orden: string): Promise<unknown[]> =>
+      (await db.query("SELECT tipo, detalle FROM pagos_alertas WHERE orden_id=$1 AND tipo <> 'reclamo_abierto'", [orden])).rows;
+    // El autor es quien respondio: el no leido y el aviso al telefono son de la otra persona. No lleva la respuesta.
+    const AVISO = { autor_id: B, message_type: "pago_reclamo_respondido",
+      texto: "Pago al recibir: el vendedor respondió al reclamo. Su respuesta está en la tarjeta del pago." };
+
+    await sinRastro(async () => {
+      const { venta, orden, reclamo } = await conReclamo();
+      // Lo que no se acepta no avisa de nada.
+      await rejectsHint(() => actorDentro(A, responder, [reclamo, RESPUESTA]), "PT404", "reclamo_no_disponible");
+      await rejectsHint(() => actorDentro(C, responder, [reclamo, RESPUESTA]), "PT404", "reclamo_no_disponible");
+      await rejectsHint(() => actorDentro(B, responder, [reclamo, "corta"]), "PT422", "respuesta_invalida");
+      await rejects(() => actorDentro(B, "SELECT pagos_aviso_chat($1, 'pago_reclamo_respondido')", [orden]), "42501");
+      assert.deepEqual([await avisos(venta), await noLeidos()], [[], { compra: 0, vende: 0 }]);
+
+      await actorDentro(B, responder, [reclamo, RESPUESTA]);
+      await rejectsHint(() => actorDentro(B, responder, [reclamo, RESPUESTA]), "PT409", "reclamo_ya_respondido");
+      assert.deepEqual([await avisos(venta), await noLeidos()], [[AVISO], { compra: 1, vende: 0 }]);
+      assert.deepEqual(await alertas(orden), []);
+    });
+    // Sin chat, o con un bloqueo entre las dos personas, la respuesta se guarda y no se escribe nada.
+    for (const [enSuChat, bloqueo] of [[null, false], [chat, true]] as const)
+      await sinRastro(async () => {
+        const { venta, orden, reclamo } = await conReclamo(enSuChat);
+        if (bloqueo) await db.query("INSERT INTO user_blocks VALUES ($1,$2)", [A, B]);
+        await actorDentro(B, responder, [reclamo, RESPUESTA]);
+        assert.deepEqual([await guardada(reclamo), await avisos(venta), await alertas(orden)], [RESPUESTA, [], []]);
+      });
+    // Si el aviso falla, la respuesta queda igual y lo ve un admin.
+    await sinRastro(async () => {
+      const { venta, orden, reclamo } = await conReclamo();
+      await fallarAlInsertar("messages", "NEW.message_type = 'pago_reclamo_respondido'");
+      await actorDentro(B, responder, [reclamo, RESPUESTA]);
+      assert.deepEqual([await guardada(reclamo), await avisos(venta)], [RESPUESTA, []]);
+      assert.deepEqual(await alertas(orden),
+        [{ tipo: "aviso_fallido", detalle: { aviso: "pago_reclamo_respondido", sqlstate: "P0001" } }]);
+    });
+  });
+
+  await test("reclamos: el aviso de la respuesta se aplica dos veces y su reversa repone lo de antes", async () => {
+    const definiciones = (): Promise<string[]> => Promise.all(
+      ["public.pagos_aviso_chat(uuid, text)", "public.responder_reclamo_orden(uuid, text)"].map((f) =>
+        scalar("SELECT replace(pg_get_functiondef(p.oid), chr(13), '') || p.proacl::text FROM pg_proc p WHERE p.oid = $1::regprocedure", [f])));
+    const texto = await migration(RESPUESTA_MIGRACION);
+    await sinRastro(async () => {
+      const puesta = await definiciones();
+      await db.exec(texto);
+      assert.deepEqual(await definiciones(), puesta);
+
+      await db.exec(await reversa(nombreReversa(RESPUESTA_MIGRACION)));
+      const repuesta = await definiciones();
+      // Tal como las dejaron las migraciones de antes.
+      await db.exec(tramo(await migration("20261223220000_pagos_avisos_de_cambios.sql"),
+        "CREATE OR REPLACE FUNCTION public.pagos_aviso_chat", "-- Exige estado = p_de"));
+      await db.exec(tramo(await migration(CLIENTE_MIGRACION), "CREATE FUNCTION public.responder_reclamo_orden", "-- ------")
+        .replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION"));
+      assert.deepEqual(repuesta, await definiciones());
+      const reclamo = await actorDentro(A, reclamar, [await ordenDentro(await nuevaVenta({ chat }), "cobrada"), "otro", DESCRIPCION, "{}"]);
+      await actorDentro(B, responder, [reclamo, RESPUESTA]);
+      assert.equal(await scalar("SELECT count(*)::int FROM messages WHERE message_type='pago_reclamo_respondido'"), 0);
+
+      await db.exec(texto);
+      assert.deepEqual(await definiciones(), puesta);
+      // Sobre un cuerpo que no es ninguno de los dos no aplica nada.
+      await db.exec(`CREATE OR REPLACE FUNCTION public.responder_reclamo_orden(p_reclamo_id uuid, p_respuesta text)
+        RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$ BEGIN NULL; END $$`);
+      await assert.rejects(() => db.exec(texto), /el cuerpo vivo de public\.responder_reclamo_orden.+ no es el revisado/);
     });
   });
 

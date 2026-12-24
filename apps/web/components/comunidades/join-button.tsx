@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Check, Clock, Lock, LogOut, UserPlus, X } from "lucide-react";
 import { avisarError } from "@/lib/avisar-error";
+import { cortarTexto } from "@/lib/cortar-texto";
 import { cn } from "@/lib/utils";
 import { hapticMedium } from "@/lib/haptics";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
@@ -244,7 +245,7 @@ export function JoinButton({
   if (local.solicitud_pendiente && !entraDirecto) {
     return (
       <div className={cn("inline-flex items-center gap-1.5", className)}>
-        <span className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[color:var(--brand-tint)] px-3 text-[13px] font-semibold text-[color:var(--brand-hi)]">
+        <span className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[color:var(--brand-tint)] px-3 text-[13px] font-semibold text-brand-texto">
           <Clock className="h-4 w-4" />
           Solicitud enviada
         </span>
@@ -285,7 +286,7 @@ export function JoinButton({
             </DialogHeader>
             <textarea
               value={mensaje}
-              onChange={(e) => setMensaje(e.target.value.slice(0, COMMUNITY_JOIN_MESSAGE_MAX))}
+              onChange={(e) => setMensaje(cortarTexto(e.target.value, COMMUNITY_JOIN_MESSAGE_MAX))}
               rows={3}
               maxLength={COMMUNITY_JOIN_MESSAGE_MAX}
               placeholder="Hola, vivo por aquí y me gustaría unirme"

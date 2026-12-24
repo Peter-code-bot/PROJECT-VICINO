@@ -21,7 +21,7 @@ import {
 } from "./pagos-sql/base";
 import { BASE, pruebasBase } from "./pagos-sql/t01-base";
 import { ESTADOS_MIGRACION, pruebasEstados } from "./pagos-sql/t02-estados";
-import { CLIENTE_MIGRACION, FUNCIONES_T03, pruebasCliente } from "./pagos-sql/t03-cliente";
+import { CLIENTE_MIGRACION, FUNCIONES_T03, RESPUESTA_MIGRACION, pruebasCliente } from "./pagos-sql/t03-cliente";
 import { FUNCIONES_T04, SERVICIO_MIGRACION, pruebasServicio } from "./pagos-sql/t04-servicio";
 import { ADMIN_MIGRACION, FUNCIONES_T05, pruebasAdmin } from "./pagos-sql/t05-admin";
 import {
@@ -39,6 +39,9 @@ const PRIMERAS: readonly string[] = [
   VENTA_Y_CHAT_MIGRACION,
   CRON_MIGRACION,
 ];
+
+// Las que se pueden repetir: su freno acepta tambien los cuerpos que ellas dejan.
+const SE_REPITEN: readonly string[] = [RESPUESTA_MIGRACION];
 
 // Lo que las migraciones de pagos crean sin el prefijo pagos_: tras las reversas no queda.
 const FUNCIONES_SIN_PREFIJO: readonly string[] = [...FUNCIONES_T03, ...FUNCIONES_T04, ...FUNCIONES_T05];
@@ -80,7 +83,9 @@ async function main(): Promise<void> {
         // El freno de una migracion exige los cuerpos que reemplaza: con ella puesta se niega, y tras su reversa pasa.
         const texto = await migration(migraciones[i]);
         const freno = texto.includes("DO $freno$") ? bloque(texto, "freno") : null;
-        if (freno) {
+        if (SE_REPITEN.includes(migraciones[i])) {
+          await db.exec(texto);
+        } else if (freno) {
           await db.exec("SAVEPOINT freno");
           await assert.rejects(() => db.exec(freno), /el cuerpo vivo de .+ no es el revisado/, migraciones[i]);
           await db.exec("ROLLBACK TO SAVEPOINT freno");

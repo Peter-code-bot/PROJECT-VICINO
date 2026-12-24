@@ -10,6 +10,9 @@ import { tituloAcordado } from "@/lib/historial/titulo-acordado";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
+import { leerConfianza } from "@/lib/perfil/confianza";
+import { SellerBadge } from "@/components/shared/seller-badge";
+import { SelloVerificado } from "@/components/shared/sello-verificado";
 import { formatPrice, formatDate } from "@vicino/shared";
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
@@ -35,17 +38,6 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   },
 };
 
-const TRUST_BADGE_CLASSES: Record<string, string> = {
-  verificado:
-    "bg-[color:var(--brand-tint-strong)] text-[color:var(--brand-hi)] border border-[color:var(--brand-tint-strong)]",
-  confiable:
-    "bg-[color:var(--brand-tint-strong)] text-[color:var(--brand-hi)] border border-[color:var(--brand-tint-strong)]",
-  estrella:
-    "bg-[rgba(212,168,83,0.18)] text-[color:var(--trust-gold)] border border-[rgba(212,168,83,0.30)]",
-  elite:
-    "bg-[rgba(212,168,83,0.22)] text-[color:var(--trust-gold)] border border-[rgba(212,168,83,0.36)]",
-};
-
 export function HistorialTabs({ data }: { data: HistorialData }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -65,7 +57,7 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
   const errorMessage = (message: string) => (
     <div role="alert" className="rounded-[var(--r-xl)] border border-[color:var(--border)] p-4 text-sm space-y-2">
       <p>{message}</p>
-      <button type="button" onClick={retry} disabled={retrying} className="min-h-11 font-medium text-[color:var(--brand-hi)] disabled:opacity-50">
+      <button type="button" onClick={retry} disabled={retrying} className="min-h-11 font-medium text-brand-texto disabled:opacity-50">
         {retrying ? "Reintentando…" : "Reintentar"}
       </button>
     </div>
@@ -160,11 +152,7 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
             const hasReviewed = reviewedSales.has(`${item.id}-${reviewType}`);
             const canReview = item.status === "completed" && !hasReviewed && !data.reviewsError;
             const status = STATUS_LABELS[item.status] ?? { label: item.status, color: "" };
-            const trustLevel = otherUser?.trust_level;
-            const trustBadgeClass =
-              trustLevel && trustLevel !== "nuevo"
-                ? TRUST_BADGE_CLASSES[trustLevel] ?? TRUST_BADGE_CLASSES.verificado
-                : null;
+            const { verificada, nivel } = leerConfianza(otherUser);
 
             return (
               <div
@@ -173,7 +161,7 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
               >
                 <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
                   <h3 className="min-w-0 flex-1 basis-40 font-medium text-sm text-[color:var(--fg)]">
-                    {product?.titulo ?? tituloAcordado(item.terms_snapshot) ?? "Publicación que ya no está visible"}
+                    {tituloAcordado(item.terms_snapshot) ?? product?.titulo ?? "Publicación que ya no está visible"}
                   </h3>
                   <span className={cn("max-w-full", status.color)}>
                     {status.label}
@@ -187,7 +175,7 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
                 )}
 
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span className="w-7 h-7 rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)] text-xs font-bold flex items-center justify-center shrink-0">
+                  <span className="w-7 h-7 rounded-full bg-[color:var(--brand-tint)] text-brand-texto text-xs font-bold flex items-center justify-center shrink-0">
                     {inicialDeNombre(publicProfileName(otherUser))}
                   </span>
                   <span className="text-xs text-[color:var(--fg-dim)]">
@@ -196,16 +184,8 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
                   <span className="min-w-0 flex-1 basis-28 text-sm text-[color:var(--fg)]">
                     {publicProfileName(otherUser, "Usuario")}
                   </span>
-                  {trustBadgeClass && (
-                    <span
-                      className={cn(
-                        "max-w-full rounded-[var(--r-pill)] px-2 py-0.5 text-[10px] font-semibold capitalize",
-                        trustBadgeClass
-                      )}
-                    >
-                      {trustLevel}
-                    </span>
-                  )}
+                  {verificada && <SelloVerificado />}
+                  {nivel !== "nuevo" && <SellerBadge level={nivel} />}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -218,7 +198,7 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
                   {canReview && (
                     <Link
                       href={reviewHref(item.id, location)}
-                      className="min-h-11 max-w-full inline-flex items-center rounded-lg text-xs font-medium text-[color:var(--brand-hi)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--brand-hi)]"
+                      className="min-h-11 max-w-full inline-flex items-center rounded-lg text-xs font-medium text-brand-texto hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--brand-hi)]"
                     >
                       Dejar reseña →
                     </Link>
@@ -242,9 +222,9 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
       )}
       {!current.error && current.total !== null && current.total > HISTORIAL_PAGE_SIZE && (
         <nav aria-label={`Páginas de ${tab}`} className="flex flex-wrap items-center justify-between gap-3 text-sm">
-          {current.page > 1 && <Link href={pageHref(current.page - 1)} className="min-h-11 inline-flex items-center text-[color:var(--brand-hi)]">Anterior</Link>}
+          {current.page > 1 && <Link href={pageHref(current.page - 1)} className="min-h-11 inline-flex items-center text-brand-texto">Anterior</Link>}
           <span>Página {current.page} de {Math.ceil(current.total / HISTORIAL_PAGE_SIZE)}</span>
-          {current.page * HISTORIAL_PAGE_SIZE < current.total && <Link href={pageHref(current.page + 1)} className="min-h-11 inline-flex items-center text-[color:var(--brand-hi)]">Siguiente</Link>}
+          {current.page * HISTORIAL_PAGE_SIZE < current.total && <Link href={pageHref(current.page + 1)} className="min-h-11 inline-flex items-center text-brand-texto">Siguiente</Link>}
         </nav>
       )}
     </div>

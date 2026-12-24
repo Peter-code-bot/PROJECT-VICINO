@@ -301,6 +301,33 @@ test("el secreto de un pago, que Stripe deja en la direccion al volver del banco
   assert.doesNotMatch(JSON.stringify(evento), /pi_1/);
 });
 
+test("las llaves de una cuenta y los pases de un solo uso no salen en ninguna URL", () => {
+  const SECRETO = "SECRETO_SINTETICO";
+  const claves = [
+    // Entrar a VICINO: con Google o Apple, y desde un correo.
+    ...["code", "state", "access_token", "refresh_token", "id_token", "token_hash", "provider_token", "provider_refresh_token"],
+    // Conectar una cuenta de Meta y dar de alta sus avisos.
+    ...["client_secret", "input_token", "fb_exchange_token", "appsecret_proof", "appsecret_time", "signed_request", "hub.verify_token"],
+    // Los pases de VICINO para conectar una red.
+    ...["boleto", "conexion"],
+  ];
+  for (const clave of claves) {
+    const casos: Array<[string, string]> = [
+      [`https://vicinomarket.com/x?a=1&${clave}=${SECRETO}&b=2`, "https://vicinomarket.com/x?a=1&b=2"],
+      [`/x?${clave.toUpperCase()}=${SECRETO}`, "/x"],
+      [`/x#${clave}=${SECRETO}&expires_in=3600`, "/x#expires_in=3600"],
+      [`vicino://auth/callback?${clave}=${SECRETO}`, "vicino://auth/callback"],
+      [`fetch GET https://graph.example.invalid/x?${clave}=${SECRETO}&b=2`, "fetch GET https://graph.example.invalid/x?b=2"],
+      [`/login?next=${encodeURIComponent(`/x?${clave}=${SECRETO}`)}`, `/login?next=${encodeURIComponent("/x")}`],
+    ];
+    for (const [entrada, esperada] of casos) assert.equal(sanearUrl(entrada), esperada, entrada);
+    assert.equal(sanearParametros(`?${clave}=${SECRETO}&next=%2F`), "?next=%2F");
+  }
+  // Solo la clave exacta: el motivo de un fallo al entrar se sigue viendo.
+  const fallo = "/login?error=access_denied&error_code=otp_expired&estado=1";
+  assert.equal(sanearUrl(fallo), fallo);
+});
+
 test("una direccion escrita dentro de un texto de la consola pierde lo mismo que suelta", () => {
   const CUENTA = "00000000-0000-4000-8000-00000000000a";
   const enConfirmar = (url: string) => `https://vicinomarket.com/confirmar-cuenta?next=${encodeURIComponent(url)}`;

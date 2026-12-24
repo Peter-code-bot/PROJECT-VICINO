@@ -16,10 +16,12 @@ interface CarouselProduct {
   categoria: string;
   slug: string | null;
   precio_negociable?: boolean | null;
-  modo_precio?: string | null;
+  // Obligatorio: sin él, la tarjeta dice «Consultar» y la ficha «Cotización».
+  modo_precio: string | null;
+  unidad_precio?: string | null;
   profiles:
-    | { nombre: string; trust_level: string; average_rating: number; reviews_count: number }
-    | { nombre: string; trust_level: string; average_rating: number; reviews_count: number }[]
+    | { nombre: string; trust_level: string; is_verified?: boolean | null; average_rating: number; reviews_count: number }
+    | { nombre: string; trust_level: string; is_verified?: boolean | null; average_rating: number; reviews_count: number }[]
     | null;
   // MP#08 #5c-4: embed opcional product_categories(is_primary, categories(slug,
   // nombre)). El callsite hidrata desde (marketplace)/page.tsx; el carousel
@@ -57,11 +59,13 @@ export function ProductCarousel({ products, priorityFirstItem = false, metricSur
                 vendedor={{
                   nombre: publicProfileName(profile, "Vendedor"),
                   trust_level: (profile?.trust_level as TrustLevel) ?? "nuevo",
+                  is_verified: profile?.is_verified,
                 }}
                 rating={Number(profile?.average_rating ?? 0)}
                 reviewsCount={Number(profile?.reviews_count ?? 0)}
                 precioNegociable={p.precio_negociable ?? false}
                 modoPrecio={p.modo_precio}
+                unidadPrecio={p.unidad_precio}
                 categories={normalizeCardCategories(p.product_categories)}
                 priority={priorityFirstItem && index === 0}
               />

@@ -1,7 +1,10 @@
 import type { Database } from "@/types/database.types";
 
-export type ProductoChat = Pick<Database["public"]["Tables"]["products_services"]["Row"],
-  "id" | "titulo" | "precio" | "modo_precio" | "precio_negociable" | "imagen_principal" | "creador_id" | "estatus" | "is_hidden">;
+type Publicacion = Database["public"]["Tables"]["products_services"]["Row"];
+export type ProductoChat = Pick<Publicacion,
+  "id" | "titulo" | "precio" | "modo_precio" | "precio_negociable" | "imagen_principal" | "creador_id" | "estatus" | "is_hidden">
+  // Recien elegida no los trae: llegan con la siguiente lectura del chat.
+  & Partial<Pick<Publicacion, "slug" | "categoria">>;
 export type ProductoActivoChat = { product: ProductoChat | null; revision: number };
 
 export function productoElegible(product: ProductoChat | null, participants: string[]) {

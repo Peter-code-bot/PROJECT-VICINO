@@ -79,7 +79,7 @@ function PathChoice() {
               className="peer sr-only"
             />
             <span className={`flex min-h-20 items-start gap-4 rounded-xl border p-4 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-hi ${camino === opcion ? "border-brand bg-brand-tint dark:border-brand-hi" : "border-fg-muted bg-card-2"}`}>
-              <Icono className="mt-1 h-6 w-6 shrink-0 text-brand dark:text-brand-hi" aria-hidden="true" />
+              <Icono className="mt-1 h-6 w-6 shrink-0 text-brand-texto" aria-hidden="true" />
               <span>
                 <span className="block font-semibold text-fg">{titulo}</span>
                 <span className="mt-1 block text-sm leading-relaxed text-fg-muted">{texto}</span>

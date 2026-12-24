@@ -1,11 +1,12 @@
 "use client";
 
+import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { VisibleVideo } from "@/components/product/visible-video";
 
 import { useEffect, useRef, useState } from "react";
-import Image from "next/image";
 import { ImageOff } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { fotoYaVista } from "@/lib/navigation/tarjeta-tocada";
 import { isVideoUrl } from "@/lib/video-thumbnail";
 import { ANCHO_FOTO_FICHA, FotoYaVista } from "./foto-ya-vista";
 
@@ -63,7 +64,7 @@ function CarouselMedia({ src, alt, eager }: { src: string; alt: string; eager: b
   return (
     <>
       <FotoYaVista src={src} />
-      <Image
+      <FotoPublicacion
         src={src}
         alt={alt}
         fill
@@ -71,6 +72,13 @@ function CarouselMedia({ src, alt, eager }: { src: string; alt: string; eager: b
         priority={eager}
         loading={eager ? "eager" : "lazy"}
         className="object-cover"
+        // Si la foto pequeña de la tarjeta ya se ve debajo, se queda esa.
+        hueco={fotoYaVista(src) ? null : (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-card-2 text-fg-muted">
+            <ImageOff className="h-8 w-8 opacity-60" aria-hidden />
+            <span className="text-sm">Foto no disponible</span>
+          </div>
+        )}
       />
     </>
   );
@@ -122,7 +130,8 @@ export function ProductGalleryCarousel({ images, title, productId }: ProductGall
   if (single) {
     return (
       <div
-        className="relative aspect-square w-full overflow-hidden bg-card-2"
+        className="foto-sin-menu relative aspect-square w-full overflow-hidden bg-card-2"
+        onDragStart={(event) => event.preventDefault()}
         style={heroTransitionName ? { viewTransitionName: heroTransitionName } : undefined}
       >
         <CarouselMedia src={single} alt={title} eager />
@@ -148,7 +157,8 @@ export function ProductGalleryCarousel({ images, title, productId }: ProductGall
               slideRefs.current[idx] = el;
             }}
             data-idx={idx}
-            className="relative h-full w-full shrink-0 snap-center bg-card-2"
+            className="foto-sin-menu relative h-full w-full shrink-0 snap-center bg-card-2"
+            onDragStart={(event) => event.preventDefault()}
             style={
               // A5.3: only slide 0 receives the view-transition-name.
               // Slide 0 is what the user sees on landing -- the

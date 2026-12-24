@@ -18,6 +18,7 @@ import { publicProfileName } from "@vicino/shared";
  * navegador.
  */
 import { createClient } from "@/lib/supabase/server";
+import { leerCuentas } from "@/lib/perfil/cuentas-de-publicaciones";
 import { fuzzCoordinate, fuzzDistance } from "./fuzz";
 
 /**
@@ -55,12 +56,15 @@ export interface NearbyProduct {
   slug: string;
   precio: number | null;
   modo_precio: string | null;
+  unidad_precio?: string | null;
   imagen_principal: string | null;
   categoria: string;
   tipo_entrega: string;
   distance_meters: number;
   vendedor_nombre: string;
   vendedor_trust: string;
+  /** Quien publica tiene la identidad aprobada. La búsqueda no lo trae: lo pone marcarVerificadas. */
+  vendedor_verificado?: boolean;
   vendedor_rating: number;
   vendedor_reviews: number;
   /**
@@ -85,6 +89,12 @@ export interface ConsultaCercanosParams {
 export interface ConsultaCercanosResult {
   products: NearbyProduct[];
   error?: string;
+}
+
+/** Las mismas, con la identidad de quien publica. Aparte de la consulta: solo hace falta en las que se enseñan. */
+export async function marcarVerificadas(supabase: Awaited<ReturnType<typeof createClient>>, products: NearbyProduct[]): Promise<NearbyProduct[]> {
+  const cuentas = await leerCuentas(supabase, products.map(({ id }) => id));
+  return products.map((product) => ({ ...product, vendedor_verificado: cuentas.get(product.id)?.verificada }));
 }
 
 /**

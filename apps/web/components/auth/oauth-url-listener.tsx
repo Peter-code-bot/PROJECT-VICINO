@@ -170,7 +170,7 @@ export function OAuthUrlListener() {
 
   return (
     <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-background/80 backdrop-blur-sm">
-      <Loader2 className="mb-4 h-10 w-10 animate-spin text-primary" />
+      <Loader2 className="mb-4 h-10 w-10 animate-spin text-brand-texto" />
       <p className="text-lg font-medium text-foreground">Completando inicio de sesión...</p>
     </div>
   );

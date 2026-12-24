@@ -2,11 +2,13 @@
  * storage. SDK/geocoder, Auth subscription and transport are controlled seams. */
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 const web = path.resolve(__dirname, "../apps/web"), req = createRequire(path.join(web, "package.json"));
 const esbuild = req(req.resolve("esbuild", { paths: [req.resolve("tsx")] }));
+const postcss = req(req.resolve("postcss", { paths: [req.resolve("@tailwindcss/postcss")] }));
+const tailwind = req("@tailwindcss/postcss");
 const { chromium, expect } = req("@playwright/test");
 
 async function main() {
@@ -32,12 +34,11 @@ async function main() {
     "@/components/home/product-carousel": ["ProductCarousel"],
     "@/components/home/mas-productos": ["MasProductos"],
     "@/components/shared/location-bar": ["LocationBar"],
-    "@/components/home/following-rail": ["FollowingRail"],
-    "@/components/home/store-post": ["StorePost"],
+    "@/components/home/siguiendo-feed": ["SiguiendoFeed"],
     "@/components/solicitudes/solicitudes-feed": ["SolicitudesFeed"],
-    "@/components/shared/follow-button": ["FollowButton"],
     "@/components/shared/catalog-query-state": ["CatalogQueryState"],
     "@/components/comunidades/comunidades-feed": ["ComunidadesFeed"],
+    "@/lib/observability/reportar": ["reportarError"],
   })) mocks[module] = names.map(name => `export const ${name}=()=>null;`).join("\n");
   const result = await esbuild.build({ stdin: { resolveDir: web, loader: "tsx", contents: `
     import React from 'react';import {createRoot} from 'react-dom/client';
@@ -55,8 +56,9 @@ async function main() {
     build.onResolve({ filter: /.*/ }, (args: any) => Object.hasOwn(mocks, args.path) ? { path: args.path, namespace: "mock" } : undefined);
     build.onLoad({ filter: /.*/, namespace: "mock" }, (args: any) => ({ contents: mocks[args.path], loader: "tsx", resolveDir: web }));
   } }] });
-  const cssDir = path.join(web, ".next/static/css");
-  const css = readdirSync(cssDir).filter(file => file.endsWith(".css")).map(file => readFileSync(path.join(cssDir, file), "utf8")).join("\n");
+  // Los estilos salen de globals.css, como en las demas: asi no hace falta compilar la app antes.
+  const cssPath = path.join(web, "app/globals.css");
+  const css = (await postcss([tailwind({ base: web })]).process(readFileSync(cssPath, "utf8"), { from: cssPath })).css;
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
     for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 900 }]) {

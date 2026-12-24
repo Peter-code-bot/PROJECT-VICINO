@@ -1,8 +1,9 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { User, Shield, Bell, Stamp, CreditCard } from "lucide-react";
+import { User, UserX, Shield, Bell, Stamp, CreditCard, Link2, HelpCircle } from "lucide-react";
 import { pagosHabilitado } from "@/lib/pagos/flag";
+import { veMisRedes } from "@/lib/redes/conexiones";
 import { LogoutSection } from "./logout-section";
 import { DeleteAccountSection } from "./delete-account-section";
 import { SalirDeTodasSection } from "@/components/cuentas/salir-de-todas-section";
@@ -34,6 +35,8 @@ export default async function ConfiguracionPage({ searchParams }: ConfiguracionP
       .maybeSingle();
     cobrosConTarjeta = cuentaPagos?.habilitado_piloto === true;
   }
+
+  const misRedes = await veMisRedes(supabase, user.id);
 
   return (
     <div className="mx-auto max-w-lg space-y-6 px-4 py-8 animate-fade-in-up">
@@ -81,6 +84,29 @@ export default async function ConfiguracionPage({ searchParams }: ConfiguracionP
               <span className="flex-1">Cobros con tarjeta</span>
             </Link>
           )}
+          {misRedes && (
+            <Link
+              href="/vender/redes"
+              className="flex items-center gap-3 px-4 py-3 text-sm text-[color:var(--fg)] transition-colors shadow-[inset_0_-1px_0_0_var(--border)] hover:bg-[color:var(--bg-elev-2)]/60"
+            >
+              <Link2 className="h-4 w-4 shrink-0 text-[color:var(--fg)]" />
+              <span className="flex-1">Mis redes</span>
+            </Link>
+          )}
+          <Link
+            href="/configuracion/bloqueados"
+            className="flex items-center gap-3 px-4 py-3 text-sm text-[color:var(--fg)] transition-colors shadow-[inset_0_-1px_0_0_var(--border)] hover:bg-[color:var(--bg-elev-2)]/60"
+          >
+            <UserX className="h-4 w-4 shrink-0 text-[color:var(--fg)]" />
+            <span className="flex-1">Personas bloqueadas</span>
+          </Link>
+          <Link
+            href="/centro-de-ayuda"
+            className="flex items-center gap-3 px-4 py-3 text-sm text-[color:var(--fg)] transition-colors shadow-[inset_0_-1px_0_0_var(--border)] hover:bg-[color:var(--bg-elev-2)]/60"
+          >
+            <HelpCircle className="h-4 w-4 shrink-0 text-[color:var(--fg)]" />
+            <span className="flex-1">Centro de ayuda</span>
+          </Link>
           <Link
             href="/privacidad"
             className="flex items-center gap-3 px-4 py-3 text-sm text-[color:var(--fg)] transition-colors hover:bg-[color:var(--bg-elev-2)]/60"
@@ -103,7 +129,7 @@ export default async function ConfiguracionPage({ searchParams }: ConfiguracionP
         <div className="overflow-hidden rounded-2xl bg-[color:var(--sidebar-bg)]">
           <LogoutSection agrupado userId={user.id} />
           {/* Solo con mas de una cuenta guardada en el telefono (cambio de cuenta). */}
-          <SalirDeTodasSection agrupado />
+          <SalirDeTodasSection agrupado userId={user.id} />
           <DeleteAccountSection
             key={user.id}
             agrupado

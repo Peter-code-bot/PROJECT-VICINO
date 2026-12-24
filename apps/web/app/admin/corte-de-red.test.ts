@@ -17,6 +17,7 @@ type Componente = (props: object) => unknown;
 type Campo = { value: string; onChange: (evento: unknown) => void };
 
 const reposo = () => new Promise((listo) => setImmediate(listo));
+const BotonActualizar = () => null;
 const cortada = async () => {
   throw new TypeError("Failed to fetch");
 };
@@ -27,7 +28,7 @@ async function abrir(archivo: string, componente: string, props: object, accione
   const refrescos: true[] = [];
   const pintor = pintorDeCliente();
   const modulo = await cargarReal<Record<string, Componente>>(`app/admin/${archivo}`, {
-    aislarEntrada: { reales: ["@/lib/utils", "@/lib/sin-lanzar", "@/hooks/use-formulario-que-conserva"] },
+    aislarEntrada: { reales: ["@/lib/utils", "@/lib/sin-lanzar", "@/hooks/use-formulario-que-conserva", "../whatsapp/conectar-form"] },
     globales: {
       window: { confirm: () => true },
       FormData: class {
@@ -49,6 +50,7 @@ async function abrir(archivo: string, componente: string, props: object, accione
       },
       "next/navigation": { useRouter: () => ({ refresh: () => refrescos.push(true) }) },
       "@/components/ui/button": { Button: "button" },
+      "@/components/shared/boton-actualizar": { BotonActualizar },
       "./actions": acciones,
       "../actions": acciones,
     },
@@ -96,6 +98,16 @@ for (const { nombre, archivo, componente, accion, rechazo, motivo, exito, hecho 
     hecho: "Número conectado a Ana.",
   },
   {
+    nombre: "conectar una pagina de Facebook",
+    archivo: "redes/conectar-form.tsx",
+    componente: "ConectarPaginaForm",
+    accion: "conectarPagina",
+    rechazo: { ok: false, mensaje: "Meta no dejó leer esa página." },
+    motivo: "Meta no dejó leer esa página.",
+    exito: { ok: true, mensaje: "Messenger conectado a Ana." },
+    hecho: "Messenger conectado a Ana.",
+  },
+  {
     nombre: "agregar un vendedor al piloto de pagos",
     archivo: "pagos/panel-pagos.tsx",
     componente: "FormHabilitarVendedor",
@@ -137,8 +149,14 @@ for (const { nombre, archivo, componente, accion, rechazo, motivo, exito, hecho 
 }
 
 const CANAL = { canalId: "canal", activo: true, etiqueta: "Ana" };
+const foto = (nombre: string) => ({ ruta: `u/${nombre}`, version: "2026-12-23T18:00:00.123Z" });
+const DATOS = { tipo: "INE", universidad: null };
+const VERIFICACION = {
+  id: "v", userId: "u", falta: null,
+  fotos: { selfie: foto("selfie"), frente: foto("frente"), reverso: foto("reverso"), ...DATOS },
+};
 for (const [boton, archivo, componente, props, accion] of [
-  ["Aprobar", "verifications/verification-actions.tsx", "VerificationActions", { id: "v", userId: "u" }, "approveVerification"],
+  ["Aprobar", "verifications/verification-actions.tsx", "VerificationActions", VERIFICACION, "approveVerification"],
   ["Verificar organizador", "comunidades/verificar-boton.tsx", "VerificarBoton", { communityId: "c", verificada: false }, "verificarComunidad"],
   ["Pausar", "whatsapp/conectar-form.tsx", "AccionesCanal", CANAL, "cambiarEstadoCanalWhatsApp"],
   ["Desconectar", "whatsapp/conectar-form.tsx", "AccionesCanal", CANAL, "eliminarCanalWhatsApp"],
@@ -164,14 +182,81 @@ for (const [boton, archivo, componente, props, accion] of [
 }
 
 test("rechazar una verificacion: si la llamada se corta, el motivo escrito sigue ahi", async () => {
-  const pantalla = await abrir("verifications/verification-actions.tsx", "VerificationActions", { id: "v", userId: "u" }, {
+  const pantalla = await abrir("verifications/verification-actions.tsx", "VerificationActions", VERIFICACION, {
     rejectVerification: cortada,
   });
   await pantalla.tocar("Rechazar");
   pantalla.campos()[0]?.onChange({ target: { value: "La foto no se lee" } });
   await pantalla.tocar("Confirmar rechazo");
-  assert.deepEqual(pantalla.avisos, [["mal", MENSAJE_SIN_RESPUESTA]]);
+  assert.ok(pantalla.texto().includes(MENSAJE_SIN_RESPUESTA));
   assert.deepEqual(pantalla.campos().map((campo) => campo.value), ["La foto no se lee"]);
+});
+
+test("decidir una verificacion: va lo que ensena la tarjeta y, si ya es otra cosa, lo dice ahi con que recargar", async () => {
+  const motivo = "Los datos de esta solicitud cambiaron. Recarga la página para ver los nuevos.";
+  const pedidas: unknown[][] = [];
+  const respuestas: object[] = [{ error: motivo }, { error: motivo }, { success: true }];
+  const decidir = async (...datos: unknown[]) => respuestas[pedidas.push(datos) - 1];
+  const pantalla = await abrir("verifications/verification-actions.tsx", "VerificationActions", VERIFICACION, {
+    approveVerification: decidir, rejectVerification: decidir,
+  });
+  const boton = () => buscarElementos(pantalla.arbol(), BotonActualizar)[0]?.props?.mensaje;
+
+  await pantalla.tocar("Aprobar");
+  assert.ok(pantalla.texto().includes(motivo));
+  assert.equal(boton(), motivo, "trae con qué recargar");
+
+  await pantalla.tocar("Rechazar");
+  pantalla.campos()[0]?.onChange({ target: { value: "La foto no se lee" } });
+  await pantalla.tocar("Confirmar rechazo");
+  assert.ok(pantalla.texto().includes(motivo));
+  assert.deepEqual(pantalla.campos().map((campo) => campo.value), ["La foto no se lee"]);
+  assert.deepEqual([pantalla.avisos, pantalla.refrescos], [[], []], "nada se da por hecho");
+
+  await pantalla.tocar("Confirmar rechazo");
+  assert.deepEqual(pedidas, [
+    ["v", "u", VERIFICACION.fotos],
+    ["v", "La foto no se lee", VERIFICACION.fotos],
+    ["v", "La foto no se lee", VERIFICACION.fotos],
+  ]);
+  assert.deepEqual([pantalla.avisos, pantalla.refrescos], [[["bien", "Verificación rechazada"]], [true]]);
+  assert.ok(!pantalla.texto().includes(motivo), "el aviso de antes se quita");
+});
+
+test("decidir una verificacion: si la pagina se refresca con otros datos, van los que la tarjeta enseno al abrirse", async () => {
+  const pedidas: unknown[][] = [];
+  const decidir = async (...datos: unknown[]) => {
+    pedidas.push(datos);
+    return { error: "Los datos de esta solicitud cambiaron. Recarga la página para ver los nuevos." };
+  };
+  const props = { ...VERIFICACION };
+  const pantalla = await abrir("verifications/verification-actions.tsx", "VerificationActions", props, {
+    approveVerification: decidir, rejectVerification: decidir,
+  });
+  props.fotos = { selfie: foto("otra-selfie"), frente: foto("otro-frente"), reverso: foto("otro-reverso"), ...DATOS };
+
+  await pantalla.tocar("Aprobar");
+  await pantalla.tocar("Rechazar");
+  await pantalla.tocar("Confirmar rechazo");
+  assert.deepEqual(pedidas, [["v", "u", VERIFICACION.fotos], ["v", "", VERIFICACION.fotos]]);
+});
+
+test("decidir una verificacion: mientras se guarda, un segundo toque no manda otra", async () => {
+  let llamadas = 0;
+  let contestar: (respuesta: object) => void = () => {};
+  const pantalla = await abrir("verifications/verification-actions.tsx", "VerificationActions", VERIFICACION, {
+    approveVerification: () => {
+      llamadas += 1;
+      return new Promise<object>((listo) => { contestar = listo; });
+    },
+  });
+  const primero = pantalla.tocar("Aprobar");
+  await assert.rejects(pantalla.tocar("Aprobar"), /desactivado/);
+  await assert.rejects(pantalla.tocar("Rechazar"), /desactivado/);
+  contestar({ success: true });
+  await primero;
+  assert.equal(llamadas, 1);
+  assert.deepEqual(pantalla.avisos, [["bien", "Verificación aprobada"]]);
 });
 
 test("resolver una disputa: si se pierde la respuesta, la nota sigue ahi y repetirlo dice que ya se resolvio", async () => {
@@ -195,7 +280,9 @@ test("resolver una disputa: si se pierde la respuesta, la nota sigue ahi y repet
   assert.deepEqual(pantalla.campos().map((campo) => campo.value), [nota]);
 
   await pantalla.tocar("A favor del comprador");
-  assert.ok(pantalla.texto().includes("Esta disputa ya se resolvió o ya no existe. Recarga la página."));
+  const motivo = "Esta disputa ya se resolvió o ya no existe. Recarga la página.";
+  assert.ok(pantalla.texto().includes(motivo));
+  assert.equal(buscarElementos(pantalla.arbol(), BotonActualizar)[0]?.props?.mensaje, motivo, "trae con qué recargar");
 });
 
 test("denuncia a la autoridad: si la llamada se corta, folio y notas siguen ahi y no se da por presentada", async () => {

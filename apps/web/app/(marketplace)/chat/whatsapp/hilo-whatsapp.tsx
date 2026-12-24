@@ -10,11 +10,17 @@ import { useVisibleWhatsAppRead } from "@/hooks/use-visible-whatsapp-read";
 import { createClient } from "@/lib/supabase/client";
 import { canalesGestionados } from "@/lib/realtime/canales-gestionados";
 import { guardarBorrador, leerBorrador, type EnvioDudoso } from "@/lib/whatsapp/borrador";
-import { MENSAJE_SIN_CONFIRMAR, TEXTO_MAXIMO_WHATSAPP, mensajeParaUsuario, textoDeMensaje } from "@/lib/whatsapp/presentacion";
-import { etiquetaVentana, ventanaWhatsApp } from "@/lib/whatsapp/ventana";
+import {
+  MENSAJE_DEMASIADO_LARGO,
+  MENSAJE_SIN_CONFIRMAR,
+  TEXTO_MAXIMO_WHATSAPP,
+  mensajeParaUsuario,
+  textoDeMensaje,
+} from "@/lib/whatsapp/presentacion";
+import { etiquetaVentana, ventanaWhatsApp, type EstadoVentana } from "@/lib/whatsapp/ventana";
 import { cn } from "@/lib/utils";
 import { useRouter } from "next/navigation";
-import { responderWhatsApp } from "./actions";
+import { marcarLeidaWhatsApp, responderWhatsApp, type ResultadoResponder } from "./actions";
 
 export interface MensajeHilo {
   id: string;
@@ -25,13 +31,37 @@ export interface MensajeHilo {
   /** Codigo de Meta (o propio, negativo) de un envio fallido. El detalle crudo no viaja al cliente. */
   error_codigo: number | null;
   marca_tiempo: string;
+  /** La hora de su ultima edicion: el texto ya es el nuevo. */
+  editado_at?: string | null;
+  /** Quien lo mando lo elimino para todos: ya no trae texto. */
+  eliminado_at?: string | null;
 }
 
-export type EstadoCanal = "activo" | "pausado" | "desconocido";
+/** `desconectado`: su tienda la solto desde «Mis redes». Por ahora solo pasa en Instagram y Messenger. */
+export type EstadoCanal = "activo" | "pausado" | "desconectado" | "desconocido";
 
-interface Props {
+/** Lo que cambia de una red a otra. Instagram y Messenger lo dan en ../redes/hilo-redes.tsx. */
+export interface CanalDeHilo {
+  ruta: string;
+  tablaMensajes: string;
+  tablaConversaciones: string;
+  maximo: number;
+  /** Cuanto ocupa un texto, contado como lo cuenta la red. */
+  medir: (texto: string) => number;
+  responder: (datos: { conversacionId: string; texto: string }) => Promise<ResultadoResponder>;
+  marcarLeida: (datos: { conversacionId: string }) => Promise<{ ok: boolean }>;
+  etiquetaVentana: (ventana: EstadoVentana) => string;
+  textoDeMensaje: (mensaje: Pick<MensajeHilo, "tipo" | "texto" | "eliminado_at">) => string;
+  mensajeParaUsuario: (codigo: number | null) => string;
+  avisos: Record<Exclude<EstadoCanal, "activo">, string>;
+  /** El color de lo que manda el negocio. */
+  burbuja: string;
+}
+
+export interface PropsDeHilo {
   conversacionId: string;
   nombre: string;
+  /** Lo que va debajo del nombre: el numero o el usuario, o la red y su usuario. */
   numero: string;
   ultimoEntranteAt: string | null;
   estadoCanal: EstadoCanal;
@@ -82,12 +112,29 @@ function useHidratado() {
   );
 }
 
-const TEXTO_CANAL: Record<Exclude<EstadoCanal, "activo">, string> = {
-  pausado: "Tu número está pausado: no puedes responder hasta que el equipo de VICINO lo reactive. Los mensajes que te lleguen se siguen guardando.",
-  desconocido: "No se pudo comprobar el estado de tu número. Recarga la página; si sigue así, avisa al equipo de VICINO.",
+const WHATSAPP: CanalDeHilo = {
+  ruta: "/chat/whatsapp",
+  tablaMensajes: "mensajes_whatsapp",
+  tablaConversaciones: "conversaciones_whatsapp",
+  maximo: TEXTO_MAXIMO_WHATSAPP,
+  medir: (texto) => texto.length,
+  responder: responderWhatsApp,
+  marcarLeida: marcarLeidaWhatsApp,
+  etiquetaVentana,
+  textoDeMensaje,
+  mensajeParaUsuario,
+  avisos: {
+    pausado: "Tu número está pausado: no puedes responder hasta que el equipo de VICINO lo reactive. Los mensajes que te lleguen se siguen guardando.",
+    desconectado: "Tu WhatsApp ya no está conectado a VICINO. Puedes leer esta conversación, pero no contestarla aquí.",
+    desconocido: "No se pudo comprobar el estado de tu número. Recarga la página; si sigue así, avisa al equipo de VICINO.",
+  },
+  burbuja: "bg-emerald-600",
 };
 
-const ENLACE = "inline-flex h-11 items-center self-center rounded-xl px-4 text-sm font-semibold text-[color:var(--brand-hi)] transition-colors hover:bg-[color:var(--brand-tint-strong)]";
+/** El negocio escribió primero, desde su teléfono. */
+const SIN_ESCRIBIR = "Este cliente todavía no te ha escrito. Cuando lo haga, podrás contestarle desde aquí.";
+
+const ENLACE = "inline-flex h-11 items-center self-center rounded-xl px-4 text-sm font-semibold text-brand-texto transition-colors hover:bg-[color:var(--brand-tint-strong)]";
 
 export function HiloWhatsApp({
   conversacionId,
@@ -100,7 +147,8 @@ export function HiloWhatsApp({
   anterioresDesde,
   viendoAnteriores,
   porLeer,
-}: Props) {
+  canal = WHATSAPP,
+}: PropsDeHilo & { canal?: CanalDeHilo }) {
   const router = useRouter();
   const hidratado = useHidratado();
   const [texto, setTexto] = useState("");
@@ -117,7 +165,9 @@ export function HiloWhatsApp({
   const ventana = ventanaWhatsApp(ultimoEntranteAt, ahora);
   const puedeResponder = estadoCanal === "activo" && ventana.abierta;
   const ultimo = mensajes[mensajes.length - 1];
-  const ruta = `/chat/whatsapp/${conversacionId}`;
+  const ruta = `${canal.ruta}/${conversacionId}`;
+  const largo = canal.medir(texto.trim());
+  const noCabe = largo > canal.maximo;
 
   // La llamada se corto, pero la respuesta ya aparecio en el hilo y su burbuja dice
   // como acabo. Si salio, se quita tambien de la caja: ahi invita a mandarla otra vez.
@@ -153,7 +203,7 @@ export function HiloWhatsApp({
     guardarBorrador(conversacionId, { texto, envio: enviando ? enCamino.current : cortado });
   }, [conversacionId, texto, cortado, enviando]);
 
-  useVisibleWhatsAppRead(conversacionId, porLeer);
+  useVisibleWhatsAppRead(conversacionId, porLeer, canal.marcarLeida);
 
   // Bajar al final solo cuando hay un mensaje NUEVO (no cuando cambia la
   // palomita de uno que ya estaba: eso arrastraria a quien subio a leer). Se
@@ -182,6 +232,7 @@ export function HiloWhatsApp({
   // conversacion. Tras responder no hace falta refrescar a mano: la accion ya
   // revalida y realtime trae lo demas. Al conectarse tambien se refresca: lo que
   // llego mientras tanto, o con la app en segundo plano, no se vuelve a avisar.
+  const { tablaMensajes, tablaConversaciones } = canal;
   useEffect(() => {
     const supabase = createClient();
     const controller = canalesGestionados(supabase);
@@ -196,19 +247,20 @@ export function HiloWhatsApp({
         else router.refresh();
       }, 300);
     };
-    const unregister = controller.registrar(`wa-hilo:${conversacionId}`, ({ vigente }) =>
+    const enVivo = `hilo:${tablaMensajes}:${conversacionId}`;
+    const unregister = controller.registrar(enVivo, ({ vigente }) =>
       supabase
-        .channel(`wa-hilo:${conversacionId}`)
+        .channel(enVivo)
         .on(
           "postgres_changes",
-          { event: "*", schema: "public", table: "mensajes_whatsapp", filter: `conversacion_id=eq.${conversacionId}` },
+          { event: "*", schema: "public", table: tablaMensajes, filter: `conversacion_id=eq.${conversacionId}` },
           () => {
             if (vigente()) programar();
           },
         )
         .on(
           "postgres_changes",
-          { event: "UPDATE", schema: "public", table: "conversaciones_whatsapp", filter: `id=eq.${conversacionId}` },
+          { event: "UPDATE", schema: "public", table: tablaConversaciones, filter: `id=eq.${conversacionId}` },
           () => {
             if (vigente()) programar();
           },
@@ -222,11 +274,11 @@ export function HiloWhatsApp({
       clearTimeout(timer);
       unregister();
     };
-  }, [conversacionId, router]);
+  }, [conversacionId, router, tablaMensajes, tablaConversaciones]);
 
   const enviar = () => {
     const limpio = texto.trim();
-    if (!limpio || enviando) return;
+    if (!limpio || noCabe || enviando) return;
     // Sin mensajes a la vista no habria con que reconocerla: la duda se queda.
     const envio = { texto: limpio, desde: ultimo ? Date.parse(ultimo.marca_tiempo) : Number.MAX_SAFE_INTEGER };
     enCamino.current = envio;
@@ -234,7 +286,7 @@ export function HiloWhatsApp({
     setCortado(null);
     startEnviar(async () => {
       try {
-        const r = await responderWhatsApp({ conversacionId, texto: limpio });
+        const r = await canal.responder({ conversacionId, texto: limpio });
         if (r.ok) setTexto("");
         else {
           setError(r.error);
@@ -270,9 +322,14 @@ export function HiloWhatsApp({
           )}
           suppressHydrationWarning
         >
-          {estadoCanal !== "activo" ? TEXTO_CANAL[estadoCanal] : etiquetaVentana(ventana)}
+          {estadoCanal !== "activo" ? canal.avisos[estadoCanal] : ultimoEntranteAt ? canal.etiquetaVentana(ventana) : SIN_ESCRIBIR}
         </p>
       )}
+      {estadoCanal === "desconectado" && !viendoAnteriores ? (
+        <Link href="/vender/redes" prefetch={false} className={ENLACE}>
+          Ir a Mis redes
+        </Link>
+      ) : null}
 
       {errorCarga ? (
         <p className="text-sm text-[color:var(--danger)]">No se pudieron cargar los mensajes. Intenta de nuevo.</p>
@@ -293,17 +350,18 @@ export function HiloWhatsApp({
                 className={cn(
                   "max-w-[85%] rounded-[var(--r-xl)] px-3 py-2 text-sm whitespace-pre-wrap break-words",
                   saliente
-                    ? "bg-emerald-600 text-white rounded-br-sm"
+                    ? cn(canal.burbuja, "text-white rounded-br-sm")
                     : "bg-[color:var(--sidebar-bg)] text-[color:var(--fg)] rounded-bl-sm",
                 )}
               >
-                <p>{textoDeMensaje(m)}</p>
+                <p className={m.eliminado_at ? "italic" : undefined}>{canal.textoDeMensaje(m)}</p>
                 <p className={cn("mt-1 flex items-center justify-end gap-1 text-[10px]", saliente ? "text-white/80" : "text-[color:var(--fg-dim)]")}>
+                  {m.editado_at && !m.eliminado_at ? <span>Editado</span> : null}
                   <time dateTime={m.marca_tiempo}>{hidratado ? (viendoAnteriores ? diaYHoraFormatter : horaFormatter).format(new Date(m.marca_tiempo)) : " "}</time>
-                  {saliente ? <EstadoEnvio estado={m.estado} /> : null}
+                  {saliente && !m.eliminado_at ? <EstadoEnvio estado={m.estado} /> : null}
                 </p>
-                {saliente && m.estado === "fallido" ? (
-                  <p className="mt-1 text-[11px] text-red-100">No se envió: {mensajeParaUsuario(m.error_codigo)}</p>
+                {saliente && m.estado === "fallido" && !m.eliminado_at ? (
+                  <p className="mt-1 text-[11px] text-red-100">No se envió: {canal.mensajeParaUsuario(m.error_codigo)}</p>
                 ) : null}
                 {saliente && m.estado === "pendiente" && hidratado && ahora - Date.parse(m.marca_tiempo) > ENVIO_NORMAL_MS ? (
                   <p className="mt-1 text-[11px] text-white/80">{MENSAJE_SIN_CONFIRMAR}</p>
@@ -329,6 +387,7 @@ export function HiloWhatsApp({
           <label htmlFor="respuesta-whatsapp" className="sr-only">
             Escribe tu respuesta
           </label>
+          {/* Sin maxLength: recortaria lo que se pega y se mandaria la mitad sin que nadie lo note. */}
           <textarea
             id="respuesta-whatsapp"
             name="texto"
@@ -340,17 +399,17 @@ export function HiloWhatsApp({
                 enviar();
               }
             }}
-            maxLength={TEXTO_MAXIMO_WHATSAPP}
             rows={2}
             disabled={!puedeResponder || enviando}
             placeholder={puedeResponder ? "Escribe tu respuesta…" : "No se puede responder ahora"}
             className="w-full resize-y rounded-lg border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-60"
           />
           <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-[color:var(--fg-dim)]" aria-live="polite">
-              {error ? <span className="text-[color:var(--danger)]">{error}</span> : `${texto.length}/${TEXTO_MAXIMO_WHATSAPP}`}
+            <p className={cn("text-xs", noCabe ? "text-[color:var(--danger)]" : "text-[color:var(--fg-dim)]")} aria-live="polite">
+              {noCabe ? `${MENSAJE_DEMASIADO_LARGO} ` : null}
+              {error && !noCabe ? <span className="text-[color:var(--danger)]">{error}</span> : `${largo}/${canal.maximo}`}
             </p>
-            <Button type="submit" size="sm" loading={enviando} disabled={!puedeResponder || !texto.trim()}>
+            <Button type="submit" size="sm" loading={enviando} disabled={!puedeResponder || noCabe || !texto.trim()}>
               <Send className="h-4 w-4" aria-hidden="true" />
               Enviar
             </Button>

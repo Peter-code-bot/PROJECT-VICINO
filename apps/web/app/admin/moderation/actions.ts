@@ -51,6 +51,10 @@ function mensajeErrorModeracion(
   if (error.message?.includes("seguridad infantil")) {
     return "Se reportó por seguridad infantil: lo decide un admin.";
   }
+  // Tampoco es un fallo: la publicación ya se eliminó y solo se conserva (20261223140000).
+  if (error.message?.includes("community_posts_eliminada_oculta")) {
+    return "Esta publicación ya se eliminó: se conserva oculta mientras se revisa el reporte y no se puede restaurar. Si lo desestimas, se borra del todo.";
+  }
 
   Sentry.captureException(error, {
     tags: { action: accion },
@@ -146,6 +150,24 @@ export async function resolveReport(
   });
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+  }
+
+  // Ocultar una cuenta es suspenderla, y eso pide la clave: solo con suspendUser.
+  if (parsed.data.hide_target) {
+    const { data: reporte, error: errorLectura } = await ctx.supabase
+      .from("reports")
+      .select("target_type")
+      .eq("id", parsed.data.report_id)
+      .maybeSingle();
+    if (errorLectura) {
+      return {
+        error: mensajeErrorModeracion(errorLectura, "resolveReport", "No se pudo resolver el reporte."),
+      };
+    }
+    if (!reporte) return { error: NO_EXISTE };
+    if (reporte.target_type === "user") {
+      return { error: "Una cuenta se suspende con «Suspender autor», que pide la clave de seguridad." };
+    }
   }
 
   const { error } = await ctx.supabase.rpc("moderate_resolve_report_atomic", {

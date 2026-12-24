@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { abrir, motores } from "./lib/navegador.mjs";
 
 const web = path.resolve("apps/web");
 const req = createRequire(path.join(web, "package.json"));
@@ -31,7 +32,7 @@ async function main() {
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.fixture.copied.push(text)},configurable:true});
     Object.defineProperty(navigator,'share',{value:async data=>window.fixture.shared.push(data),configurable:true});
     function DuplicateCards(){const[current,setCurrent]=useState(post);const change=(idOrPost,patch)=>setCurrent(prev=>({...prev,...(patch??idOrPost)}));return <>{[true,false].map(fijada=><PostCard key={String(fijada)} post={current} currentUserId='member' puedoReaccionar fijada={fijada} onCambio={change}/>)}</>}
-    window.mount=role=>flushSync(()=>root.render(<main style={{padding:16,position:'relative',maxWidth:640,margin:'auto'}}>{role==='duplicate'?<DuplicateCards/>:role.startsWith('product')?<GalleryTopBar key={role} productId='product-id' productTitle='Producto' isFavorite={false} isOwner={role==='product-owner'} estatus='disponible'/>:<PostCard key={role} post={{...post,...(role.startsWith('restricted')?{puedo_guardar:false,guardada:role==='restricted-saved'}:{})}} currentUserId={role==='guest'?null:role} puedoModerar={role==='moderator'||role==='admin'} puedoReaccionar={role!=='guest'} puedoFijar={role==='moderator'||role==='admin'} conComunidad onGuardada={(id,saved)=>window.fixture.guardadas.push(saved)}/>}</main>));`;
+    window.mount=role=>flushSync(()=>root.render(<main style={{padding:16,position:'relative',maxWidth:640,margin:'auto'}}>{role==='duplicate'?<DuplicateCards/>:role.startsWith('product')?<GalleryTopBar key={role} productId='product-id' productTitle='Producto' isFavorite={false} isOwner={role==='product-owner'} estatus='disponible' tipo='producto'/>:<PostCard key={role} post={{...post,...(role.startsWith('restricted')?{puedo_guardar:false,guardada:role==='restricted-saved'}:{})}} currentUserId={role==='guest'?null:role} puedoModerar={role==='moderator'||role==='admin'} puedoReaccionar={role!=='guest'} puedoFijar={role==='moderator'||role==='admin'} conComunidad onGuardada={(id,saved)=>window.fixture.guardadas.push(saved)}/>}</main>));`;
   const bundle = await esbuild.build({ stdin: { contents: fixture, loader: "tsx", resolveDir: web }, bundle: true, write: false, outdir: "fixture-output", platform: "browser", format: "iife", jsx: "automatic", tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" }, plugins: [{ name: "app-boundaries", setup(build: any) {
     build.onResolve({ filter: /.*/ }, (args: any) => Object.hasOwn(mocks, args.path) ? { path: args.path, namespace: "mock" } : undefined);
     build.onLoad({ filter: /.*/, namespace: "mock" }, (args: any) => ({ contents: mocks[args.path], loader: "tsx", resolveDir: web }));
@@ -41,8 +42,8 @@ async function main() {
   const { css } = await postcss([req("@tailwindcss/postcss")({ base: web })]).process(readFileSync(cssFile, "utf8"), { from: cssFile });
   let passed=0;
   const screenshots = process.env.PUBLICATION_SCREENSHOTS;
-  for (const [name, engine] of [["chromium",chromium],["webkit",webkit]] as const) {
-    const browser = await engine.launch({headless:true});
+  for (const [name, engine] of motores({ chromium, webkit })) {
+    const browser = await abrir(engine);
     try {
       for (const width of [375,900]) for(const dark of [false,true]) {
         if(screenshots && (name!=='chromium'||width!==375)) continue;
@@ -121,11 +122,11 @@ async function main() {
         await trigger.click();await action('Borrar publicación').click();await confirmation.getByRole('button',{name:'Borrar',exact:true}).click();await expect(confirmation).toHaveCount(0);
         assert.deepEqual(await page.evaluate(()=>(window as any).fixture.deleted),['post-id']);
         await mount('product-owner');const productTrigger=page.getByRole('button',{name:'Mas opciones',exact:true});
-        await productTrigger.dispatchEvent('pointerdown');await expect(sheet).toBeVisible();await expect(action('Editar producto')).toBeVisible();await expect(action('Ocultar publicación')).toBeVisible();await expect(action('Eliminar publicación')).toBeVisible();
+        await productTrigger.dispatchEvent('pointerdown');await expect(sheet).toBeVisible();await expect(action('Editar publicación')).toBeVisible();await expect(action('Ocultar publicación')).toBeVisible();await expect(action('Marcar como agotada')).toBeVisible();await expect(action('Eliminar publicación')).toBeVisible();
         await action('Compartir').click();await expect(sheet).toHaveCount(0);assert.deepEqual(await page.evaluate(()=>(window as any).fixture.shared),[{title:'Producto',url:`${origin}/tecnologia/producto-fixture`}]);
         await productTrigger.click();await action('Eliminar publicación').click();const productConfirm=page.getByRole('dialog',{name:'¿Eliminar esta publicación?'});await expect(productConfirm).toBeVisible();await productConfirm.getByRole('button',{name:'Eliminar publicación'}).click();await expect(productConfirm.getByRole('alert')).toContainText('fixture');assert.deepEqual(await page.evaluate(()=>(window as any).fixture.deleted),['post-id','product-id']);
         await productConfirm.getByRole('button',{name:'Cancelar'}).click();await expect(productConfirm).toHaveCount(0);
-        await mount('product-visitor');await productTrigger.click();await expect(action('Eliminar publicación')).toHaveCount(0);await expect(action('Reportar producto')).toBeVisible();
+        await mount('product-visitor');await productTrigger.click();await expect(action('Eliminar publicación')).toHaveCount(0);await expect(action('Reportar publicación')).toBeVisible();
         assert.deepEqual(errors,[]);console.log(`PASS ${name} ${width}px ${dark?'dark':'light'}`);passed++;await page.close();
       }
     } finally {await browser.close();}

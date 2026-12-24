@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import Link from "@/components/auth/auth-link";
-import { SellerBadge } from "@/components/shared/seller-badge";
+import { InsigniasDeConfianza } from "@/components/shared/insignias-de-confianza";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { PriceDisplay } from "@/components/shared/price-display";
 import { NegociablePill } from "@/components/product/negociable-pill";
@@ -30,6 +30,8 @@ interface ProductCardProps {
   vendedor: {
     nombre: string;
     trust_level: TrustLevel;
+    // Obligatorio: una lista que no lo pida dejaría sin su sello a quien tiene la identidad aprobada.
+    is_verified: boolean | null | undefined;
     es_vendedor?: boolean | null;
     seller_type?: string | null;
     nombre_negocio?: string | null;
@@ -43,6 +45,8 @@ interface ProductCardProps {
   // 4c-2: sin este prop la card cae al default "Consultar" de
   // priceFallbackLabel, que es exactamente lo que estaba hardcodeado antes.
   modoPrecio?: string | null;
+  /** Por qué se cobra: la tarjeta dice «$6,000/mes». Sin ella, el precio solo. */
+  unidadPrecio?: string | null;
   // MP#08 #5c-4: array opcional normalizado primary-first via
   // normalizeCardCategories(product.product_categories) en el caller.
   // Default [] mantiene la card identica para callers no migrados.
@@ -66,6 +70,7 @@ export function ProductCard({
   isFavorite: initialFavorite = false,
   precioNegociable,
   modoPrecio,
+  unidadPrecio,
   categories = [],
   priority = false,
   metricSurface,
@@ -126,6 +131,7 @@ export function ProductCard({
       titulo,
       precio,
       modoPrecio: modoPrecio ?? null,
+      unidadPrecio: unidadPrecio ?? null,
       imagen,
       fotoVista: foto?.complete && foto.naturalWidth > 0 ? foto.currentSrc : null,
     });
@@ -182,11 +188,12 @@ export function ProductCard({
         rememberExploreNavigation(id, metricSurface);
       }}
       className={cn(
-        "group relative block w-full min-w-0 overflow-hidden rounded-2xl product-card-custom transition-all duration-300",
+        "group relative isolate block w-full min-w-0 overflow-hidden rounded-2xl product-card-custom transition-all duration-300",
         "hover:-translate-y-0.5"
       )}
+      draggable={false}
     >
-      <div ref={imageWrapperRef} className="relative aspect-square overflow-hidden bg-bg-elev-2">
+      <div ref={imageWrapperRef} className="foto-sin-menu relative aspect-square overflow-hidden bg-bg-elev-2">
         <FotoPublicacion
           src={imagen && posterUrl(imagen)}
           alt={titulo}
@@ -220,6 +227,7 @@ export function ProductCard({
              de COBERTURA y no el de la caja. */
           sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
           priority={priority}
+          draggable={false}
           hueco={
             <div className="flex h-full items-center justify-center">
               <div className="text-center">
@@ -230,21 +238,28 @@ export function ProductCard({
           }
         />
 
-        {/* Price chip — refinada variant, top-right */}
-        <div className="pointer-events-none absolute top-2 right-2">
-          <div
-            className={cn(
-              "inline-flex items-center rounded-md px-2 py-1",
-              "bg-white/92 text-brand-dark",
-              "shadow-[inset_0_0_0_1px_rgba(0,0,0,0.06)]"
-            )}
-          >
-            <PriceDisplay
-              amount={precio}
-              size="sm"
-              fallback={priceFallbackLabel(modoPrecio)}
-              className="font-heading font-bold text-brand-dark"
-            />
+        {/* Price chip — refinada variant, top-right. Con la cinta de Negociable, el hueco de la izquierda le guarda su
+            sitio: si el precio no cabe a un lado (tarjetas de un teléfono angosto) baja de renglón, y antes que eso
+            baja la unidad. */}
+        <div className={cn("pointer-events-none absolute top-2", precioNegociable ? "inset-x-2 flex flex-wrap justify-end" : "right-2")}>
+          {precioNegociable && <span aria-hidden="true" className="h-8 w-9" />}
+          <div className={precioNegociable ? "ml-auto min-w-min max-w-[calc(100%-2.25rem)] text-right" : "contents"}>
+            <div
+              className={cn(
+                "inline-flex items-center rounded-md px-2 py-1",
+                "bg-white/92 text-brand-dark",
+                "shadow-[inset_0_0_0_1px_rgba(0,0,0,0.06)]"
+              )}
+            >
+              <PriceDisplay
+                amount={precio}
+                unidad={unidadPrecio}
+                corta
+                size="sm"
+                fallback={priceFallbackLabel(modoPrecio)}
+                className="font-heading font-bold text-brand-dark"
+              />
+            </div>
           </div>
         </div>
 
@@ -255,7 +270,8 @@ export function ProductCard({
             Liquid Glass prohibe el vidrio en ProductCard y cada corazon
             desenfocado contaba como capa (tope de 3 por pantalla). El negro
             va al 55 % para que el corazon blanco tenga 3:1 aun sobre una
-            foto blanca (components/vidrio/vidrio.test.tsx). */}
+            foto blanca (components/vidrio/vidrio.test.tsx). Encima de la
+            etiqueta de la categoría, que con un nombre largo llega hasta aquí. */}
         <button
           type="button"
           data-interaccion={metricSurface === "inicio" ? "inicio_guardar" : undefined}
@@ -271,7 +287,7 @@ export function ProductCard({
           }}
           aria-label={isFavorite ? "Quitar de favoritos" : "Agregar a favoritos"}
           className={cn(
-            "absolute bottom-2 right-2 inline-flex h-8 w-8 items-center justify-center rounded-full transition-all duration-200",
+            "absolute bottom-2 right-2 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full transition-all duration-200",
             "hover:scale-110 active:scale-95",
             isFavorite
               ? "bg-danger text-white shadow-[0_4px_12px_rgba(255,59,48,0.35)]"
@@ -310,7 +326,7 @@ export function ProductCard({
           <span className="truncate">
             {publicProfileName(vendedor, "Vendedor")}
           </span>
-          <SellerBadge level={vendedor.trust_level} showLabel={false} size="sm" />
+          <InsigniasDeConfianza cuenta={vendedor} showLabel={false} />
         </div>
 
         {/* Rating */}

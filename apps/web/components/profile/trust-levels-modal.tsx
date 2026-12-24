@@ -6,35 +6,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { TrustLevel } from "@vicino/shared";
-import { Shield, Check, Star, Crown, Calendar } from "lucide-react";
+import { TRUST_LEVELS, type TrustLevel } from "@vicino/shared";
+import { Shield, Check, Star, Crown, Calendar, Zap } from "lucide-react";
+import { SelloVerificado } from "@/components/shared/sello-verificado";
+import type { Confianza } from "@/lib/perfil/confianza";
 import { cn } from "@/lib/utils";
 
-export function VerifiedBadgeIcon({ className = "w-6 h-6" }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-    >
-      <path
-        d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"
-        fill="#7A4FCC"
-        stroke="#7A4FCC"
-      />
-      <path d="m9 12 2 2 4-4" stroke="#FFFFFF" strokeWidth="2.2" />
-    </svg>
-  );
-}
-
+/** El nombre y los puntos de cada nivel salen de TRUST_LEVELS; aquí va lo que solo se usa en esta ventana. */
 interface TrustLevelInfo {
   key: TrustLevel;
-  label: string;
-  minPoints: number;
   description: string;
   renderIcon: () => React.ReactNode;
 }
@@ -42,8 +22,6 @@ interface TrustLevelInfo {
 const TRUST_LEVELS_DETAILS: TrustLevelInfo[] = [
   {
     key: "nuevo",
-    label: "Nuevo",
-    minPoints: 0,
     description: "Perfil recién creado",
     renderIcon: () => (
       <div className="w-12 h-12 flex items-center justify-center shrink-0">
@@ -53,19 +31,15 @@ const TRUST_LEVELS_DETAILS: TrustLevelInfo[] = [
   },
   {
     key: "verificado",
-    label: "Verificado",
-    minPoints: 50,
-    description: "Identidad o datos confirmados",
+    description: "Ya completó ventas en VICINO",
     renderIcon: () => (
-      <div className="w-12 h-12 rounded-full bg-[#7A4FCC]/25 dark:bg-[#7A4FCC]/35 flex items-center justify-center shrink-0">
-        <VerifiedBadgeIcon className="w-7 h-7" />
+      <div className="w-12 h-12 rounded-full bg-[#B4530A]/15 dark:bg-[#B4530A]/30 flex items-center justify-center shrink-0">
+        <Zap className="w-6 h-6 text-[#B4530A] dark:text-[#F0A35E] fill-current" />
       </div>
     ),
   },
   {
     key: "confiable",
-    label: "Confiable",
-    minPoints: 200,
     description: "Buena actividad y reseñas",
     renderIcon: () => (
       <div className="w-12 h-12 rounded-full bg-[#2E8773]/15 dark:bg-[#2E8773]/25 flex items-center justify-center shrink-0">
@@ -75,8 +49,6 @@ const TRUST_LEVELS_DETAILS: TrustLevelInfo[] = [
   },
   {
     key: "estrella",
-    label: "Estrella",
-    minPoints: 500,
     description: "Vendedor destacado en la comunidad",
     renderIcon: () => (
       <div className="w-12 h-12 rounded-full bg-[#3D7FC9]/15 dark:bg-[#3D7FC9]/25 flex items-center justify-center shrink-0">
@@ -86,8 +58,6 @@ const TRUST_LEVELS_DETAILS: TrustLevelInfo[] = [
   },
   {
     key: "elite",
-    label: "Élite",
-    minPoints: 1000,
     description: "Mayor nivel de confianza",
     renderIcon: () => (
       <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#F5DCA0] to-[#C99A3C] flex items-center justify-center shrink-0">
@@ -100,7 +70,7 @@ const TRUST_LEVELS_DETAILS: TrustLevelInfo[] = [
 interface TrustLevelsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  trustLevel?: TrustLevel | string | null;
+  confianza: Confianza;
   trustPoints?: number | null;
   displayName?: string | null;
   createdAt?: string | null;
@@ -109,23 +79,15 @@ interface TrustLevelsModalProps {
 export function TrustLevelsModal({
   open,
   onOpenChange,
-  trustLevel,
+  confianza: { verificada, nivel },
   trustPoints,
   displayName,
   createdAt,
 }: TrustLevelsModalProps) {
   const points = trustPoints ?? 0;
 
-  // Find current level based on trustLevel prop or points
-  const currentLevelKey = (trustLevel as TrustLevel) ?? "nuevo";
-  const fallbackLevel = TRUST_LEVELS_DETAILS[0] as TrustLevelInfo;
-  const currentLevelObj: TrustLevelInfo =
-    TRUST_LEVELS_DETAILS.find((l) => l.key === currentLevelKey) ??
-    [...TRUST_LEVELS_DETAILS].reverse().find((l) => l.minPoints <= points) ??
-    fallbackLevel;
-
-  const nextLevelObj = TRUST_LEVELS_DETAILS.find((l) => l.minPoints > points);
-  const currentMin = currentLevelObj.minPoints;
+  const nextLevelObj = Object.values(TRUST_LEVELS).find((l) => l.minPoints > points);
+  const currentMin = TRUST_LEVELS[nivel].minPoints;
   const nextMin = nextLevelObj ? nextLevelObj.minPoints : points;
   const progressPercent = nextLevelObj
     ? Math.min(100, Math.max(0, ((points - currentMin) / (nextMin - currentMin)) * 100))
@@ -133,7 +95,7 @@ export function TrustLevelsModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[420px] rounded-[28px] p-6 shadow-2xl border border-border">
+      <DialogContent className="sm:max-w-[420px] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[28px] p-6 shadow-2xl border border-border">
         <DialogHeader className="pb-1">
           <DialogTitle className="font-heading font-extrabold text-xl text-foreground leading-tight">
             Niveles de confianza
@@ -147,7 +109,7 @@ export function TrustLevelsModal({
 
         <div className="flex flex-col gap-2.5 my-2">
           {TRUST_LEVELS_DETAILS.map((level) => {
-            const isCurrent = level.key === currentLevelObj.key;
+            const isCurrent = level.key === nivel;
 
             return (
               <div
@@ -163,10 +125,10 @@ export function TrustLevelsModal({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-heading font-bold text-base text-foreground leading-tight">
-                      {level.label}
+                      {TRUST_LEVELS[level.key].label}
                     </h3>
                     {isCurrent && (
-                      <span className="text-[10px] font-bold uppercase tracking-wider bg-[color:var(--brand)]/15 text-[color:var(--brand)] px-2 py-0.5 rounded-full">
+                      <span className="text-[10px] font-bold uppercase tracking-wider bg-[color:var(--brand)]/15 text-brand-texto px-2 py-0.5 rounded-full">
                         Nivel actual
                       </span>
                     )}
@@ -205,6 +167,38 @@ export function TrustLevelsModal({
               className="h-full rounded-full bg-[color:var(--trust-emerald)] transition-all duration-500"
               style={{ width: `${Math.max(5, progressPercent)}%` }}
             />
+          </div>
+
+          {/* La identidad no es un nivel: no se gana con puntos ni depende de ellos. */}
+          <div className="pt-1.5">
+            <p className="mb-1.5 text-xs font-semibold text-muted-foreground">Aparte de los niveles</p>
+            <div
+              className={cn(
+                "flex items-center gap-3.5 rounded-2xl p-3",
+                verificada
+                  ? "bg-black/[0.03] shadow-sm ring-1 ring-[#7A4FCC]/40 dark:bg-white/[0.05]"
+                  : "opacity-85",
+              )}
+            >
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#7A4FCC]/25 dark:bg-[#7A4FCC]/35">
+                <SelloVerificado className="h-7 w-7" nombre={null} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-heading text-base font-bold leading-tight text-foreground">Verificado</h3>
+                  {verificada && (
+                    <span className="rounded-full bg-[#7A4FCC]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground dark:bg-[#7A4FCC]/35">
+                      Identidad aprobada
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {verificada
+                    ? "El equipo de VICINO revisó su identificación y la aprobó."
+                    : "Lo lleva quien mostró su identificación y el equipo de VICINO la aprobó."}
+                </p>
+              </div>
+            </div>
           </div>
 
           {createdAt && (

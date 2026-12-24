@@ -5,16 +5,19 @@
  * D14 de openspec/changes/chat-multicuentas/design.md). ChatList la pinta con
  * el interruptor encendido y al menos una cuenta dormida en la boveda.
  *
- * - La activa: sus filas llegan por props, del mismo
- *   useSessionData("/api/session/chats") de hoy. Las de WhatsApp (las
- *   conversaciones de su numero conectado) vienen de ahi tambien, y son solo
- *   suyas: el hilo de WhatsApp se abre con la sesion de la cookie.
+ * - La activa: sus filas llegan por props, del mismo useSessionData que la
+ *   lista de una cuenta (chat-list.tsx). Las de WhatsApp, Instagram y
+ *   Messenger (las que tenga conectados) vienen de ahi tambien, y son solo
+ *   suyas: su hilo se abre con la sesion de la cookie.
  * - Cada dormida: cargarListaDeCuenta con su cliente (clienteDeCuenta) y el
  *   llavero, al montar, con cada `revision` de useNoLeidosPorCuenta (un cambio
  *   en la base de esa cuenta, o la app que vuelve a primer plano) y en cada
  *   reintento. Una `revision` no reinicia la carga en vuelo ni el intento, y
  *   adelanta una espera larga a 30 s (lib/chat/ciclo-de-carga.ts). Mientras reintenta conserva su
  *   ultima lista buena y avisa.
+ * - Cada lista llega por paginas (lib/chat/lista-core.ts). «Ver más» trae lo que
+ *   sigue de todas las del filtro; a una dormida se le pide mas larga, y asi se
+ *   relee despues. Lo que esta sin leer viene siempre: los conteos no cambian.
  * - unirBandeja ordena, deduplica (D12) y suma los no leidos de los filtros.
  * - Sin filas, mientras una dormida que le toca al filtro mostrado no contesta
  *   por primera vez, bajo los filtros va el esqueleto de la lista
@@ -39,17 +42,19 @@ import {
   filasDe,
   filtroVigente,
   pendienteDelFiltro,
+  porTraerDe,
   unirBandeja,
   type CuentaDeBandeja,
   type FiltroBandeja,
+  type ListaAMedias,
 } from "@/lib/chat/bandeja";
 import { cargarListaDeCuenta, type EstadoLista } from "@/lib/chat/cargar-lista-de-cuenta";
 import { PRIMERA_CARGA, pasoDeCarga, type AccionDeCarga, type EventoDeCarga } from "@/lib/chat/ciclo-de-carga";
-import type { FilaDeWhatsApp } from "@/lib/chat/fila-de-whatsapp";
-import type { ChatDeLista } from "@/lib/chat/lista-core";
+import type { FilaExterna } from "@/lib/chat/fila-externa";
+import { CHATS_POR_PAGINA, MAX_CHATS_LEIDOS, type ChatDeLista, type CorteDeChats } from "@/lib/chat/lista-core";
 import type { ResultadoOcultar } from "@/lib/chat/nucleos/ocultar";
 import { guardarPista } from "@/lib/chat/pista-de-cuenta";
-import { noPudimosCargar } from "@/lib/chat/textos-de-cuenta";
+import { NO_LLEGARON_MAS_CHATS, noPudimosCargar } from "@/lib/chat/textos-de-cuenta";
 import { cuentasParaVivo } from "@/lib/chat/vivo-de-cuenta";
 import type { Cuenta } from "@/lib/cuentas/boveda";
 import { nombreVisible } from "@/lib/cuentas/cambio";
@@ -57,6 +62,7 @@ import { clienteDeCuenta, llaveroDelTelefono, reportarCuentas } from "@/lib/cuen
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import type { Database } from "@/types/database.types";
 import { FiltrosCuentas, type OpcionDeFiltro } from "./filtros-cuentas";
+import { VerMasChats } from "./ver-mas-chats";
 
 /** Una cuenta en un aviso: su id y el nombre que tenia. */
 export interface CuentaConNombre {
@@ -64,10 +70,23 @@ export interface CuentaConNombre {
   nombre: string;
 }
 
+/** Hasta donde se quiere la lista de una dormida. Cada toque de «Ver más» es otro objeto. */
+interface Pedido {
+  leidos: number;
+}
+
+const PRIMER_PEDIDO: Pedido = { leidos: CHATS_POR_PAGINA };
+
 /** Lo que la bandeja sabe de la lista de una dormida. */
 interface ListaDeDormida {
   /** La ultima lista buena; se conserva mientras reintenta. Null si no hay ninguna. */
   chats: readonly ChatDeLista[] | null;
+  /** Hasta donde llega esa lista, y desde donde sigue. */
+  leidos: number;
+  siguiente: CorteDeChats | null;
+  /** Lo que se le pidio, y a que contesto por ultima vez. */
+  pedido: Pedido;
+  contestado: Pedido;
   reintentando: boolean;
 }
 
@@ -76,8 +95,10 @@ type Listas = ReadonlyMap<string, ListaDeDormida>;
 interface BandejaUnificadaProps {
   activa: string;
   chatsDeActiva: readonly ChatDeLista[];
-  /** Las conversaciones de WhatsApp del numero de la activa; vacia si no tiene uno conectado. */
-  whatsappDeActiva: readonly FilaDeWhatsApp[];
+  /** Lo que sigue de los chats de la activa; null si ya estan todos. */
+  masDeActiva?: Omit<ListaAMedias, "cuenta"> | null;
+  /** Las conversaciones de WhatsApp, Instagram y Messenger de la activa; vacia si no tiene ninguno conectado. */
+  externasDeActiva: readonly FilaExterna[];
   alOcultarDeActiva(chatId: string): void;
   alVencida(cuenta: CuentaConNombre): void;
   /** Lo que se pinta cuando no hay filas que mostrar: el vacio de hoy. */
@@ -87,7 +108,8 @@ interface BandejaUnificadaProps {
 export function BandejaUnificada({
   activa,
   chatsDeActiva,
-  whatsappDeActiva,
+  masDeActiva = null,
+  externasDeActiva,
   alOcultarDeActiva,
   alVencida,
   vacio,
@@ -108,9 +130,9 @@ export function BandejaUnificada({
   }
 
   const alEstado = useCallback(
-    (cuenta: CuentaConNombre, estado: EstadoLista) => {
+    (cuenta: CuentaConNombre, estado: EstadoLista, contestado: Pedido) => {
       if (estado.estado === "vencida") alVencida(cuenta);
-      setListas((previo) => new Map(previo).set(cuenta.userId, siguienteLista(previo.get(cuenta.userId), estado)));
+      setListas((previo) => new Map(previo).set(cuenta.userId, siguienteLista(previo.get(cuenta.userId), estado, contestado)));
     },
     [alVencida],
   );
@@ -120,14 +142,22 @@ export function BandejaUnificada({
     listasPorCuenta(activa, chatsDeActiva, dormidas, listas),
     activa,
     cuentasDeBandeja,
-    whatsappDeActiva,
+    externasDeActiva,
   );
   // Si la cuenta del filtro ya no esta, vuelve a «Todas».
   const elegido = filtroVigente(
     filtro,
     cuentasDeBandeja.map((cuenta) => cuenta.userId),
   );
-  const filas = filasDe(bandeja, elegido);
+  const aMedias: ListaAMedias[] = [
+    ...(masDeActiva ? [{ cuenta: activa, ...masDeActiva }] : []),
+    ...dormidas.flatMap(({ userId }) => {
+      const lista = listas.get(userId);
+      return lista?.siguiente && lista.leidos < MAX_CHATS_LEIDOS ? [deDormida(userId, lista, lista.siguiente, setListas)] : [];
+    }),
+  ].filter(({ cuenta }) => elegido === "todas" || cuenta === elegido);
+  const filas = filasDe(bandeja, elegido, aMedias);
+  const porTraer = porTraerDe(aMedias);
   // Las dormidas que aun no contestan por primera vez (ni ok, ni fallo); el
   // filtro mostrado solo espera a las que le tocan.
   const sinResponder = dormidas.filter((cuenta) => !listas.has(cuenta.userId)).map((cuenta) => cuenta.userId);
@@ -149,6 +179,7 @@ export function BandejaUnificada({
           userId={cuenta.userId}
           nombre={nombreVisible(cuenta)}
           revision={revision.get(cuenta.userId) ?? 0}
+          pedido={listas.get(cuenta.userId)?.pedido ?? PRIMER_PEDIDO}
           alEstado={alEstado}
         />
       ))}
@@ -159,6 +190,7 @@ export function BandejaUnificada({
           <AvisoDeCuenta key={cuenta.userId} texto={noPudimosCargar(nombreVisible(cuenta))} />
         ))}
       {contenido === "filas" ? (
+        <>
         <div className="space-y-3 stagger">
           {filas.map(({ llave, cuenta, esActiva, origen, fila }) => (
             <ChatItemCard
@@ -174,6 +206,8 @@ export function BandejaUnificada({
             />
           ))}
         </div>
+        {porTraer && <VerMasChats {...porTraer} />}
+        </>
       ) : contenido === "esqueleto" ? (
         <SkeletonLista etiqueta="Cargando tus chats" sinRelleno />
       ) : (
@@ -233,22 +267,26 @@ interface CargaDeDormidaProps {
   nombre: string;
   /** Sube con cada cambio en la base de esta cuenta y al volver a primer plano. */
   revision: number;
-  alEstado(cuenta: CuentaConNombre, estado: EstadoLista): void;
+  pedido: Pedido;
+  alEstado(cuenta: CuentaConNombre, estado: EstadoLista, contestado: Pedido): void;
 }
 
 /**
- * Carga la lista de una dormida al montar, con cada `revision` y en cada
- * reintento. Una `revision` no reinicia la carga en vuelo ni el intento, y
+ * Carga la lista de una dormida al montar, con cada `revision`, con cada
+ * `pedido` y en cada reintento. Una `revision` no reinicia la carga en vuelo ni el intento, y
  * durante una espera larga adelanta el reintento al primer paso del retroceso:
  * lo decide pasoDeCarga (lib/chat/ciclo-de-carga.ts). No pinta nada.
  */
-function CargaDeDormida({ userId, nombre, revision, alEstado }: CargaDeDormidaProps): null {
+function CargaDeDormida({ userId, nombre, revision, pedido, alEstado }: CargaDeDormidaProps): null {
   // Un aviso a Sentry por cuenta con la bandeja abierta: sin arreglo, cada
   // reintento falla igual.
   const avisado = useRef(false);
   // La revision que ya conoce el ciclo de carga, y como avisarle de otra.
   const revisionVista = useRef(revision);
   const avisarRevision = useRef<(() => void) | null>(null);
+  // Hasta donde se quiere la lista: cada carga lee el de ese momento.
+  const pedidoActual = useRef(pedido);
+  const avisarPedido = useRef<(() => void) | null>(null);
   // El nombre de hoy: un cambio de nombre no reinicia el ciclo de carga, pero
   // alEstado (el aviso de «venció») lo recibe siempre al dia.
   const nombreActual = useRef(nombre);
@@ -286,13 +324,14 @@ function CargaDeDormida({ userId, nombre, revision, alEstado }: CargaDeDormidaPr
     }
 
     async function cargar(intento: number): Promise<void> {
-      const estado = await leerLista(intento);
+      const { current: aEste } = pedidoActual;
+      const estado = await leerLista(intento, aEste.leidos);
       if (!vigente) return;
-      alEstado({ userId, nombre: nombreActual.current }, estado);
+      alEstado({ userId, nombre: nombreActual.current }, estado, aEste);
       seguir({ tipo: "terminada", estado });
     }
 
-    async function leerLista(intento: number): Promise<EstadoLista> {
+    async function leerLista(intento: number, leidos: number): Promise<EstadoLista> {
       let supabase: SupabaseClient<Database>;
       try {
         supabase = clienteDeCuenta(userId);
@@ -306,16 +345,19 @@ function CargaDeDormida({ userId, nombre, revision, alEstado }: CargaDeDormidaPr
         supabase,
         token: (id, rechazado) => llaveroDelTelefono().token(id, rechazado),
         intento,
+        leidos,
         reportar: (error) => reportar("bandeja_lista", error),
       });
     }
 
     avisarRevision.current = () => seguir({ tipo: "revision", restanteMs: venceEn - performance.now() });
+    avisarPedido.current = () => seguir({ tipo: "pedido" });
     hacer(PRIMERA_CARGA.accion);
     return () => {
       vigente = false;
       clearTimeout(reintento);
       avisarRevision.current = null;
+      avisarPedido.current = null;
     };
   }, [userId, alEstado]);
 
@@ -324,6 +366,12 @@ function CargaDeDormida({ userId, nombre, revision, alEstado }: CargaDeDormidaPr
     revisionVista.current = revision;
     avisarRevision.current?.();
   }, [revision]);
+
+  useEffect(() => {
+    if (pedido === pedidoActual.current) return;
+    pedidoActual.current = pedido;
+    avisarPedido.current?.();
+  }, [pedido]);
 
   return null;
 }
@@ -375,11 +423,37 @@ function listasPorCuenta(
   return new Map<string, readonly ChatDeLista[]>([[activa, chatsDeActiva], ...deDormidas]);
 }
 
-function siguienteLista(previa: ListaDeDormida | undefined, estado: EstadoLista): ListaDeDormida {
-  if (estado.estado === "ok") return { chats: estado.chats, reintentando: false };
-  if (estado.estado === "reintentando") return { chats: previa?.chats ?? null, reintentando: true };
+function siguienteLista(previa: ListaDeDormida | undefined, estado: EstadoLista, contestado: Pedido): ListaDeDormida {
+  const lista = { ...(previa ?? { ...SIN_LISTA, pedido: contestado }), contestado };
+  if (estado.estado === "ok") {
+    return { ...lista, chats: estado.chats, leidos: contestado.leidos, siguiente: estado.siguiente, reintentando: false };
+  }
+  if (estado.estado === "reintentando") return { ...lista, reintentando: true };
   // vencida o fuera: sin filas y sin aviso de reintento.
-  return { chats: null, reintentando: false };
+  return { ...lista, ...SIN_LISTA };
+}
+
+const SIN_LISTA = { chats: null, leidos: 0, siguiente: null, reintentando: false };
+
+/** Lo que le falta a la lista de una dormida. «Ver más» la pide otra vez, treinta chats mas larga. */
+function deDormida(
+  cuenta: string,
+  lista: ListaDeDormida,
+  siguiente: CorteDeChats,
+  setListas: (cambio: (previo: Listas) => Listas) => void,
+): ListaAMedias {
+  const pedido: Pedido = { leidos: lista.leidos + CHATS_POR_PAGINA };
+  return {
+    cuenta,
+    siguiente,
+    cargando: lista.pedido !== lista.contestado,
+    // Si lo que fallo fue releer lo que ya se ve, lo dice el aviso de arriba.
+    error: lista.reintentando && lista.contestado.leidos > lista.leidos ? NO_LLEGARON_MAS_CHATS : null,
+    verMas: () => setListas((previo) => {
+      const actual = previo.get(cuenta);
+      return actual ? new Map(previo).set(cuenta, { ...actual, pedido }) : previo;
+    }),
+  };
 }
 
 function sinChat(listas: Listas, userId: string, chatId: string): Listas {

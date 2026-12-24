@@ -704,6 +704,52 @@ test("el servidor manda la ruta de Apple Wallet sin el dispositivo y la del onbo
   }
 });
 
+/** Quien entra con Google vuelve con su codigo, y el canje de Meta lleva el secreto de la app en la direccion. */
+test("el servidor manda la vuelta de un inicio de sesion y un canje con Meta sin sus llaves", async () => {
+  const SECRETO = "SECRETO_SINTETICO";
+  const sobres = interceptarEnvios();
+  const vuelta = `code=${SECRETO}-codigo&next=%2Fperfil`;
+  const canje = "https://graph.facebook.com/v0.0/oauth/access_token";
+  const queryDelCanje = `client_id=1&client_secret=${SECRETO}-app&code=${SECRETO}-meta`;
+  await Sentry.withIsolationScope(async (scope) => {
+    scope.setSDKProcessingMetadata({
+      normalizedRequest: {
+        url: `https://vicinomarket.com/auth/callback-server?${vuelta}`,
+        method: "GET",
+        query_string: vuelta,
+        headers: { host: "vicinomarket.com", referer: `https://vicinomarket.com/auth/callback?${vuelta}` },
+      },
+    });
+    Sentry.addBreadcrumb({ category: "http", type: "http", data: { url: canje, "http.method": "GET", "http.query": `?${queryDelCanje}` } });
+    await Sentry.startSpan(
+      {
+        name: "GET /auth/callback-server",
+        op: "http.server",
+        forceTransaction: true,
+        attributes: { "http.target": `/auth/callback-server?${vuelta}`, "url.query": `?${vuelta}` },
+      },
+      async () => {
+        await Sentry.startSpan(
+          {
+            name: `fetch GET ${canje}?${queryDelCanje}`,
+            op: "http.client",
+            attributes: { "url.full": `${canje}?${queryDelCanje}`, "http.url": `${canje}?${queryDelCanje}`, "url.query": `?${queryDelCanje}` },
+          },
+          async () => {},
+        );
+        Sentry.captureException(new Error("sintetico-vuelta"));
+      },
+    );
+  });
+  await Sentry.flush(3_000);
+
+  assert.equal(itemsDe(sobres, "event").length, 1);
+  assert.equal(itemsDe(sobres, "transaction").length, 1);
+  const todo = JSON.stringify(sobres, (clave, valor: unknown) => (clave === "stacktrace" ? undefined : valor));
+  assert.ok(todo.includes(`${canje}?client_id=1`), "el canje se sigue viendo, sin lo secreto");
+  assert.ok(!todo.includes(SECRETO), "quedo una llave en lo que se mandaria a Sentry");
+});
+
 /**
  * En Vercel la peticion llega a la funcion con los parametros de la ruta
  * dinamica en la query (?nxtPdeviceId=...): la CDN los anade al enrutar y Next

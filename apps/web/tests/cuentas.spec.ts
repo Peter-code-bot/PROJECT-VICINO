@@ -119,14 +119,14 @@ test.describe("con dos cuentas", () => {
     await expect(hoja.getByRole("button", { name: /Quitar|Salir de todas/ })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await page.goto("/configuracion#cuentas-guardadas");
-    const gestion = page.getByRole("region", { name: "Cuentas guardadas en este teléfono" });
-    const quitar = gestion.getByRole("button", { name: `Quitar ${nombreB} de este teléfono`, exact: true });
+    const gestion = page.getByRole("region", { name: "Cuentas guardadas en este dispositivo" });
+    const quitar = gestion.getByRole("button", { name: `Quitar ${nombreB} de este dispositivo`, exact: true });
     await quitar.click();
     const confirmacion = page.getByRole("dialog", { name: `¿Quitar ${nombreB}?`, exact: true });
     await confirmacion.getByRole("button", { name: "Cancelar", exact: true }).click();
     await expect(quitar).toBeVisible();
     await quitar.click();
-    await confirmacion.getByRole("button", { name: `Confirmar quitar ${nombreB}`, exact: true }).click();
+    await confirmacion.getByRole("button", { name: "Quitar", exact: true }).click();
     await expect(quitar).toHaveCount(0, { timeout: 30_000 });
     await expect(gestion.getByText("Cuenta activa", { exact: true })).toBeVisible();
     hoja = await abrirHojaCuentas(page);

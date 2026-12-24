@@ -4,7 +4,7 @@ import { useState } from "react";
 import Image from "next/image";
 import Link from "@/components/auth/auth-link";
 import { Clock, MapPin, MessageSquare, Layers } from "lucide-react";
-import { formatRelativeTime } from "@vicino/shared";
+import { formatPrice, formatRelativeTime } from "@vicino/shared";
 import { ICONO_POR_SLUG } from "@/lib/categories/icons";
 import { usePathname, useSearchParams } from "next/navigation";
 import { safeRequestReturn } from "@/lib/solicitudes/request-navigation";
@@ -32,11 +32,13 @@ export function formatRequestDistance(meters: number): string {
   return rounded < 1000 ? `${rounded} m` : `${(rounded / 1000).toFixed(1)} km`;
 }
 
-export function RequestCard({ data, category, onNavigate }: {
+export function RequestCard({ data, category, onNavigate, accion }: {
   data: RequestCardData | RequestCardPreviewData;
   /** The row's category is context, never an invented primary category. */
   category?: { slug: string; nombre: string };
   onNavigate?: () => void;
+  /** Lo que se puede hacer al abrirla, como boton al pie. Toda la tarjeta lleva al mismo sitio. */
+  accion?: string;
 }) {
   const pathname = usePathname();
   const search = useSearchParams();
@@ -72,7 +74,7 @@ export function RequestCard({ data, category, onNavigate }: {
           <h3 className="line-clamp-2 font-heading text-[14.5px] font-bold leading-[1.3] tracking-[-0.3px]">{data.title}</h3>
         </div>
         <p className="mt-2 h-5 whitespace-nowrap font-heading text-[12px] font-bold tabular-nums sm:text-sm">
-          {data.budget_estimated != null && data.budget_estimated > 0 ? `$${data.budget_estimated.toLocaleString("es-MX")} MXN` : "Presupuesto por acordar"}
+          {data.budget_estimated != null && data.budget_estimated > 0 ? `${formatPrice(data.budget_estimated)} MXN` : "Presupuesto por acordar"}
         </p>
         <div className="mt-2 min-h-4 truncate text-[10.5px] product-card-muted">
           {distance !== null ? <span className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" aria-hidden="true" />Aprox. {formatRequestDistance(distance)}</span> : <span>Solicitud pública</span>}
@@ -81,6 +83,7 @@ export function RequestCard({ data, category, onNavigate }: {
           <span suppressHydrationWarning className="inline-flex min-w-0 items-center gap-1 truncate"><Clock className="h-3 w-3 shrink-0" aria-hidden="true" />{data.created_at ? formatRelativeTime(data.created_at) : "Reciente"}</span>
           {responses !== null && <span className="inline-flex shrink-0 items-center gap-1" aria-label={`${responses} ${responses === 1 ? "oferta" : "ofertas"}`}><MessageSquare className="h-3 w-3" aria-hidden="true" />{responses > 999 ? new Intl.NumberFormat("es-MX", { notation: "compact", maximumFractionDigits: 1 }).format(responses) : responses} {responses === 1 ? "oferta" : "ofertas"}</span>}
         </div>
+        {accion && <span className="mt-2.5 flex h-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{accion}</span>}
       </div>
     </Link>
   );

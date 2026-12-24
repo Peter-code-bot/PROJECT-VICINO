@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { guardarCorreoAuth, limpiarCorreoAuth, useCorreoAuth, hrefAuth } from "@/lib/auth/contexto-temporal";
 import { useRouter, useSearchParams } from "next/navigation";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
+import { vieneAVender } from "@/lib/auth/viene-a-vender";
 import Link from "next/link";
 import { signUp } from "../actions";
 import { useEntrarConProveedor, type ProveedorDeEntrada } from "@/hooks/use-entrar-con-proveedor";
@@ -18,13 +19,29 @@ import {
 } from "@/lib/auth/verificacion-pendiente";
 import { VerificarCodigo } from "./verificar-codigo";
 import { ArrowRight, Loader2 } from "lucide-react";
+import { AvisoNavegadorDeOtraApp } from "@/components/auth/aviso-navegador-de-otra-app";
+import { BotonesDeProveedor } from "@/components/auth/botones-de-proveedor";
 import { LegalFooter } from "@/components/auth/legal-footer";
 import { PARAM_AGREGANDO, hrefAgregarCuenta } from "@/lib/cuentas/agregando-cuenta";
+import { traerALaVista } from "@/lib/traer-a-la-vista";
 import { AvisoAgregandoCuenta } from "@/components/cuentas/aviso-agregando-cuenta";
 
 const suscribirInicio = () => () => {};
 const inicioCliente = () => true;
 const inicioServidor = () => false;
+
+function Separador({ children }: { children: string }) {
+  return (
+    <div className="relative py-2">
+      <div className="absolute inset-0 flex items-center">
+        <span className="w-full border-t border-border/50" />
+      </div>
+      <div className="relative flex justify-center text-xs uppercase">
+        <span className="bg-auth-card px-3 text-muted-foreground font-medium tracking-wider">{children}</span>
+      </div>
+    </div>
+  );
+}
 
 export function RegisterForm() {
   // Los campos controlados no deben aceptar escritura antes de hidratar:
@@ -38,6 +55,9 @@ export function RegisterForm() {
   const [loading, setLoading] = useState(false);
   const submitting = useRef(false);
   const [existente, setExistente] = useState(false);
+  // El registro con correo no puede seguir ahora: Google y Apple suben junto al
+  // error. Se decide con cada respuesta y no al enviar, para que no salten.
+  const [atorado, setAtorado] = useState(false);
 
   // Respaldo en memoria del correo pendiente.
   //
@@ -146,6 +166,7 @@ export function RegisterForm() {
       submitting.current = false;
     }
 
+    setAtorado(false);
     if (result.estado === "existente") {
       borrarPendiente();
       setPendienteMemoria(null);
@@ -159,19 +180,27 @@ export function RegisterForm() {
 
     if (result.error) {
       const msg = result.error.toLowerCase();
-      if (result.sessionUnavailable || result.invalidInput || result.error.startsWith("No pudimos")) {
+      if (result.sessionUnavailable || result.invalidInput) {
         setError(result.error);
+        setLoading(false);
+      } else if (result.error.startsWith("No pudimos") || result.error.startsWith("Demasiados intentos")) {
+        // Vienen listos para leerse; al tope, con los minutos que faltan.
+        setError(result.error);
+        setAtorado(true);
         setLoading(false);
       } else if (msg.includes("security purposes") || msg.includes("only request this after")) {
         setError("Espera unos momentos antes de solicitar otro registro. Si ya tienes cuenta, inicia sesión.");
+        setAtorado(true);
         setLoading(false);
       } else if (msg.includes("demasiadas") || msg.includes("too many")) {
         setError("Demasiados intentos. Espera un momento e intenta de nuevo.");
+        setAtorado(true);
         setLoading(false);
       } else if (msg.includes("rate limit") || msg.includes("sending confirmation email")) {
         setError(
           "No pudimos enviar el correo de confirmación en este momento. Espera unos minutos e intenta de nuevo.",
         );
+        setAtorado(true);
         setLoading(false);
       } else if (msg.includes("database error saving new user")) {
         setError(
@@ -247,11 +276,23 @@ export function RegisterForm() {
           <p className="text-sm text-muted-foreground">Inicia sesión o recupera tu contraseña para continuar.</p>
         </div>
         <Link href={hrefLogin} onClick={() => guardarCorreoAuth(email)} className="flex min-h-12 items-center justify-center rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground">Iniciar sesión</Link>
-        <Link href={hrefAuth("/forgot-password", destino)} onClick={() => guardarCorreoAuth(email)} className="flex min-h-12 items-center justify-center rounded-xl border border-primary px-4 py-3 text-sm font-semibold text-primary">Recuperar contraseña</Link>
+        <Link href={hrefAuth("/forgot-password", destino)} onClick={() => guardarCorreoAuth(email)} className="flex min-h-12 items-center justify-center rounded-xl border border-primary px-4 py-3 text-sm font-semibold text-brand-texto">Recuperar contraseña</Link>
         <button type="button" onClick={() => { limpiarCorreoAuth(); setExistente(false); setEmail(""); setError(""); }} className="min-h-12 w-full text-sm text-muted-foreground">Cambiar correo</button>
       </div>
     );
   }
+
+  // A quien llega a vender se le enseñan primero Google y Apple: por correo salen pocos códigos por hora.
+  const vende = !agregando && vieneAVender(destino);
+  const encabezado = agregando
+    ? { titulo: "Otra cuenta en VICINO", texto: "Crea la cuenta nueva; la actual sigue guardada" }
+    : vende
+      ? { titulo: "Vende en VICINO", texto: "Crea tu cuenta y publica gratis" }
+      : { titulo: "Únete a VICINO", texto: "Crea tu cuenta para empezar" };
+
+  const botonesDeProveedor = (
+    <BotonesDeProveedor alElegir={entrarCon} desactivados={!listo || proveedor.ocupado} />
+  );
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
@@ -259,19 +300,36 @@ export function RegisterForm() {
           cambia la pantalla: "Crea tu cuenta para empezar" encima de unas
           casillas de codigo describe un paso que ya paso. */}
       <div className="mb-6 space-y-1.5 text-center">
-        <h1 className="font-heading text-2xl font-bold">{agregando ? "Otra cuenta en VICINO" : "Únete a VICINO"}</h1>
-        <p className="text-sm text-muted-foreground">{agregando ? "Crea la cuenta nueva; la actual sigue guardada" : "Crea tu cuenta para empezar"}</p>
+        <h1 className="font-heading text-2xl font-bold">{encabezado.titulo}</h1>
+        <p className="text-sm text-muted-foreground">{encabezado.texto}</p>
       </div>
+
+      <AvisoNavegadorDeOtraApp />
 
       {agregando && <AvisoAgregandoCuenta />}
 
       {error && (
         <div
+          ref={traerALaVista}
           role="alert"
           className="rounded-xl bg-[rgba(255,59,48,0.08)] p-3 text-sm text-[color:var(--danger)] shadow-[inset_0_0_0_1px_rgba(255,59,48,0.25)]"
         >
           {error}
         </div>
+      )}
+
+      {atorado && (
+        <>
+          <p className="text-center text-sm text-muted-foreground">También puedes entrar con Google o con Apple.</p>
+          {botonesDeProveedor}
+        </>
+      )}
+
+      {vende && !atorado && (
+        <>
+          {botonesDeProveedor}
+          <Separador>o con tu correo</Separador>
+        </>
       )}
 
       <div className="space-y-2">
@@ -338,42 +396,12 @@ export function RegisterForm() {
         )}
       </button>
 
-      <div className="relative py-2">
-        <div className="absolute inset-0 flex items-center">
-          <span className="w-full border-t border-border/50" />
-        </div>
-        <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-auth-card px-3 text-muted-foreground/60 font-medium tracking-wider">o continuar con</span>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        onClick={() => entrarCon("google")}
-        disabled={!listo || proveedor.ocupado}
-        className="flex w-full items-center justify-center gap-3 rounded-xl border border-border/50 bg-white text-black px-4 py-3 text-sm font-medium transition-colors hover:bg-gray-50 disabled:opacity-50"
-      >
-        <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
-          <path d="M12.0003 4.75C13.7703 4.75 15.3553 5.36002 16.6053 6.54998L20.0303 3.125C17.9502 1.19 15.2353 0 12.0003 0C7.31028 0 3.25527 2.69 1.28027 6.60998L5.27028 9.70498C6.21525 6.86002 8.87028 4.75 12.0003 4.75Z" fill="#EA4335" />
-          <path d="M23.49 12.275C23.49 11.49 23.415 10.73 23.3 10H12V14.51H18.47C18.18 15.99 17.34 17.25 16.08 18.1L19.945 21.1C22.2 19.01 23.49 15.92 23.49 12.275Z" fill="#4285F4" />
-          <path d="M5.26498 14.2949C5.02498 13.5699 4.88501 12.7999 4.88501 11.9999C4.88501 11.1999 5.01998 10.4299 5.26498 9.7049L1.275 6.60986C0.46 8.22986 0 10.0599 0 11.9999C0 13.9399 0.46 15.7699 1.28 17.3899L5.26498 14.2949Z" fill="#FBBC05" />
-          <path d="M12.0004 24.0001C15.2404 24.0001 17.9654 22.935 19.9454 21.095L16.0804 18.095C15.0054 18.82 13.6204 19.245 12.0004 19.245C8.8704 19.245 6.21537 17.135 5.26538 14.29L1.27539 17.385C3.25539 21.31 7.3104 24.0001 12.0004 24.0001Z" fill="#34A853" />
-        </svg>
-        Google
-      </button>
-
-      <button
-        type="button"
-        onClick={() => entrarCon("apple")}
-        disabled={!listo || proveedor.ocupado}
-        aria-label="Continuar con Apple"
-        className="flex w-full items-center justify-center gap-3 rounded-xl bg-black text-white dark:bg-white dark:text-black px-4 py-3 text-sm font-medium transition-colors hover:bg-black/90 dark:hover:bg-white/90 disabled:opacity-50"
-      >
-        <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true" fill="currentColor">
-          <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09l.01-.01zM12 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
-        </svg>
-        Continuar con Apple
-      </button>
+      {!vende && !atorado && (
+        <>
+          <Separador>o continuar con</Separador>
+          {botonesDeProveedor}
+        </>
+      )}
 
       <LegalFooter />
 
@@ -381,7 +409,7 @@ export function RegisterForm() {
         ¿Ya tienes cuenta?{" "}
         {/* Conserva el destino al saltar a iniciar sesion: sin esto, quien se
             equivoca de pestana pierde a donde iba. */}
-        <Link href={hrefLogin} className="font-semibold text-primary hover:underline">
+        <Link href={hrefLogin} className="font-semibold text-brand-texto hover:underline">
           Inicia sesión
         </Link>
       </p>

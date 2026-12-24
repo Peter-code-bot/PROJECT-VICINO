@@ -9,13 +9,13 @@ import { cn } from "@/lib/utils";
 import { ConfirmacionCuenta } from "./confirmacion-cuenta";
 
 /** Salida total solo en Configuración, con una confirmación independiente. */
-export function SalirDeTodasSection({ agrupado = false }: { agrupado?: boolean }) {
+export function SalirDeTodasSection({ agrupado = false, userId }: { agrupado?: boolean; userId: string }) {
   const cuentas = useCuentas();
   const [confirming, setConfirming] = useState(false);
   const [loading, setLoading] = useState(false);
   const ocupadoRef = useRef(false);
   const disparadorRef = useRef<HTMLButtonElement>(null);
-  const logout = useLogout();
+  const logout = useLogout(userId);
 
   async function handleConfirm() {
     if (ocupadoRef.current) return;
@@ -45,7 +45,7 @@ export function SalirDeTodasSection({ agrupado = false }: { agrupado?: boolean }
         Salir de todas las cuentas ({cuentas.length})
       </button>
       <ConfirmacionCuenta open={confirming} onClose={() => setConfirming(false)} titulo="¿Salir de todas las cuentas?"
-        descripcion="Se cerrarán las sesiones guardadas en este teléfono. La cuenta activa también se cerrará en tus otros dispositivos. Tendrás que volver a iniciar sesión."
+        descripcion="Se cerrarán las sesiones guardadas en este dispositivo. La cuenta activa también se cerrará en tus otros dispositivos. Tendrás que volver a iniciar sesión."
         confirmar="Confirmar salir de todas las cuentas" pendiente={loading} onConfirmar={() => void handleConfirm()}
         restaurarFoco={() => {
           if (disparadorRef.current?.isConnected) disparadorRef.current.focus();

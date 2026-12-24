@@ -20,8 +20,8 @@
  * consulta, y con `reset` ese mismo error vuelve a salir.
  */
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { mock, test } from "node:test";
+import React, { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ErrorInfo } from "next/error";
 import { ErrorBoundaryHandler } from "next/dist/client/components/error-boundary";
@@ -82,9 +82,10 @@ function texto(nodo: ReactNode): string {
 
 /**
  * El límite de error real de Next, ya caído con un error. Devuelve las props
- * con las que pinta el error.tsx y lo que hace el límite cuando se usan.
+ * con las que pinta el error.tsx, lo que hace el límite cuando se usan y las
+ * que da si vuelve a caer.
  */
-function caerEnElLimite(componente: LimiteDeError): { props: ErrorInfo; efectos: Efectos } {
+function caerEnElLimite(componente: LimiteDeError): { props: ErrorInfo; efectos: Efectos; volverACaer: () => ErrorInfo } {
   const efectos: Efectos = { refrescos: 0, estados: [] };
   const limite = new ErrorBoundaryHandler({ pathname: "/", errorComponent: componente, children: null });
   limite.context = {
@@ -97,18 +98,23 @@ function caerEnElLimite(componente: LimiteDeError): { props: ErrorInfo; efectos:
   limite.setState = (estado: unknown) => {
     efectos.estados.push(estado);
   };
-  limite.state = { ...limite.state, ...ErrorBoundaryHandler.getDerivedStateFromError(new Error("prueba")) };
-  const fallback = buscar(limite.render(), (elemento) => elemento.type === componente);
-  assert.ok(fallback, "el límite de error de Next no pintó el error.tsx");
-  return { props: fallback.props as unknown as ErrorInfo, efectos };
+  const caer = () => {
+    limite.state = { ...limite.state, ...ErrorBoundaryHandler.getDerivedStateFromError(new Error("prueba")) };
+    const fallback = buscar(limite.render(), (elemento) => elemento.type === componente);
+    assert.ok(fallback, "el límite de error de Next no pintó el error.tsx");
+    return fallback.props as unknown as ErrorInfo;
+  };
+  return { props: caer(), efectos, volverACaer: caer };
 }
 
 /**
  * Pinta el error.tsx dentro de un render de React, para que sus hooks corran, y
  * devuelve el árbol que produce: con sus manejadores, que el HTML no lleva.
  */
-function pintar(componente: LimiteDeError, props: ErrorInfo): ReactNode {
+function pintar(componente: LimiteDeError, props: ErrorInfo, reintentando = false): ReactNode {
   let arbol: ReactNode = null;
+  // En el render de servidor no hay transiciones: aquí corre en el acto y `reintentando` dice si sigue en marcha.
+  const transicion = mock.method(React, "useTransition", () => [reintentando, (accion: () => void) => accion()]);
   function Capturar() {
     arbol = componente(props);
     return null;
@@ -118,6 +124,7 @@ function pintar(componente: LimiteDeError, props: ErrorInfo): ReactNode {
       <Capturar />
     </SearchParamsContext.Provider>,
   );
+  transicion.mock.restore();
   return arbol;
 }
 
@@ -136,3 +143,28 @@ for (const [ruta, componente] of LIMITES) {
     assert.deepEqual(efectos.estados, [{ error: null }], `el «Reintentar» de ${ruta} no quitó el error del límite`);
   });
 }
+
+for (const [ruta, componente] of LIMITES.slice(0, 2)) {
+  test(`${ruta}: mientras vuelve a pedir la página dice «Reintentando…» y no se puede tocar otra vez`, () => {
+    const { props } = caerEnElLimite(componente);
+    const boton = (reintentando: boolean) => buscar(pintar(componente, props, reintentando), (elemento) => elemento.type === "button")!.props;
+    assert.deepEqual([texto(boton(true).children as ReactNode), boton(true).disabled], ["Reintentando…", true]);
+    assert.deepEqual([texto(boton(false).children as ReactNode), boton(false).disabled], ["Reintentar", false]);
+  });
+}
+
+// React monta otra vez el error.tsx cada vez que el límite vuelve a caer, así que lo que recordaba se pierde: lo que
+// dice que ya se había reintentado es el `retry`, que es el mismo mientras siga el mismo límite.
+test("app/(marketplace)/pagar/[orden]/error.tsx: si vuelve a fallar tras «Reintentar», lo dice; en otro pago empieza de cero", () => {
+  const dice = (props: ErrorInfo) => texto(buscar(pintar(PagarError, props), (elemento) => elemento.type === "p")?.props.children as ReactNode);
+  const reintentar = (props: ErrorInfo) => {
+    const boton = buscar(pintar(PagarError, props), (elemento) => elemento.type === "button");
+    (boton?.props.onClick as () => void)();
+  };
+  const { props, volverACaer } = caerEnElLimite(PagarError);
+  assert.match(dice(props), /^Intenta de nuevo\./);
+  assert.match(dice(volverACaer()), /^Intenta de nuevo\./, "nadie ha reintentado todavía");
+  reintentar(props);
+  assert.match(dice(volverACaer()), /^Sigue sin cargar\./);
+  assert.match(dice(caerEnElLimite(PagarError).props), /^Intenta de nuevo\./, "el límite de otro pago es otro");
+});

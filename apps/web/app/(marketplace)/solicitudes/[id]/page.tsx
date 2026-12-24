@@ -1,13 +1,18 @@
-import { publicProfileName } from "@vicino/shared";
+import { formatPrice, publicProfileName } from "@vicino/shared";
 import { notFound } from "next/navigation";
+import * as Sentry from "@sentry/nextjs";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/server";
-import { Clock, MessageSquare } from "lucide-react";
+import { Clock, ImageOff, MessageSquare } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
+import { FotoPublicacion } from "@/components/product/foto-publicacion";
+import { CerrarSolicitud } from "@/components/solicitudes/cerrar-solicitud";
 import { OffersList } from "@/components/solicitudes/offers-list";
 import { safeRequestReturn } from "@/lib/solicitudes/request-navigation";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
+import { catalogFailure } from "@/lib/catalogo/estado-consulta";
+import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -98,7 +103,14 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
     .eq("id", id)
     .single();
 
-  if (error || !request) {
+  // Solo «no hay tal fila» es un 404: PGRST116 (no existe, o la RLS no la deja
+  // ver) y 22P02 (el id de la URL no es un uuid). Cualquier otro error es un
+  // fallo de carga: antes acababa tambien en notFound() y, con la red cortada,
+  // la persona veia «no existe» una solicitud que sigue ahi.
+  if (error && error.code !== "PGRST116" && error.code !== "22P02") {
+    throw new Error("No se pudo cargar la solicitud. Intenta de nuevo.");
+  }
+  if (!request) {
     notFound();
   }
 
@@ -116,7 +128,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
     .eq("request_id", id);
 
   // Fetch responses/offers
-  const { data: allResponses } = await supabase
+  const { data: allResponses, error: responsesError } = await supabase
     .from("request_responses")
     .select(
       `
@@ -135,6 +147,13 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
     )
     .eq("request_id", id)
     .order("created_at", { ascending: true });
+
+  // Si las ofertas no cargan, la solicitud se sigue viendo; lo que no se hace es
+  // contar el fallo como «Ofertas (0)».
+  if (responsesError) {
+    Sentry.captureException(responsesError, { tags: { surface: "solicitud", query: "ofertas" } });
+  }
+  const responsesFailure = responsesError ? catalogFailure(responsesError) : null;
 
   // La oferta de una cuenta que ya no se puede ver llega con el perfil vacío, aunque el
   // tipo diga que no. No se enseña, igual que lo suyo en el inicio y en la búsqueda.
@@ -232,12 +251,18 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
         {request.image_url ? (
           <div className="relative mb-6">
             <div className="relative w-full aspect-video rounded-2xl overflow-hidden">
-              <Image
+              <FotoPublicacion
                 src={request.image_url}
                 alt={request.title}
                 fill
                 className="object-cover"
                 sizes="(max-width: 768px) 100vw, 672px"
+                hueco={
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted text-muted-foreground">
+                    <ImageOff className="h-8 w-8 opacity-60" aria-hidden />
+                    <span className="text-sm">Foto no disponible</span>
+                  </div>
+                }
               />
             </div>
             {catList.length > 0 && (
@@ -267,7 +292,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
             <p className="mb-6 font-heading text-base font-semibold text-foreground">
               Presupuesto:{" "}
               <span className="font-bold">
-                ${request.budget_estimated.toLocaleString("es-MX")} MXN
+                {formatPrice(request.budget_estimated)} MXN
               </span>
             </p>
           )}
@@ -279,12 +304,16 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
         <div className="mb-4 flex items-center justify-between">
           <h3 className="font-heading text-lg font-bold text-foreground inline-flex items-center gap-2">
             <MessageSquare className="h-5 w-5" />
-            Ofertas ({responses?.length ?? 0})
+            {responsesFailure ? "Ofertas" : `Ofertas (${responses?.length ?? 0})`}
           </h3>
+          {isOwner && isOpen && <CerrarSolicitud requestId={request.id} />}
         </div>
 
-        <OffersList
+        {responsesFailure ? (
+          <CatalogQueryState failure={responsesFailure} section="las ofertas" />
+        ) : <OffersList
           requestId={id}
+          requestTitle={request.title}
           responses={
             (responses ?? []).map((r) => ({
               ...r,
@@ -300,7 +329,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
           isOpen={isOpen}
           userHasOffer={!!userHasOffer}
           userId={user?.id ?? null}
-        />
+        />}
       </div>
     </div>
   );

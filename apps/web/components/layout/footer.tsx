@@ -1,6 +1,5 @@
 import Link from "@/components/auth/auth-link";
 import Image from "next/image";
-import { ShieldCheck } from "lucide-react";
 
 interface FooterProps {
   /** Phase 9: hides the "Vender" link when the user is not a seller. */
@@ -27,8 +26,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
               </span>
             </div>
             <p className="text-xs text-white/35 leading-relaxed max-w-[200px]">
-              Tu mercado de confianza. Compra y vende localmente con
-              vendedores verificados.
+              Tu mercado de confianza. Compra y vende con gente de tu zona.
             </p>
           </div>
 
@@ -41,7 +39,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
               <li>
                 <Link
                   href="/buscar"
-                  className="text-xs hover:text-primary transition-colors"
+                  className="text-xs hover:text-white transition-colors"
                 >
                   Explorar
                 </Link>
@@ -49,7 +47,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
               <li>
                 <Link
                   href="/buscar"
-                  className="text-xs hover:text-primary transition-colors"
+                  className="text-xs hover:text-white transition-colors"
                 >
                   Buscar
                 </Link>
@@ -58,7 +56,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
                 <li>
                   <Link
                     href="/vender"
-                    className="text-xs hover:text-primary transition-colors"
+                    className="text-xs hover:text-white transition-colors"
                   >
                     Vender
                   </Link>
@@ -76,7 +74,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
               <li>
                 <Link
                   href="/centro-de-ayuda"
-                  className="text-xs hover:text-primary transition-colors"
+                  className="text-xs hover:text-white transition-colors"
                 >
                   Centro de Ayuda
                 </Link>
@@ -84,7 +82,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
               <li>
                 <Link
                   href="/perfil"
-                  className="text-xs hover:text-primary transition-colors"
+                  className="text-xs hover:text-white transition-colors"
                 >
                   Mi Cuenta
                 </Link>
@@ -101,7 +99,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
               <li>
                 <Link
                   href="/terminos"
-                  className="text-xs hover:text-primary transition-colors"
+                  className="text-xs hover:text-white transition-colors"
                 >
                   Términos
                 </Link>
@@ -109,7 +107,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
               <li>
                 <Link
                   href="/privacidad"
-                  className="text-xs hover:text-primary transition-colors"
+                  className="text-xs hover:text-white transition-colors"
                 >
                   Privacidad
                 </Link>
@@ -123,12 +121,6 @@ export function Footer({ isVendedor = false }: FooterProps) {
           <p className="text-[11px] text-white/25">
             © 2026 VICINO. Todos los derechos reservados.
           </p>
-          <div className="flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-trust" />
-            <span className="text-[11px] text-emerald-trust/70 font-medium">
-              VICINO Verificado
-            </span>
-          </div>
         </div>
       </div>
     </footer>

@@ -16,7 +16,8 @@ type Horario = readonly [empieza: string, termina: string, minutos: number];
 const VALORES = {
   id: "p1", titulo: "Barra de prueba", descripcion: "", precio: 25, tipo: "servicio", tipo_entrega: "acordar_chat",
   categories: [{ slug: "eventos", is_primary: true }], ubicacion: "Zona de prueba", ubicacion_lat: 19.04, ubicacion_lng: -98.21,
-  galeria_imagenes: [], allow_appointments: true,
+  // Con una foto: sin ninguna, antes de publicar se pregunta.
+  galeria_imagenes: ["https://proyecto.invalid/barra.jpg"], allow_appointments: true,
 };
 
 /** El formulario de un servicio con ese horario de citas. */
@@ -38,7 +39,7 @@ async function montar([empieza, termina, minutos]: Horario) {
       "./actions": { createProduct: guardar, updateProductFull: guardar },
     },
     aislarEntrada: {
-      reales: ["@vicino/shared", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
+      reales: ["./use-respaldo", "@/lib/publicaciones/respaldo-de-publicar", "@vicino/shared", "@/lib/auth/con-tope", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
     },
     globales: { FormData: class { constructor() { return delNavegador(); } } },
   });

@@ -37,12 +37,13 @@ const BOTONES: { archivo: string; componente: string; props: object; enlaces: st
   },
   {
     archivo: "app/(marketplace)/perfil/profile-header.tsx", componente: "ProfileHeader", enlaces: [ESCRIBIR],
-    props: { isPublic: true, currentUserId: COMPRADOR, productCount: 0, purchaseCount: 0, profile: { id: VENDEDOR, nombre: "Lupe", es_vendedor: true } },
+    props: { isPublic: true, currentUserId: COMPRADOR, productCount: 0, profile: { id: VENDEDOR, nombre: "Lupe", es_vendedor: true } },
   },
   {
     archivo: "components/solicitudes/offers-list.tsx", componente: "OffersList", enlaces: [ESCRIBIR],
-    props: { requestId: FICHA, isOwner: true, isOpen: true, userHasOffer: false, userId: COMPRADOR, responses: [{ id: FICHA, seller_id: VENDEDOR, message_offer: "Lo tengo", price_offer: null, linked_product_id: null, created_at: null, profiles: { nombre: "Lupe", avatar_url: null, average_rating: null, reviews_count: null } }] },
+    props: { requestId: FICHA, requestTitle: "Busco una bici", isOwner: true, isOpen: true, userHasOffer: false, userId: COMPRADOR, responses: [{ id: FICHA, seller_id: VENDEDOR, message_offer: "Lo tengo", price_offer: null, linked_product_id: null, created_at: null, profiles: { nombre: "Lupe", avatar_url: null, average_rating: null, reviews_count: null } }] },
   },
+  { archivo: "components/appointments/escribir-button.tsx", componente: "EscribirButton", props: { personaId: VENDEDOR }, enlaces: [ESCRIBIR] },
 ];
 
 for (const { archivo, componente, props, enlaces } of BOTONES) {
@@ -56,7 +57,7 @@ for (const { archivo, componente, props, enlaces } of BOTONES) {
     const Link = () => null;
     const modulo = await cargarReal<Record<string, (props: object) => unknown>>(archivo, {
       globales,
-      aislarEntrada: { reales: ["@/lib/chat/entrada-chat", "@/lib/comunidades/media", "@/lib/utils", "@vicino/shared"] },
+      aislarEntrada: { reales: ["@/lib/chat/entrada-chat", "@/lib/comunidades/media", "@/lib/cortar-texto", "@/lib/perfil/confianza", "@/lib/utils", "@vicino/shared"] },
       stubs: {
         react: {
           useState: (inicial: unknown) => [inicial, () => {}],

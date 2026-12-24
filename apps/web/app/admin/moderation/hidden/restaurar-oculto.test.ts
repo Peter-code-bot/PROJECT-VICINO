@@ -44,6 +44,8 @@ async function pintar(tipo: ReportTargetType, respuesta: { error?: string; succe
         },
       },
       "next/navigation": { useRouter: () => ({ refresh: () => refrescos.push(true) }) },
+      // Lo trae report-row-actions, de donde sale como se restaura cada cosa.
+      "@/components/comunidades/confirmar-dialog": { ConfirmarDialog: () => null },
       "./actions": Object.fromEntries(
         [...RESTAURABLES.map(([, , nombre]) => nombre), "resolveReport", "dismissReport", "suspendUser", "unsuspendUser"].map(
           (nombre) => [nombre, accion(nombre)],

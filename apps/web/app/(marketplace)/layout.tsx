@@ -15,8 +15,10 @@ import { ChatUnreadProvider } from "@/components/layout/chat-unread-provider";
 import { NotificationUnreadProvider } from "@/components/layout/notification-unread-provider";
 import { FavoritesProvider } from "@/components/layout/favorites-provider";
 import { MuroSesionProvider } from "@/components/auth/muro-sesion";
+import { HojaDeZona } from "@/components/home/hoja-de-zona";
 import { RegistroCuentaActiva } from "@/components/cuentas/registro-cuenta-activa";
 import { createClient } from "@/lib/supabase/server";
+import { contarNoLeidos } from "@/lib/chat/nucleos/no-leidos";
 
 import { MainWrapper } from "@/components/layout/main-wrapper";
 import { exentaDeConfirmacionLegal, legalStateSchema, rutaConfirmacionCuenta } from "@/lib/auth/confirmacion-legal";
@@ -32,7 +34,7 @@ import * as Sentry from "@sentry/nextjs";
 function reportarFalloPerfil(error: unknown): void {
   const { code, details, hint } = (error ?? {}) as { code?: unknown; details?: unknown; hint?: unknown };
   Sentry.captureException(error, {
-    tags: { layout: "marketplace", query: "profiles" },
+    tags: { layout: "marketplace", query: "mi_perfil" },
     extra: { code, details, hint },
   });
 }
@@ -71,16 +73,14 @@ export default async function MarketplaceLayout({
       profileResult,
       rolesResult,
       notifResult,
-      buyerChatsResult,
-      sellerChatsResult,
+      chatsResult,
       favoritesResult,
     ] = await Promise.allSettled([
       // maybeSingle y no single: con single, 0 filas llega como error PGRST116
       // y no se distingue de un fallo real de la consulta.
       supabase
-        .from("profiles")
+        .rpc("mi_perfil")
         .select("nombre, foto, es_vendedor, has_seen_onboarding, username, seller_type, nombre_negocio")
-        .eq("id", user.id)
         .maybeSingle(),
       supabase
         .from("user_roles")
@@ -93,14 +93,7 @@ export default async function MarketplaceLayout({
         .eq("user_id", user.id)
         .eq("leida", false)
         .neq("tipo", "message"),
-      supabase
-        .from("chats")
-        .select("no_leidos_comprador")
-        .eq("comprador_id", user.id),
-      supabase
-        .from("chats")
-        .select("no_leidos_vendedor")
-        .eq("vendedor_id", user.id),
+      contarNoLeidos({ supabase, userId: user.id }),
       // Solo los ids: es lo unico que necesita el corazon de la tarjeta, y
       // mantiene la consulta barata aunque el usuario tenga muchos guardados.
       supabase.from("favorites").select("producto_id").eq("usuario_id", user.id),
@@ -109,8 +102,8 @@ export default async function MarketplaceLayout({
     // profile === null junta dos cosas que el registro legal (abajo) no puede
     // confundir: que NO haya fila y que la consulta haya FALLADO. Solo lo
     // primero se sabe aqui con certeza: la consulta salio bien y no trajo nada.
-    // El fallo, en cambio, se manda a Sentry: un GRANT de columna que falte en
-    // este SELECT (la saga de has_seen_onboarding, 20260704000002) dejaba el
+    // El fallo, en cambio, se manda a Sentry: un permiso que falte en esta
+    // lectura (la saga de has_seen_onboarding, 20260704000002) dejaba el
     // layout entero sin perfil para todos sin un solo evento.
     if (profileResult.status === "fulfilled") {
       const { data, error } = profileResult.value;
@@ -124,21 +117,8 @@ export default async function MarketplaceLayout({
       (rolesResult.value.data?.length ?? 0) > 0;
     unreadNotifications =
       notifResult.status === "fulfilled" ? notifResult.value.count ?? 0 : 0;
-    const buyerCount =
-      buyerChatsResult.status === "fulfilled"
-        ? buyerChatsResult.value.data?.reduce(
-            (sum, c) => sum + (c.no_leidos_comprador ?? 0),
-            0,
-          ) ?? 0
-        : 0;
-    const sellerCount =
-      sellerChatsResult.status === "fulfilled"
-        ? sellerChatsResult.value.data?.reduce(
-            (sum, c) => sum + (c.no_leidos_vendedor ?? 0),
-            0,
-          ) ?? 0
-        : 0;
-    unreadChatMessages = buyerCount + sellerCount;
+    unreadChatMessages =
+      chatsResult.status === "fulfilled" ? chatsResult.value.count : 0;
     favoriteIds =
       favoritesResult.status === "fulfilled"
         ? (favoritesResult.value.data ?? []).map((f) => f.producto_id)
@@ -258,6 +238,7 @@ export default async function MarketplaceLayout({
             <BottomNav isVendedor={isVendedor} />
           </div>
         </div>
+        <HojaDeZona />
         </MuroSesionProvider>
         </FavoritesProvider>
       </NotificationUnreadProvider>

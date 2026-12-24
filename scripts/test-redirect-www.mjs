@@ -10,14 +10,15 @@
 // (loadCustomRoutes): sale con 1 y su propio mensaje.
 //
 // Que comprueba:
-//   1. redirects() devuelve exactamente la regla de www, y solo esa.
+//   1. redirects() devuelve exactamente la regla de www y, despues, la de /vende.
 //   2. En www: 308 al apex, conservando ruta y query, con X-Frame-Options: DENY
 //      (la senal del paso 3 del doc de que contesto el despliegue). Incluye el
 //      resto de /.well-known/: no es estatico, lo atiende [categoria]/[slug].
 //   3. En www NO se redirigen /.well-known/assetlinks.json ni el AASA, y solo
 //      esos dos, exactos: Google y Apple los piden con 200 y sin redireccion.
 //   4. Ningun otro host redirige: apex, vercel.app, un preview y localhost.
-//   5. Anti-bucle: ninguna respuesta redirige a la misma URL que se pidio. Una
+//   5. /vende manda con 307 al registro de quien vende en cualquier host; en www, antes al apex.
+//   6. Anti-bucle: ninguna respuesta redirige a la misma URL que se pidio. Una
 //      regla sin su `has` (has: [] tambien compila) redirigiria el apex a si
 //      mismo y tumbaria el sitio entero al mergear.
 //
@@ -52,6 +53,8 @@ globalThis.AsyncLocalStorage ??= AsyncLocalStorage;
 const raiz = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const web = resolve(raiz, "apps/web");
 const req = createRequire(resolve(web, "package.json"));
+// next.config.ts lee public/offline.html desde la carpeta de la app, que es donde Next lo carga.
+process.chdir(web);
 const { unstable_getResponseFromNextConfig, getRedirectUrl } = req("next/experimental/testing/server");
 
 const APEX = "vicinomarket.com";
@@ -65,6 +68,9 @@ const REGLA_WWW = {
   destination: `https://${APEX}/:path`,
   permanent: true,
 };
+
+/** El enlace corto para invitar a quien vende. */
+const REGLA_VENDE = { source: "/vende", destination: "/register?next=/empezar-a-vender", permanent: false };
 
 const ARCHIVOS_DE_ASOCIACION = ["/.well-known/assetlinks.json", "/.well-known/apple-app-site-association"];
 
@@ -133,8 +139,8 @@ async function comprobarRegla(config) {
   }
   const reglas = await config.redirects();
   anotar(
-    isDeepStrictEqual(reglas, [REGLA_WWW]),
-    "redirects() devuelve solo la regla de www",
+    isDeepStrictEqual(reglas, [REGLA_WWW, REGLA_VENDE]),
+    "redirects() devuelve la regla de www y la del enlace corto, en ese orden",
     `${Array.isArray(reglas) ? reglas.length : "ninguna"} regla(s)`,
   );
 }
@@ -161,7 +167,16 @@ async function main() {
   console.log("\nwww: los archivos de asociacion se sirven sin redireccion");
   for (const ruta of ARCHIVOS_DE_ASOCIACION) await comprobarCaso(config, `https://${WWW}${ruta}`, null);
 
-  console.log("\nOtros hosts: nada redirige");
+  console.log("\n/vende: al registro de quien vende; en www, primero al apex");
+  await comprobarCaso(config, `https://${WWW}/vende`, `https://${APEX}/vende`);
+  for (const origen of ORIGENES_SIN_REDIRECCION) {
+    const { status, location } = await responder(config, `${origen}/vende`);
+    const destino = new URL(location ?? "/sin-location", origen);
+    const ok = status === 307 && destino.origin === origen && destino.pathname === "/register" && destino.searchParams.get("next") === "/empezar-a-vender";
+    anotar(ok, `${origen}/vende`, `${status} ${location ?? "(sin Location)"}`);
+  }
+
+  console.log("\nOtros hosts: nada mas redirige");
   for (const origen of ORIGENES_SIN_REDIRECCION) {
     for (const ruta of RUTAS) await comprobarCaso(config, `${origen}${ruta}`, null);
   }
@@ -175,7 +190,7 @@ try {
 
 console.log(
   fallos.length === 0
-    ? "\nTodo en orden: la regla solo redirige www y deja pasar los dos archivos de asociacion."
+    ? "\nTodo en orden: www va al apex, /vende al registro y los dos archivos de asociacion pasan."
     : `\n${fallos.length} comprobacion(es) FALLAN.`,
 );
 process.exitCode = fallos.length === 0 ? 0 : 1;

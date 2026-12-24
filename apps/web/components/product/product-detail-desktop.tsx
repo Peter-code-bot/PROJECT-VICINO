@@ -10,8 +10,9 @@ import { PriceDisplay } from "@/components/shared/price-display";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { registrarToqueCompra } from "@/lib/atribucion/compra-panel-captura";
-import { enlaceAlChat } from "@/lib/chat/entrada-chat";
+import { enlaceAlChat, textoDeCompra } from "@/lib/chat/entrada-chat";
 import { AppointmentButton } from "./appointment-button";
+import { CuandoAtiende } from "./cuando-atiende";
 import { ProductCoupons, ProductReviews } from "./product-extras";
 import { DescriptionBlock } from "./description-block";
 import { ListingStatusBanner } from "./listing-status-banner";
@@ -117,13 +118,14 @@ export function ProductDetailDesktop({
                   targetType="listing"
                   targetId={product.id}
                   targetLabel={product.titulo}
-                  ariaLabel="Reportar este producto"
+                  ariaLabel="Reportar esta publicación"
                 />
               ) : null}
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <PriceDisplay
                 amount={product.precio}
+                unidad={product.unidad_precio}
                 fallback={priceFallbackLabel(product.modo_precio)}
                 size="lg"
                 className="text-4xl"
@@ -170,6 +172,8 @@ export function ProductDetailDesktop({
             <ProductCoupons extras={extras} coupons={coupons} />
           </div>
 
+          <CuandoAtiende product={product} />
+
           <div>
             <div className="flex flex-col gap-2 pt-2">
               {effectiveIsOwner ? (
@@ -186,7 +190,7 @@ export function ProductDetailDesktop({
                     className="inline-flex items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-4 text-base font-semibold text-white transition-transform active:scale-95"
                   >
                     <Edit3 className="h-5 w-5" />
-                    Editar producto
+                    Editar publicación
                   </Link>
                 </>
               ) : product.estatus && product.estatus !== "disponible" ? (
@@ -206,7 +210,7 @@ export function ProductDetailDesktop({
                         {...contacto}
                         data-interaccion-control="mensaje"
                         data-interaccion-publicacion={product.id}
-                        className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-card-2 px-4 py-3 text-sm font-semibold text-brand-hi shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] transition-colors hover:bg-brand-tint"
+                        className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-card-2 px-4 py-3 text-sm font-semibold text-brand-texto shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] transition-colors hover:bg-brand-tint"
                       >
                         <MessageCircle className="h-4 w-4" />
                         Contactar Vendedor
@@ -232,7 +236,7 @@ export function ProductDetailDesktop({
                   className="inline-flex items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-4 text-base font-semibold text-white transition-transform active:scale-95"
                 >
                   <ShoppingBag className="h-5 w-5" />
-                  Quiero comprarlo
+                  {textoDeCompra(product.tipo)}
                 </Link>
               ) : (
                 <>
@@ -253,7 +257,7 @@ export function ProductDetailDesktop({
                     className="inline-flex items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-4 text-base font-semibold text-white transition-transform active:scale-95"
                   >
                     <ShoppingBag className="h-5 w-5" />
-                    Quiero comprarlo
+                    {textoDeCompra(product.tipo)}
                   </Link>
                   {canShowAppointment ? (
                     <AppointmentButton
@@ -267,6 +271,7 @@ export function ProductDetailDesktop({
                           product.appointment_end_time ?? "18:00",
                         appointment_duration_minutes:
                           product.appointment_duration_minutes ?? 60,
+                        appointment_days: product.appointment_days,
                       }}
                     />
                   ) : null}
@@ -275,7 +280,7 @@ export function ProductDetailDesktop({
                       {...contacto}
                       data-interaccion-control="mensaje"
                       data-interaccion-publicacion={product.id}
-                      className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-card-2 px-4 py-3 text-sm font-semibold text-brand-hi shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] transition-colors hover:bg-brand-tint"
+                      className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-card-2 px-4 py-3 text-sm font-semibold text-brand-texto shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] transition-colors hover:bg-brand-tint"
                     >
                       <MessageCircle className="h-4 w-4" />
                       Contactar Vendedor

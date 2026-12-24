@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { abrir } from "./lib/navegador.mjs";
 
 const web = path.resolve("apps/web");
 const req = createRequire(path.join(web, "package.json"));
@@ -20,6 +21,7 @@ async function main() {
     "@/lib/haptics": "export const hapticLight=async()=>{};export const hapticMedium=async()=>{};export const hapticSelection=async()=>{};",
     "@/lib/geo/location-storage": "export const readLocation=()=>null;",
     "@/hooks/useGeolocation": "export const useGeolocation=()=>({state:{status:'idle'},request:()=>{}});",
+    "@/components/home/hoja-de-zona": "export const ElegirZona=()=>null;",
     "./muro-comunidad": "export const MuroComunidad=()=>null;",
     "./post-card": `export function PostCard({post,onGuardada,onCambio}){return <article><p>{post.cuerpo}</p><button onClick={()=>{window.fixture.saved=window.fixture.saved.filter(item=>item.id!==post.id);onCambio(post.id,{guardada:false});onGuardada(post.id,false);}}>Quitar de guardadas</button></article>;}`,
     "@/app/(marketplace)/comunidades/acciones-muro": `export const cargarPublicacionesGuardadas=async({limit,cursor})=>{
@@ -52,7 +54,7 @@ async function main() {
       <button onClick={()=>setFeedPayload(1)}>Nueva zona del servidor</button><button onClick={()=>setFeedPayload(2)}>Membresía fresca del servidor</button>
       <div data-testid='feed-fixture'><ComunidadesFeed user={{id:id(1),nombre:'Persona',foto:null}} userLat={feedPayload===1?18:17.99} userLng={-92.94} initialTab='descubrir' muro={{posts:[],cursor:null}} mias={[{...common,id:id(40),nombre:'Mi comunidad lejana',categoria_id:'otros',soy_miembro:true}]} misSolicitudes={[]}
         cercanas={feedPayload===2?[]:[{...common,id:id(feedPayload===1?42:41),nombre:feedPayload===1?'Descubrir zona B':'Descubrir zona A',categoria_id:'tecnologia'}]} cuota={{puede_fundar:true,siguiente_en:null,motivo:null}}/></div>
-      {open&&<FundarDrawer lat={17.99} lng={-92.94} cuotaInicial={{puede_fundar:true,siguiente_en:null,motivo:null}} onClose={()=>setOpen(false)}/>}</main></MuroSesionProvider>;}
+      {open&&<FundarDrawer userId={id(1)} lat={17.99} lng={-92.94} cuotaInicial={{puede_fundar:true,siguiente_en:null,motivo:null}} onClose={()=>setOpen(false)}/>}</main></MuroSesionProvider>;}
     window.fixture={creations:[],routes:[],saved:[{id:id(80),cuerpo:'Publicación privada de prueba',guardada:true}],savedError:true,router:{push:route=>window.fixture.routes.push(route),refresh:()=>{}}};createRoot(document.getElementById('root')).render(<App/>);`;
   const bundle = await esbuild.build({ stdin: { contents: fixture, loader: "tsx", resolveDir: web }, bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic", tsconfig: path.join(web, "tsconfig.json"),
     define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" }, plugins: [{ name: "app-boundaries", setup(build: any) {
@@ -62,7 +64,7 @@ async function main() {
   const postcss = createRequire(req.resolve("@tailwindcss/postcss"))("postcss");
   const cssFile = path.join(web, "app/globals.css");
   const { css } = await postcss([req("@tailwindcss/postcss")({ base: web })]).process(readFileSync(cssFile, "utf8"), { from: cssFile });
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   let passed = 0;
   const pass = (name: string) => { passed++; console.log(`PASS ${name}`); };
   try {

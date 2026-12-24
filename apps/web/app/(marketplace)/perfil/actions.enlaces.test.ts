@@ -182,6 +182,7 @@ test("si el segundo RPC falla con 22023, el mensaje dice que el perfil si se gua
   const f = await cargar({ errorEnlaces: { code: "22023", message: "El enlace de Google Maps debe ser un enlace https de Google Maps." } });
   const r = await f.acciones.updateProfile(formulario(CON_ENLACES));
   assert.match(r.error ?? "", /^Tu perfil se guardó, pero los enlaces de tu negocio no\. El enlace de Google Maps/);
+  assert.equal("perfilGuardado" in r && r.perfilGuardado, true, "el formulario parte de lo que quedó guardado");
   assert.deepEqual(f.revalidadas, ["/"]);
   assert.equal(f.sentry.captureException.llamadas.length, 0);
 });

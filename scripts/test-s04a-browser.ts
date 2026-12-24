@@ -36,6 +36,7 @@ const fixtureSource = `
         if(f.failTable===table) return Response.json({message:'synthetic failure'},{status:503});
         if(table==='chats') return Response.json({comprador_id:'buyer',vendedor_id:'seller',deleted_at_comprador:null,deleted_at_vendedor:null,ultimo_producto:f.product,producto_revision:f.productRevision});
         if(table==='sale_confirmations') return Response.json(f.sales);
+        if(table==='unidades_de_precio') return Response.json([]);
         if(table!=='messages') throw new Error('Unexpected table '+table);
         let rows=responseRows;
         for(const value of url.searchParams.getAll('created_at')){
@@ -95,6 +96,7 @@ async function main() {
     "next/navigation": `const router={push:()=>{},refresh:()=>window.s04.refreshes++};export const useRouter=()=>router;`,
     "next/link": "import React from 'react';export default function Link(p){return React.createElement('a',p,p.children);}",
     "@/lib/haptics": "export const hapticMedium=()=>{};",
+    "@sentry/nextjs": "module.exports=new Proxy({},{get:()=>()=>{}});",
     "@/hooks/use-visible-chat-read": "export const useVisibleChatRead=()=>{};",
     "@/hooks/use-firmas-adjuntos": "export const useFirmasAdjuntos=()=>new Map();",
     // S04-A owns message/sales transport. The operation store and drawer have
@@ -328,8 +330,9 @@ async function main() {
       assert.equal(healthyIds.length, new Set(healthyIds).size);
       passed++;
 
-      // A send failure keeps its actual error and rolls back just that send;
-      // unlike healthy ACKs it opens a visible recovery until its read finishes.
+      // A send failure keeps its actual error and its bubble, with a retry that
+      // sends just that message; unlike healthy ACKs it opens a visible recovery
+      // until its read finishes.
       await mount();
       await send("Sobrevive al error");
       await send("Envío fallido");
@@ -337,13 +340,21 @@ async function main() {
       await blocked();
       await expect(page.getByRole("status")).toContainText("Actualizando mensajes\u2026");
       await expect(page.getByText("No se pudo enviar: fallo sintético", { exact: true })).toBeVisible();
-      await expect(page.getByText("Envío fallido", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("No se envió", { exact: true })).toHaveCount(1);
+      await expect(page.getByText("Enviando…", { exact: true })).toHaveCount(1);
+      await expect(page.getByText("Envío fallido", { exact: true })).toHaveCount(1);
       await expect(page.getByText("Sobrevive al error", { exact: true })).toHaveCount(1);
       await page.evaluate(() => { (window as any).s04.finishSend(0); });
       await releaseQueries();
       await synced();
-      await expect(page.locator('[data-message-id^="temp-"]')).toHaveCount(0);
+      await expect(page.locator('[data-message-id^="temp-"]')).toHaveCount(1);
       await expect(page.getByText("Sobrevive al error", { exact: true })).toHaveCount(1);
+      const retry = page.getByRole("button", { name: "Reintentar", exact: true });
+      await retry.click();
+      await expect.poll(() => page.evaluate(() => (window as any).s04.pendingSends.length)).toBe(3);
+      await page.evaluate(() => { (window as any).s04.finishSend(2); });
+      await expect(page.locator('[data-message-id^="temp-"]')).toHaveCount(0);
+      await expect(page.getByText("Envío fallido", { exact: true })).toHaveCount(1);
       passed++;
 
       // A healthy focus during silent work coalesces another HTTP pass without

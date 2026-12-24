@@ -16,7 +16,7 @@
  *   - HEAD: el recuento en content-range. Sin cuerpo tampoco cuando falla.
  *   - POST /rest/v1/rpc/<nombre>: lo que diga el manejador configurado (respeta
  *     `offset` y `limit`, NO reordena), o 42703 si `order` usa una columna que no
- *     va en `select`.
+ *     va en `select`. Si devuelve filas y se pidio `.single()`, una fila o 406.
  * Nunca sale a la red.
  */
 import { createClient } from "@supabase/supabase-js";
@@ -30,7 +30,8 @@ export interface RespuestaFalsa {
 export interface OpcionesSupabaseFalso {
   /** null = invitado (auth.getUser devuelve AuthSessionMissingError). */
   usuario: { id: string; email?: string } | null;
-  tablas?: Record<string, Fila[]>;
+  /** Tabla -> sus filas, o cuales segun la consulta. */
+  tablas?: Record<string, Fila[] | ((url: URL) => Fila[])>;
   /** Tabla -> respuesta de error de PostgREST (p. ej. un 42501 sin GRANT), o cual segun la consulta. */
   errores?: Record<string, RespuestaFalsa | ((url: URL) => RespuestaFalsa | undefined)>;
   rpc?: Record<string, (cuerpo: unknown) => RespuestaFalsa>;
@@ -54,6 +55,11 @@ function respuesta(status: number, body: unknown, cabeceras: Record<string, stri
     headers: { "Content-Type": "application/json", ...cabeceras },
   });
 }
+
+/** El `rpc` de un cliente hecho a mano, en una base que todavia no tiene ninguna funcion. */
+export const sinFunciones = () => ({
+  single: async () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function in the schema cache" } }),
+});
 
 /** El error que manda PostgREST 12 cuando `.single()` no recibe exactamente una fila. */
 export function errorNoEsUnaFila(filas: number) {
@@ -97,14 +103,18 @@ export function crearSupabaseFalso(opciones: OpcionesSupabaseFalso) {
       const r = manejador(cuerpo);
       const desde = Number(url.searchParams.get("offset") ?? 0);
       const cuantas = Number(url.searchParams.get("limit") ?? Number.POSITIVE_INFINITY);
-      return respuesta(r.status, Array.isArray(r.body) ? r.body.slice(desde, desde + cuantas) : r.body);
+      if (!Array.isArray(r.body)) return respuesta(r.status, r.body);
+      const devueltas = r.body.slice(desde, desde + cuantas);
+      if (cabeceras.get("Accept") !== OBJETO) return respuesta(r.status, devueltas);
+      return devueltas.length === 1 ? respuesta(r.status, devueltas[0]) : respuesta(406, errorNoEsUnaFila(devueltas.length));
     }
 
     const error = opciones.errores?.[recurso];
     const fallo = typeof error === "function" ? error(url) : error;
     if (fallo) return respuesta(fallo.status, metodo === "HEAD" ? undefined : fallo.body);
 
-    const todas = opciones.tablas?.[recurso] ?? [];
+    const tabla = opciones.tablas?.[recurso] ?? [];
+    const todas = typeof tabla === "function" ? tabla(url) : tabla;
     const limite = Number(url.searchParams.get("limit") ?? Number.NaN);
     const filas = Number.isInteger(limite) ? todas.slice(0, limite) : todas;
     // El total es de todas: `limit` recorta las filas, no el recuento.

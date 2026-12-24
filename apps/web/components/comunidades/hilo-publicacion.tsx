@@ -7,7 +7,9 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Flag, Loader2, Lock, Trash2 } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
+import { pideActualizar } from "@/lib/avisar-error";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { ReportModal } from "@/components/moderation/report-modal";
 import { cargarComentarios, comentarPublicacion, eliminarPublicacion } from "@/app/(marketplace)/comunidades/actions";
@@ -74,7 +76,7 @@ export function HiloPublicacion({
     hasMore,
     error,
     loadMore,
-    appendLive,
+    setItems,
     removeItem,
   } = useInfiniteCursor<ComentarioComunidad, CursorComunidad>({
     action: ({ cursor: c, limit }) => cargarComentarios({ post_id: post.id, cursor: c, limit }),
@@ -86,10 +88,10 @@ export function HiloPublicacion({
     getKey: claveComentario,
   });
 
-  async function comentar({ texto, imagenes }: EnvioDeMuro): Promise<string | null> {
-    const r = await comentarPublicacion({ community_id: post.community_id, parent_post_id: post.id, texto, imagenes });
+  async function comentar({ texto, imagenes, clave }: EnvioDeMuro): Promise<string | null> {
+    const r = await comentarPublicacion({ community_id: post.community_id, parent_post_id: post.id, texto, imagenes, clave });
     if ("error" in r) return r.error;
-    appendLive({
+    const propio: ComentarioComunidad = {
       id: r.data.id,
       author_id: currentUser.id,
       author_nombre: currentUser.nombre,
@@ -99,7 +101,9 @@ export function HiloPublicacion({
       imagenes,
       created_at: r.data.created_at,
       puedo_borrar: true,
-    });
+    };
+    // Al repetir un envio que si se habia guardado, «Cargar mas» pudo traerlo ya.
+    setItems((prev) => (prev.some((c) => c.id === propio.id) ? prev : [...prev, propio]));
     setCabecera((prev) => ({ ...prev, comentarios_count: prev.comentarios_count + 1 }));
     return null;
   }
@@ -128,7 +132,7 @@ export function HiloPublicacion({
           <div className="flex items-center gap-3 px-4 pt-3 pb-2">
             <BotonRegresar onClick={() => router.back()} aria-label="Volver" />
             <div className="min-w-0">
-              <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">Publicación</p>
+              <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brand-texto">Publicación</p>
               <Link href={`/comunidades/${post.community_id}`} className="flex items-center gap-1 truncate font-heading text-[15px] font-bold text-[color:var(--fg)] hover:underline">
                 {post.community_es_privada && <Lock className="h-3.5 w-3.5 shrink-0" />}
                 {post.community_nombre}
@@ -227,11 +231,14 @@ export function HiloPublicacion({
         {error && (
           <p className="py-3 text-center text-xs text-[color:var(--fg-muted)]">
             {error}{" "}
-            <button type="button" onClick={() => void loadMore()} className="font-semibold text-[color:var(--brand-hi)] hover:underline">
-              Reintentar
-            </button>
+            {!pideActualizar(error) && (
+              <button type="button" onClick={() => void loadMore()} className="font-semibold text-brand-texto hover:underline">
+                Reintentar
+              </button>
+            )}
           </p>
         )}
+        {error && <BotonActualizar mensaje={error} />}
       </section>
 
       {puedoComentar ? (

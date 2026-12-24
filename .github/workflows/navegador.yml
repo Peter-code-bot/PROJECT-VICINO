@@ -1,0 +1,252 @@
+name: Pruebas de navegador
+
+# Componentes reales pintados en Chrome, con las acciones de servidor, el mapa y
+# el puente nativo sustituidos: sin servidor, sin cuentas, sin red y sin
+# secretos. Hasta el 22-dic-2026 solo corrian si alguien se acordaba, y ese dia
+# habia siete en rojo sin que nadie lo supiera.
+#
+# Va en su propio archivo para correr en paralelo con security.yml. Alli los
+# pasos van en fila y el primero que falla detiene a los demas: asi un fallo de
+# un lado no tapa uno del otro.
+#
+# Chrome es el que ya trae ubuntu-latest: todas las configuraciones piden
+# `channel: "chrome"`. No se baja ningun navegador.
+#
+# Una prueba nueva entra sola si se agrega al testMatch de una de estas; en la de
+# phases hay que nombrarla abajo. Quedan fuera las que necesitan un servidor o
+# cuentas: las de playwright.config.ts. phases-location corre abajo con los
+# guiones, y la primera visita compila la app en su propio trabajo.
+
+on:
+  pull_request:
+    branches: [master, design]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: navegador-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Dos maquinas a la vez: en una sola tarda casi tres minutos, y con mas hilos no
+  # va mas rapido porque el limite es el procesador.
+  aisladas:
+    name: Componentes en Chrome (${{ matrix.grupo }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - grupo: inicio, mapa y comunidades
+            carpeta: pantallas
+            configuraciones: |
+              playwright.frontend.config.ts
+              playwright.phases.config.ts phases-publication-map phases-session
+          - grupo: gestos, metricas, resenas y telefono
+            carpeta: gestos
+            configuraciones: |
+              playwright.gestures.config.ts
+              tests/behavior-metrics.playwright.config.ts
+              tests/reviews-ui.playwright.config.ts
+              tests/app-movil.playwright.config.ts
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      # Corren todas aunque falle una, para ver todos los rojos de una vez.
+      - name: Pintar y probar
+        working-directory: apps/web
+        env:
+          CONFIGURACIONES: ${{ matrix.configuraciones }}
+          CAPTURAS: ${{ runner.temp }}/capturas
+        run: |
+          rojo=0
+          while read -r configuracion pruebas; do
+            [ -n "$configuracion" ] || continue
+            echo "##### $configuracion $pruebas"
+            pnpm exec playwright test -c "$configuracion" $pruebas --forbid-only --workers=3 --reporter=list,github \
+              --output "$CAPTURAS/$(basename "$configuracion" .config.ts)" < /dev/null || rojo=1
+          done <<< "$CONFIGURACIONES"
+          exit $rojo
+
+      # Las capturas son de datos inventados en las propias pruebas.
+      - name: Guardar las capturas de lo que fallo
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: capturas-${{ matrix.carpeta }}
+          path: ${{ runner.temp }}/capturas
+          if-no-files-found: ignore
+          retention-days: 3
+
+  # Los guiones que arman su propia pagina con componentes reales. No usan el
+  # corredor de Playwright, asi que no caben en las configuraciones de arriba.
+  #
+  # Uno nuevo se agrega al grupo que menos tarde. Quedan fuera los que necesitan la
+  # app corriendo o cuentas (home-guest-http, registro-http, onboarding-performance,
+  # verify-s01-browser) y test-browser-video, que pide ffmpeg.
+  guiones:
+    name: Guiones en Chrome (${{ matrix.grupo }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - grupo: filtros, inicio y publicar
+            compilar: true
+            configuracion: playwright.s05.config.ts
+            guiones: |
+              scripts/test-s02a-browser.ts
+              scripts/test-s04b-browser.ts
+              scripts/test-s11-filters-browser.ts
+              scripts/test-s12-filters-browser.ts
+              scripts/test-location-home-refresh.ts
+              scripts/test-home-guest-browser.ts
+              scripts/test-product-optional-browser.ts
+              scripts/test-university.ts
+              scripts/test-s05-map-browser.ts
+              scripts/test-s11-preview-browser.ts
+              scripts/test-request-browser.ts
+              scripts/verify-publicacion-perfil.mjs
+          - grupo: mapa, cuentas y bandeja
+            compilar: false
+            guiones: |
+              scripts/test-mapa-temprano-browser.ts
+              scripts/test-pestana-del-servidor-browser.ts
+              scripts/test-mcs-geo-privacy-browser.ts
+              scripts/test-preview-recarga-browser.ts
+              scripts/test-s11-map-browser.ts
+              scripts/test-s11-zone-sheet.ts
+              scripts/test-s12-map-markers-browser.ts
+              scripts/test-s12-preview-browser.ts
+              scripts/test-location-fluidez.ts
+              scripts/test-publication-options-ui.ts
+              scripts/test-community-ui.ts
+              scripts/test-sell-prefetch.mjs
+              apps/web/scripts/test-product-media-image.mjs
+              scripts/test-bandeja-unificada-browser.ts
+              scripts/test-visible-chat-read-browser.ts
+              scripts/test-venta-chat-ui.mjs
+              scripts/test-cuentas-ui.mjs
+              scripts/test-borrar-cuenta-ui.mjs
+              scripts/test-confirmacion-cuenta-ui.mjs
+              scripts/test-mis-redes-ui.mjs
+              scripts/test-onboarding-vendedor.ts
+              scripts/test-onboarding-next-navigation.mjs
+              scripts/test-challenger2-adversarial.mjs
+          - grupo: chat, compras y alta
+            compilar: true
+            historia: true
+            guiones: |
+              scripts/test-chat-de-otra-cuenta-browser.ts
+              scripts/test-chat-de-otra-cuenta-sesion-browser.ts
+              scripts/test-s04a-browser.ts
+              scripts/test-historial-responsive.mjs
+              scripts/test-onboarding-ui.mjs
+              scripts/test-plan-20260929.mjs
+              scripts/test-challenger2-next-integration.mjs
+    steps:
+      # Un guion compara el chat con dos versiones viejas, y las lee de la historia.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: ${{ matrix.historia && '0' || '1' }}
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      # Varios miden texto con Inter y Outfit de verdad, y las saca next/font al compilar.
+      - name: Compilar
+        id: compilar
+        if: ${{ matrix.compilar }}
+        working-directory: apps/web
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://supabase-falso.invalid
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: falsa
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: pnpm exec next build --webpack
+
+      # Corren todos aunque falle uno, para ver todos los rojos de una vez.
+      - name: Pintar y probar
+        env:
+          GUIONES: ${{ matrix.guiones }}
+        run: |
+          rojo=0
+          while read -r guion; do
+            [ -n "$guion" ] || continue
+            echo "##### $guion"
+            inicio=$SECONDS
+            if timeout 240 pnpm exec tsx "$guion" < /dev/null; then estado=PASA; else estado=ROJO; rojo=1; echo "::error title=Guion en rojo::$guion"; fi
+            echo "----- $estado $guion en $((SECONDS - inicio)) s"
+          done <<< "$GUIONES"
+          exit $rojo
+
+      # Dos de Playwright que tambien leen el CSS compilado.
+      - name: Selector de ubicacion y recuperacion del mapa
+        if: ${{ !cancelled() && matrix.configuracion && steps.compilar.outcome == 'success' }}
+        working-directory: apps/web
+        run: pnpm exec playwright test -c "${{ matrix.configuracion }}" --forbid-only --workers=3 --reporter=list,github
+
+  # La app compilada, sin base ni cuentas: cuanto baja la primera visita, que la
+  # pagina sin conexion abra y que otra publicacion no obligue a bajar lo mismo.
+  primera-visita:
+    name: Primera visita en Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://supabase-falso.invalid
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: falsa
+      NEXT_TELEMETRY_DISABLED: "1"
+      # Pone en cada archivo el ?dpl= que pone Vercel.
+      NEXT_DEPLOYMENT_ID: dpl_uno
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Compilar
+        working-directory: apps/web
+        run: pnpm exec next build --webpack
+
+      # Un iPhone 6s o 7 no pasa de iOS 15.8: con una sintaxis que no lee, la pagina
+      # se ve y ningun boton responde.
+      - name: Se puede leer en un iPhone viejo
+        run: node scripts/test-navegadores-viejos.mjs
+
+      - name: Medir y probar
+        working-directory: apps/web
+        env:
+          # Sin ella, Solicitudes y Comunidades no abren sin cuenta.
+          SUPABASE_SERVICE_ROLE_KEY: falsa
+        run: pnpm exec playwright test -c playwright.primera-visita.config.ts --forbid-only --reporter=list,github

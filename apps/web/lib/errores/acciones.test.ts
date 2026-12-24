@@ -178,6 +178,18 @@ const CASOS: Caso[] = [
     generico: "No se pudo cancelar la cita. Intenta de nuevo.",
   },
   {
+    action: "completeOnboarding",
+    archivo: "app/(marketplace)/perfil/actions.ts",
+    llamar: (m) => m.completeOnboarding!(),
+    generico: "No se pudo completar tu perfil. Intenta de nuevo.",
+  },
+  {
+    action: "getOrCreateChat",
+    archivo: "app/(marketplace)/chat/actions.ts",
+    llamar: (m) => m.getOrCreateChat!(OTRO),
+    generico: "No se pudo abrir la conversación. Inténtalo de nuevo en un momento.",
+  },
+  {
     action: "requestPasswordReset",
     archivo: "app/(auth)/actions.ts",
     llamar: (m) => m.requestPasswordReset!(CORREO, `${SITIO}/auth/callback-server`),
@@ -220,6 +232,7 @@ const RESPUESTAS_NUESTRAS: Array<[action: string, error: Record<string, unknown>
   ["setUsername", { code: "23505", message: "Ese nombre de usuario ya esta en uso." }],
   ["updateProfile", { code: "42501", message: "Confirma la visibilidad de tu perfil antes de comenzar a vender." }],
   ["removeRole", { code: "22023", message: "no se puede retirar al último administrador" }],
+  ["getOrCreateChat", { code: "42501", message: "Tu cuenta esta suspendida." }],
 ];
 
 for (const [action, error] of RESPUESTAS_NUESTRAS) {
@@ -350,7 +363,7 @@ test("las fotos del muro: si Storage las rechaza, texto nuestro en el cuadro y e
   const { sentry, stubs } = preparar(null);
   const pintor = pintorDeCliente();
   const { PostComposer } = await cargarReal<{ PostComposer: (props: Record<string, unknown>) => unknown }>("components/comunidades/post-composer.tsx", {
-    aislarEntrada: { reales: ["@/lib/errores/traducir", "@/lib/observability/reportar", "@vicino/shared"] },
+    aislarEntrada: { reales: ["@/lib/comunidades/fallo-de-subida", "@vicino/shared"] },
     stubs: {
       ...stubs,
       react: pintor.react,
@@ -386,12 +399,8 @@ test("ningun archivo de estos devuelve ni pinta el message de un error tal cual"
     "components/comunidades/post-composer.tsx",
   ];
   const crudo = /(?:return \{[^}]*(?:error|message): |setError\(|throw new Error\()[^;\n]*\b(?:error|err|insertError)\.message\b/;
-  // Como mucho las que nadie pinta: completeOnboarding, getOrCreateChat, signInWithPassword y signUp.
-  const sinPantalla: Record<string, number> = {
-    "app/(marketplace)/perfil/actions.ts": 1,
-    "app/(marketplace)/chat/actions.ts": 1,
-    "app/(auth)/actions.ts": 2,
-  };
+  // Como mucho las que nadie pinta: signInWithPassword y signUp.
+  const sinPantalla: Record<string, number> = { "app/(auth)/actions.ts": 2 };
   for (const archivo of archivos) {
     const crudas = readFileSync(path.join(WEB, archivo), "utf8").split(/\r?\n/).filter((linea) => crudo.test(linea));
     assert.ok(crudas.length <= (sinPantalla[archivo] ?? 0), `${archivo}:\n${crudas.join("\n")}`);

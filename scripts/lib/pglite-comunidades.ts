@@ -121,6 +121,16 @@ export const MIGRACION_INDICES_Y_CURSORES =
   "supabase/migrations/20261221234500_comunidades_indices_y_cursores.sql";
 export const MIGRACION_AL_ELIMINAR =
   "supabase/migrations/20261222235000_comunidades_al_eliminar.sql";
+export const MIGRACION_PUBLICAR_UNA_VEZ =
+  "supabase/migrations/20261223180000_comunidades_publicar_una_vez.sql";
+export const MIGRACION_EVENTOS_AL_CERRAR =
+  "supabase/migrations/20261223190000_comunidades_eventos_al_cerrar.sql";
+export const MIGRACION_INVITACION_PIDE_APROBACION =
+  "supabase/migrations/20261227000400_comunidades_invitacion_pide_aprobacion.sql";
+export const MIGRACION_AVISO_AL_CERRAR_CORTO =
+  "supabase/migrations/20261227000500_comunidades_aviso_al_cerrar_corto.sql";
+export const MIGRACION_EVENTOS_DOS_ORGANIZADORES =
+  "supabase/migrations/20261227001100_comunidades_eventos_dos_organizadores.sql";
 
 type RolDeSesion = "authenticated" | "anon" | "service_role";
 const ROLES_DE_SESION: readonly RolDeSesion[] = ["authenticated", "anon", "service_role"];
@@ -708,9 +718,30 @@ export function crearBaseConIndicesYCursores(): Promise<PGlite> {
   return crearBaseCon([MIGRACION_ORGANIZADORES, MIGRACION_INDICES_Y_CURSORES]);
 }
 
+/** La anterior + MIGRACION_AL_ELIMINAR: la base sobre la que se aplican MIGRACION_PUBLICAR_UNA_VEZ y MIGRACION_EVENTOS_AL_CERRAR. */
+export function crearBaseConAlEliminar(): Promise<PGlite> {
+  return crearBaseCon([MIGRACION_ORGANIZADORES, MIGRACION_INDICES_Y_CURSORES, MIGRACION_AL_ELIMINAR]);
+}
+
+const HASTA_EVENTOS_AL_CERRAR = [
+  MIGRACION_ORGANIZADORES, MIGRACION_INDICES_Y_CURSORES, MIGRACION_AL_ELIMINAR, MIGRACION_PUBLICAR_UNA_VEZ,
+  MIGRACION_EVENTOS_AL_CERRAR,
+] as const;
+
+/**
+ * La anterior + esas dos: la base sobre la que se aplican MIGRACION_INVITACION_PIDE_APROBACION,
+ * MIGRACION_AVISO_AL_CERRAR_CORTO y MIGRACION_EVENTOS_DOS_ORGANIZADORES.
+ */
+export function crearBaseConEventosAlCerrar(): Promise<PGlite> {
+  return crearBaseCon(HASTA_EVENTOS_AL_CERRAR);
+}
+
 /** Todas las migraciones de comunidades: la base de hoy. */
 export function crearBaseConOrganizadores(): Promise<PGlite> {
-  return crearBaseCon([MIGRACION_ORGANIZADORES, MIGRACION_INDICES_Y_CURSORES, MIGRACION_AL_ELIMINAR]);
+  return crearBaseCon([
+    ...HASTA_EVENTOS_AL_CERRAR, MIGRACION_INVITACION_PIDE_APROBACION, MIGRACION_AVISO_AL_CERRAR_CORTO,
+    MIGRACION_EVENTOS_DOS_ORGANIZADORES,
+  ]);
 }
 
 // ---------------------------------------------------------------------------

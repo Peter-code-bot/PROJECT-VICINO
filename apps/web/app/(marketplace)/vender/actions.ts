@@ -6,6 +6,7 @@ import { after } from "next/server";
 import { revalidatePath } from "@/lib/revalidate-session";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { loginPara } from "@/lib/auth/acceso-invitado";
 import { CATEGORIES, createProductSchema, normalizeCardCategories, updateProductSchema } from "@vicino/shared";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
@@ -15,10 +16,25 @@ import type { MediaAssetInsert } from "@vicino/shared";
 import { parseProductGallery, validateProductGallery } from "@/lib/media/validate-product-gallery";
 import { cambiosAlEditar, leerEntradaUbicacion, ubicacionAlCrear, type UbicacionGuardada } from "@/lib/geo/escritura-ubicacion";
 import { uuidDeInteraccion } from "@/lib/metricas/interacciones-controles";
+import { guardarConUnidad, publicadaSinUnidad } from "@/lib/precio/guardar-con-unidad";
+import { diasPorGuardar, guardarConDias, publicadaSinDias } from "./dias-al-guardar";
 
 const RETORNO_PUBLICACION = "/perfil?tab=products";
 
-// Best-effort dual-write helper for the product_categories pivot.
+/** Lo que contestan publicar y guardar cuando no abren la ficha. `guardada`: la publicación sí quedó y falta terminarla. */
+type AvisoAlGuardar = { error?: string; guardada?: true };
+
+/** La publicación ya quedó guardada y sus categorías no: basta repetir, o hay que elegir otra. */
+type CategoriasPendientes = "sin guardar" | "no disponible";
+
+interface CategoriasDePublicacion {
+  productId: string;
+  categories: ReadonlyArray<{ slug: string; is_primary: boolean }>;
+  mode: "create" | "update";
+}
+
+// Dual-write helper for the product_categories pivot while the database does
+// not have cambiar_categorias_de_publicacion yet.
 //
 // MP#08 #5c-2: now writes N rows (1..3) with an explicit is_primary flag
 // per row. The previous single-row signature shipped in 1b (d95f1a5) is
@@ -27,19 +43,13 @@ const RETORNO_PUBLICACION = "/perfil?tab=products";
 // partial unique index from 5c-1 validates against an empty state first.
 //
 // Failures (RLS, network, supabase outage, orphan slug) are captured to
-// Sentry and the caller is NOT aborted because products_services.categoria
-// TEXT (mirror of the primary slug, updated by the caller) is still the
-// canonical render source during coexistence (drop is #4 future).
-async function syncProductCategoriesForProduct(
+// Sentry and returned. The listing itself is already saved, and
+// products_services.categoria TEXT (mirror of the primary slug) is still
+// there during coexistence (drop is #4 future).
+async function escribirCategoriasAMano(
   supabase: Awaited<ReturnType<typeof createClient>>,
-  args: {
-    productId: string;
-    categories: ReadonlyArray<{ slug: string; is_primary: boolean }>;
-    mode: "create" | "update";
-  },
-): Promise<void> {
-  const { productId, categories, mode } = args;
-
+  { productId, categories, mode }: CategoriasDePublicacion,
+): Promise<CategoriasPendientes | null> {
   if (mode === "update") {
     const { error: deleteErr } = await supabase
       .from("product_categories")
@@ -53,11 +63,11 @@ async function syncProductCategoriesForProduct(
           supabase: { code: deleteErr.code },
         },
       });
-      return;
+      return "sin guardar";
     }
   }
 
-  if (categories.length === 0) return;
+  if (categories.length === 0) return null;
 
   // Batch lookup: 1 query resolves N slugs to ids. Normalized to lowercase
   // (mirror of the 1b fc846a3 mitigation) even though the zod validator
@@ -77,7 +87,7 @@ async function syncProductCategoriesForProduct(
         supabase: { code: lookupErr.code },
       },
     });
-    return;
+    return "sin guardar";
   }
 
   const slugToId = new Map<string, string>(
@@ -112,7 +122,7 @@ async function syncProductCategoriesForProduct(
     .filter((r): r is { product_id: string; categoria_id: string; is_primary: boolean } => r !== null)
     .sort((a, b) => Number(b.is_primary) - Number(a.is_primary));
 
-  if (rows.length === 0) return;
+  if (rows.length === 0) return "no disponible";
 
   const { error: insertErr } = await supabase
     .from("product_categories")
@@ -126,7 +136,58 @@ async function syncProductCategoriesForProduct(
         supabase: { code: insertErr.code },
       },
     });
+    return "sin guardar";
   }
+  return orphans.length > 0 ? "no disponible" : null;
+}
+
+/**
+ * Deja las categorías de una publicación ya guardada: la lista completa, con la principal primero. La base las cambia
+ * de una vez: queda la lista nueva entera o se queda la que había.
+ */
+async function syncProductCategoriesForProduct(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  args: CategoriasDePublicacion,
+): Promise<CategoriasPendientes | null> {
+  const { productId, categories, mode } = args;
+  const principalPrimero = [...categories].sort((a, b) => Number(b.is_primary) - Number(a.is_primary));
+  const { error } = await supabase.rpc("cambiar_categorias_de_publicacion", {
+    p_publicacion: productId,
+    p_categorias: principalPrimero.map((c) => c.slug.toLowerCase()),
+  });
+  if (!error) return null;
+  // La base todavía no tiene la función.
+  if (error.code === "PGRST202") return escribirCategoriasAMano(supabase, args);
+  Sentry.captureException(error, {
+    tags: { action: "syncProductCategories", step: "rpc", mode },
+    contexts: { product: { id: productId }, supabase: { code: error.code } },
+  });
+  return error.hint === "categoria_no_disponible" ? "no disponible" : "sin guardar";
+}
+
+const SIN_CATEGORIAS = {
+  publicar: {
+    "sin guardar": "Tu publicación ya salió, pero faltó guardar sus categorías. Vuelve a tocar «Publicar» para terminar: no saldrá repetida.",
+    "no disponible": "Tu publicación ya salió, pero una de sus categorías ya no está disponible. Elige otra y vuelve a tocar «Publicar»: no saldrá repetida.",
+  },
+  guardar: {
+    "sin guardar": "Se guardó todo menos las categorías. Vuelve a tocar «Guardar» para terminar.",
+    "no disponible": "Se guardó todo menos las categorías: una ya no está disponible. Elige otra y vuelve a tocar «Guardar».",
+  },
+} as const;
+
+/**
+ * Lo que se contesta cuando la publicación quedó guardada y sus categorías no. `guardada` le dice al formulario que se
+ * quede abierto sin quitar las fotos que subió: otro toque la termina, y no sale repetida.
+ *
+ * Solo se le contesta así a un formulario que manda `termina_lo_que_falte`. Uno cargado antes de que existiera
+ * entiende cualquier error como que no se guardó nada: ese sigue a la ficha, y lo que faltó queda en Sentry.
+ */
+function publicadaSinCategorias(falta: CategoriasPendientes | null, formData: FormData): AvisoAlGuardar | null {
+  if (!falta || formData.get("termina_lo_que_falte") !== "1") return null;
+  // Solo el alta manda `publicacion_id`, también en el toque que la termina.
+  const alTocar = formData.has("publicacion_id") ? "publicar" : "guardar";
+  return { error: SIN_CATEGORIAS[alTocar][falta], guardada: true };
 }
 
 // Helper to extract the primary slug from a categories array. The zod
@@ -198,7 +259,7 @@ async function syncMediaAssetsForProduct(
   }
 }
 
-export async function createProduct(formData: FormData) {
+export async function createProduct(formData: FormData): Promise<AvisoAlGuardar | undefined> {
   const supabase = await createClient();
 
   const {
@@ -206,7 +267,7 @@ export async function createProduct(formData: FormData) {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect("/login");
+    redirect(loginPara("/vender"));
   }
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
@@ -241,6 +302,7 @@ export async function createProduct(formData: FormData) {
       ? Number(precioRaw)
       : null,
     modo_precio: modoPrecioRaw,
+    unidad_precio: formData.get("unidad_precio") || null,
     tipo: formData.get("tipo") as string,
     categories: categoriesParsed,
     ubicacion: (formData.get("ubicacion") as string) || undefined,
@@ -282,6 +344,8 @@ export async function createProduct(formData: FormData) {
   const appointmentStartTime = (formData.get("appointment_start_time") as string) || "09:00";
   const appointmentEndTime = (formData.get("appointment_end_time") as string) || "18:00";
   const appointmentDurationMinutes = formData.get("appointment_duration_minutes") ? Number(formData.get("appointment_duration_minutes")) : 60;
+  const dias = diasPorGuardar(formData);
+  if ("error" in dias) return dias;
 
   let galeriaImagenes: string[] = [];
   try {
@@ -297,9 +361,12 @@ export async function createProduct(formData: FormData) {
   const imagenPrincipal = galeriaImagenes[0] ?? null;
   const publicacionId = z.uuid().safeParse(formData.get("publicacion_id")).data;
 
-  const { data, error } = await supabase
+  const unidadElegida = result.data.modo_precio === "precio" ? result.data.unidad_precio : null;
+  const { data, error, faltanDias, faltaUnidad } = await guardarConDias(dias.columna, (columna) =>
+    guardarConUnidad(unidadElegida ? { unidad_precio: unidadElegida } : {}, (unidad) => supabase
     .from("products_services")
     .insert({
+      ...unidad,
       ...(publicacionId ? { id: publicacionId } : {}),
       creador_id: user.id,
       titulo: result.data.titulo,
@@ -328,12 +395,13 @@ export async function createProduct(formData: FormData) {
       appointment_start_time: allowAppointments ? appointmentStartTime : null,
       appointment_end_time: allowAppointments ? appointmentEndTime : null,
       appointment_duration_minutes: allowAppointments ? appointmentDurationMinutes : null,
+      ...columna,
       // El punto publico exacto y la revision los deriva la base de estos dos.
       ubicacion_geo: ubicacionNueva.valor.ubicacion_geo,
       ubicacion_precision: ubicacionNueva.valor.ubicacion_precision,
     })
     .select("id, slug, categoria")
-    .single();
+    .single()));
 
   if (error) {
     // El formulario repite el id en cada intento: si ya existe, el anterior se
@@ -344,14 +412,30 @@ export async function createProduct(formData: FormData) {
       // la base lo permite. Sin esto quedaba un producto en una categoria de servicios.
       const { data: guardada } = await supabase
         .from("products_services")
-        .select("tipo")
+        .select("tipo, estatus, galeria_imagenes")
         .eq("id", publicacionId)
         .eq("creador_id", user.id)
         .maybeSingle();
       if (guardada && guardada.tipo !== result.data.tipo) {
         return {
-          error: `Tu publicación ya salió como ${guardada.tipo} y el tipo no se puede cambiar. Si la querías de otro tipo, elimínala en tu perfil y publícala de nuevo.`,
+          error: `Tu publicación ya salió como ${guardada.tipo} y el tipo no se puede cambiar. Si la querías de otro tipo, elimínala en tu perfil y vuelve a entrar a «Vender».`,
         };
+      }
+      // Un formulario recuperado no trae todo lo del primer envio: lo que falta no es que se haya quitado.
+      if (formData.get("recuperado") === "1") {
+        if (!guardada) return { error: "No pudimos revisar si ya se había publicado. Inténtalo de nuevo." };
+        if (guardada.estatus === "eliminado") {
+          return { error: "Esa publicación ya había salido y la eliminaste. Para publicarla otra vez, toca «Empezar de nuevo»." };
+        }
+        // Si volvio a poner fotos, quedan esas: las mismas suben con otra direccion y sumarlas las repetiria.
+        if (galeriaImagenes.length === 0) formData.set("galeria_imagenes", JSON.stringify(guardada.galeria_imagenes ?? []));
+        for (const campo of ["estado", "color"]) if (!formData.get(campo)) formData.delete(campo);
+        if (formData.get("precio_negociable") !== "true") formData.delete("precio_negociable");
+        // Nace con los siete dias encendidos: eso no dice que los haya elegido.
+        if (dias.columna.appointment_days === null) formData.delete("appointment_days");
+        if (formData.get("allow_appointments") !== "true") {
+          for (const campo of ["allow_appointments", "appointment_start_time", "appointment_end_time", "appointment_duration_minutes"]) formData.delete(campo);
+        }
       }
       return updateProductFull(publicacionId, formData);
     }
@@ -386,10 +470,10 @@ export async function createProduct(formData: FormData) {
   });
 
   // MP#08 #5c-2 dual-write to product_categories: N rows (1..3) with the
-  // is_primary flag. Best-effort; categoria TEXT is already saved as a
-  // mirror of the primary slug and is the canonical URL source during
-  // coexistence (categoria TEXT drop is #4 future).
-  await syncProductCategoriesForProduct(supabase, {
+  // is_primary flag. categoria TEXT is already saved as a mirror of the
+  // primary slug and is the canonical URL source during coexistence
+  // (categoria TEXT drop is #4 future). Si no quedan, se dice al final.
+  const faltanCategorias = await syncProductCategoriesForProduct(supabase, {
     productId: data.id,
     categories: result.data.categories,
     mode: "create",
@@ -439,14 +523,20 @@ export async function createProduct(formData: FormData) {
     });
   }
 
+  const sinTerminar = publicadaSinCategorias(faltanCategorias, formData)
+    ?? publicadaSinDias(faltanDias, formData)
+    ?? publicadaSinUnidad(faltaUnidad, formData);
+  if (sinTerminar) return sinTerminar;
+
   // Sustituye el formulario completado; la ficha conserva un regreso explícito al perfil.
-  redirect(`/${primaryCategoria}/${data.slug}?from=publication`, RedirectType.replace);
+  // `nueva` abre ahí el aviso de recién publicada (AvisoRecienPublicada).
+  redirect(`/${primaryCategoria}/${data.slug}?from=publication&nueva=1`, RedirectType.replace);
 }
 
 export async function updateProductFull(
   id: string,
   formData: FormData,
-): Promise<{ error?: string } | undefined> {
+): Promise<AvisoAlGuardar | undefined> {
   const supabase = await createClient();
 
   const {
@@ -454,7 +544,7 @@ export async function updateProductFull(
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect("/login");
+    redirect(loginPara(`/vender/${id}/editar`));
   }
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
@@ -496,6 +586,8 @@ export async function updateProductFull(
   } else {
     raw.precio = null;
   }
+  // Vacía, o sin precio, se quita. Un formulario que no la trae no la conoce: se queda la que haya.
+  if (formData.has("unidad_precio")) raw.unidad_precio = (modoPrecio === "precio" && formData.get("unidad_precio")) || null;
   // MP#08 #5c-2: categories llega como JSON string. Solo se valida cuando
   // viene presente (tri-state coherente con el resto de updateProductFull:
   // ausente == no tocar, presente == reemplazar). El zod .partial() hereda
@@ -563,6 +655,8 @@ export async function updateProductFull(
   const apptEnd = formData.get("appointment_end_time");
   const apptDurationRaw = formData.get("appointment_duration_minutes");
   const apptDuration = apptDurationRaw ? Number(apptDurationRaw) : null;
+  const dias = diasPorGuardar(formData);
+  if ("error" in dias) return dias;
 
   // ASIMETRIA INTENCIONAL: galeria_imagenes ALWAYS writes (empty array == remove
   // all photos; never confused with "leave alone"). Every other field follows
@@ -675,14 +769,16 @@ export async function updateProductFull(
   // las viejas URLs siguen vivas. Si confirma, recien ahi cleanup best-effort.
   // .eq creador_id es defense-in-depth con RLS. .neq estatus impide editar
   // soft-deleted. .select detecta el 0-row case (race con delete).
-  const { data: updated, error: updateErr } = await supabase
+  const unidadElegida = parsed.data.unidad_precio;
+  const { data: updated, error: updateErr, faltanDias, faltaUnidad } = await guardarConDias(dias.columna, (columna) =>
+    guardarConUnidad(unidadElegida === undefined ? {} : { unidad_precio: unidadElegida }, (unidad) => supabase
     .from("products_services")
-    .update(updateObj)
+    .update({ ...updateObj, ...columna, ...unidad })
     .eq("id", id)
     .eq("creador_id", user.id)
     .neq("estatus", "eliminado")
     .select("id, tipo, categoria, slug")
-    .maybeSingle();
+    .maybeSingle()));
 
   if (updateErr) {
     // Sentry SIEMPRE primero: el 42501 solia salir por un return anterior y
@@ -723,19 +819,16 @@ export async function updateProductFull(
     mode: "update",
   });
 
-  // MP#08 #5c-2 sync product_categories to mirror the new categories array
-  // (DELETE all pivot rows for this product, INSERT the new N rows). Only
-  // runs if the form sent categories (tri-state preserve when absent). If
-  // categories was absent, the pivot stays as-is (consistent with the
-  // categoria TEXT mirror, which we also didn't touch above). Best-effort:
-  // failures go to Sentry without aborting the user flow.
-  if (parsed.data.categories !== undefined) {
-    await syncProductCategoriesForProduct(supabase, {
-      productId: id,
-      categories: parsed.data.categories,
-      mode: "update",
-    });
-  }
+  // MP#08 #5c-2 sync product_categories to mirror the new categories array.
+  // Only runs if the form sent categories (tri-state preserve when absent).
+  // If categories was absent, the pivot stays as-is (consistent with the
+  // categoria TEXT mirror, which we also didn't touch above). Si no quedan,
+  // se dice al final: lo demás ya se guardó.
+  const faltanCategorias = parsed.data.categories === undefined ? null : await syncProductCategoriesForProduct(supabase, {
+    productId: id,
+    categories: parsed.data.categories,
+    mode: "update",
+  });
 
   if (removedUrls.length > 0) {
     await cleanupRemovedMedia(supabase, removedUrls);
@@ -744,8 +837,14 @@ export async function updateProductFull(
   await revalidatePath("/perfil");
   await revalidatePath("/");
   await revalidatePath("/seller/listings");
+  const sinTerminar = publicadaSinCategorias(faltanCategorias, formData)
+    ?? publicadaSinDias(faltanDias, formData)
+    ?? publicadaSinUnidad(faltaUnidad, formData);
+  if (sinTerminar) return sinTerminar;
   const categoria = primarySlug(parsed.data.categories ?? []) ?? updated.categoria;
-  redirect(`/${categoria}/${updated.slug}?from=publication`, RedirectType.replace);
+  // Solo el alta manda `publicacion_id`: es el reintento de una publicación que sí se había guardado.
+  const nueva = formData.has("publicacion_id") ? "&nueva=1" : "";
+  redirect(`/${categoria}/${updated.slug}?from=publication${nueva}`, RedirectType.replace);
 }
 
 export async function deleteProduct(id: string) {
@@ -788,7 +887,12 @@ export async function deleteProduct(id: string) {
   redirect(RETORNO_PUBLICACION, RedirectType.replace);
 }
 
-export async function toggleProductStatus(id: string, newStatus: "disponible" | "pausado") {
+/** Los que se ponen con un toque. Borrar va por deleteProduct. */
+const ESTADOS_DE_UN_TOQUE = ["disponible", "pausado", "agotado"] as const;
+
+export async function toggleProductStatus(id: string, newStatus: (typeof ESTADOS_DE_UN_TOQUE)[number]) {
+  if (!ESTADOS_DE_UN_TOQUE.includes(newStatus)) return { error: "No se pudo cambiar la publicación. Intenta de nuevo." };
+
   const supabase = await createClient();
 
   const {
@@ -806,7 +910,7 @@ export async function toggleProductStatus(id: string, newStatus: "disponible" | 
   // (update_profile_and_pause_products) y el aviso promete que no se vuelven a
   // ver hasta reactivarlo, pero el menu de la ficha las mostraba igual con el
   // modo apagado. La base tambien lo exige (policy de UPDATE, migracion
-  // 20261108190000); esto da el motivo en palabras. Pausar no lo necesita.
+  // 20261108190000); esto da el motivo en palabras. Pausar o agotar no lo necesita.
   if (newStatus === "disponible") {
     const { data: perfil, error: errorPerfil } = await supabase
       .from("profiles")

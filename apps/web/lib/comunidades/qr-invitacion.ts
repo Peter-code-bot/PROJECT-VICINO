@@ -20,27 +20,34 @@ const CABECERAS_PNG = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "X-Robots-Tag": "noindex",
-  "Content-Disposition": 'inline; filename="invitacion-vicino.png"',
 } as const;
 
 /** Sin cache: un 404 no se queda un dia en el navegador. No repite la URL. */
-const CABECERAS_NO_EXISTE = {
+export const CABECERAS_NO_EXISTE = {
   "Cache-Control": "private, no-store",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "X-Robots-Tag": "noindex",
 } as const;
 
-export async function respuestaQrInvitacion(tokenCrudo: string): Promise<Response> {
-  const token = normalizarTokenInvitacion(tokenCrudo);
-  if (!token) {
-    return Response.json({ code: "not_available" }, { status: 404, headers: CABECERAS_NO_EXISTE });
-  }
-  const png = await QRCode.toBuffer(enlaceInvitacion(token), {
+/** El dibujo, para cualquier enlace propio. `archivo` es de esta app, nunca de la peticion. */
+export async function pngDelEnlace(enlace: string, archivo: string): Promise<Response> {
+  const png = await QRCode.toBuffer(enlace, {
     margin: 2,
     width: 720,
     errorCorrectionLevel: "M",
   });
   // Copia a un Uint8Array propio: el Buffer de Node no siempre encaja en BodyInit.
-  return new Response(new Uint8Array(png), { status: 200, headers: CABECERAS_PNG });
+  return new Response(new Uint8Array(png), {
+    status: 200,
+    headers: { ...CABECERAS_PNG, "Content-Disposition": `inline; filename="${archivo}"` },
+  });
+}
+
+export async function respuestaQrInvitacion(tokenCrudo: string): Promise<Response> {
+  const token = normalizarTokenInvitacion(tokenCrudo);
+  if (!token) {
+    return Response.json({ code: "not_available" }, { status: 404, headers: CABECERAS_NO_EXISTE });
+  }
+  return pngDelEnlace(enlaceInvitacion(token), "invitacion-vicino.png");
 }

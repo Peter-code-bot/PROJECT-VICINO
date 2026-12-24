@@ -34,6 +34,8 @@
  * - Los parametros payment_intent y payment_intent_client_secret: Stripe los
  *   pone en /pagar/<orden> cuando el banco saco a la persona de la pagina, y
  *   con el secreto se puede leer y confirmar ese pago.
+ * - Las llaves y los pases de un solo uso (PARAMETROS_CON_LLAVE): el codigo y
+ *   los tokens con que se entra a VICINO, y lo que se cruza con Meta.
  * - En la RUTA, aunque no haya query: el identificador del dispositivo de
  *   Apple Wallet (/api/wallet/apple/v1/devices/<dispositivo>/...), que lo
  *   identifica de forma estable. Sale como [redactado]. Con la bandeja
@@ -83,6 +85,30 @@ const PARAMETROS_DE_PERSONA: ReadonlySet<string> = new Set(["username", "elimina
 /** El pago y su secreto, que Stripe anade a la direccion al volver del banco. */
 const PARAMETROS_DE_PAGO: ReadonlySet<string> = new Set(["payment_intent", "payment_intent_client_secret"]);
 
+/** Quien tenga uno de estos valores puede entrar como otra persona o actuar por ella. */
+const PARAMETROS_CON_LLAVE: ReadonlySet<string> = new Set([
+  // Entrar a VICINO: la vuelta de Google o Apple, y los enlaces de los correos.
+  "code",
+  "state",
+  "access_token",
+  "refresh_token",
+  "id_token",
+  "token_hash",
+  "provider_token",
+  "provider_refresh_token",
+  // Lo que se cruza con Meta: el canje de un codigo, sus firmas y el alta de los avisos.
+  "client_secret",
+  "input_token",
+  "fb_exchange_token",
+  "appsecret_proof",
+  "appsecret_time",
+  "signed_request",
+  "hub.verify_token",
+  // Los pases de VICINO para conectar una red.
+  "boleto",
+  "conexion",
+]);
+
 /**
  * El segmento del dispositivo en la ruta del servicio web de Apple Wallet, en
  * cualquier parte del texto (con host, con metodo delante), en mayusculas y con
@@ -107,13 +133,14 @@ const MARCADOR_DE_RUTA = /^\[[^\]]*\]$/;
  */
 const PARAMETRO_DE_RUTA_DE_NEXT = /^nxt[PI]/;
 
-/** El parametro sale entero de la query: es de ubicacion, identifica a una persona, es de un pago o repite la ruta. */
+/** El parametro sale entero de la query: es de ubicacion, identifica a una persona, es de un pago, es una llave o repite la ruta. */
 export function esParametroFuera(clave: string): boolean {
   const limpia = clave.trim();
   return (
     esClaveDeUbicacion(clave) ||
     PARAMETROS_DE_PERSONA.has(limpia.toLowerCase()) ||
     PARAMETROS_DE_PAGO.has(limpia.toLowerCase()) ||
+    PARAMETROS_CON_LLAVE.has(limpia.toLowerCase()) ||
     PARAMETRO_DE_RUTA_DE_NEXT.test(limpia)
   );
 }
@@ -267,6 +294,13 @@ function filtrarPares(texto: string, profundidad: number): string {
   return cambio ? conservados.join("") : texto;
 }
 
+/**
+ * A quien se le pregunta el nombre en la API de Meta (lib/redes/graph.ts):
+ * graph.facebook.com/v27.0/<persona>. Solo el id con el que acaba la ruta: el de
+ * /<pagina>/messages es del negocio, y sirve para diagnosticar.
+ */
+const PERSONA_DE_GRAPH = /((?:^|[\\/])v\d+\.\d+[\\/]+)\d{5,32}$/i;
+
 function sanearUrlCon(url: string, sinQuery: boolean, profundidad: number): string {
   if (/^data:/i.test(url)) return url;
   const inicioFragmento = url.indexOf("#");
@@ -274,7 +308,7 @@ function sanearUrlCon(url: string, sinQuery: boolean, profundidad: number): stri
   const inicioQuery = sinFragmento.indexOf("?");
   const ruta = inicioQuery === -1 ? sinFragmento : sinFragmento.slice(0, inicioQuery);
   // La ruta se sanea siempre, tenga o no query: el dispositivo de Wallet va en ella.
-  const base = sanearRuta(ruta);
+  const base = sanearRuta(ruta).replace(PERSONA_DE_GRAPH, `$1${REDACTADO}`);
   if (inicioQuery === -1 && inicioFragmento === -1) return base;
   if (sinQuery || profundidad >= PROFUNDIDAD_MAXIMA || exigeSinQuery(base)) return base;
   const query = inicioQuery === -1 ? undefined : sinFragmento.slice(inicioQuery + 1);

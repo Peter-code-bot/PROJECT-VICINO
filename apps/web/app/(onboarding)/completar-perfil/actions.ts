@@ -3,7 +3,7 @@
 import { revalidatePath } from "@/lib/revalidate-session";
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
-import { onboardingUsernameSchema } from "@vicino/shared";
+import { NEGOCIO_CON_CORREO, NOMBRE_CON_CORREO, nombreSinCorreo, onboardingUsernameSchema } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 import { PASOS_ONBOARDING, type PasoOnboarding } from "@/lib/onboarding/steps";
@@ -34,22 +34,25 @@ const guardarPasoSchema = z.object({
   camino: z.enum(["explorar", "vender"]).optional(),
   paso: z.string().refine(
     (paso) => paso === "perfil" || paso === "activar" || PASOS_ONBOARDING.some((actual) => actual === paso),
-    "Paso de onboarding inválido.",
+    "Ese paso no existe. Vuelve a intentarlo.",
   ).optional(),
   username: onboardingUsernameSchema.optional(),
-  nombre: z.string().trim().min(2, "Escribe al menos 2 caracteres.").max(60, "Máximo 60 caracteres.").optional(),
+  nombre: z.string().trim().min(2, "Escribe al menos 2 caracteres.").max(60, "Máximo 60 caracteres.")
+    .refine(nombreSinCorreo, NOMBRE_CON_CORREO).optional(),
   bio: z.string().trim().min(1, "Escribe una descripción o elige Omitir.").max(160, "Máximo 160 caracteres.").optional(),
   foto: z.string().url("Esa foto no es válida.").regex(/^https?:\/\/\S+$/, "Esa foto no es válida.").max(500).optional(),
   intereses: z.array(z.string().min(1).max(80)).min(1, "Elige entre 1 y 5 intereses.").max(5, "Elige entre 1 y 5 intereses.").optional(),
   categoria_negocio: z.string().min(1, "Elige una categoría.").max(80).optional(),
   seller_type: z.enum(["casual", "business"]).optional(),
-  nombre_negocio: z.string().trim().min(2, "Escribe al menos 2 caracteres.").max(100, "Máximo 100 caracteres.").optional(),
+  nombre_negocio: z.string().trim().min(2, "Escribe al menos 2 caracteres.").max(100, "Máximo 100 caracteres.")
+    .refine(nombreSinCorreo, NEGOCIO_CON_CORREO).optional(),
   descripcion_negocio: z.string().trim().min(1, "Escribe una descripción o elige Omitir.").max(1000, "Máximo 1000 caracteres.").optional(),
   metodos_pago_aceptados: z.string().trim().min(1, "Elige cómo aceptas pagos o elige Omitir.").max(500).optional(),
 }).strict();
 
 // SQL codes also describe grants, constraints and other internal failures.
 // Only fixed, reviewed validation messages can cross the action boundary.
+// A third element is what people read instead of the database wording.
 const publicOnboardingErrors: Record<string, string> = Object.fromEntries(([
   ["42501", "Confirma los Términos y el Aviso de Privacidad para continuar."],
   ["42501", "Confirma la visibilidad de tu perfil antes de comenzar a vender."],
@@ -66,11 +69,11 @@ const publicOnboardingErrors: Record<string, string> = Object.fromEntries(([
   ["22023", "Elige entre 1 y 5 intereses validos."],
   ["22023", "Guarda un dato a la vez."],
   ["22023", "El dato no corresponde a esta pantalla."],
-  ["22023", "El onboarding ya terminó."],
+  ["22023", "El onboarding ya terminó.", "Ya terminaste de completar tu perfil."],
   ["22023", "Elige cómo quieres entrar a VICINO."],
   ["22023", "Elige una categoría antes de comenzar a vender."],
   ["22023", "Confirma el nombre de tu negocio antes de comenzar a vender."],
-] as const).map(([code, message]) => [`${code}:${message}`, message]));
+] as const).map(([code, message, shown = message]: readonly [string, string, string?]) => [`${code}:${message}`, shown]));
 const profileNotReady = "Tu perfil aún no está listo. Espera unos segundos e intenta de nuevo; si persiste, contáctanos.";
 function publicOnboardingError(error: { code?: string; message: string }): string | undefined {
   if (error.code === "P0002") return profileNotReady;
@@ -248,7 +251,23 @@ export async function finalizarOnboarding(input: FinalizarOnboardingInput): Prom
   const result = canonicalResult(data, user.id);
   if (!result.success) return result;
   const store = await cookies();
-  const destino = destinoAutenticadoSeguro(store.get(COOKIE_DESTINO_ONBOARDING)?.value);
+  const traido = destinoAutenticadoSeguro(store.get(COOKIE_DESTINO_ONBOARDING)?.value);
+  // Quien termina para vender y no traía otro destino va a publicar. Sin activar
+  // la venta no: el proxy lo sacaría de /vender hacia lo que acaba de omitir.
+  // Inicio solo es otro destino con una pestaña o un filtro suyos, no con los
+  // parámetros de una campaña.
+  const { onboarding_camino, es_vendedor } = result.data.snapshot;
+  const { pathname, searchParams } = new URL(traido, "https://vicino.invalid");
+  const traiaOtro = traido !== "/vender" && (pathname !== "/" || ["feed", "tab", "cats"].some((clave) => searchParams.has(clave)));
+  const aVender = onboarding_camino === "vender" && es_vendedor && !traiaOtro;
+  const destino = aVender ? "/vender?bienvenida=1" : traido;
+  if (aVender) {
+    // Dura lo justo para el refresco de esta acción: con los 1800 s de la otra,
+    // volver atrás desde Vender traería a la persona otra vez a Vender.
+    store.set(COOKIE_DESTINO_ONBOARDING, destino, {
+      httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 5,
+    });
+  }
   // Retain the existing 1800s return cookie through the action's RSC refresh.
   // The completed loader uses it too, so its redirect cannot eclipse this ACK.
   await revalidatePath("/");

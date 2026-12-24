@@ -4,6 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { HiloPublicacion } from "@/components/comunidades/hilo-publicacion";
 import { ComunidadNoDisponible } from "@/components/comunidades/no-disponible";
+import { conAutoresVerificados } from "@/lib/comunidades/autores-verificados";
 import { esMando } from "@/lib/comunidades/tipos";
 import { esErrorNoDisponible } from "@/lib/comunidades/errores";
 
@@ -79,7 +80,7 @@ export default async function PublicacionPage({ params }: Props) {
     Sentry.captureException(comentariosR.error, { tags: { action: "comentarios_de_publicacion" } });
   }
 
-  const post = postR.data?.[0];
+  const [post] = await conAutoresVerificados(supabase, postR.data ?? []);
   if (!post || post.id !== postId) return <ComunidadNoDisponible titulo="Esta publicación no está disponible" />;
 
   const comentarios = comentariosR.data ?? [];

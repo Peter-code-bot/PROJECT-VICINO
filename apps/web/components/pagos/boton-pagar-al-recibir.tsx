@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { CreditCard, Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { crearClientePagos } from "@/lib/pagos/cliente";
-import { mensajePagos } from "@/lib/pagos/errores";
+import { ENTREGA_COMPRADOR } from "@/lib/pagos/entrega";
+import { mensajePagos, SIN_RESPUESTA } from "@/lib/pagos/errores";
 import { rutaDePago } from "@/lib/pagos/acciones";
 import { cn } from "@/lib/utils";
 
@@ -36,9 +37,10 @@ export function BotonPagarAlRecibir({ saleId, disabled, onCambio }: { saleId: st
     setCreando(false);
     if (!resultado.ok) {
       setError(mensajePagos(resultado.error));
-      // Solo si ya hay una orden vale la pena volver a leer: refrescar por
-      // cualquier otro motivo puede quitar el boton y, con el, este error.
-      if (resultado.error === "venta_con_orden_viva") onCambio();
+      // Solo si ya hay una orden, o pudo quedar creada, vale la pena volver a
+      // leer: refrescar por cualquier otro motivo puede quitar el boton y, con
+      // el, este error.
+      if (resultado.error === "venta_con_orden_viva" || resultado.error === SIN_RESPUESTA) onCambio();
       return;
     }
     onCambio();
@@ -51,7 +53,7 @@ export function BotonPagarAlRecibir({ saleId, disabled, onCambio }: { saleId: st
         {creando ? <Loader2 size={16} aria-hidden className="animate-spin" /> : <CreditCard size={16} aria-hidden />}
         Pagar al recibir
       </button>
-      <p className="text-xs text-fg-muted">Tu banco aparta el monto; se cobra cuando das tu código.</p>
+      <p className="text-xs text-fg-muted">Tu banco aparta el monto. {ENTREGA_COMPRADOR}</p>
       <p className="text-xs text-fg-muted">Si usas tarjeta de débito, tu banco puede mostrarlo como cargo; se libera si no hay entrega.</p>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
     </div>

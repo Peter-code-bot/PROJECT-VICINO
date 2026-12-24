@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { resolveDispute } from "./actions";
 
@@ -100,6 +101,7 @@ export function DisputeActions({ id }: { id: string }) {
           {error}
         </p>
       )}
+      <BotonActualizar mensaje={error ?? ""} />
     </div>
   );
 }

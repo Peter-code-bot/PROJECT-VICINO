@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import vm from "node:vm";
+import { abrir } from "./lib/navegador.mjs";
 
 const web = fileURLToPath(new URL("../apps/web", import.meta.url));
 const require = createRequire(new URL("../apps/web/package.json", import.meta.url));
@@ -19,8 +20,11 @@ function fixture(options: Record<string, unknown> = {}) {
   const reports: unknown[] = [];
   const client = {
     auth: { getUser: async () => ({ data: { user: options.anonymous ? null : { id: "fixture-user" } } }) },
-    from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: options.profile ?? null, error: options.readError ?? null }) }) }) }),
-    rpc: async (name: string, args: Record<string, unknown>) => { rpcCalls.push({ name, args }); return { error: options.rpcError ?? null }; },
+    rpc: (name: string, args: Record<string, unknown>) => {
+      if (name === "mi_perfil") return { select: () => ({ single: async () => ({ data: options.profile ?? null, error: options.readError ?? null }) }) };
+      rpcCalls.push({ name, args });
+      return Promise.resolve({ error: options.rpcError ?? null });
+    },
   };
   return { rpcCalls, revalidated, reports, client, rate: options.rate ?? { ok: true } };
 }
@@ -132,7 +136,7 @@ test("database internals never appear in the activation error", async () => {
 });
 
 test("seller UI: skip remains available with missing category and never activates", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await mountSeller(page, {});
@@ -153,7 +157,7 @@ test("seller UI: skip remains available with missing category and never activate
 });
 
 test("seller UI: one datum per page, skipped edits stay out of review and final activation runs once", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await mountSeller(page, { categoriaInicial: "comida", tipoInicial: "business", nombreNegocioInicial: "Tienda Ana", descripcionNegocioInicial: "Descripción guardada", metodosPagoIniciales: ["Efectivo"], fotoInicial: "https://fixture.invalid/avatar.jpg" }, { holdActivation: true });
@@ -206,7 +210,7 @@ test("seller UI: one datum per page, skipped edits stay out of review and final 
 });
 
 test("seller UI: skipping an edited business name preserves the accepted name", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await mountSeller(page, { categoriaInicial: "comida", tipoInicial: "business", nombreNegocioInicial: "Tienda Ana" });
@@ -228,7 +232,7 @@ test("seller UI: skipping an edited business name preserves the accepted name", 
 });
 
 test("seller UI: missing business name can still finish exploring without activation", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await mountSeller(page, { categoriaInicial: "comida", tipoInicial: "business" });
@@ -245,7 +249,7 @@ test("seller UI: missing business name can still finish exploring without activa
 });
 
 test("seller UI: an active seller enters publishing or home without reactivation", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   try {
     for (const [button, destination] of [["Crear publicación", "/vender"], ["Omitir", "/"]]) {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -266,7 +270,7 @@ async function mountSeller(page: any, props: Record<string, unknown>, options: {
     "next/link": "import React from 'react'; export default function Link(props){return React.createElement('a',props,props.children);}",
     "next/image": "import React from 'react'; export default function Image({unoptimized,priority,fill,...props}){return React.createElement('img',props);}",
     "./actions": "export const activarModoVendedor=async input=>{window.fixture.calls.push(input);if(window.fixture.holdActivation)await new Promise(resolve=>window.fixture.resolveActivation=resolve);return {success:true};};",
-    "@/components/profile/avatar-inline-upload": "import React from 'react';export function AvatarInlineUpload(props){return React.createElement('div',null,React.createElement('button',{type:'button',onClick:()=>props.onBusyChange?.(true)},'Preparar foto'),React.createElement('button',{type:'button',onClick:()=>props.onBusyChange?.(false)},'Cancelar recorte'),React.createElement('button',{type:'button',onClick:()=>props.onUploadSuccess('https://fixture.invalid/nueva.jpg')},'Usar foto nueva'));}",
+    "@/components/profile/avatar-inline-upload": "import React from 'react';export function AvatarInlineUpload(props){return React.createElement('div',null,React.createElement('button',{type:'button',onClick:()=>props.onBusyChange?.(true)},'Preparar foto'),React.createElement('button',{type:'button',onClick:()=>props.onBusyChange?.(false)},'Cancelar recorte'),React.createElement('button',{type:'button',onClick:()=>props.onUploadSuccess('https://fixture.invalid/nueva.jpg',()=>{})},'Usar foto nueva'));}",
   };
   const result = await esbuild.build({
     absWorkingDir: web, stdin: { contents: "import React from 'react';import {createRoot} from 'react-dom/client';import {AltaVendedor} from './app/(onboarding)/empezar-a-vender/alta-vendedor';import {OnboardingViewport} from './components/onboarding/onboarding-shell';createRoot(document.getElementById('root')).render(<OnboardingViewport><AltaVendedor nombre='Ana' {...window.fixture.props}/></OnboardingViewport>);", resolveDir: web, loader: "tsx" },

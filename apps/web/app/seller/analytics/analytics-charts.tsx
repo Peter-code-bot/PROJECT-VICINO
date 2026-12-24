@@ -17,6 +17,10 @@ interface AnalyticsChartsProps {
   topProducts: Array<{ id: string; name: string; ventas: number }>;
 }
 
+/** «22 dic». El dia ya viene cortado en hora de Puebla: en UTC no se vuelve a mover. */
+const diaCorto = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short", timeZone: "UTC" });
+const fechaCorta = (dia: unknown) => diaCorto.format(new Date(`${String(dia)}T00:00:00Z`));
+
 export function AnalyticsCharts({
   dailyData,
   topProducts,
@@ -38,12 +42,12 @@ export function AnalyticsCharts({
                 <XAxis
                   dataKey="date"
                   tick={{ fontSize: 10 }}
-                  tickFormatter={(v: string) => v.slice(5)}
+                  tickFormatter={fechaCorta}
                 />
                 <YAxis tick={{ fontSize: 10 }} allowDecimals={false} />
                 <Tooltip
                   contentStyle={{ fontSize: 12, backgroundColor: 'var(--sidebar-bg)', color: 'var(--fg)', border: '1px solid var(--border)', borderRadius: '8px' }}
-                  labelFormatter={(v) => `Fecha: ${String(v)}`}
+                  labelFormatter={fechaCorta}
                   cursor={{ fill: 'var(--bg-elev-2)', opacity: 0.4 }}
                 />
                 <Line

@@ -7,13 +7,15 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { NEGOCIO_CON_CORREO } from "@vicino/shared";
 import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 /** El historial del navegador: `go` avisa después, como el de verdad. */
-function historial(inicial: string, antes: string[], mudo: boolean) {
+function historial(inicial: string, antes: string[], mudo: boolean, estado: unknown) {
   const oyentes = new Set<() => void>();
   let entradas = [...antes, inicial];
+  let estados: unknown[] = [...antes.map(() => null), estado];
   let donde = antes.length;
   const direccion = () => new URL(entradas[donde]!, "https://x.invalid");
   const location = { get search() { return direccion().search; }, get pathname() { return direccion().pathname; } };
@@ -27,8 +29,10 @@ function historial(inicial: string, antes: string[], mudo: boolean) {
     window: {
       location,
       history: {
-        pushState: (_: unknown, __: string, url: string) => {
+        get state() { return estados[donde]; },
+        pushState: (nuevo: unknown, __: string, url: string) => {
           const { pathname, search } = new URL(url, direccion());
+          estados = [...estados.slice(0, donde + 1), nuevo];
           entradas = [...entradas.slice(0, donde + 1), pathname + search];
           donde += 1;
         },
@@ -47,61 +51,72 @@ function historial(inicial: string, antes: string[], mudo: boolean) {
 
 const esperar = () => new Promise((seguir) => setTimeout(seguir, 5));
 
-async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/perfil"], mudo = false, activar = async (): Promise<object> => ({ success: true }) } = {}) {
+async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/perfil"], mudo = false, estado = null as unknown, activar = async (): Promise<object> => ({ success: true }) } = {}) {
   const pintor = pintorDeCliente();
-  const navegador = historial(direccion, antes, mudo);
+  const navegador = historial(direccion, antes, mudo, estado);
   const replace = espia<[string]>();
-  const efectos: Array<() => void> = [];
+  const efectos: Array<() => void | (() => void)> = [];
+  /** Lo que se mandó a guardar en cada intento de activar. */
+  const mandado: Array<Record<string, unknown>> = [];
   const { AltaVendedor } = await cargarReal<{ AltaVendedor: (props: object) => unknown }>(
     "app/(onboarding)/empezar-a-vender/alta-vendedor.tsx",
     {
       stubs: {
-        react: { ...pintor.react, useEffect: (efecto: () => void) => { efectos.push(efecto); } },
+        react: { ...pintor.react, useEffect: (efecto: (typeof efectos)[number]) => { efectos.push(efecto); } },
         "next/navigation": { useRouter: () => ({ replace }) },
-        "./actions": { activarModoVendedor: activar },
+        "./actions": { activarModoVendedor: (datos: Record<string, unknown>) => { mandado.push(datos); return activar(); } },
       },
-      aislarEntrada: { reales: ["@/lib/auth/con-tope", "@/lib/perfil/inicial-de-nombre"] },
+      aislarEntrada: { reales: ["@/lib/auth/con-tope", "@/lib/perfil/inicial-de-nombre", "@vicino/shared"] },
       globales: { window: navegador.window },
     },
   );
   const { arbol } = pintor.montar(AltaVendedor, { nombre: "Ana", ...props });
   arbol();
-  // Los efectos de la primera pintada, como al montar.
-  for (const efecto of [...efectos]) efecto();
+  // Los efectos de la primera pintada, como al montar en desarrollo: React los corre, los limpia y los repite.
+  const alMontar = [...efectos];
+  for (const limpiar of alMontar.map((efecto) => efecto())) limpiar?.();
+  const limpiezas = alMontar.map((efecto) => efecto());
+  const control = (prop: string) => {
+    const formulario = buscarElementos(arbol(), "form")[0]!;
+    return [formulario.props!.children].flat(9).filter(Boolean).flatMap((nodo) => conProp(nodo, prop))[0]!;
+  };
   /** Lo que recibe el armazón: título, flecha y si está ocupado. */
   const armazon = () => (arbol() as { props: Record<string, unknown> }).props;
+  /** «Continuar» tal como está pintado ahora, para tocarlo cuando haga falta. */
+  const continuar = () => {
+    const enviar = buscarElementos(arbol(), "form")[0]!.props!.onSubmit as (evento: object) => void;
+    return async () => { enviar({ preventDefault() {} }); await esperar(); };
+  };
   return {
     navegador,
     replace,
+    mandado,
     titulo: () => armazon().title,
     ocupado: () => armazon().busy,
+    error: () => armazon().error,
+    /** Ya se está en otra pantalla. */
+    desaparecer: () => { for (const limpiar of limpiezas) limpiar?.(); },
     flecha: async () => { (armazon().onBack as () => void)(); await esperar(); },
     atrasDelTelefono: async () => { navegador.window.history.back(); await esperar(); },
-    seguir: async () => {
-      (buscarElementos(arbol(), "form")[0]!.props!.onSubmit as (evento: object) => void)({ preventDefault() {} });
-      await esperar();
-    },
+    continuar,
+    seguir: () => continuar()(),
     omitir: async () => {
       ((armazon().footer as { props: Record<string, unknown> }).props.onSkip as () => void)();
       await esperar();
     },
     /** Llama a una propiedad del control que la tiene en el paso actual. */
-    poner: (prop: string, valor: unknown) => {
-      const formulario = buscarElementos(arbol(), "form")[0]!;
-      const control = [formulario.props!.children].flat(9).filter(Boolean)
-        .flatMap((nodo) => conProp(nodo, prop))[0]!;
-      control(valor);
-    },
+    poner: (prop: string, ...valores: unknown[]) => control(prop)(...valores),
+    control,
     valor: (id: string) => buscarPorProp(arbol(), "id", id)[0]?.value,
     texto: () => textoDe(arbol()),
   };
 }
 
-function conProp(nodo: unknown, prop: string): Array<(valor: unknown) => void> {
+function conProp(nodo: unknown, prop: string): Array<(...valores: unknown[]) => void> {
   if (Array.isArray(nodo)) return nodo.flatMap((hijo) => conProp(hijo, prop));
   const props = (nodo as { props?: Record<string, unknown> } | null)?.props;
   if (!props) return [];
-  return [...(typeof props[prop] === "function" ? [props[prop] as (valor: unknown) => void] : []), ...conProp(props.children, prop)];
+  return [...(typeof props[prop] === "function" ? [props[prop] as (...valores: unknown[]) => void] : []), ...conProp(props.children, prop)];
 }
 
 type Pantalla = Awaited<ReturnType<typeof montar>>;
@@ -187,6 +202,44 @@ test("al recargar a la mitad se empieza por el primer paso, porque lo escrito ya
   assert.equal(pantalla.titulo(), "¿Qué vendes?");
 });
 
+/** Lo que hace el navegador al recargar: la dirección, el historial y su estado siguen; lo escrito, no. */
+async function recargar(pantalla: Pantalla, props: object = {}) {
+  const entradas = pantalla.navegador.entradas();
+  const nueva = await montar({ props, direccion: entradas.at(-1)!, antes: entradas.slice(0, -1), estado: pantalla.navegador.window.history.state });
+  await esperar();
+  return nueva;
+}
+
+test("al recargar a la mitad, Atrás ya no saca los pasos viejos y vacíos", async () => {
+  const antes = await montar();
+  await llegarAPagos(antes);
+  const pantalla = await recargar(antes);
+  assert.equal(pantalla.titulo(), "¿Qué vendes?");
+  assert.deepEqual(pantalla.navegador.entradas(), ["/perfil", "/empezar-a-vender"]);
+
+  pantalla.poner("onChange", "comida");
+  await pantalla.seguir();
+  pantalla.poner("onChange", "business");
+  await pantalla.seguir();
+  assert.equal(pantalla.titulo(), "¿Cómo se llama tu negocio?");
+  await pantalla.atrasDelTelefono();
+  assert.equal(pantalla.titulo(), "¿Cómo vas a vender?");
+  await pantalla.atrasDelTelefono();
+  assert.equal(pantalla.titulo(), "¿Qué vendes?");
+  await pantalla.atrasDelTelefono();
+  assert.deepEqual(pantalla.navegador.entradas(), ["/perfil"], "y de ahí ya sale a donde estaba");
+});
+
+test("si se activó y se recarga, Atrás no regresa a los pasos que ya contestó", async () => {
+  const antes = await montar();
+  await llegarAPagos(antes);
+  await antes.omitir();
+  const pantalla = await recargar(antes, { yaEsVendedor: true, categoriaInicial: "comida", tipoInicial: "business", nombreNegocioInicial: "Tacos Ana" });
+  assert.equal(pantalla.titulo(), "Tu perfil para vender");
+  await pantalla.atrasDelTelefono();
+  assert.deepEqual([pantalla.titulo(), pantalla.navegador.entradas()], ["Tu perfil para vender", ["/perfil"]]);
+});
+
 test("abierta con un paso en la dirección y sin nada detrás, la flecha sale igual", async () => {
   const pantalla = await montar({ direccion: "/empezar-a-vender?paso=tipo", antes: [] });
   await pantalla.flecha();
@@ -235,3 +288,112 @@ test("a quien ya vende, Atrás no le enseña el primer paso mientras carga la ot
   assert.deepEqual(pantalla.navegador.entradas(), ["/perfil"]);
   assert.equal(pantalla.titulo(), titulo);
 });
+
+test("un nombre de negocio con un correo se avisa en su paso, y al cambiarlo se sigue", async () => {
+  const pantalla = await montar({ props: { tipoInicial: "business", categoriaInicial: "comida", nombreNegocioInicial: "ventas@example.com" } });
+  await pantalla.seguir();
+  await pantalla.seguir();
+  await pantalla.seguir();
+  assert.deepEqual([pantalla.titulo(), pantalla.error()], ["¿Cómo se llama tu negocio?", NEGOCIO_CON_CORREO]);
+  pantalla.poner("onChange", { target: { value: "Tacos @ Centro" } });
+  await pantalla.seguir();
+  assert.deepEqual([pantalla.titulo(), pantalla.error()], ["Agrega una foto", ""]);
+});
+
+/**
+ * La foto se guarda en el almacén al elegirla, antes de saber si se va a usar.
+ * Lo que se descarta aquí se borra; la del perfil y la que ya se mandó a guardar, nunca.
+ */
+const DEL_PERFIL = "https://x.invalid/la-del-perfil.jpg";
+const direccion = (foto: string) => `https://x.invalid/${foto}.jpg`;
+
+async function enLaFoto(activar?: () => Promise<object>) {
+  const pantalla = await montar({
+    props: { tipoInicial: "business", categoriaInicial: "comida", nombreNegocioInicial: "Tacos Ana", fotoInicial: DEL_PERFIL },
+    activar,
+  });
+  await pantalla.seguir();
+  await pantalla.seguir();
+  await pantalla.seguir();
+  assert.equal(pantalla.titulo(), "Agrega una foto");
+  const borradas: string[] = [];
+  return {
+    ...pantalla,
+    borradas,
+    /** Termina de subirse una foto: el control la entrega con la manera de borrarla. */
+    subir: (foto: string, entregar = pantalla.control("onUploadSuccess")) => entregar(direccion(foto), () => { borradas.push(foto); }),
+    alFinal: async () => {
+      while (pantalla.titulo() !== "Tu perfil para vender") await pantalla.omitir();
+    },
+  };
+}
+type EnLaFoto = Awaited<ReturnType<typeof enLaFoto>>;
+
+const DESCARTES: Array<[caso: string, hacer: (p: EnLaFoto) => Promise<void>, borradas: string[]]> = [
+  ["se omite el paso", async (p) => { p.subir("A"); await p.omitir(); }, ["A"]],
+  ["se cambia por otra antes de continuar", async (p) => { p.subir("A"); p.subir("B"); await p.seguir(); }, ["A"]],
+  ["se había aceptado y se cambia por otra", async (p) => {
+    p.subir("A"); await p.seguir(); await p.atrasDelTelefono(); p.subir("B"); await p.seguir();
+  }, ["A"]],
+  ["se había aceptado una y se omite la siguiente", async (p) => {
+    p.subir("A"); await p.seguir(); await p.atrasDelTelefono(); p.subir("B"); await p.omitir();
+  }, ["B"]],
+  ["se deja la venta para después", async (p) => { p.subir("A"); await p.seguir(); await p.alFinal(); await p.omitir(); p.desaparecer(); }, ["A"]],
+  ["se sale con Atrás sin decidir", async (p) => { p.subir("A"); await p.atrasDelTelefono(); p.desaparecer(); }, ["A"]],
+  ["termina de subirse cuando ya se salió", async (p) => {
+    const entregar = p.control("onUploadSuccess");
+    await p.atrasDelTelefono();
+    p.desaparecer();
+    p.subir("A", entregar);
+  }, ["A"]],
+  ["no se sube ninguna", async (p) => { await p.seguir(); await p.alFinal(); await p.omitir(); p.desaparecer(); }, []],
+];
+for (const [caso, hacer, borradas] of DESCARTES) {
+  test(`foto del alta: ${caso}`, async () => {
+    const pantalla = await enLaFoto();
+    await hacer(pantalla);
+    assert.deepEqual(pantalla.borradas, borradas);
+  });
+}
+
+test("foto del alta: si termina de subirse justo al tocar «Continuar», queda elegida y no se borra", async () => {
+  const pantalla = await enLaFoto();
+  // El toque es de la pantalla de antes, que todavía enseña la del perfil.
+  const tocar = pantalla.continuar();
+  pantalla.subir("A");
+  await tocar();
+  await pantalla.alFinal();
+  await pantalla.seguir();
+  assert.deepEqual([pantalla.mandado.map(({ foto }) => foto), pantalla.borradas], [[direccion("A")], []]);
+});
+
+test("foto del alta: tras omitir una, al regresar está la de antes y es la que se manda", async () => {
+  const pantalla = await enLaFoto();
+  pantalla.subir("A");
+  await pantalla.omitir();
+  await pantalla.atrasDelTelefono();
+  await pantalla.seguir();
+  await pantalla.alFinal();
+  await pantalla.seguir();
+  assert.deepEqual([pantalla.mandado.map(({ foto }) => foto), pantalla.borradas], [[DEL_PERFIL], ["A"]]);
+});
+
+for (const [caso, contestar] of [
+  ["se guardó", async () => ({ success: true })],
+  ["la base dijo que no", async () => ({ error: "No pudimos activar el Modo Vendedor. Intenta de nuevo." })],
+  ["la respuesta se perdió", async () => { throw new Error("sin red"); }],
+] as const) {
+  test(`foto del alta: la que se mandó a guardar no se borra (${caso})`, async () => {
+    const pantalla = await enLaFoto(contestar);
+    const entregar = pantalla.control("onUploadSuccess");
+    pantalla.subir("A");
+    await pantalla.seguir();
+    await pantalla.alFinal();
+    // Otra termina de subirse aquí, cuando ya no se va a usar.
+    pantalla.subir("B", entregar);
+    await pantalla.seguir();
+    assert.deepEqual(pantalla.mandado.map(({ foto }) => foto), [direccion("A")]);
+    pantalla.desaparecer();
+    assert.deepEqual(pantalla.borradas, ["B"]);
+  });
+}

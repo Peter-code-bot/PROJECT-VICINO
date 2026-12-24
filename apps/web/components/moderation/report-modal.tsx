@@ -14,6 +14,7 @@ import {
   type ReportReason,
 } from "@vicino/shared";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { cortarTexto } from "@/lib/cortar-texto";
 
 interface ReportModalProps {
   open: boolean;
@@ -72,7 +73,7 @@ export function ReportModal({
       });
 
       if (res.status === 201) {
-        toast.success("Gracias. Tu reporte fue enviado y será revisado en 48 horas.");
+        toast.success("Gracias. Tu reporte fue enviado y será revisado en 48 horas hábiles.");
         reset();
         onClose();
         return;
@@ -150,7 +151,7 @@ export function ReportModal({
                     checked={reason === r}
                     onChange={() => setReason(r)}
                     disabled={submitting}
-                    className="h-4 w-4 text-primary"
+                    className="h-4 w-4 text-brand-texto"
                   />
                   <span className="text-sm text-foreground">{REPORT_REASON_LABELS[r]}</span>
                 </label>
@@ -179,7 +180,7 @@ export function ReportModal({
             <textarea
               id="report-description"
               value={description}
-              onChange={(e) => setDescription(e.target.value.slice(0, MAX_DESCRIPTION))}
+              onChange={(e) => setDescription(cortarTexto(e.target.value, MAX_DESCRIPTION))}
               disabled={submitting}
               rows={3}
               className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50"

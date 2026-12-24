@@ -36,7 +36,7 @@ async function main() {
       const root=createRoot(document.getElementById('root'));let key=0;f.mount=(delivery=false)=>flushSync(()=>root.render(<Harness key={++key} delivery={delivery}/>));f.mount();`,
       resolveDir: web, loader: "tsx" },
     bundle: true, platform: "browser", format: "iife", write: false, jsx: "automatic",
-    tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"production"' },
+    tsconfig: path.join(web, "tsconfig.json"), define: { "process.env": "{}", "process.env.NODE_ENV": '"production"' },
     plugins: [{ name: "geo-sdk-boundaries", setup(build: any) {
       build.onResolve({ filter: /.*/ }, (args: any) => Object.hasOwn(mocks, args.path) ? { path: args.path, namespace: "mock" } : undefined);
       build.onLoad({ filter: /.*/, namespace: "mock" }, (args: any) => ({ contents: mocks[args.path], loader: "tsx", resolveDir: web }));

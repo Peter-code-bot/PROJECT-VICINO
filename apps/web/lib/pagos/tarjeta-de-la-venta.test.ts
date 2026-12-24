@@ -7,8 +7,8 @@ import test from "node:test";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ChatOperation } from "../chat/operations";
-import { buscarPorProp, cargarReal } from "../pruebas/cargar-real";
-import { pintorDeCliente } from "../pruebas/pintar-cliente";
+import { buscarElementos, buscarPorProp, cargarReal } from "../pruebas/cargar-real";
+import { pintorDeCliente, textoDe } from "../pruebas/pintar-cliente";
 
 type Tarjeta = typeof import("../../app/(marketplace)/chat/[id]/chat-operation-card");
 type Historial = typeof import("../../app/(marketplace)/chat/[id]/chat-sales-history-drawer");
@@ -102,7 +102,71 @@ test("si termino como la persona pidio, o termino despues, el error de su intent
   assert.doesNotMatch(await fallar("reject", "accepted", "completed"), /ya cambió/);
 });
 
-test("el historial no ofrece confirmar ni cancelar una venta que ya tiene pago con tarjeta", async () => {
+/** Toca el boton de confirmar que ve `quien`: que se pidio, que se pregunta y si el boton iba relleno de verde. */
+async function tocarConfirmar(boton: string, mas: Partial<Parameters<Tarjeta["ChatOperationCard"]>[0]> = {}) {
+  const pintor = pintorDeCliente();
+  const { ChatOperationCard } = await cargarReal<Tarjeta>("app/(marketplace)/chat/[id]/chat-operation-card.tsx", {
+    stubs: { react: { ...pintor.react, useId: () => "detalle" }, "@/components/cuentas/confirmacion-cuenta": { ConfirmacionCuenta: () => null } },
+  });
+  const hechas: string[] = [];
+  const tarjeta = pintor.montar(ChatOperationCard, {
+    operation: operacion(), currentUserId: COMPRADOR, expanded: false, onToggle: nada, busy: false,
+    onAction: async (accion) => { hechas.push(accion); return true; }, ...mas,
+  });
+  const clases = buscarElementos(tarjeta.arbol(), "button").find((b) => textoDe(b) === boton)?.props?.className;
+  await tarjeta.tocar(boton);
+  return {
+    hechas,
+    relleno: String(clases).split(" ").includes("bg-brand"),
+    pregunta: () => buscarPorProp(tarjeta.arbol(), "open", true)[0] as undefined | {
+      titulo: string; descripcion: string; confirmar: string; onConfirmar: () => void; onClose: () => void;
+    },
+  };
+}
+
+test("sin pago con tarjeta, confirmar la recepción es un toque, como siempre", async () => {
+  for (const mas of [{}, { ofrecePago: false }]) {
+    const { hechas, relleno, pregunta } = await tocarConfirmar("Confirmar recepción", mas);
+    assert.deepEqual(hechas, ["confirm"]);
+    assert.equal(relleno, true);
+    assert.equal(pregunta(), undefined);
+  }
+});
+
+test("si la venta se puede pagar con tarjeta, confirmar la recepción va sin relleno y pregunta antes", async () => {
+  // La que nació de una solicitud, y la que se volvió a pedir después de vencer.
+  for (const operation of [operacion(), operacion({ status: "pending_confirmation", source: "manual", intentMessageId: null })]) {
+    const { hechas, relleno, pregunta } = await tocarConfirmar("Confirmar recepción", { operation, ofrecePago: true });
+    assert.equal(relleno, false, "el verde es para pagar");
+    assert.deepEqual(hechas, [], "el primer toque no cierra nada");
+    assert.match(pregunta()?.titulo ?? "", /recibiste/);
+    assert.match(pregunta()?.descripcion ?? "", /tarjeta/);
+    pregunta()?.onClose();
+    assert.equal(pregunta(), undefined);
+    assert.deepEqual(hechas, [], "echarse para atrás tampoco");
+  }
+
+  const otra = await tocarConfirmar("Confirmar recepción", { ofrecePago: true });
+  otra.pregunta()?.onConfirmar();
+  assert.deepEqual(otra.hechas, ["confirm"], "una sola vez");
+  assert.equal(otra.pregunta(), undefined);
+});
+
+test("mientras no se sabe si se puede pagar con tarjeta, también pregunta", async () => {
+  const { hechas, relleno, pregunta } = await tocarConfirmar("Confirmar recepción", { ofrecePago: null });
+  assert.deepEqual(hechas, []);
+  assert.match(pregunta()?.titulo ?? "", /recibiste/);
+  assert.doesNotMatch(pregunta()?.descripcion ?? "", /tarjeta/, "sin prometer un pago que quizá no hay");
+  assert.equal(relleno, true, "sin cambiar de aspecto hasta saberlo");
+});
+
+test("a quien vende no se le pregunta por el pago con tarjeta", async () => {
+  const { hechas, pregunta } = await tocarConfirmar("Confirmar venta", { currentUserId: VENDEDOR, ofrecePago: true });
+  assert.deepEqual(hechas, ["confirm"]);
+  assert.equal(pregunta(), undefined);
+});
+
+test("el historial no ofrece confirmar ni cancelar una venta que ya tiene pago con tarjeta, y sabe cuál se puede pagar así", async () => {
   const conPago = operacion();
   const sinPago = operacion({ id: "00000000-0000-4000-8000-000000000009", saleId: "00000000-0000-4000-8000-000000000009" });
   const { ChatSalesHistoryDrawer } = await cargarReal<Historial>("app/(marketplace)/chat/[id]/chat-sales-history-drawer.tsx", {
@@ -116,10 +180,11 @@ test("el historial no ofrece confirmar ni cancelar una venta que ya tiene pago c
   const arbol = ChatSalesHistoryDrawer({
     open: true, onClose: nada, currentUserId: COMPRADOR, model, stateKey: "k", expanded: new Set(), onToggle: nada,
     onBeforeProduct: nada, onRestoreFocus: nada, tienePago: (op: ChatOperation) => op.saleId === VENTA,
+    ofrecePago: (op: ChatOperation) => (op.saleId === VENTA ? false : null),
   });
-  const ocultas = (op: ChatOperation) => buscarPorProp(arbol, "operation", op)[0]?.accionesDeVentaOcultas;
-  assert.equal(ocultas(conPago), true);
-  assert.equal(ocultas(sinPago), false);
+  const tarjeta = (op: ChatOperation) => buscarPorProp(arbol, "operation", op)[0];
+  assert.deepEqual([tarjeta(conPago)?.accionesDeVentaOcultas, tarjeta(conPago)?.ofrecePago], [true, false]);
+  assert.deepEqual([tarjeta(sinPago)?.accionesDeVentaOcultas, tarjeta(sinPago)?.ofrecePago], [false, null]);
 });
 
 test("sin sus botones y sin la tarjeta del pago a la vista, dice donde seguir", async () => {

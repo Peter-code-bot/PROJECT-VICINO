@@ -28,6 +28,7 @@ import {
   CODIGO_DUPLICADO,
 } from "@/lib/comunidades/errores";
 import { leerBooleano, PAGINA_MURO, type CursorComunidad, type PostComunidad } from "@/lib/comunidades/tipos";
+import { conAutoresVerificados } from "@/lib/comunidades/autores-verificados";
 import { conFotosFirmadas } from "@/lib/comunidades/eventos/leer-eventos";
 import type { EventoConFoto, EventoLeido } from "@/lib/comunidades/eventos/vista-evento";
 
@@ -197,7 +198,7 @@ export async function cargarPublicacionesGuardadas(input: {
   const filas = pagina.data ?? [];
   const ultima = filas[filas.length - 1];
   return {
-    items: filas,
+    items: await conAutoresVerificados(supabase, filas),
     nextCursor: filas.length === limit && ultima ? { time: ultima.guardada_at, id: ultima.id } : null,
     total: conteo.data ?? 0,
   };

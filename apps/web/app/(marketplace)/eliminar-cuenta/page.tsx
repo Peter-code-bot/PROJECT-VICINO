@@ -92,14 +92,15 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
         <ol className="mt-2 list-decimal space-y-1 pl-6 text-gray-700">
           <li>Abre la app VICINO e inicia sesión.</li>
           <li>
-            Ve a la pestaña <strong>Configuración</strong>.
+            Entra a <strong>Configuración</strong>.
           </li>
           <li>
-            Baja hasta la sección <strong>Eliminar cuenta</strong> y toca el
-            botón rojo.
+            Baja hasta <strong>Sesión</strong> y toca{" "}
+            <strong>Eliminar mi cuenta</strong>.
           </li>
           <li>
-            Confirma escribiendo la palabra <code>ELIMINAR</code>.
+            Escribe la palabra <code>ELIMINAR</code> y toca{" "}
+            <strong>Eliminar</strong>.
           </li>
           <li>
             Si llevas un rato con la sesión abierta, confirma que eres tú: con
@@ -166,6 +167,11 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
             — para terminar de revisarlos y prevenir abusos.
           </li>
           <li>
+            Disputas de compraventa en las que participaste, abiertas o
+            cerradas, desligadas de tu cuenta (se conserva lo que se escribió
+            sobre el caso) — para resolverlas y prevenir abusos.
+          </li>
+          <li>
             Logs de auditoría del sistema (90 días, requeridos por seguridad).
           </li>
         </ul>
@@ -209,14 +215,15 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
         <ol className="mt-2 list-decimal space-y-1 pl-6 text-gray-700">
           <li>Open the VICINO app and sign in.</li>
           <li>
-            Go to the <strong>Settings</strong> tab (Configuración).
+            Go to <strong>Configuración</strong> (Settings).
           </li>
           <li>
-            Scroll to the <strong>Delete account</strong> section and tap the
-            red button.
+            Scroll to <strong>Sesión</strong> and tap{" "}
+            <strong>Eliminar mi cuenta</strong> (Delete my account).
           </li>
           <li>
-            Confirm by typing the word <code>ELIMINAR</code>.
+            Type the word <code>ELIMINAR</code> and tap{" "}
+            <strong>Eliminar</strong>.
           </li>
           <li>
             If you have been signed in for a while, confirm it&apos;s you: with
@@ -278,6 +285,11 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
             Reports you submitted, detached from your account (the text you wrote
             is kept), up to 5 years; child safety reports, at least 5 — to finish
             reviewing them and prevent abuse.
+          </li>
+          <li>
+            Purchase disputes you took part in, open or closed, detached from
+            your account (what was written about the case is kept) — to resolve
+            them and prevent abuse.
           </li>
           <li>System audit logs (90 days, required for security).</li>
         </ul>

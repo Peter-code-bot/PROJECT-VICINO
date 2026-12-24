@@ -8,7 +8,7 @@ export function ProfilePanelRetry({ label, compact = false }: { label: string; c
   const [pending, startTransition] = useTransition();
   const button = <button type="button" disabled={pending}
     aria-label={`Reintentar ${label}`} onClick={() => startTransition(() => router.refresh())}
-    className="min-h-11 text-sm font-semibold text-brand disabled:opacity-60">
+    className="min-h-11 text-sm font-semibold text-brand-texto disabled:opacity-60">
     {pending ? "Reintentando…" : "Reintentar"}
   </button>;
   if (compact) return button;

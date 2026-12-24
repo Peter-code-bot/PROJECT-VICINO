@@ -33,6 +33,7 @@ const conversacion = (cambios: Partial<WhatsAppChatItem> = {}): WhatsAppChatItem
   id: "w-1",
   wa_id: "5212220000001",
   nombre_perfil: "Juan Perez",
+  usuario_perfil: null,
   ultimo_mensaje_texto: "¿Siguen abiertos?",
   // Sin fecha: la hora relativa no entra en la vista previa.
   ultimo_mensaje_at: null,
@@ -55,8 +56,9 @@ function vistaPrevia(html: string): string {
 test("la fila lleva el nombre del perfil, la fecha y los no leidos de la conversacion", () => {
   assert.deepEqual(filaDeWhatsApp(conversacion({ ultimo_mensaje_at: "2026-12-01T10:00:00Z" })), {
     id: "w-1",
+    origen: "whatsapp",
     updated_at: "2026-12-01T10:00:00Z",
-    otherUser: { id: "5212220000001", nombre: "Juan Perez", foto: null },
+    otherUser: { id: "w-1", nombre: "Juan Perez", foto: null },
     unread: 2,
     productoTitulo: null,
     vistaPrevia: "¿Siguen abiertos?",
@@ -68,6 +70,13 @@ test("sin nombre de perfil va el numero; un mensaje sin texto dice su tipo en es
   assert.equal(fila.otherUser?.nombre, "+5212220000001");
   assert.equal(fila.vistaPrevia, "[Imagen]");
   assert.equal(filaDeWhatsApp(conversacion({ ultimo_mensaje_texto: null })).vistaPrevia, "Sin mensajes todavía");
+});
+
+test("sin numero va el nombre de usuario con arroba", () => {
+  const sinNumero = { wa_id: null, nombre_perfil: null, usuario_perfil: "juan.mx" };
+  assert.match(pintar(conversacion(sinNumero)), />\s*@juan\.mx\s*</);
+  assert.equal(filaDeWhatsApp(conversacion({ ...sinNumero, nombre_perfil: "Juan Perez" })).otherUser?.nombre, "Juan Perez");
+  assert.equal(filaDeWhatsApp(conversacion({ ...sinNumero, usuario_perfil: null })).otherUser?.nombre, "Cliente de WhatsApp");
 });
 
 test("en la lista de una cuenta: etiqueta WhatsApp, su propio hilo y sin menu de eliminar", () => {

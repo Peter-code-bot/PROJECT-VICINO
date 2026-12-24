@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { Trophy } from "lucide-react";
+import * as Sentry from "@sentry/nextjs";
 import { ActivateLocationCard } from "@/components/rankings/activate-location-card";
 import { PodioRanking } from "@/components/rankings/podio-ranking";
 import { RankingHeader } from "@/components/rankings/ranking-header";
@@ -14,6 +15,8 @@ import {
 } from "@/lib/rankings/queries";
 import type { RankedSeller } from "@/lib/rankings/types";
 import { parseRadiusCookie } from "@/lib/geo/radius";
+import { catalogFailure } from "@/lib/catalogo/estado-consulta";
+import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 
 export const dynamic = "force-dynamic";
 
@@ -134,16 +137,36 @@ async function RankingsContent({
           radius_meters: searchRadius,
           limit: 50,
         });
-        return { category: cat, rankings };
-      } catch {
-        return { category: cat, rankings: [] };
+        return { category: cat, rankings, error: null };
+      } catch (error) {
+        return { category: cat, rankings: [], error };
       }
     })
   );
 
+  // Un ranking que no se pudo leer no esta vacio. Se avisa una vez, no una por
+  // categoria, y se dice en pantalla si es el que pidio la persona o si no quedo ninguno.
+  const failedResults = localRankingsResults.filter((res) => res.error !== null);
+  if (failedResults.length > 0) {
+    Sentry.captureException(failedResults[0]!.error, { tags: { surface: "rankings" }, extra: { categorias: failedResults.length } });
+  }
+  const requestedFailed = failedResults.find((res) => res.category.id === searchParams.category);
+
   // Filter out categories that have NO sellers in this local area
   const categoriesWithData = localRankingsResults.filter((res) => res.rankings.length > 0);
   const categories = categoriesWithData.map((res) => res.category);
+
+  const failure = requestedFailed ?? (categories.length === 0 ? failedResults[0] : undefined);
+  if (failure && isLocationActive) {
+    return (
+      <main className="min-h-screen bg-background pb-12">
+        <RankingHeader categories={categories} periods={periods} currentCategoryId={undefined} currentPeriod={currentPeriod} />
+        <section className="mx-4 mt-8 text-center">
+          <CatalogQueryState failure={catalogFailure(failure.error)} section="los rankings" />
+        </section>
+      </main>
+    );
+  }
 
   // If no categories have data locally
   if (categories.length === 0) {
@@ -156,7 +179,9 @@ async function RankingsContent({
           currentPeriod={currentPeriod}
         />
         {!isLocationActive ? (
-          <ActivateLocationCard />
+          <div className="mx-4 mt-8">
+            <ActivateLocationCard />
+          </div>
         ) : (
           <EmptyState
             title="Aún no hay ranking en tu zona"
@@ -196,7 +221,9 @@ async function RankingsContent({
       ) : null}
 
       {!isLocationActive ? (
-        <ActivateLocationCard />
+        <div className="mx-4 mt-8">
+          <ActivateLocationCard />
+        </div>
       ) : (
         <>
           <PodioRanking top3={top3} />

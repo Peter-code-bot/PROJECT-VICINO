@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import { normalizarError, traducirError } from "@/lib/errores/traducir";
 import { reportarError } from "@/lib/observability/reportar";
+import { prepararFotoDeSolicitud } from "@/lib/solicitudes/preparar-foto";
 
 const textoDelFallo = (error: unknown) =>
   // Una por venta: se publico desde otra pestaña o se perdio la respuesta.
@@ -34,7 +35,8 @@ export function ReviewForm({
   const [rating, setRating] = useState(0);
   const [hoveredRating, setHoveredRating] = useState(0);
   const [comentario, setComentario] = useState("");
-  const [media, setMedia] = useState<{ file: File; preview: string; type: "image" | "video" }[]>([]);
+  const [media, setMedia] = useState<{ file: Blob; preview: string; type: "image" | "video" }[]>([]);
+  const [preparando, setPreparando] = useState(false);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState("");
@@ -50,15 +52,17 @@ export function ReviewForm({
     return () => window.clearTimeout(timer);
   }, [success, returnHref, router]);
 
-  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
+    // Antes de cualquier salida: si no, elegir otra vez la misma foto no hace nada.
+    e.target.value = "";
     if (media.length + files.length > 3) {
       setError("Máximo 3 archivos");
       return;
     }
     // El bucket review-media admite UNICAMENTE image/jpeg, image/png y
-    // image/webp, y su tope es de 5 MB. Comprobado en storage.buckets, no
-    // supuesto. El formulario ofrecia ademas video/mp4, video/webm y
+    // image/webp. Comprobado en storage.buckets, no supuesto.
+    // El formulario ofrecia ademas video/mp4, video/webm y
     // video/quicktime con un tope de 50 MB: toda subida de video fallaba, y lo
     // hacia con el mensaje crudo de Supabase, en ingles, despues de que el
     // usuario ya hubiera grabado y elegido el archivo.
@@ -66,7 +70,6 @@ export function ReviewForm({
     // Se rechaza AQUI, antes de gastar la subida, y con un mensaje que dice que
     // hacer. heic y heif tampoco: el bucket no los guarda.
     const TIPOS_ADMITIDOS = ["image/jpeg", "image/png", "image/webp"];
-    const MAX_BYTES = 5 * 1024 * 1024;
 
     for (const file of files) {
       if (!TIPOS_ADMITIDOS.includes(file.type)) {
@@ -77,19 +80,24 @@ export function ReviewForm({
         );
         return;
       }
-      if (file.size > MAX_BYTES) {
-        setError(`${file.name} pesa más de 5 MB. Sube una foto más ligera.`);
-        return;
-      }
     }
     setError("");
-    const newMedia = files.map((file) => ({
-      file,
-      preview: URL.createObjectURL(file),
-      type: (file.type.startsWith("video/") ? "video" : "image") as "image" | "video",
-    }));
-    setMedia((prev) => [...prev, ...newMedia]);
-    if (e.target) e.target.value = "";
+    // Como en Publicar: del archivo elegido solo sale la foto ya preparada, un JPG
+    // de hasta 2 MB. Por eso no hay tope propio de peso, aunque el bucket guarde
+    // hasta 5 MB. La que no se puede preparar no entra, y se dice por que.
+    setPreparando(true);
+    const avisos: string[] = [];
+    for (const file of files) {
+      try {
+        const preparada = await prepararFotoDeSolicitud(file);
+        const preview = URL.createObjectURL(preparada);
+        setMedia((prev) => [...prev, { file: preparada, preview, type: "image" }]);
+      } catch (fallo) {
+        avisos.push(`${file.name}: ${traducirError(fallo, "No pudimos preparar el archivo.")}`);
+      }
+    }
+    if (avisos.length > 0) setError(avisos.join(" "));
+    setPreparando(false);
   }
 
   function removeMedia(index: number) {
@@ -114,15 +122,13 @@ export function ReviewForm({
    * El id de la venta se conserva como segundo segmento para no perder la
    * asociacion entre el archivo y la resena a la que pertenece.
    */
-  async function uploadMedia(userId: string): Promise<string[]> {
-    if (media.length === 0) return [];
+  async function uploadMedia(userId: string): Promise<{ urls: string[]; subidas: string[] }> {
     const urls: string[] = [];
     const subidas: string[] = [];
     const ts = Date.now();
     for (let i = 0; i < media.length; i++) {
       const m = media[i]!;
-      const ext = m.file.name.split(".").pop() ?? "jpg";
-      const path = `${userId}/${saleConfirmationId}/${ts}-${i}.${ext}`;
+      const path = `${userId}/${saleConfirmationId}/${ts}-${i}.jpg`;
       const { error: err } = await supabase.storage
         .from("review-media")
         .upload(path, m.file, { cacheControl: CACHE_INMUTABLE });
@@ -131,9 +137,7 @@ export function ReviewForm({
         // Retirar lo que ya subio. Sin esto, un fallo a mitad deja archivos en
         // el bucket que ninguna resena referencia y que nadie va a encontrar:
         // asi es como aparecieron los huerfanos que hay hoy en produccion.
-        if (subidas.length > 0) {
-          await supabase.storage.from("review-media").remove(subidas);
-        }
+        await retirarFotos(subidas);
         throw new Error("No se pudo subir una de las fotos. Intenta de nuevo.");
       }
 
@@ -141,7 +145,12 @@ export function ReviewForm({
       const { data } = supabase.storage.from("review-media").getPublicUrl(path);
       urls.push(data.publicUrl);
     }
-    return urls;
+    return { urls, subidas };
+  }
+
+  /** Es limpieza: si falla, no tapa el motivo por el que no se publico la resena. */
+  async function retirarFotos(rutas: string[]) {
+    if (rutas.length > 0) await supabase.storage.from("review-media").remove(rutas).catch(() => undefined);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -169,7 +178,7 @@ export function ReviewForm({
         return;
       }
 
-      const mediaUrls = await uploadMedia(user.id);
+      const { urls: mediaUrls, subidas } = await uploadMedia(user.id);
 
       const { error: insertError } = await supabase.from("reviews").insert({
         sale_confirmation_id: saleConfirmationId,
@@ -183,6 +192,10 @@ export function ReviewForm({
       });
 
       if (insertError) {
+        // Con codigo, la base contesto que no y ninguna resena usa estas fotos. Sin
+        // codigo se perdio la respuesta: pudo quedar publicada con ellas y se dejan.
+        // No se espera: con la red lenta, el motivo sale igual de rapido.
+        if (insertError.code) void retirarFotos(subidas);
         setError(textoDelFallo(insertError));
         setLoading(false);
         return;
@@ -209,7 +222,7 @@ export function ReviewForm({
             router.replace(returnHref);
             router.refresh();
           }}
-          className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"
+          className="inline-flex items-center gap-2 text-sm font-medium text-brand-texto hover:underline"
         >
           ← Volver al historial
         </button>
@@ -225,7 +238,7 @@ export function ReviewForm({
         </div>
       )}
 
-      <button type="button" onClick={() => router.push(returnHref)} disabled={loading} className="min-h-11 text-sm text-[color:var(--brand-hi)] disabled:opacity-50">Cancelar y volver al historial</button>
+      <button type="button" onClick={() => router.push(returnHref)} disabled={loading} className="min-h-11 text-sm text-brand-texto disabled:opacity-50">Cancelar y volver al historial</button>
       {/* Star rating */}
       <div className="space-y-2">
         <label className="text-sm font-medium">Calificación</label>
@@ -287,7 +300,7 @@ export function ReviewForm({
         </label>
         <div className="flex gap-2 flex-wrap">
           {media.map((m, i) => (
-            <div key={i} className="relative w-20 h-20 rounded-xl overflow-hidden border border-border/50 group">
+            <div key={i} className="relative w-20 h-20 rounded-xl overflow-hidden border border-border/50">
               {m.type === "image" ? (
                 <Image src={m.preview} alt="" fill className="object-cover" />
               ) : (
@@ -296,9 +309,13 @@ export function ReviewForm({
               <button
                 type="button"
                 onClick={() => removeMedia(i)}
-                className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                disabled={loading}
+                aria-label="Quitar foto"
+                className="absolute top-0 right-0 w-11 h-11 flex items-start justify-end p-1 disabled:opacity-50"
               >
-                <X className="w-3 h-3 text-white" />
+                <span className="w-6 h-6 rounded-full bg-black/60 flex items-center justify-center">
+                  <X className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+                </span>
               </button>
               {m.type === "video" && (
                 <span className="absolute bottom-0.5 left-0.5 text-[9px] bg-black/60 text-white px-1 rounded font-medium">
@@ -311,10 +328,11 @@ export function ReviewForm({
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              className="w-20 h-20 rounded-xl border-2 border-dashed border-border/50 flex flex-col items-center justify-center text-muted-foreground hover:border-primary/40 hover:text-primary transition-colors"
+              disabled={loading || preparando}
+              className="w-20 h-20 rounded-xl border-2 border-dashed border-border/50 flex flex-col items-center justify-center text-muted-foreground hover:border-primary/40 hover:text-brand-texto transition-colors disabled:opacity-50"
             >
               <ImagePlus className="w-5 h-5" />
-              <span className="text-[10px] mt-0.5">Agregar</span>
+              <span className="text-[10px] mt-0.5">{preparando ? "Preparando…" : "Agregar"}</span>
             </button>
           )}
         </div>
@@ -330,7 +348,7 @@ export function ReviewForm({
 
       <button
         type="submit"
-        disabled={loading || rating === 0}
+        disabled={loading || preparando || rating === 0}
         className="w-full rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
       >
         {loading ? "Enviando..." : "Enviar reseña"}

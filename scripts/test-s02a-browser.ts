@@ -29,6 +29,8 @@ async function main() {
     "@capacitor/app": "export const App={getLaunchUrl:async()=>({url:window.testResult.nativeUrl}),addListener:async(_name,fn)=>{window.nativeOpen=fn;return {remove(){}};}};",
     "@capacitor/browser": "export const Browser={close:async()=>{},open:async()=>{}};",
     "@/lib/supabase/client": "export const createClient=()=>({auth:{onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),exchangeCodeForSession:async()=>{window.testCalls.push('exchange');if(window.testResult.exchangeThrows)throw new Error('offline');return {error:window.testResult.exchangeError??null};}}});",
+    "@/app/(auth)/confirmar-cuenta/acciones": "export const olvidarDesvios=async()=>{};",
+    "@/lib/observability/reportar": "export const reportarError=()=>{};export const reportarMensaje=()=>{};",
     "@/app/(marketplace)/favoritos/actions": "export const toggleFavorite=async()=>{window.testCalls.push('favorite');return {};};",
   };
   const bundle = await esbuild.build({
@@ -51,14 +53,14 @@ async function main() {
       createRoot(document.getElementById('root')).render(React.createElement(location.pathname==='/native'?OAuthUrlListener:location.pathname==='/login'?LoginForm:location.pathname==='/forgot-password'?ForgotPassword:location.pathname==='/reset-password'?(()=>React.createElement(ResetPasswordForm,{destino:'/tecnologia/producto'})):['/guest','/'].includes(location.pathname)?GuestPage:RegisterForm));`,
       resolveDir: web, loader: "tsx" },
     bundle: true, platform: "browser", format: "iife", write: false, jsx: "automatic",
-    tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"development"', "process.env.NEXT_PUBLIC_SITE_URL": '"https://app.invalid"' },
+    tsconfig: path.join(web, "tsconfig.json"), define: { "process.env": "{}", "process.env.NODE_ENV": '"development"', "process.env.NEXT_PUBLIC_SITE_URL": '"https://app.invalid"' },
     plugins: [{ name: "browser-boundaries", setup(build: any) {
       build.onResolve({ filter: /.*/ }, (args: any) => Object.hasOwn(mocks, args.path) ? { path: args.path, namespace: "mock" } : undefined);
       build.onLoad({ filter: /.*/, namespace: "mock" }, (args: any) => ({ contents: mocks[args.path], loader: "js", resolveDir: web }));
     } }],
   });
   const engine = process.env.TEST_BROWSER === "webkit" ? webkit : chromium;
-  const browser = await engine.launch({ headless: true });
+  const browser = await engine.launch(engine === chromium ? { channel: "chrome", headless: true } : { headless: true });
   let passed = 0;
   try {
     for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 812 }]) {
@@ -127,7 +129,8 @@ async function main() {
 
       await mount({ estado: "verificacion_pendiente", hasSession: false }); await submit();
       await page.locator('input[autocomplete="one-time-code"]').fill("123456");
-      await expect.poll(routes).toEqual(["/buscar?q=mesa"]);
+      // Toda cuenta nueva pasa por la confirmacion de edad y terminos, que sigue al destino.
+      await expect.poll(routes).toEqual(["/confirmar-cuenta?next=%2Fbuscar%3Fq%3Dmesa"]);
       assert.deepEqual(await calls(), ["signup", "verify"]);
       passed++;
 
@@ -206,7 +209,7 @@ async function main() {
       }
       const seller = '11111111-1111-1111-1111-111111111111';
       await mount({ nativeUrl: 'vicino://auth/callback?code=synthetic', pending: `/chat/?seller=${seller}&intent=buy&k=synthetic` }, '/', '/native');
-      await expect.poll(routes).toEqual([`/vendedor/${seller}`]);
+      await expect.poll(routes).toEqual([`/confirmar-cuenta?next=${encodeURIComponent(`/vendedor/${seller}`)}`]);
       await page.evaluate(() => (window as any).nativeOpen({url:'vicino://auth/callback?code=synthetic'}));
       assert.deepEqual(await calls(), ['exchange']); passed++;
       assert.deepEqual(errors, []); assert.deepEqual(unexpectedNetwork, []);

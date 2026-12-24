@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { abrir } from '../../../scripts/lib/navegador.mjs';
 
 // Run from apps/web: node scripts/test-product-media-image.mjs
 // MEDIA_TEST_DEPENDENCIES may point at another installed apps/web checkout.
@@ -31,7 +32,7 @@ const sampleWithApp1 = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0x00, 0x08, 0x45,
 const strippedSample = helpers.stripJpegMetadataSegments(sampleWithApp1);
 assert.equal(Buffer.from(strippedSample).includes(Buffer.from('Exif\0\0')), false);
 console.log('PASS Node imports, shared 150MB/100MP limits, iOS APP1 stripping, invalid header and >100MP rejection');
-const browser = await chromium.launch({ headless: true });
+const browser = await abrir(chromium);
 try {
   const page = await browser.newPage();
   const report = await page.evaluate(async compiled => {

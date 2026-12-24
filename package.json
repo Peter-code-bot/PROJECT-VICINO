@@ -10,13 +10,13 @@
   "devDependencies": {
     "@electric-sql/pglite": "0.5.8",
     "dotenv": "^17.4.2",
-    "tsx": "^4.21.0",
-    "turbo": "^2.9.14",
+    "tsx": "^4.23.16",
+    "turbo": "^2.11.17",
     "typescript": "^5.7.0"
   },
   "packageManager": "pnpm@9.15.0",
   "pnpm": {
-    "//": "Suelos de version para dependencias transitivas con CVE. Se suben, nunca se baja el --audit-level: el umbral apaga la alarma, la version apaga el fuego. Ojo con el modo de fallo de este bloque: un rango con caret (^7.5.11) PERMITE la version parcheada pero no la exige, asi que si el lockfile ya resolvio una anterior se queda ahi para siempre y el bloque aparenta cuidar algo que no cuida. Al subir un suelo hay que correr pnpm install para que se vuelva a resolver. glob@^13 va a 13.0.7 y no a 14: 13.0.7 ya trae el arreglo de GHSA-3g3m-2fjr-6pw4 (commit d94a8c8 de node-glob), aunque el aviso solo nombra 14.0.2 y osv-scanner lo seguira listando; 14 es otra version mayor, con otra API y otro emparejado de patrones, bajo rimraf y el plugin de Sentry. tar va a ^8 aunque tambien es otra version mayor con otra API, y aunque ni la ultima @capacitor/cli (9.1.0) la pide (sigue en ^7.5.3): de los 20 avisos altos de tar del 6-dic-2026, 19 solo tienen arreglo en 8. En @capacitor/cli 8.4.3 lo usan extractTemplate (cap add, cap migrate y cada cap sync o cap update, que reextrae las plantillas de plugins Cordova) y migrate-spm (la plantilla SPM), siempre con un await extract({ file, cwd }) que en 8 se escribe igual; ese dia las cinco plantillas de su carpeta assets, que son todo lo que esos comandos extraen, salieron identicas, byte a byte, con tar 8.1.3 y con GNU tar. tar 8 pide Node >= 22. La copia de @capacitor/cli 5.7.8 que trae @capacitor/assets llama a tar.default.extract, que ya no existia en tar 7, y @capacitor/assets nunca la carga.",
+    "//": "Suelos de version para dependencias transitivas con CVE. Se suben, nunca se baja el --audit-level: el umbral apaga la alarma, la version apaga el fuego. Ojo con el modo de fallo de este bloque: un rango con caret (^7.5.11) PERMITE la version parcheada pero no la exige, asi que si el lockfile ya resolvio una anterior se queda ahi para siempre y el bloque aparenta cuidar algo que no cuida. Al subir un suelo hay que correr pnpm install para que se vuelva a resolver. glob@^13 va a 13.0.7 y no a 14: 13.0.7 ya trae el arreglo de GHSA-3g3m-2fjr-6pw4 (commit d94a8c8 de node-glob), aunque el aviso solo nombra 14.0.2 y osv-scanner lo seguira listando; 14 es otra version mayor, con otra API y otro emparejado de patrones, bajo rimraf y el plugin de Sentry. tar va a ^8 aunque tambien es otra version mayor con otra API, y aunque ni la ultima @capacitor/cli (9.1.0) la pide (sigue en ^7.5.3): de los 20 avisos altos de tar del 6-dic-2026, 19 solo tienen arreglo en 8. En @capacitor/cli 8.4.3 lo usan extractTemplate (cap add, cap migrate y cada cap sync o cap update, que reextrae las plantillas de plugins Cordova) y migrate-spm (la plantilla SPM), siempre con un await extract({ file, cwd }) que en 8 se escribe igual; ese dia las cinco plantillas de su carpeta assets, que son todo lo que esos comandos extraen, salieron identicas, byte a byte, con tar 8.1.3 y con GNU tar. tar 8 pide Node >= 22. La copia de @capacitor/cli 5.7.8 que trae @capacitor/assets llama a tar.default.extract, que ya no existia en tar 7, y @capacitor/assets nunca la carga. semver lleva un suelo por cada version mayor en uso (7.8.6, 6.3.2 y 5.7.3) por GHSA-rfgr-cjwv-66j6, y va como override porque @ducanh2912/next-pwa 10.2.9 fija semver 7.6.3 exacto; el selector es el rango vulnerable de cada mayor, asi que a quien ya pide una version corregida no se le toca.",
     "overrides": {
       "zod": "^4.6.6",
       "serialize-javascript": "^7.1.3",
@@ -38,14 +38,18 @@
       "postcss": "^8.5.18",
       "nanoid": "^3.3.18",
       "js-yaml": "^4.3.1",
-      "sharp": "^0.35.5",
+      "sharp": "^0.35.6",
       "source-map-js": "^1.2.2",
       "handlebars": "^4.7.10",
       "uuid": "^11.1.1",
       "@humanfs/node": "^0.16.8",
       "joi": "17.13.9",
       "node-forge": "^1.4.4",
+      "es-toolkit": "^1.53.1",
       "terser": "^5.51.3",
+      "semver@>=7.0.0 <7.8.6": "^7.8.6",
+      "semver@>=6.0.0 <6.3.2": "^6.3.2",
+      "semver@>=5.0.0 <5.7.3": "^5.7.3",
       "@ducanh2912/next-pwa@10.2.9>fast-glob": "-",
       "@next/eslint-plugin-next@16.3.6>fast-glob": "-"
     },
@@ -64,7 +68,9 @@
     "patchedDependencies": {
       "@ducanh2912/next-pwa@10.2.9": "patches/@ducanh2912__next-pwa@10.2.9.patch",
       "@next/eslint-plugin-next@16.3.6": "patches/@next__eslint-plugin-next@16.3.6.patch",
-      "@capacitor/android@8.4.3": "patches/@capacitor__android@8.4.3.patch"
+      "@capacitor/android@8.4.3": "patches/@capacitor__android@8.4.3.patch",
+      "motion-dom@12.43.0": "patches/motion-dom@12.43.0.patch",
+      "glisse@0.5.0": "patches/glisse@0.5.0.patch"
     }
   }
 }

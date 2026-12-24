@@ -9,12 +9,14 @@ import {
   filasDe,
   filtroVigente,
   pendienteDelFiltro,
+  porTraerDe,
   unirBandeja,
   type CuentaDeBandeja,
   type FilaDeBandeja,
+  type ListaAMedias,
 } from "./bandeja";
 import type { ChatDeLista } from "./lista-core";
-import type { FilaDeWhatsApp } from "./fila-de-whatsapp";
+import type { FilaExterna } from "./fila-externa";
 
 const A = "aaaaaaaa-0000-4000-8000-000000000001";
 const B = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -55,6 +57,7 @@ function chat(
     comprador: perfil(comprador),
     vendedor: perfil(vendedor),
     ultimo_producto: null,
+    ultimo_mensaje: null,
   } as unknown as ChatDeLista;
 }
 
@@ -232,6 +235,49 @@ test("filasDe filtra por cuenta y «todas» devuelve todo", () => {
   assert.deepEqual(filasDe(bandeja, C), []);
 });
 
+const aMedias = (cuenta: string, fecha: string, cambios: Partial<ListaAMedias> = {}): ListaAMedias => ({
+  cuenta,
+  siguiente: { fecha, id: "c", desde: fecha },
+  cargando: false,
+  error: null,
+  verMas: () => {},
+  ...cambios,
+});
+
+test("si a una cuenta le faltan chats, lo leído más viejo que su último espera; lo que está sin leer, no", () => {
+  const bandeja = unirBandeja(
+    lista(
+      [A, [chat("a1", "2026-12-05T10:00:00Z", A, X), chat("a2", "2026-12-02T10:00:00Z", A, X), chat("a3", "2026-12-01T10:00:00Z", A, X, { comprador: 3 })]],
+      [B, [chat("b1", "2026-12-04T10:00:00Z", B, X), chat("b2", "2026-12-03T10:00:00Z", B, X)]],
+    ),
+    A,
+    [cuenta(A, 1), cuenta(B, 2)],
+  );
+  const ids = (...listas: ListaAMedias[]) => filasDe(bandeja, "todas", listas).map(({ fila }) => fila.id);
+  assert.deepEqual(ids(aMedias(B, "2026-12-03T10:00:00Z")), ["a1", "b1", "b2", "a3"]);
+  // Manda la que llega menos lejos.
+  assert.deepEqual(ids(aMedias(A, "2026-12-01T10:00:00Z"), aMedias(B, "2026-12-03T10:00:00Z")), ["a1", "b1", "b2", "a3"]);
+  // La que no pudo traer mas no detiene a las otras.
+  assert.deepEqual(ids(aMedias(B, "2026-12-03T10:00:00Z", { error: "No se pudo." })), ["a1", "b1", "b2", "a2", "a3"]);
+  assert.deepEqual(ids(), ["a1", "b1", "b2", "a2", "a3"]);
+});
+
+test("«Ver más» trae a la vez lo que sigue de cada cuenta; si alguna falló, reintenta solo esa", () => {
+  const pedidas: string[] = [];
+  const de = (cuenta: string, cambios: Partial<ListaAMedias> = {}) => aMedias(cuenta, "2026-12-03T10:00:00Z", { verMas: () => pedidas.push(cuenta), ...cambios });
+
+  assert.equal(porTraerDe([]), null);
+  const todas = porTraerDe([de(A), de(B, { cargando: true })])!;
+  assert.deepEqual([todas.cargando, todas.error], [true, null]);
+  todas.verMas();
+  assert.deepEqual(pedidas.splice(0), [A, B]);
+
+  const conCaida = porTraerDe([de(A), de(B, { error: "No se pudo." })])!;
+  assert.deepEqual([conCaida.cargando, conCaida.error], [false, "No se pudo."]);
+  conCaida.verMas();
+  assert.deepEqual(pedidas, [B]);
+});
+
 test("bajo los filtros, sin filas y con una dormida sin contestar, va el esqueleto y no un hueco", () => {
   assert.equal(contenidoDeBandeja(0, true), "esqueleto");
 });
@@ -279,8 +325,9 @@ test("no muta lo que recibe", () => {
 });
 
 /** Una conversacion de WhatsApp de la activa, ya como fila (filaDeWhatsApp). */
-const deWhatsApp = (id: string, updated_at: string | null, unread = 0): FilaDeWhatsApp => ({
+const deWhatsApp = (id: string, updated_at: string | null, unread = 0): FilaExterna => ({
   id,
+  origen: "whatsapp",
   updated_at,
   otherUser: { id: "5212220000001", nombre: "+5212220000001", foto: null },
   unread,
@@ -339,6 +386,18 @@ test("una conversacion de WhatsApp y un chat con el mismo id no chocan", () => {
   );
   // A igual fecha gana el chat de VICINO, como en la lista de una cuenta (mezclarPorFecha).
   assert.deepEqual(bandeja.filas.map((f) => f.llave), [`${A}:igual`, `${A}:wa:igual`]);
+});
+
+test("las de Instagram y Messenger entran igual, cada una con su red", () => {
+  const hora = "2026-12-01T10:00:00Z";
+  const de = (origen: FilaExterna["origen"]): FilaExterna => ({ ...deWhatsApp("igual", hora, 1), origen });
+  const bandeja = unirBandeja(lista([A, []]), A, [cuenta(A, 1)], [de("whatsapp"), de("messenger"), de("instagram")]);
+  assert.deepEqual(bandeja.filas.map((f) => [f.llave, f.origen]), [
+    [`${A}:ig:igual`, "instagram"],
+    [`${A}:ms:igual`, "messenger"],
+    [`${A}:wa:igual`, "whatsapp"],
+  ]);
+  assert.equal(bandeja.noLeidos.get(A), 3);
 });
 
 test("sin conversaciones de WhatsApp la bandeja solo lleva los chats de VICINO", () => {

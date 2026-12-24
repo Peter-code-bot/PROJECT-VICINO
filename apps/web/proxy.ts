@@ -1,9 +1,12 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 import { paginaConLimite, type PrefijoDeLimite } from "@/lib/pagina-con-limite";
+import { paginaDeAviso } from "@/lib/pagina-de-aviso";
+import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
+import { escribeDesdeOtroSubdominio, lugarDeLaPeticion } from "@/lib/redes/dominio-del-viaje";
 import {
   oauthCallbackRateLimit,
-  readHeavyRateLimit,
+  paginaRateLimit,
   unirseRateLimit,
   check,
   getClientIp,
@@ -40,12 +43,39 @@ function tooManyRequests(request: NextRequest): NextResponse {
  * PrefijoDeLimite no compila sin el suyo.
  */
 const LIMITE_DEL_CUBO = {
-  pagina: readHeavyRateLimit,
+  pagina: paginaRateLimit,
   unirse: unirseRateLimit,
 } satisfies Record<PrefijoDeLimite, unknown>;
 
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
+  const host = request.headers.get("host");
+
+  // conectar.vicinomarket.com y sus direcciones ("Mis redes"). Va primero y con
+  // la bandera como este: en ese dominio no hay sesion ni sitio que servir, solo
+  // lo de su lista, y esa lista no existe en ningun otro.
+  const lugar = lugarDeLaPeticion({ host, ruta: path, activo: CONECTAR_REDES_ACTIVO });
+  if (lugar === "no_existe") return noExiste();
+  if (lugar === "viaje") return NextResponse.next();
+
+  // Desde que conectar. sirve paginas, nadie escribe en VICINO desde otro
+  // subdominio. Con la bandera apagada ese dominio solo contesta 404: no hay de
+  // donde venir, y la web de hoy queda igual.
+  if (
+    CONECTAR_REDES_ACTIVO &&
+    escribeDesdeOtroSubdominio({
+      metodo: request.method,
+      host,
+      origen: request.headers.get("origin"),
+      sitio: request.headers.get("sec-fetch-site"),
+    })
+  ) {
+    return deOtroSubdominio();
+  }
+
+  // De /api aqui solo llega lo que nombran las entradas con condicion del
+  // matcher, por las dos reglas de arriba. Cada ruta resuelve su propia sesion.
+  if (path === "/api" || path.startsWith("/api/")) return NextResponse.next();
 
   // OAuth and recovery callbacks get their own permissive tier (20/min IP)
   // so a legitimate Supabase OAuth retry storm doesn't lock the user out
@@ -90,6 +120,8 @@ export async function proxy(request: NextRequest) {
   // (marketplace)/actions.ts — raspar el feed no debe dejar sin home a quien
   // comparte NAT.
   //
+  // /comunidades va en ese mismo cubo: se abre sin cuenta y termina en el home.
+  //
   // La pagina de un enlace de invitacion (/comunidades/unirse/<token>) entra
   // con la misma respuesta, en su propio cubo (`unirse:`) y por la misma
   // razon: es publica, cada carga con un token de forma valida lee la base, y
@@ -97,14 +129,13 @@ export async function proxy(request: NextRequest) {
   // es el prefijo y la IP, nunca el token. Que rutas cuentan y en que cubo lo
   // decide paginaConLimite (lib/pagina-con-limite.ts).
   //
-  // Cada cubo tiene su limitador (LIMITE_DEL_CUBO). En el home y /buscar,
-  // 60/min por IP viene de readHeavyRateLimit. Es holgado a proposito: una IP
-  // no es una persona (Telcel e Izzi meten barrios enteros detras del mismo
-  // NAT), y 60 cargas de pagina por minuto desde una sola IP ya no es gente
-  // navegando. Si aparecieran falsos positivos, el arreglo es subir el tope,
-  // no volver a dejarlo pasar. La invitacion usa unirseRateLimit, 300/min por
-  // IP: en un evento la sala entera abre el mismo enlace detras de la misma
-  // Wi-Fi (el detalle esta junto al limitador, en lib/rate-limit.ts).
+  // Cada cubo tiene su limitador (LIMITE_DEL_CUBO), los dos de 300/min por IP.
+  // El de `pagina:` es paginaRateLimit. Es holgado a proposito: una IP no es
+  // una persona (Telcel e Izzi meten barrios enteros detras del mismo NAT). Si
+  // aparecieran falsos positivos, el arreglo es subir el tope, no volver a
+  // dejarlo pasar. La invitacion usa unirseRateLimit: en un evento la sala
+  // entera abre el mismo enlace detras de la misma Wi-Fi (el detalle de los
+  // dos esta junto a cada limitador, en lib/rate-limit.ts).
   //
   // Esto solo es un no-op si falta UPSTASH_REDIS_REST_URL o
   // UPSTASH_REDIS_REST_TOKEN: entonces los limitadores valen null y check()
@@ -116,7 +147,8 @@ export async function proxy(request: NextRequest) {
   if (prefijo) {
     const ip = getClientIp(request.headers);
     const { success } = await check(LIMITE_DEL_CUBO[prefijo], `${prefijo}:${ip}`);
-    if (!success) return demasiadasPaginas();
+    // La direccion de una invitacion lleva su token: esa pagina va sin boton.
+    if (!success) return demasiadasPaginas(prefijo === "pagina" ? path + request.nextUrl.search : undefined);
   }
 
   return await updateSession(request);
@@ -129,21 +161,15 @@ export async function proxy(request: NextRequest) {
  * el home no tiene ningun sentido, y para una persona seria peor todavia —
  * mandarla a iniciar sesion cuando lo que pasa es que hay que esperar un
  * minuto. Aqui se responde en el sitio, con Retry-After y una pagina minima
- * que se explica.
+ * que se explica: la misma del 503 de updateSession (lib/pagina-de-aviso.ts).
  */
-function demasiadasPaginas(): NextResponse {
+function demasiadasPaginas(reintentar?: string): NextResponse {
   return new NextResponse(
-    `<!doctype html><html lang="es"><head><meta charset="utf-8">` +
-      `<meta name="viewport" content="width=device-width,initial-scale=1">` +
-      `<title>Demasiadas solicitudes — VICINO</title>` +
-      `<style>body{margin:0;min-height:100dvh;display:grid;place-items:center;` +
-      `font:16px/1.5 system-ui,sans-serif;background:#faf9f7;color:#1b1b1b;padding:24px}` +
-      `main{max-width:28rem;text-align:center}h1{font-size:1.25rem;margin:0 0 .5rem}` +
-      `p{margin:0;color:#5b5b5b}</style></head><body><main>` +
-      `<h1>Demasiadas solicitudes</h1>` +
-      `<p>Hemos recibido muchas peticiones desde tu conexión. ` +
-      `Espera un minuto y vuelve a intentarlo.</p>` +
-      `</main></body></html>`,
+    paginaDeAviso({
+      titulo: "Demasiadas solicitudes",
+      texto: "Hemos recibido muchas peticiones desde tu conexión. Espera un minuto y vuelve a intentarlo.",
+      reintentar,
+    }),
     {
       status: 429,
       headers: {
@@ -152,6 +178,27 @@ function demasiadasPaginas(): NextResponse {
         "Cache-Control": "private, no-store",
       },
     },
+  );
+}
+
+/** Una direccion que en este dominio no existe. */
+function noExiste(): NextResponse {
+  return new NextResponse(
+    paginaDeAviso({
+      titulo: "Esta página no existe",
+      texto: "Revisa la dirección, o vuelve a VICINO y empieza desde ahí.",
+    }),
+    {
+      status: 404,
+      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store" },
+    },
+  );
+}
+
+function deOtroSubdominio(): NextResponse {
+  return NextResponse.json(
+    { error: "No pudimos hacer lo que pediste. Vuelve a VICINO e inténtalo desde ahí." },
+    { status: 403, headers: { "Cache-Control": "private, no-store" } },
   );
 }
 
@@ -208,5 +255,21 @@ export const config = {
      * compila este matcher con el codigo de Next.
      */
     "/((?!\\.well-known/(?:assetlinks\\.json|apple-app-site-association)$|api(?:/|$)|sentry-tunnel/?$|sw\\.js(?:\\.map)?$|workbox-[^/]*\\.js(?:\\.map)?$|theme-init\\.js$|manifest\\.json$|offline\\.html$|robots\\.txt$|sitemap\\.xml$|_next/static/|_next/image(?:/|$)|favicon\\.ico$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$).*)",
+    /*
+     * Lo que hace falta para las dos reglas de conectar.vicinomarket.com
+     * (lib/redes/dominio-del-viaje.ts). El resto de /api sigue fuera del proxy:
+     * aqui solo entran sus propias direcciones y lo que dice venir de otro
+     * subdominio.
+     *
+     * Next compara cada valor completo y como expresion regular. Los dominios van
+     * sin escapar, para que digan lo mismo leidos como texto.
+     */
+    "/api/redes/:path*",
+    { source: "/api/:path*", has: [{ type: "header", key: "sec-fetch-site", value: "same-site" }] },
+    { source: "/api/:path*", has: [{ type: "header", key: "origin", value: "https?://.+\\.vicinomarket\\.com" }] },
+    { source: "/api/:path*", has: [{ type: "header", key: "origin", value: "https?://.+\\.localhost(?::\\d+)?" }] },
+    // En su dominio pasa todo por aqui, tambien los archivos: lo que no es suyo da 404.
+    { source: "/:path*", has: [{ type: "host", value: "conectar.vicinomarket.com" }] },
+    { source: "/:path*", has: [{ type: "host", value: "conectar.localhost" }] },
   ],
 };

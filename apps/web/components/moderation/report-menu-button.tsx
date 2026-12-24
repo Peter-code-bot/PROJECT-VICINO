@@ -4,13 +4,14 @@ import { useState, useRef, useEffect } from "react";
 import { MoreVertical, Flag, UserX, Loader2, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { REPORT_TARGET_LABELS, type ReportTargetType } from "@vicino/shared";
+import { ConfirmacionCuenta } from "@/components/cuentas/confirmacion-cuenta";
 import { ReportModal } from "./report-modal";
 import { useBlockUser } from "@/lib/moderation/use-block-user";
 
 /** Lo que sigue a «Reportar» en el menu. */
 const PALABRA_DEL_MENU: Record<ReportTargetType, string> = {
   ...REPORT_TARGET_LABELS,
-  listing: "este producto",
+  listing: "esta publicación",
 };
 
 interface ReportMenuButtonProps {
@@ -48,8 +49,10 @@ export function ReportMenuButton({
 }: ReportMenuButtonProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [confirmingBlock, setConfirmingBlock] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const blockUser = useBlockUser();
 
   // Cerrar menú al click fuera o tecla Escape
@@ -74,18 +77,24 @@ export function ReportMenuButton({
   if (hidden) return null;
 
   const targetWord = PALABRA_DEL_MENU[targetType];
+  const canBlock = !ocultarModeracion && targetType === "user" && Boolean(blockableUserId);
 
   function openReportModal() {
     setMenuOpen(false);
     setReportModalOpen(true);
   }
 
+  function askToBlock() {
+    setMenuOpen(false);
+    setConfirmingBlock(true);
+  }
+
   async function handleBlock() {
     if (!blockableUserId || blocking) return;
-    setMenuOpen(false);
     setBlocking(true);
     const ok = await blockUser(blockableUserId);
     setBlocking(false);
+    setConfirmingBlock(false);
     if (ok && onBlocked) onBlocked();
   }
 
@@ -113,6 +122,7 @@ export function ReportMenuButton({
     <>
       <div ref={wrapperRef} className="relative inline-block">
         <button
+          ref={triggerRef}
           type="button"
           onClick={() => setMenuOpen((o) => !o)}
           aria-label={ariaLabel}
@@ -157,11 +167,11 @@ export function ReportMenuButton({
               </button>
             )}
 
-            {!ocultarModeracion && targetType === "user" && blockableUserId && (
+            {canBlock && (
               <button
                 type="button"
                 role="menuitem"
-                onClick={handleBlock}
+                onClick={askToBlock}
                 className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-600 dark:text-red-400 rounded-lg hover:bg-red-500/10 text-left transition-colors"
               >
                 <UserX size={14} aria-hidden="true" />
@@ -179,6 +189,20 @@ export function ReportMenuButton({
           targetType={targetType}
           targetId={targetId}
           targetLabel={targetLabel}
+        />
+      )}
+
+      {canBlock && (
+        <ConfirmacionCuenta
+          open={confirmingBlock}
+          onClose={() => setConfirmingBlock(false)}
+          titulo={`¿Bloquear a ${targetLabel ?? "esta persona"}?`}
+          descripcion="No podrán escribirse, y ninguno verá el perfil ni las publicaciones del otro. Puedes deshacerlo en Configuración, «Personas bloqueadas»."
+          confirmar="Bloquear"
+          botones="lg"
+          pendiente={blocking}
+          onConfirmar={handleBlock}
+          restaurarFoco={() => triggerRef.current?.focus()}
         />
       )}
     </>

@@ -323,6 +323,20 @@ async function main() {
       requirements: { disabled_reason: "requirements.past_due" } }), { estado: "restringida", puedeCobrar: false });
     assert.deepEqual(normalizarCuentaStripe({ id: "acct_1Falso", charges_enabled: false, requirements: { disabled_reason: null } }),
       { estado: "pendiente", puedeCobrar: false });
+
+    // Stripe pone el motivo desde que crea la cuenta, porque le faltan todos los datos: sin terminar el alta esta pendiente.
+    const estadoDe = (details_submitted: boolean, disabled_reason: string | null, charges_enabled = false) =>
+      normalizarCuentaStripe({ id: "acct_1Falso", charges_enabled, details_submitted, requirements: { disabled_reason } }).estado;
+    assert.equal(estadoDe(false, "requirements.past_due"), "pendiente");
+    assert.equal(estadoDe(false, null), "pendiente");
+    assert.equal(estadoDe(false, "under_review"), "pendiente");
+    // Con el alta terminada, el motivo la restringe.
+    assert.equal(estadoDe(true, "requirements.past_due"), "restringida");
+    assert.equal(estadoDe(true, "requirements.pending_verification"), "restringida");
+    // Un rechazo no se arregla terminando el alta.
+    assert.equal(estadoDe(false, "rejected.other"), "restringida");
+    // Poder cobrar manda sobre todo lo demas.
+    assert.equal(estadoDe(false, "requirements.past_due", true), "activa");
   });
 
   await test("errores de Stripe", () => {

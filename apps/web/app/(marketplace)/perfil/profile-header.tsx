@@ -8,12 +8,18 @@ import { Settings, Star, Handshake, MapPin } from "lucide-react";
 import { AvatarWithUpload } from "@/components/profile/avatar-with-upload";
 import { ChipCategoria } from "@/components/profile/chip-categoria";
 import { TrustProgressBadge } from "@/components/profile/trust-progress-badge";
+import { SelloVerificado } from "@/components/shared/sello-verificado";
 import { PaymentMethodsBadge } from "@/components/profile/payment-methods-badge";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { FollowButton } from "@/components/shared/follow-button";
 import { enlaceAlChat } from "@/lib/chat/entrada-chat";
+import { leerConfianza } from "@/lib/perfil/confianza";
 import { cn } from "@/lib/utils";
 import { urlPerfilVendedor } from "@/lib/navigation/url-perfil-vendedor";
+
+const BOTON_DE_LA_TIENDA =
+  "h-[46px] inline-flex items-center justify-center rounded-full bg-[#FBFAF6] border border-[rgba(17,22,45,0.05)] text-[#11162D] font-semibold text-[15px] shadow-[0_4px_14px_rgba(23,25,34,0.09),0_1px_4px_rgba(23,25,34,0.04)] active:translate-y-[1px] active:shadow-[0_2px_6px_rgba(23,25,34,0.08)] transition-[transform,box-shadow] duration-120 px-4 text-center leading-none";
+
 interface ProfileHeaderProps {
   profile: {
     id: string;
@@ -42,6 +48,8 @@ interface ProfileHeaderProps {
     reviews_count: number | null;
     is_verified: boolean | null;
     created_at: string | null;
+    /** En revisión: la tienda solo le abre a su dueño. */
+    is_hidden?: boolean | null;
     // Enlaces externos del negocio (migracion 20261108120000). Opcionales en
     // el tipo porque la cabecera no los pinta: los recibe ya armados en
     // `enlacesNegocio`, y las paginas que no los piden en su SELECT siguen
@@ -52,7 +60,6 @@ interface ProfileHeaderProps {
     google_resenas_url?: string | null;
   } | null;
   productCount: ReactNode;
-  purchaseCount: number;
   isPublic?: boolean;
   /**
    * Fila de botones a Instagram, WhatsApp, Google Maps y resenas de Google.
@@ -71,7 +78,6 @@ interface ProfileHeaderProps {
 export function ProfileHeader({ 
   profile, 
   productCount, 
-  purchaseCount = 0, 
   isPublic = false, 
   currentUserId = null, 
   isFollowing = false,
@@ -89,8 +95,9 @@ export function ProfileHeader({
       </div>
     );
   }
+  const { verificada } = leerConfianza(profile);
   const puedeModerar = Boolean(currentUserId && currentUserId !== profile.id);
-  const compartirPerfil = profile.es_vendedor
+  const compartirPerfil = profile.es_vendedor && !profile.is_hidden
     ? { titulo: displayName, url: urlPerfilVendedor(profile.id) }
     : undefined;
 
@@ -115,6 +122,12 @@ export function ProfileHeader({
               <h1 className="font-heading font-bold text-xl truncate">{displayName}</h1>
               {profile.username && (
                 <p className="text-xs text-muted-foreground">@{profile.username}</p>
+              )}
+              {verificada && (
+                <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-foreground">
+                  <SelloVerificado nombre={null} />
+                  Verificado
+                </p>
               )}
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -236,20 +249,19 @@ export function ProfileHeader({
               variant="profile"
             />
           )}
-          <Link
-            {...enlaceAlChat({ vendedorId: profile.id })}
-            data-interaccion="tienda_contactar"
-            className={cn(
-              "h-[46px] inline-flex items-center justify-center rounded-full bg-[#FBFAF6] border border-[rgba(17,22,45,0.05)] text-[#11162D] font-semibold text-[15px] shadow-[0_4px_14px_rgba(23,25,34,0.09),0_1px_4px_rgba(23,25,34,0.04)] active:translate-y-[1px] active:shadow-[0_2px_6px_rgba(23,25,34,0.08)] transition-[transform,box-shadow] duration-120 px-4 text-center leading-none",
-              currentUserId && currentUserId !== profile.id && profile.es_vendedor
-                ? "flex-[1.15]"
-                : "flex-1"
-            )}
-          >
-            {currentUserId && currentUserId !== profile.id && profile.es_vendedor
-              ? "Mensaje"
-              : "Contactar"}
-          </Link>
+          {currentUserId === profile.id ? (
+            <Link href="/perfil/editar" className={cn(BOTON_DE_LA_TIENDA, "flex-1")}>
+              Editar perfil
+            </Link>
+          ) : (
+            <Link
+              {...enlaceAlChat({ vendedorId: profile.id })}
+              data-interaccion="tienda_contactar"
+              className={cn(BOTON_DE_LA_TIENDA, currentUserId && profile.es_vendedor ? "flex-[1.15]" : "flex-1")}
+            >
+              {currentUserId && profile.es_vendedor ? "Mensaje" : "Contactar"}
+            </Link>
+          )}
           {(puedeModerar || compartirPerfil) && (
             <ReportMenuButton
               targetType="user"

@@ -58,6 +58,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "editar_identidad_comunidad",
   "editar_visibilidad_comunidad",
   "eliminar_publicacion_comunidad",
+  "es_miembro_de_comunidad",
   "establecer_publicacion_guardada",
   "estado_cuota_fundacion",
   "estado_directorio_comunidad",
@@ -86,6 +87,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "verificar_comunidad_organizador",
   "vetados_de_comunidad",
   // Busqueda, mapa y rankings. El texto que se busca se deja, como el q del mapa.
+  "buscar_publicaciones",
   "count_nearby_vendors",
   "feed_nearby_requests_v2",
   "get_available_ranking_periods",
@@ -95,6 +97,8 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "home_guest_requests_preview",
   "increment_product_view",
   "nearby_request_categories",
+  "autor_vetado_para_mi",
+  "cambiar_categorias_de_publicacion",
   "publicaciones_de_mis_citas",
   "recompute_seller_rankings",
   "search_map_publications_v1",
@@ -103,13 +107,16 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "search_nearby_products_v4",
   "ubicacion_de_mi_publicacion",
   "ubicacion_publica_de_publicacion",
-  // Chat y ventas: ids, revisiones, claves de idempotencia y una intencion de una lista cerrada.
+  "unidades_de_precio",
+  // Chat y ventas: ids, cursores, revisiones, claves de idempotencia y una intencion de una lista cerrada.
   "confirmar_venta",
   "crear_contexto_consulta_metricas",
   "get_chat_operations",
   "get_or_create_chat",
   "iniciar_conversacion",
   "mark_messages_as_read",
+  "mis_chats",
+  "mis_chats_sin_leer",
   "seleccionar_producto_chat",
   // Lealtad y Wallet. El codigo de canje es de 6 digitos y de un solo uso. El
   // error de wallet_job_terminar lo arma lib/wallet: estado HTTP y motivo, hasta
@@ -136,9 +143,10 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "finalizar_onboarding_v3",
   "guardar_preferencias_notificaciones",
   "marcar_visto",
+  // Sin argumentos: devuelve a cada quien su propio perfil.
+  "mi_perfil",
   // Verificacion, roles y moderacion: ids, roles y banderas.
   "admin_set_user_role_secure",
-  "approve_verification_atomic",
   "consumir_cuota_verificacion_ia",
   "moderate_dismiss_reports_for_target_atomic",
   "moderate_review",
@@ -184,6 +192,19 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "cambiar_estado_canal_whatsapp",
   "eliminar_canal_whatsapp",
   "marcar_leida_conversacion_whatsapp",
+  // Bandeja de Instagram y Messenger: lo mismo.
+  "cambiar_estado_canal_meta",
+  "eliminar_canal_meta",
+  "marcar_leida_conversacion_meta",
+  // Conectar una red: el id del intento y un motivo de una lista cerrada. Las
+  // demas de «Mis redes» llevan huellas de pases y tienen su linea.
+  "fallar_conexion_de_red",
+  // Soltarla: la red y el id de su fila.
+  "desconectar_mi_red",
+  "habilitar_redes_de_vendedor",
+  // La revision de cada dia: un limite, y nada.
+  "llaves_de_red_por_revisar",
+  "vencer_conexiones_de_red",
 ]);
 
 /**

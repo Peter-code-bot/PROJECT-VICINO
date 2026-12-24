@@ -12,6 +12,8 @@ export const chatOperationSchema = z.object({
   completedAt: z.string().nullable(), cancelledAt: z.string().nullable(), cancelReason: z.string().nullable(),
   product: z.object({ id: z.string().uuid(), titulo: z.string(), slug: z.string().nullable(), categoria: z.string() }).nullable(),
   canRespond: z.boolean(), canConfirm: z.boolean(), canReject: z.boolean(),
+  /** Hasta cuando hay para confirmarla. Lo pone getChatOperations, no la base. */
+  confirmBy: z.string().optional(),
 });
 export const chatOperationsPageSchema = z.object({ items: z.array(chatOperationSchema), nextCursor: operationCursorSchema.nullable() });
 export type ChatOperation = z.infer<typeof chatOperationSchema>;

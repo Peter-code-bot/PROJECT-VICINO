@@ -130,7 +130,8 @@ parcial; `(recibido_at)` en eventos y huerfanos.
 - **D5** Estados que solo avanzan; `read` sin `delivered` se acepta; los que se adelantan
   se guardan huerfanos.
 - **D6** Texto ≤ 4096; `to` con `+`.
-- **D7** Adjuntos por tipo con pie; `edit`/`revoke` ignorados; `from` ausente ignorado.
+- **D7** Adjuntos por tipo con pie; `edit` cambia el texto y `revoke` lo quita; sin numero ni
+  identificador, ignorado.
 - **D8** Retencion 7 dias (eventos, huerfanos) / 180 dias (mensajes; conversaciones sin
   actividad ni mensajes); el evento que no dejo nada se recorta en el acto.
 - **D9** Graph v27.0 por defecto, explicita y configurable.

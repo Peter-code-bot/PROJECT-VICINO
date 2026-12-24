@@ -8,6 +8,8 @@ import { X, Loader2, Lock, Globe, Clock } from "lucide-react";
 import { Switch } from "glisse";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import LocationPicker, { type LocationSelection } from "@/components/map/location-picker";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
+import { cortarTexto } from "@/lib/cortar-texto";
 import { readLocation } from "@/lib/geo/location-storage";
 import {
   COMMUNITY_NOMBRE_MIN,
@@ -20,9 +22,14 @@ import { createClient } from "@/lib/supabase/client";
 import { uploadCommunityPhoto, removeCommunityPhoto, cleanupUnreferencedCommunityPhoto } from "@/lib/comunidades/group-photo";
 import { CommunityPhotoInput } from "./community-photo-input";
 import { creacionYaGuardada, tiempoQueFalta } from "@/lib/comunidades/errores";
+import { borrarFundacion, guardarFundacion, leerFundacion } from "@/lib/comunidades/fundacion-en-duda";
+import { esAccionDeOtraVersion } from "@/lib/accion-de-otra-version";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
 import type { EstadoCuotaFundacion } from "@/lib/comunidades/tipos";
 
 interface FundarDrawerProps {
+  /** La cuenta que funda: un envío sin respuesta solo se le recupera a ella. */
+  userId: string;
   onClose: () => void;
   /** Ubicacion que el servidor ya tenia (cookie vicino_location). */
   lat: number | null;
@@ -36,6 +43,26 @@ function avisoDeFaltantes(partes: string[]): string {
   return `Para fundarla faltan ${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}.`;
 }
 
+/** Repetir los mismos datos no crea otra comunidad: la base devuelve la que ya guardo. */
+const NO_SE_SABE_SI_SE_CREO =
+  "No sabemos si tu comunidad se creó. Vuelve a intentarlo sin cambiar nada: no saldrá dos veces.";
+
+/** Al volver a abrir. La foto no se puede guardar; no cuenta como cambio, se sube después de crearla. */
+const SE_CORTO_LA_VEZ_PASADA =
+  "Tu último intento se cortó y no sabemos si la comunidad se creó. Vuelve a intentarlo sin cambiar los datos: no saldrá dos veces. Si llevaba foto, elígela de nuevo.";
+
+/**
+ * La comunidad ya existe con los datos de otro envio: dice como quedo y donde
+ * cambiarlo. Quien la pidio privada y la dejo publica tiene que enterarse aqui.
+ */
+function avisoDeYaCreada(quedoPrivada: boolean | undefined, conFoto: boolean): string {
+  const como = quedoPrivada === undefined ? "" : `, y quedó ${quedoPrivada ? "privada" : "pública"}`;
+  const perdido = conFoto ? "Ni la foto ni lo que cambiaste después se guardaron" : "Lo que cambiaste después no se guardó";
+  const visibilidad =
+    quedoPrivada === undefined ? "dice si quedó pública o privada" : `puedes hacerla ${quedoPrivada ? "pública" : "privada"}`;
+  return `Tu comunidad ya estaba creada con los datos de un intento anterior${como}. ${perdido}. Revísala en Administrar: en «Visibilidad» ${visibilidad}.`;
+}
+
 /**
  * Sheet de fundacion (misma forma que create-request-drawer). Nombre (3-40,
  * inmutable despues), descripcion (<=300), interruptor "Comunidad privada"
@@ -45,27 +72,31 @@ function avisoDeFaltantes(partes: string[]): string {
  * Decision 10: cuando estado_cuota_fundacion() dice que no, el boton se
  * deshabilita y muestra el tiempo que falta. No hay toast tras el fallo.
  */
-export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerProps) {
+export function FundarDrawer({ userId, onClose, lat, lng, cuotaInicial }: FundarDrawerProps) {
   const router = useRouter();
+  const [previa] = useState(() => leerFundacion(userId));
+  // Hay un envío que no se sabe si quedó. Mientras dure, todo va con su id.
+  const [enDuda, setEnDuda] = useState(previa !== null);
   // La ubicacion del servidor manda; si no la hay, la que la app ya conoce
   // (cookie o espejo local, lib/geo/location-storage.ts). Sin este segundo
   // paso, quien ya compartio su zona en el feed tenia que volver a buscarla o
   // pedir un fix de GPS nuevo solo para fundar.
   const [posicion, setPosicion] = useState<LocationSelection | null>(() => {
+    if (previa) return { lat: previa.lat, lng: previa.lng, address: "Zona inicial" };
     if (lat !== null && lng !== null) return { lat, lng, address: "Zona inicial" };
     const conocida = readLocation();
     return conocida ? { lat: conocida.lat, lng: conocida.lng, address: conocida.fullName ?? conocida.name ?? "Zona inicial" } : null;
   });
   const [mounted, setMounted] = useState(false);
-  const [nombre, setNombre] = useState("");
-  const [categoria, setCategoria] = useState("");
+  const [nombre, setNombre] = useState(previa?.nombre ?? "");
+  const [categoria, setCategoria] = useState(previa?.categoria ?? "");
   const [foto, setFoto] = useState<File | null>(null);
-  const [creationId] = useState(() => crypto.randomUUID());
-  const [descripcion, setDescripcion] = useState("");
-  const [privada, setPrivada] = useState(false);
+  const [creationId] = useState(() => previa?.id ?? crypto.randomUUID());
+  const [descripcion, setDescripcion] = useState(previa?.descripcion ?? "");
+  const [privada, setPrivada] = useState(previa?.privada ?? false);
   const idPrivada = useId();
   const [enviando, setEnviando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(previa ? SE_CORTO_LA_VEZ_PASADA : null);
   const [cuota, setCuota] = useState<EstadoCuotaFundacion>(cuotaInicial);
   const [ahora, setAhora] = useState(() => Date.now());
 
@@ -111,8 +142,10 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
 
   const falta = tiempoQueFalta(cuota.siguiente_en, ahora);
   // Si la espera ya venció y el estado no se refrescó, no bloquear: la base decide.
-  const bloqueadoPorCuota = !cuota.puede_fundar && (cuota.siguiente_en === null || falta !== null);
-  const largo = nombre.trim().length;
+  // Con la duda tampoco: la que llenó el cupo puede ser esa misma, y repetirla no gasta otro.
+  const bloqueadoPorCuota = !enDuda && !cuota.puede_fundar && (cuota.siguiente_en === null || falta !== null);
+  // Como char_length en la base: un emoji cuenta una vez, no dos.
+  const largo = [...nombre.trim()].length;
   const nombreValido = largo >= COMMUNITY_NOMBRE_MIN && largo <= COMMUNITY_NOMBRE_MAX;
   // Una sola lista para apagar el boton y para decir por que esta apagado.
   const faltantes = [
@@ -124,6 +157,11 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
   ];
   const puedeEnviar = !enviando && !bloqueadoPorCuota && faltantes.length === 0;
 
+  /** Este no quedó. Si uno anterior se quedó sin respuesta, la duda sigue. */
+  function olvidarEsteEnvio() {
+    if (!enDuda) borrarFundacion(userId);
+  }
+
   async function handleSubmit() {
     setError(null);
     if (!posicion) {
@@ -131,6 +169,8 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
       return;
     }
     setEnviando(true);
+    // Antes de mandar: la app puede cerrarse sin haber recibido la respuesta.
+    guardarFundacion(userId, { id: creationId, nombre, categoria, descripcion, privada, lat: posicion.lat, lng: posicion.lng });
     try {
       const r = await fundarComunidad({
         nombre,
@@ -145,20 +185,20 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
         // creation_id es el id de la comunidad. Si un envio anterior se guardo
         // pero la respuesta no llego (red caida) y la persona cambio algun dato
         // antes de reintentar, la base responde "Esta creacion ya no se puede
-        // repetir". La comunidad existe: se lleva ahi en vez de dejarla trabada,
-        // y se avisa de que quedo como en el primer envio (por ejemplo, publica).
+        // repetir". La comunidad existe: en vez de dejarla trabada se le dice
+        // como quedo y se le lleva a donde se cambia.
         if (creacionYaGuardada(r.error)) {
-          toast.warning(
-            "Tu comunidad ya estaba creada con los datos de tu primer intento. Lo que cambiaste después no se guardó; revísala en Administrar.",
-            { duration: 10_000 },
-          );
+          borrarFundacion(userId);
+          toast.warning(avisoDeYaCreada(r.quedoPrivada, foto !== null), { duration: 15_000 });
           onClose();
-          router.push(`/comunidades/${creationId}`);
+          router.push(`/comunidades/${creationId}/administrar`);
           return;
         }
+        olvidarEsteEnvio();
         setError(r.error);
         return;
       }
+      borrarFundacion(userId);
       toast.success(`Fundaste ${r.data.nombre}`);
       // Creation already committed. Photo failures always navigate to the new
       // community; retrying the whole form must never create another group.
@@ -180,8 +220,11 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
       }
       onClose();
       router.push(`/comunidades/${r.data.id}`);
-    } catch {
-      setError("Algo salió mal. Intenta de nuevo.");
+    } catch (corte) {
+      // De otra versión, la acción no llegó a correr.
+      if (esAccionDeOtraVersion(corte)) olvidarEsteEnvio();
+      else setEnDuda(true);
+      setError(avisoDeCorte(corte, NO_SE_SABE_SI_SE_CREO));
     } finally {
       setEnviando(false);
     }
@@ -222,7 +265,7 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
                 Nombre
               </label>
               <span className="text-xs text-muted-foreground/70">
-                {nombre.trim().length}/{COMMUNITY_NOMBRE_MAX}
+                {largo}/{COMMUNITY_NOMBRE_MAX}
               </span>
             </div>
             <input
@@ -262,7 +305,7 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
             <textarea
               id="fundar-descripcion"
               value={descripcion}
-              onChange={(e) => setDescripcion(e.target.value.slice(0, COMMUNITY_DESCRIPCION_MAX))}
+              onChange={(e) => setDescripcion(cortarTexto(e.target.value, COMMUNITY_DESCRIPCION_MAX))}
               placeholder="De qué va esta comunidad y para quién es"
               rows={3}
               maxLength={COMMUNITY_DESCRIPCION_MAX}
@@ -275,7 +318,7 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
               sostenerlo o arrastrarlo (spec Liquid Glass, elemento 8). */}
           <div className="flex w-full items-center gap-3 rounded-2xl bg-[color:var(--card-2)] px-4 py-3 shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand-hi)]">
             <label htmlFor={idPrivada} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-brand-texto">
                 {privada ? <Lock className="h-4 w-4" aria-hidden="true" /> : <Globe className="h-4 w-4" aria-hidden="true" />}
               </span>
               <span className="flex min-w-0 flex-1 flex-col">
@@ -307,14 +350,19 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
         </div>
 
         <div className="shrink-0 border-t border-border/30 bg-card px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+1rem)] md:rounded-b-3xl">
-          {error && <p className="mb-2 text-sm font-medium text-destructive">{error}</p>}
+          {error && (
+            <div className="mb-2 space-y-2">
+              <p className="text-sm font-medium text-destructive">{error}</p>
+              <BotonActualizar mensaje={error} />
+            </div>
+          )}
           {bloqueadoPorCuota && cuota.motivo && (
             <p className="mb-2 flex items-start gap-1.5 text-xs text-[color:var(--fg-muted)]">
               <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               {cuota.motivo}
             </p>
           )}
-          {!bloqueadoPorCuota && faltantes.length > 0 && (
+          {!enviando && !bloqueadoPorCuota && faltantes.length > 0 && (
             <p className="mb-2 text-xs text-[color:var(--fg-muted)]">{avisoDeFaltantes(faltantes)}</p>
           )}
           <button

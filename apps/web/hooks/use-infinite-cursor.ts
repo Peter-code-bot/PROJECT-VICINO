@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { traducirError } from "@/lib/errores/traducir";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
 
 /**
  * A5.0: cursor-based load-more hook reused by chat history (A5.1),
@@ -119,7 +120,7 @@ export function useInfiniteCursor<T, C>(
       return { status: "loaded", hasMore: result.nextCursor !== null };
     } catch (err) {
       if (!mountedRef.current) return { status: "skipped" };
-      const message = traducirError(err, "No se pudo cargar más contenido");
+      const message = avisoDeCorte(err, traducirError(err, "No se pudo cargar más contenido"));
       setError(message);
       return { status: "failed", error: message };
     } finally {

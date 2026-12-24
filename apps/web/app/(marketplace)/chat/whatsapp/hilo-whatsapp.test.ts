@@ -56,6 +56,16 @@ test("viendo mensajes anteriores no se responde: hay un enlace para volver a los
   assert.match(html, /Ver los más recientes/);
 });
 
+test("si el cliente todavia no ha escrito lo dice, en lugar de una ventana que cerro", async () => {
+  const sinEscribir = /Este cliente todavía no te ha escrito\. Cuando lo haga, podrás contestarle desde aquí\./;
+  const html = await pintar({ ultimoEntranteAt: null });
+  assert.match(html, sinEscribir);
+  assert.doesNotMatch(html, /cerró|vuelva/);
+  assert.match(html, /<textarea[^>]*disabled/);
+  assert.match(await pintar({ ultimoEntranteAt: ANTES }), /cerró/);
+  assert.doesNotMatch(await pintar({ ultimoEntranteAt: null, estadoCanal: "pausado" }), sinEscribir, "que el numero esta pausado va primero");
+});
+
 /** El componente con los hooks de React de mentira: cada prueba cambia solo lo que mira. */
 const cargarHilo = (react: object = {}, stubs: Record<string, object> = {}) =>
   cargarReal<Modulo>("app/(marketplace)/chat/whatsapp/hilo-whatsapp.tsx", {
@@ -86,6 +96,31 @@ test("un envio sin confirmar no promete una palomita ni pide esperar", async () 
   assert.match(MENSAJE_SIN_CONFIRMAR, /dos veces/);
 });
 
+test("lo editado lo dice junto a su hora; lo eliminado deja su hueco, sin palomitas ni «Editado»", async () => {
+  const [entrante, saliente] = props().mensajes.map((m) => ({ ...m, estado: "leido" }));
+  assert.ok(entrante && saliente);
+  const pinta = async (cambios: Partial<typeof entrante>) => {
+    const html = await pintar({ mensajes: [{ ...entrante, ...cambios }, { ...saliente, ...cambios }] });
+    return [...html.matchAll(/<li.*?<\/li>/g)].map(([li]) => li);
+  };
+  for (const burbuja of await pinta({})) assert.doesNotMatch(burbuja, /Editado|eliminó/);
+
+  const editados = await pinta({ editado_at: ANTES, eliminado_at: null });
+  assert.match(editados[0]!, />Hola<.*Editado.*<time/);
+  assert.match(editados[1]!, />Buenas<.*Editado.*<time.*aria-label="Leído"/);
+
+  const eliminados = await pinta({ tipo: "unknown", texto: null, editado_at: ANTES, eliminado_at: ANTES });
+  assert.equal(eliminados.length, 2);
+  for (const burbuja of eliminados) {
+    assert.match(burbuja, /<p class="[^"]*italic[^"]*">Se eliminó este mensaje<.*<time/);
+    assert.doesNotMatch(burbuja, /Editado|aria-label|no compatible/);
+  }
+
+  const fallo = { estado: "fallido", tipo: "unknown", texto: null };
+  assert.match((await pinta(fallo))[1]!, /No se envió/);
+  assert.doesNotMatch((await pinta({ ...fallo, eliminado_at: ANTES }))[1]!, /No se envió/);
+});
+
 test("mientras Meta contesta, un envio normal no dice que quiza no llego", async () => {
   const { HiloWhatsApp } = await cargarHilo();
   const hace = (segundos: number) => ({
@@ -100,7 +135,7 @@ test("el hilo pide marcar leido lo que la pagina dice que falta por leer", async
   const { HiloWhatsApp } = await cargarHilo({}, { "@/hooks/use-visible-whatsapp-read": { useVisibleWhatsAppRead: leer } });
   HiloWhatsApp(props({ porLeer: ANTES }));
   HiloWhatsApp(props({ porLeer: null }));
-  assert.deepEqual(leer.llamadas, [[CONV, ANTES], [CONV, null]]);
+  assert.deepEqual(leer.llamadas.map(([conversacion, porLeer]) => [conversacion, porLeer]), [[CONV, ANTES], [CONV, null]]);
 });
 
 test("los mensajes anteriores dicen tambien el dia; en los recientes basta la hora", async () => {

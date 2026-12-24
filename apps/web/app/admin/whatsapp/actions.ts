@@ -7,25 +7,12 @@
  * dentro de la transaccion, asi que aqui solo se valida y se traduce el error.
  */
 import { z } from "zod";
-import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "next/cache";
 
-import { requireAdmin } from "@/lib/auth/require-admin";
-import { enforce, writeRateLimit } from "@/lib/rate-limit";
-
-export interface EstadoConexion {
-  ok: boolean;
-  mensaje: string | null;
-}
+import { buscarNegocio, sesionDeAdmin, traducirError, usuarioDeNegocio, type EstadoConexion } from "./apoyo";
 
 const conectarSchema = z.strictObject({
-  username: z
-    .string()
-    .trim()
-    .min(1, "Escribe el usuario del negocio (su @ en VICINO).")
-    .max(64)
-    .transform((v) => v.replace(/^@/, ""))
-    .pipe(z.string().regex(/^[A-Za-z0-9_]{3,30}$/, "El usuario solo lleva letras, números y guion bajo (3 a 30).")),
+  username: usuarioDeNegocio,
   phoneNumberId: z.string().trim().regex(/^[0-9]{5,32}$/, "El Phone number ID son solo dígitos (API Setup de Meta)."),
   wabaId: z.string().trim().regex(/^[0-9]{5,32}$/, "El WhatsApp Business Account ID son solo dígitos."),
   numeroMostrado: z
@@ -35,35 +22,9 @@ const conectarSchema = z.strictObject({
     .transform((v) => (v === "" ? null : v)),
 });
 
-/** Codigos cuyos mensajes escribimos nosotros en SQL (RAISE con texto para la persona). */
-const CODIGOS_CON_MENSAJE_PROPIO = new Set(["22023", "23505"]);
-
-function traducirError(error: { code?: string; message?: string }, accion: string): string {
-  if (error.code === "42501") return "Solo un administrador puede hacer esto.";
-  // Un 23505 nativo de Postgres ("duplicate key value violates...") no es
-  // nuestro: solo se muestran los que escribimos en los RPC (empiezan por "Ese").
-  if (error.code && CODIGOS_CON_MENSAJE_PROPIO.has(error.code) && error.message && !/duplicate key|violates/i.test(error.message)) {
-    return error.message;
-  }
-  Sentry.captureException(error, { tags: { action: accion } });
-  return "No se pudo completar. Intenta de nuevo.";
-}
-
-async function admin(): Promise<{ supabase: Awaited<ReturnType<typeof requireAdmin>>["supabase"]; userId: string } | null> {
-  try {
-    const { supabase, user } = await requireAdmin();
-    return { supabase, userId: user.id };
-  } catch {
-    return null;
-  }
-}
-
 export async function conectarCanalWhatsApp(_anterior: EstadoConexion, formData: FormData): Promise<EstadoConexion> {
-  const sesion = await admin();
-  if (!sesion) return { ok: false, mensaje: "Solo un administrador puede hacer esto." };
-
-  const freno = await enforce(writeRateLimit, `write:${sesion.userId}`);
-  if (!freno.ok) return { ok: false, mensaje: freno.error };
+  const sesion = await sesionDeAdmin();
+  if (!sesion.ok) return sesion;
 
   const parsed = conectarSchema.safeParse({
     username: formData.get("username") ?? "",
@@ -73,21 +34,11 @@ export async function conectarCanalWhatsApp(_anterior: EstadoConexion, formData:
   });
   if (!parsed.success) return { ok: false, mensaje: parsed.error.issues[0]?.message ?? "Datos inválidos." };
 
-  // El username se guarda con la caja que escribio la persona y es unico por
-  // lower(username): se busca sin distinguir mayusculas. El valor ya paso el
-  // regex (sin % ni _ sueltos... el _ es comodin de ilike, se escapa).
-  const patron = parsed.data.username.replace(/[\\%_]/g, (c) => `\\${c}`);
-  const { data: perfil, error: errorPerfil } = await sesion.supabase
-    .from("profiles")
-    .select("id, es_vendedor, nombre_negocio, username")
-    .ilike("username", patron)
-    .maybeSingle();
-  if (errorPerfil) return { ok: false, mensaje: traducirError(errorPerfil, "conectarCanalWhatsApp") };
-  if (!perfil) return { ok: false, mensaje: `No hay ningún perfil con el usuario @${parsed.data.username}.` };
-  if (!perfil.es_vendedor) return { ok: false, mensaje: "Ese perfil no tiene el modo vendedor activo." };
+  const negocio = await buscarNegocio(sesion.supabase, parsed.data.username, "conectarCanalWhatsApp");
+  if (!negocio.ok) return negocio;
 
   const { error } = await sesion.supabase.rpc("conectar_canal_whatsapp", {
-    p_negocio_id: perfil.id,
+    p_negocio_id: negocio.id,
     p_phone_number_id: parsed.data.phoneNumberId,
     p_waba_id: parsed.data.wabaId,
     p_numero_mostrado: parsed.data.numeroMostrado ?? undefined,
@@ -95,15 +46,12 @@ export async function conectarCanalWhatsApp(_anterior: EstadoConexion, formData:
   if (error) return { ok: false, mensaje: traducirError(error, "conectarCanalWhatsApp") };
 
   revalidatePath("/admin/whatsapp");
-  return { ok: true, mensaje: `Número conectado a ${perfil.nombre_negocio ?? `@${perfil.username ?? parsed.data.username}`}.` };
+  return { ok: true, mensaje: `Número conectado a ${negocio.nombre}.` };
 }
 
 export async function cambiarEstadoCanalWhatsApp(canalId: string, activo: boolean): Promise<EstadoConexion> {
-  const sesion = await admin();
-  if (!sesion) return { ok: false, mensaje: "Solo un administrador puede hacer esto." };
-
-  const freno = await enforce(writeRateLimit, `write:${sesion.userId}`);
-  if (!freno.ok) return { ok: false, mensaje: freno.error };
+  const sesion = await sesionDeAdmin();
+  if (!sesion.ok) return sesion;
 
   const id = z.uuid().safeParse(canalId);
   if (!id.success || typeof activo !== "boolean") return { ok: false, mensaje: "Datos inválidos." };
@@ -125,11 +73,8 @@ export async function cambiarEstadoCanalWhatsApp(canalId: string, activo: boolea
 }
 
 export async function eliminarCanalWhatsApp(canalId: string): Promise<EstadoConexion> {
-  const sesion = await admin();
-  if (!sesion) return { ok: false, mensaje: "Solo un administrador puede hacer esto." };
-
-  const freno = await enforce(writeRateLimit, `write:${sesion.userId}`);
-  if (!freno.ok) return { ok: false, mensaje: freno.error };
+  const sesion = await sesionDeAdmin();
+  if (!sesion.ok) return sesion;
 
   const id = z.uuid().safeParse(canalId);
   if (!id.success) return { ok: false, mensaje: "Datos inválidos." };

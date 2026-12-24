@@ -353,6 +353,7 @@ export async function pruebasEstados(): Promise<void> {
     const partes = (await reversa("20261223220000_pagos_avisos_de_cambios_rollback.sql")).split(/(?=CREATE OR REPLACE FUNCTION )/);
     assert.equal(partes.length, 3, "encabezado y dos funciones");
     await sinRastro(async () => {
+      await db.exec(await reversa("20261227000900_pagos_aviso_de_respuesta_rollback.sql"));
       await db.exec(partes[0] + partes[1]);
       const o = await ordenDentro(await nuevaVenta({ chat }), "autorizada");
       await db.query(cambiar, [o, "autorizada", "cancelada", "orden.cancelada", A]);
@@ -374,7 +375,12 @@ export async function pruebasEstados(): Promise<void> {
       await db.exec("SAVEPOINT freno");
       await assert.rejects(() => db.exec(vieja), /primero la reversa de 20261223220000/);
       await db.exec("ROLLBACK TO SAVEPOINT freno");
-      await db.exec(await reversa("20261223220000_pagos_avisos_de_cambios_rollback.sql"));
+      // Y la de esos avisos, mientras la respuesta a un reclamo pida el suyo.
+      const cambios = await reversa("20261223220000_pagos_avisos_de_cambios_rollback.sql");
+      await assert.rejects(() => db.exec(cambios), /primero la reversa de 20261227000900/);
+      await db.exec("ROLLBACK TO SAVEPOINT freno");
+      await db.exec(await reversa("20261227000900_pagos_aviso_de_respuesta_rollback.sql"));
+      await db.exec(cambios);
       await db.exec(vieja);
       assert.deepEqual((await db.query("SELECT tipo, nota FROM pagos_alertas WHERE orden_id=$1 AND atendida_at IS NOT NULL",
         [o])).rows, [{ tipo: "inconsistencia", nota: "era aviso_fallido" }]);

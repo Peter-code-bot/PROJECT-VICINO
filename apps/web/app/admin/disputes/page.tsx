@@ -1,18 +1,28 @@
+import * as Sentry from "@sentry/nextjs";
 import { publicProfileName } from "@vicino/shared";
+import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { formatDate } from "@vicino/shared";
 import { DisputeActions } from "./dispute-actions";
 
 export const metadata = { title: "Admin — Disputas" };
 
+/**
+ * Sin id: esa persona borró su cuenta y la disputa se conserva sin ella
+ * (20261223233000_baja_conserva_disputas). Con id y sin perfil, «Usuario».
+ */
+function nombreDeParte(id: string | null, perfil: unknown): string {
+  return id === null ? "Cuenta eliminada" : publicProfileName(perfil, "Usuario");
+}
+
 export default async function DisputesPage() {
   const { supabase } = await requireAdminPage();
 
-  const { data: disputes } = await supabase
+  const { data: disputes, error } = await supabase
     .from("disputes")
     .select(
       `
-      id, motivo, descripcion, status, created_at,
+      id, motivo, descripcion, status, created_at, reporter_id, reported_id,
       reporter:profiles!reporter_id(nombre, es_vendedor, seller_type, nombre_negocio),
       reported:profiles!reported_id(nombre, es_vendedor, seller_type, nombre_negocio),
       sale_confirmations(precio_acordado, products_services(titulo))
@@ -20,12 +30,17 @@ export default async function DisputesPage() {
     )
     .in("status", ["open", "under_review"])
     .order("created_at", { ascending: true });
+  if (error) {
+    Sentry.captureException(error, { tags: { action: "disputes@admin" } });
+  }
 
   return (
     <div className="space-y-4 flex flex-col flex-1 h-full">
       <h1 className="text-xl font-bold">Disputas</h1>
 
-      {disputes && disputes.length > 0 ? (
+      {error ? (
+        <AvisoDeFallo>No se pudieron cargar las disputas</AvisoDeFallo>
+      ) : disputes && disputes.length > 0 ? (
         <div className="space-y-4">
           {disputes.map((d) => {
             const reporter = Array.isArray(d.reporter) ? d.reporter[0] : d.reporter;
@@ -46,8 +61,8 @@ export default async function DisputesPage() {
                   </span>
                 </div>
                 <div className="text-xs text-muted-foreground space-y-1">
-                  <p>Reporta: <strong>{publicProfileName(reporter, "Usuario")}</strong></p>
-                  <p>Reportado: <strong>{publicProfileName(reported, "Usuario")}</strong></p>
+                  <p>Reporta: <strong>{nombreDeParte(d.reporter_id, reporter)}</strong></p>
+                  <p>Reportado: <strong>{nombreDeParte(d.reported_id, reported)}</strong></p>
                   {product && <p>Producto: {product.titulo}</p>}
                 </div>
                 {d.descripcion && (

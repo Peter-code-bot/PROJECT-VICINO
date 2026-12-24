@@ -6,6 +6,7 @@ import { readFile, readdir, mkdir, writeFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
+import { abrir, motores } from './lib/navegador.mjs';
 import { execFileSync } from 'node:child_process';
 import { runHistorialFlows } from './fixtures/historial-flows.mjs';
 
@@ -48,8 +49,9 @@ const bundle = await build({
  alias:{'@':web,'@vicino/shared':resolve(root,'packages/shared/src/index.ts')},
  plugins:[{name:'synthetic-boundaries',setup(b){
  if(mode==='before') b.onLoad({filter:/historial[\\/](page|historial-tabs)\.tsx$/},a=>({loader:'tsx',resolveDir:dirname(a.path),contents:execFileSync('git',['show',`${process.env.HISTORIAL_BASE_REF||'733721753c552e315bb98d51d711fe5db5f18ad4'}:apps/web/app/(account)/historial/${a.path.split(/[\\/]/).pop()}`],{cwd:root,encoding:'utf8'})}));
- b.onResolve({filter:/^(next\/link|next\/navigation|next\/image|@\/lib\/supabase\/(?:server|client))$/},a=>({path:a.path,namespace:'fixture'}));
+ b.onResolve({filter:/^(next\/link|next\/navigation|next\/image|@\/lib\/supabase\/(?:server|client)|@\/lib\/observability\/reportar)$/},a=>({path:a.path,namespace:'fixture'}));
  b.onLoad({filter:/.*/,namespace:'fixture'},a=>({loader:'tsx',resolveDir:web,contents:
+ a.path==='@/lib/observability/reportar' ? `export const reportarError=()=>{};export const reportarMensaje=()=>{}` :
  a.path==='next/link' ? `export default function Link(props){return <a {...props}/>}` :
  a.path==='next/navigation' ? navigation : a.path==='next/image' ? `export default function Image({fill,...props}){return <img {...props}/>} ` : fixture}));
  }}]
@@ -85,8 +87,8 @@ if(mode==='serve') await new Promise(()=>{});
 const results=[];
 const flowResults=[];
 try {
- for(const [engine,type] of Object.entries({chromium,webkit}).filter(([name])=>!process.env.HISTORIAL_ENGINE||process.env.HISTORIAL_ENGINE===name)) {
-  const browser = await type.launch(engine==='chromium'&&process.env.HISTORIAL_CHROME_CHANNEL?{channel:process.env.HISTORIAL_CHROME_CHANNEL}:{});
+ for(const [engine,type] of motores({chromium,webkit})) {
+  const browser = await abrir(type);
   try {
    if(mode==='flows'){await runHistorialFlows(browser,url,flowResults);continue;}
    for(const width of [320,360,390,430,768,1280]) for(const theme of ['light','dark']) for(const scale of [1,2]) {

@@ -43,7 +43,7 @@ export const DialogContent = forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed left-1/2 top-1/2 z-50 grid w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 bg-card p-6 text-fg shadow-[inset_0_0_0_1px_var(--border),var(--shadow-lg)]",
+        "fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 bg-card p-6 text-fg shadow-[inset_0_0_0_1px_var(--border),var(--shadow-lg)]",
         "rounded-[var(--r-lg)]",
         "transition-[opacity,transform] duration-200",
         "data-[state=closed]:scale-95 data-[state=closed]:opacity-0",

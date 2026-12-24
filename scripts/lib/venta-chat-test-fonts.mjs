@@ -45,7 +45,7 @@ export async function loadChatTestFonts(webDir) {
       if (!source) {
         throw new Error(`Could not parse a local woff2 source for ${family} in ${name}`);
       }
-      const mediaName = source.match(/(?:^|\/)\_next\/static\/media\/([^/?#]+)$/)?.[1];
+      const mediaName = source.match(/(?:^|\/)\_next\/static\/media\/([^/?#]+)(?:[?#].*)?$/)?.[1];
       if (!mediaName) {
         throw new Error(`Unexpected ${family} font URL in ${name}: ${source}`);
       }

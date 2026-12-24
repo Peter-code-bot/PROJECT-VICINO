@@ -25,7 +25,7 @@ async function pestanasPara(visitante: string | null) {
       "@/lib/lealtad/datos": { membresiaPropiaEn: async () => null, programaActivoDe: async () => null },
       "../../perfil/profile-tabs": { ProfileTabs },
     },
-    aislarEntrada: { reales: ["@vicino/shared"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/perfil/resenas", "@/lib/precio/leer-unidades"] },
   });
   const [pestanas] = buscarElementos(await Tienda({ params: Promise.resolve({ id: TIENDA }) }), ProfileTabs);
   assert.ok(pestanas?.props, "la tienda tiene pestañas");

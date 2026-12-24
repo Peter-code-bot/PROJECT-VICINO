@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/nextjs";
 import { publicProfileName } from "@vicino/shared";
 import type { createClient } from "@/lib/supabase/server";
 
@@ -18,6 +19,8 @@ export interface Reportero {
  * between 'reports' and 'profiles'") y, como ninguna miraba `error`, cada
  * cola se pintaba como "sin reportes pendientes" con reportes vivos. El
  * padron de perfiles se pide aparte, como ya se hacia con los targets.
+ *
+ * Si no se puede leer, queda en Sentry y la cola se ve igual, con «?» por nombre.
  */
 export async function reporterosPorId(
   supabase: Cliente,
@@ -25,7 +28,10 @@ export async function reporterosPorId(
 ): Promise<Map<string, Reportero>> {
   const unicos = [...new Set(ids.filter((id): id is string => typeof id === "string" && id.length > 0))];
   if (unicos.length === 0) return new Map();
-  const { data } = await supabase.from("profiles").select("id, nombre, user_id, es_vendedor, seller_type, nombre_negocio").in("id", unicos);
+  const { data, error } = await supabase.from("profiles").select("id, nombre, user_id, es_vendedor, seller_type, nombre_negocio").in("id", unicos);
+  if (error) {
+    Sentry.captureException(error, { tags: { action: "reporteros@moderation" } });
+  }
   return new Map((data ?? []).map((p) => [p.id, { id: p.id, nombre: publicProfileName(p), user_id: p.user_id }]));
 }
 

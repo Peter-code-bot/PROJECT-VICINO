@@ -51,7 +51,7 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
   const [fase, setFase] = useState<Fase>({ tipo: "cargando" });
 
   useEffect(() => {
-    // Si Replay venia cargado de otra ruta, se detiene aqui (rutaSinReplay solo evita cargarlo).
+    // Si Replay venia cargado de otra ruta, se detiene aqui (rutaSinReplay solo evita que arranque).
     void Sentry.getReplay()?.stop();
   }, []);
 
@@ -129,7 +129,7 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
       {fase.tipo !== "cerrada" && (
         <section className="space-y-2 rounded-2xl border border-border bg-card p-4">
           <p className="text-sm text-[color:var(--fg-muted)]">Monto a apartar</p>
-          <p className="font-display text-2xl font-semibold text-brand-hi">{formatearCentavos(i.montoCentavos)} MXN</p>
+          <p className="font-display text-2xl font-semibold text-brand-texto">{formatearCentavos(i.montoCentavos)} MXN</p>
           <p className="text-sm text-[color:var(--fg)]">{TEXTO_APARTADO}</p>
           <p className="text-sm text-[color:var(--fg-muted)]">{TEXTO_DEBITO}</p>
         </section>
@@ -165,11 +165,12 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
       {fase.tipo === "apartado" && (
         <div className="space-y-3" role="status">
           <p className="inline-flex items-center gap-2 font-semibold text-[color:var(--fg)]">
-            <CheckCircle2 className="h-5 w-5 text-brand-hi" aria-hidden />
+            <CheckCircle2 className="h-5 w-5 text-brand-texto" aria-hidden />
             Listo: el monto quedó apartado.
           </p>
           <p className="text-sm text-[color:var(--fg-muted)]">
-            Cuando estés con el vendedor, toca &quot;Ya estoy con el vendedor&quot; en el chat para ver tu código.
+            Cuando estés con el vendedor, revisa el producto y toca &quot;Ya estoy con el vendedor&quot; en el chat para ver tu código.
+            Llévatelo cuando diga Cobrado.
           </p>
           <Link href={i.rutaChat} className={cn(boton, "bg-brand text-white")}>
             Volver al chat
@@ -283,7 +284,8 @@ function Formulario(p: FormularioProps) {
   return (
     <form onSubmit={(e) => void enviar(e)} className="space-y-4">
       <PaymentElement
-        options={{ layout: "tabs" }}
+        // Solo la tarjeta: sin el bloque de Link, el boton de pagar queda a la vista en un telefono.
+        options={{ layout: "tabs", wallets: { link: "never" } }}
         // Solo el tipo y el codigo: el error completo puede traer el PaymentIntent con su secreto.
         onLoadError={({ error: causa }) => void p.alNoCargar(new Error(`payment_element ${causa.type} ${causa.code ?? "sin_codigo"}`))}
       />

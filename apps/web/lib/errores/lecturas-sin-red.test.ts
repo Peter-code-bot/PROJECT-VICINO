@@ -3,7 +3,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { buscarPorProp, cargarReal, WEB } from "../pruebas/cargar-real";
-import { pintorDeCliente } from "../pruebas/pintar-cliente";
+import { pintorDeCliente, textoDe } from "../pruebas/pintar-cliente";
+import { MENSAJE_OTRA_VERSION } from "../sin-lanzar";
 
 // Lo que lee la persona cuando se corta la red cargando el muro, el chat, el
 // mapa o su registro: texto nuestro, nunca el del navegador.
@@ -11,6 +12,8 @@ import { pintorDeCliente } from "../pruebas/pintar-cliente";
 // Sentry le agrega el servidor al texto del navegador.
 const SIN_RED = new TypeError("Failed to fetch (proyecto.supabase.co)");
 const EN_INGLES = /failed|fetch|supabase/i;
+/** Lo que lanza Next si la página se abrió antes de publicar otra versión. */
+const DE_OTRA_VERSION = Object.assign(new Error("Server Action was not found on the server."), { name: "UnrecognizedActionError" });
 
 /** El `react` del pintor, con los efectos guardados para correrlos una vez. */
 function conEfectos() {
@@ -27,6 +30,7 @@ const reposo = async (ms = 0) => {
 
 for (const [caso, fallo, esperado] of [
   ["sin red se dice en español", SIN_RED, "No se pudo cargar más contenido"],
+  ["desde una versión anterior se pide actualizar, porque repetir no sirve", DE_OTRA_VERSION, MENSAJE_OTRA_VERSION],
   ["un aviso nuestro pasa tal cual", new Error("Tu sesión venció. Entra de nuevo."), "Tu sesión venció. Entra de nuevo."],
 ] as const) {
   test(`cargar mas: ${caso}`, async () => {
@@ -35,6 +39,40 @@ for (const [caso, fallo, esperado] of [
     });
     const lista = useInfiniteCursor<string, string>({ action: () => Promise.reject(fallo), initialItems: [], initialCursor: "a" });
     assert.deepEqual(await lista.loadMore(), { status: "failed", error: esperado });
+  });
+}
+
+for (const [caso, fallo, texto, botones] of [
+  ["sin red se puede reintentar", SIN_RED, "No se pudo cargar más contenido", ["Reintentar"]],
+  // «Actualizar» lo pinta BotonActualizar, que aquí no se despliega.
+  ["desde una versión anterior solo queda actualizar", DE_OTRA_VERSION, MENSAJE_OTRA_VERSION, []],
+] as const) {
+  test(`más productos en Inicio: ${caso}`, async () => {
+    const { pintor, react, correr } = conEfectos();
+    const useRef = pintor.react.useRef as (inicial: unknown) => unknown;
+    let asomar = () => {};
+    class IntersectionObserver {
+      constructor(aviso: (entradas: object[]) => void) { asomar = () => aviso([{ isIntersecting: true }]); }
+      observe() {}
+      disconnect() {}
+    }
+    const { MasProductos } = await cargarReal<{ MasProductos: (props: object) => unknown }>("components/home/mas-productos.tsx", {
+      stubs: {
+        react: { ...react, useRef: (inicial: unknown) => useRef(inicial ?? {}) },
+        "@/app/(marketplace)/actions": { getMoreFeedProducts: () => Promise.reject(fallo) },
+        "@/components/product/product-card": { ProductCard: () => null },
+      },
+      globales: { IntersectionObserver },
+    });
+    const pantalla = pintor.montar(MasProductos, { initialCursor: "a" });
+    pantalla.arbol();
+    correr();
+    asomar();
+    await reposo();
+    const [aviso] = buscarPorProp(pantalla.arbol(), "role", "alert");
+    assert.ok(textoDe(aviso?.children).includes(texto));
+    assert.equal(buscarPorProp(aviso?.children, "mensaje", texto).length, 1);
+    assert.deepEqual(pantalla.botones(), botones);
   });
 }
 

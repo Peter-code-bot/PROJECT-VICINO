@@ -165,11 +165,11 @@ async function main() {
       assert.equal(await escrituras(), previas + 2);
     });
 
-    await prueba("mientras este oculto, editarlo no abre otro hilo; restaurado, si", async () => {
+    await prueba("mientras este oculto no se edita ni abre otro hilo; restaurado, si", async () => {
       const evento = await nuevoEvento(db, ana, comunidad);
       await borrarHilo(ana, evento);
       await ocultar(modM, evento.id, true);
-      await comoUsuario(db, ana, () => db.query(EDITAR, [evento.id]));
+      await comoUsuario(db, ana, () => rechaza(db, EDITAR, [evento.id], "P0002", /Ese evento no esta disponible/));
       assert.deepEqual(await situacion(evento.id), { oculto: true, hilo: null, hilo_oculto: null });
 
       await ocultar(modM, evento.id, false);

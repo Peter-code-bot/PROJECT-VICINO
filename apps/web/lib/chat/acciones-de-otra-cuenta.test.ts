@@ -349,7 +349,7 @@ test("si el llavero dice vencida, devuelve el aviso de sesión vencida", async (
   }
 });
 
-test("si el llavero dice fuera, devuelve «Esa cuenta ya no está en este teléfono.»", async () => {
+test("si el llavero dice fuera, devuelve «Esa cuenta ya no está en este dispositivo.»", async () => {
   const esperados = conAviso(CUENTA_YA_NO_ESTA);
   for (const nombre of NOMBRES) {
     for (const { momento, tokens, respuestas, peticiones } of momentos(new SesionDeCuentaNoDisponible("fuera"))) {

@@ -40,7 +40,7 @@ export default async function ConfirmarCuentaPage({ searchParams }: { searchPara
         <Link href={rutaConfirmacionCuenta(destino)} prefetch={false} className="inline-flex min-h-12 items-center rounded-xl bg-brand px-5 font-semibold text-primary-foreground">Reintentar</Link>
         <p><Link href="/terminos" className="underline">Términos</Link> · <Link href="/privacidad" className="underline">Aviso de Privacidad</Link></p>
       </div> : <ConfirmacionCuenta key={user.id} userId={user.id} destino={destino} terminosVersion={TERMINOS_VERSION} avisoVersion={AVISO_PRIVACIDAD_VERSION} />}
-      <div><CerrarSesion key={user.id} /></div>
+      <div><CerrarSesion key={user.id} userId={user.id} /></div>
       <Link href="/eliminar-cuenta" className="inline-block text-sm text-fg-muted underline">Eliminación de cuenta y privacidad</Link>
     </div>
   </main>;

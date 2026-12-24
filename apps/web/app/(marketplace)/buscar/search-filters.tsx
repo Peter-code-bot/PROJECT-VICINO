@@ -77,7 +77,10 @@ export function SearchFilters({
       if (position !== undefined) setLocation({ source: locationSource, value: position });
       const params = new URLSearchParams(pendienteRef.current ?? searchParams.toString());
       // An old explicit GPS link must not override a newly saved/cleared zone.
-      if (params.has("lat") || params.has("lng") || params.has("radio")) {
+      // Y con otra zona la lista es otra: la página 3 de antes ya no dice nada.
+      // Solo en /buscar: la búsqueda de usuarios no depende de la zona.
+      const otraPagina = params.has("page") && window.location.pathname === "/buscar";
+      if (otraPagina || params.has("lat") || params.has("lng") || params.has("radio")) {
         updateParamsRef.current({ lat: undefined, lng: undefined, radio: undefined });
       }
     };
@@ -118,7 +121,7 @@ export function SearchFilters({
             blurTimer.current = setTimeout(() => setIsInputFocused(false), 150);
           }}
         >
-          <Search aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[color:var(--brand-hi)]" />
+          <Search aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-brand-texto" />
           <input
             type="search"
             aria-label="Buscar en VICINO"

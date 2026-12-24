@@ -6,19 +6,31 @@ import { createClient } from "@/lib/supabase/server";
 import { cookies } from "next/headers";
 import { ProductCard } from "@/components/product/product-card";
 import { SearchFilters } from "./search-filters";
-import { CATEGORIES, normalizeCardCategories } from "@vicino/shared";
+import { SinResultados } from "@/components/buscar/sin-resultados";
+import { buscarCategorias, CATEGORIES, normalizeCardCategories } from "@vicino/shared";
 import type { TrustLevel } from "@vicino/shared";
-import { ChevronLeft, ChevronRight, Star, ShieldCheck } from "lucide-react";
+import { ChevronLeft, ChevronRight, Star } from "lucide-react";
 import { parseRadiusCookie } from "@/lib/geo/radius";
 import { parseCoordinates } from "@/lib/geo/location-storage";
 import { ordenDeBusqueda } from "@/lib/geo/orden-por-cercania";
+import { buscarPublicaciones } from "@/lib/catalogo/buscar-publicaciones";
 import { catalogFailure, type CatalogFailure } from "@/lib/catalogo/estado-consulta";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
+import { SelloVerificado } from "@/components/shared/sello-verificado";
 import { UNIVERSITY_CATEGORY } from "@/lib/university";
 import { getViewerUniversity, getUniversitySellerIds } from "@/lib/university-data";
 import { usuarioOInvitado } from "@/lib/session-auth";
+import { conIdentidad, leerCuentas } from "@/lib/perfil/cuentas-de-publicaciones";
+import { leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
 
 const PAGE_SIZE = 20;
+/** Los vendedores que se enseñan arriba de los resultados. */
+const VENDEDORES_A_LA_VISTA = 4;
+/**
+ * De cuantos vendedores que coinciden se buscan tambien sus publicaciones. Sus
+ * ids viajan en la direccion de la consulta, asi que alguno tiene que ser el tope.
+ */
+const VENDEDORES_QUE_COINCIDEN = 100;
 
 /**
  * lat/lng de la URL (boton «Cerca»), validados y a 4 decimales (~11 m), igual
@@ -108,7 +120,7 @@ export default async function SearchPage({ searchParams }: Props) {
   const validRadius = parseRadiusCookie(ubicacionDeUrl ? params.radio : radiusCookie);
   const orden = ordenDeBusqueda(params.sort, userLocation !== null);
 
-  const currentPage = Math.max(1, Number(params.page) || 1);
+  const currentPage = Math.max(1, Math.trunc(Number(params.page)) || 1);
   const offset = (currentPage - 1) * PAGE_SIZE;
 
   // MP#08 #5c-3: incluimos created_at + ventas_count en el SELECT para que
@@ -119,7 +131,7 @@ export default async function SearchPage({ searchParams }: Props) {
   const selectFields = `
       id, titulo, precio, imagen_principal, categoria, slug, precio_negociable, modo_precio,
       created_at, ventas_count,
-      profiles!inner(nombre, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
+      profiles!inner(nombre, trust_level, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
       product_categories(is_primary, categories(slug, nombre))
     `;
 
@@ -137,7 +149,7 @@ export default async function SearchPage({ searchParams }: Props) {
   const consultaSellers = () =>
     supabase
       .from("profiles")
-      .select("id, nombre, avatar_url:foto, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio")
+      .select("id, nombre, avatar_url:foto, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio")
       .throwOnError();
   type Seller = NonNullable<Awaited<ReturnType<typeof consultaSellers>>["data"]>[number];
 
@@ -150,10 +162,17 @@ export default async function SearchPage({ searchParams }: Props) {
 
   if (params.q) {
     // Buscamos vendedores que coincidan con la búsqueda (ignorando acentos)
+    //
+    // Se piden mas de los que se enseñan: con 4 aqui, las publicaciones del
+    // quinto que coincidia no salian. Y con orden fijo, para que no cambien de
+    // una pagina a otra: primero quien vende, y luego como en /buscar/usuarios.
     try {
     const { data: sellers, error: sellersError } = await consultaSellers()
       .or(publicProfileSearchFilter(params.q))
-      .limit(4);
+      .order("es_vendedor", { ascending: false, nullsFirst: false })
+      .order("average_rating", { ascending: false, nullsFirst: false })
+      .order("id", { ascending: true })
+      .limit(VENDEDORES_QUE_COINCIDEN);
 
     // El error se reporta en vez de descartarse. Esta consulta pedia una
     // columna avatar_url que no existe en profiles (es foto), asi que
@@ -166,8 +185,9 @@ export default async function SearchPage({ searchParams }: Props) {
     }
 
     if (sellers) {
-      topUsers = universityOnly ? sellers.filter(s => universitySellerIds.includes(s.id)) : sellers;
-      sellerIds = topUsers.map((s) => s.id);
+      const coinciden = universityOnly ? sellers.filter(s => universitySellerIds.includes(s.id)) : sellers;
+      topUsers = coinciden.slice(0, VENDEDORES_A_LA_VISTA);
+      sellerIds = coinciden.map((s) => s.id);
     }
     } catch (error) {
       sellersFailure = catalogFailure(error);
@@ -194,8 +214,35 @@ export default async function SearchPage({ searchParams }: Props) {
   let totalCount: number | null = null;
   let searchFailure: CatalogFailure | null = null;
   let categoriaMedida: string | undefined;
+  let unidadesEnCamino: ReturnType<typeof leerUnidadesDePrecio> | undefined;
   try {
   if (universityOnly && universityFailure) throw universityFailure;
+  // La base filtra, ordena y corta la pagina: con los filtros aplicados aqui, sobre
+  // las primeras 300 o 500 de la zona, una que si cumplia podia no salir.
+  const [pagina, { data: cat }] = await Promise.all([
+    buscarPublicaciones(supabase, params, {
+      categoria: categoriaFiltro,
+      soloDe: universityOnly ? universitySellerIds : undefined,
+      zona: userLocation && { ...userLocation, radio: validRadius },
+      orden,
+      desde: offset,
+      cuantas: PAGE_SIZE,
+    }),
+    categoriaFiltro
+      ? supabase.from("categories").select("id, activo").throwOnError().eq("slug", categoriaFiltro).maybeSingle()
+      : { data: null },
+  ]);
+  if (cat?.activo) categoriaMedida = categoriaFiltro;
+
+  if (pagina) {
+    totalCount = pagina.total;
+    if (pagina.ids.length > 0) {
+      unidadesEnCamino = leerUnidadesDePrecio(supabase, pagina.ids);
+      const { data } = await consultaProductosBase().in("id", pagina.ids);
+      products = (data ?? []).sort((a, b) => pagina.ids.indexOf(a.id) - pagina.ids.indexOf(b.id));
+    }
+  } else {
+  // El camino de antes, para una base que todavia no tiene buscar_publicaciones.
   if (userLocation) {
     query = supabase
       .rpc(
@@ -269,15 +316,8 @@ export default async function SearchPage({ searchParams }: Props) {
     // Plan Mode #5c D6: 2 round-trips paralelos en lugar de 1 con embed
     // ordering (PostgREST tiene quirks documentados ordenando por columna
     // de join). El validator enum (4036993) garantiza que un slug del form
-    // es canonico; el maybeSingle defiende del caso de URL manipulada.
-    const { data: cat } = await supabase
-      .from("categories")
-      .select("id, activo").throwOnError()
-      .eq("slug", categoriaFiltro)
-      .maybeSingle();
-
+    // es canonico; el maybeSingle de arriba defiende del caso de URL manipulada.
     if (cat) {
-      if (cat.activo) categoriaMedida = categoriaFiltro;
       const [primariesRes, secondariesRes] = await Promise.all([
         supabase
           .from("product_categories")
@@ -333,6 +373,19 @@ export default async function SearchPage({ searchParams }: Props) {
   // (.select(...) preserva el shape de columnas seleccionadas) para no
   // romper el binding tipado al ProductCard mas abajo.
 
+  // Lo mas reciente primero y, en la misma fecha, por id. Es el orden de entrada
+  // y tambien el desempate de los demas: dos publicaciones con el mismo precio
+  // cambiaban de lugar entre paginas, y una salia dos veces y otra ninguna.
+  // La fecha admite nulo, y una fila sin fecha no tiene antiguedad que comparar:
+  // va al final. Compararla a secas la colaba en cabeza, porque
+  // `null < "2026-..."` es true.
+  const masReciente = (a: ProductRow, b: ProductRow): number => {
+    if (a.created_at === b.created_at) return a.id < b.id ? 1 : -1;
+    if (a.created_at === null) return 1;
+    if (b.created_at === null) return -1;
+    return a.created_at < b.created_at ? 1 : -1;
+  };
+
   // Helper sortFn: comparador segun el sort param. Mismas keys que el
   // .order() de la rama no-category, asi un slug sin category y un slug
   // con category producen ordenes equivalentes DENTRO de cada tier para
@@ -350,25 +403,15 @@ export default async function SearchPage({ searchParams }: Props) {
       case "price_desc": {
         const pa = a.precio == null ? null : Number(a.precio);
         const pb = b.precio == null ? null : Number(b.precio);
-        if (pa === null && pb === null) return 0;
+        if (pa === pb) return masReciente(a, b);
         if (pa === null) return 1;
         if (pb === null) return -1;
         return sort === "price_asc" ? pa - pb : pb - pa;
       }
       case "most_sold":
-        return Number(b.ventas_count ?? 0) - Number(a.ventas_count ?? 0);
-      default: {
-        // created_at desc: el mas reciente primero. La columna admite nulo,
-        // y una fila sin fecha no tiene antiguedad que comparar: va al final,
-        // igual que las publicaciones sin precio de arriba. Compararla a
-        // secas la colaba en cabeza, porque `null < "2026-..."` es true.
-        const fa = a.created_at;
-        const fb = b.created_at;
-        if (fa === null && fb === null) return 0;
-        if (fa === null) return 1;
-        if (fb === null) return -1;
-        return fa < fb ? 1 : -1;
-      }
+        return Number(b.ventas_count ?? 0) - Number(a.ventas_count ?? 0) || masReciente(a, b);
+      default:
+        return masReciente(a, b);
     }
   };
 
@@ -405,10 +448,14 @@ export default async function SearchPage({ searchParams }: Props) {
         // las publicaciones que no tienen el contador puesto.
         query = query.order("ventas_count", { ascending: false, nullsFirst: false });
         break;
-      default:
-        // created_at tambien admite nulo (DEFAULT now()). Lo mas reciente no
-        // puede ser lo que no tiene fecha.
-        query = query.order("created_at", { ascending: false, nullsFirst: false });
+    }
+    // El mismo desempate que masReciente, y el orden de entrada. created_at
+    // tambien admite nulo (DEFAULT now()): lo mas reciente no puede ser lo que
+    // no tiene fecha. Por cercania ya se pidio arriba.
+    if (orden !== "nearest") {
+      query = query
+        .order("created_at", { ascending: false, nullsFirst: false })
+        .order("id", { ascending: false });
     }
 
     const res = await query.range(offset, offset + PAGE_SIZE - 1);
@@ -436,12 +483,23 @@ export default async function SearchPage({ searchParams }: Props) {
     totalCount = fullRanking.length;
     products = fullRanking.slice(offset, offset + PAGE_SIZE);
   }
+  // La búsqueda por zona no dice quién tiene la identidad aprobada.
+  if (userLocation && products) products = conIdentidad(products, await leerCuentas(supabase, products.map(({ id }) => id)));
+  }
   } catch (error) {
-    searchFailure = universityOnly && universityFailure ? universityFailure : catalogFailure(error);
-    Sentry.captureException(error, { tags: { surface: "buscar", query: "products" } });
+    // PGRST103: la pagina pedida queda mas alla del total (un enlace viejo, o la
+    // lista se acorto). No fallo nada: ahi no hay resultados.
+    if ((error as { code?: unknown } | null)?.code !== "PGRST103") {
+      searchFailure = universityOnly && universityFailure ? universityFailure : catalogFailure(error);
+      Sentry.captureException(error, { tags: { surface: "buscar", query: "products" } });
+    }
   }
 
+  const unidades = await (unidadesEnCamino ?? leerUnidadesDePrecio(supabase, (products ?? []).map(({ id }) => id)));
+
   const totalPages = searchFailure ? 0 : Math.ceil((totalCount ?? 0) / PAGE_SIZE);
+  // Mas alla de la ultima no hay entre que moverse: SinResultados ofrece volver al principio.
+  const conPaginas = totalPages > 1 && currentPage <= totalPages;
   const categoryName = universityOnly
     ? subcategoriaUniversidad
       ? `${CATEGORIES.find((c) => c.slug === subcategoriaUniversidad)?.name ?? subcategoriaUniversidad} de ${viewerUniversity ?? "tu universidad"}`
@@ -449,6 +507,9 @@ export default async function SearchPage({ searchParams }: Props) {
     : params.category
     ? CATEGORIES.find((c) => c.slug === params.category)?.name
     : null;
+
+  const escrito = typeof params.q === "string" ? params.q.trim() : "";
+  const conFiltros = Boolean(params.category || params.tipo || params.price_min || params.price_max || ubicacionDeUrl);
 
   // Build pagination URL helper
   function pageUrl(page: number) {
@@ -496,7 +557,7 @@ export default async function SearchPage({ searchParams }: Props) {
           {params.q && (
             <>
               {" "}para{" "}
-              <span className="text-[color:var(--brand-hi)]">
+              <span className="text-brand-texto">
                 &ldquo;{params.q}&rdquo;
               </span>
             </>
@@ -508,7 +569,7 @@ export default async function SearchPage({ searchParams }: Props) {
             </>
           )}
         </p>
-        {totalPages > 1 && (
+        {conPaginas && (
           <p className="text-xs text-[color:var(--fg-dim)]">
             Página {currentPage} de {totalPages}
           </p>
@@ -530,15 +591,13 @@ export default async function SearchPage({ searchParams }: Props) {
                 <UserAvatar src={user.avatar_url} name={publicProfileName(user, "Usuario")} size="md" className="w-12 h-12" />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <h3 className="font-semibold text-sm text-[color:var(--fg)] group-hover:text-[color:var(--brand-hi)] transition-colors truncate">
+                    <h3 className="font-semibold text-sm text-[color:var(--fg)] group-hover:text-brand-texto transition-colors truncate">
                       {publicProfileName(user)}
                     </h3>
-                    {user.trust_level === "verificado" && (
-                      <ShieldCheck className="w-3.5 h-3.5 text-[color:var(--brand)] flex-shrink-0" />
-                    )}
+                    {user.is_verified && <SelloVerificado className="h-3.5 w-3.5 shrink-0" />}
                   </div>
                   <div className="flex items-center gap-1 mt-0.5 text-xs font-medium text-[color:var(--fg)]">
-                    <Star className="w-3 h-3 fill-[color:var(--brand)] text-[color:var(--brand)]" />
+                    <Star className="w-3 h-3 fill-brand-texto text-brand-texto" />
                     <span>{Number(user.average_rating || 0).toFixed(1)}</span>
                     <span className="text-[color:var(--fg-muted)] font-normal">
                       ({user.reviews_count || 0})
@@ -576,11 +635,13 @@ export default async function SearchPage({ searchParams }: Props) {
                 vendedor={{
                   nombre: publicProfileName(profile, "Vendedor"),
                   trust_level: (profile?.trust_level as TrustLevel) ?? "nuevo",
+                  is_verified: profile?.is_verified,
                 }}
                 rating={Number(profile?.average_rating ?? 0)}
                 reviewsCount={Number(profile?.reviews_count ?? 0)}
                 precioNegociable={product.precio_negociable ?? false}
                 modoPrecio={product.modo_precio}
+                unidadPrecio={unidades.get(product.id)}
                 categories={normalizeCardCategories(
                   (product as { product_categories?: unknown }).product_categories,
                 )}
@@ -590,21 +651,18 @@ export default async function SearchPage({ searchParams }: Props) {
           })}
         </div>
       ) : (
-        <div role="status" aria-live="polite" className="space-y-2 py-16 text-center">
-          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-[color:var(--brand-tint)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
-            <span className="text-3xl">🔍</span>
-          </div>
-          <p className="font-heading text-base font-semibold text-[color:var(--fg)]">
-            No se encontraron resultados
-          </p>
-          <p className="text-sm text-[color:var(--fg-muted)]">
-            Intenta con otros términos o filtros
-          </p>
-        </div>
+        <SinResultados
+          texto={escrito}
+          radio={userLocation ? validRadius : null}
+          sinFiltros={conFiltros ? (escrito ? `/buscar?${new URLSearchParams({ q: escrito })}` : "/buscar") : null}
+          primeraPagina={currentPage > 1 ? pageUrl(1) : null}
+          sePuedePedir={escrito.length >= 3 && topUsers.length === 0}
+          categorias={escrito ? buscarCategorias(escrito).slice(0, 2).map(({ slug, name }) => ({ slug, nombre: name })) : []}
+        />
       )}
 
       {/* Pagination */}
-      {totalPages > 1 && (
+      {conPaginas && (
         <div className="flex items-center justify-center gap-2 pt-4">
           {currentPage > 1 ? (
             <Link
@@ -640,7 +698,7 @@ export default async function SearchPage({ searchParams }: Props) {
                   className={`flex h-9 w-9 items-center justify-center rounded-lg text-sm font-semibold transition-colors ${
                     page === currentPage
                       ? "bg-[color:var(--brand)] text-white shadow-[var(--shadow-glow)]"
-                      : "text-[color:var(--fg-muted)] hover:bg-[color:var(--brand-tint)] hover:text-[color:var(--brand-hi)]"
+                      : "text-[color:var(--fg-muted)] hover:bg-[color:var(--brand-tint)] hover:text-brand-texto"
                   }`}
                   aria-current={page === currentPage ? "page" : undefined}
                 >

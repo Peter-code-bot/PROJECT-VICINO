@@ -129,6 +129,28 @@ test("el flujo completo: preparar -> enviar con el token del servidor -> cerrar 
   assert.equal(f.sentry.captureException.llamadas.length + f.sentry.captureMessage.llamadas.length, 0);
 });
 
+test("sin número se contesta al identificador; con número, al número", async () => {
+  const bsuid = "MX.13491208655302741918";
+  const comun = { phoneNumberId: "123456789012345", texto: "Hola", idPropio: MENSAJE };
+  for (const [preparado, envio] of [
+    [{ ...PREPARADO, wa_id: null, bsuid }, { ...comun, bsuid }],
+    [{ ...PREPARADO, bsuid: null }, { ...comun, waId: "5215512345678" }],
+  ]) {
+    const f = await cargar({ rpc: { ...preparadoOk, preparar_envio_whatsapp: { data: preparado } } });
+    assert.deepEqual(await f.acciones.responderWhatsApp({ conversacionId: CONV, texto: "Hola" }), { ok: true, mensajeId: MENSAJE });
+    assert.deepEqual(f.envios.map((e) => e.envio), [envio]);
+  }
+});
+
+test("sin saber a quién mandarlo no se manda, y el mensaje se cierra como fallido", async () => {
+  for (const nadie of [{ wa_id: null }, { wa_id: null, bsuid: null }, { wa_id: null, bsuid: "clara.mx" }]) {
+    const f = await cargar({ rpc: { ...preparadoOk, preparar_envio_whatsapp: { data: { ...PREPARADO, ...nadie } } } });
+    assert.equal((await f.acciones.responderWhatsApp({ conversacionId: CONV, texto: "Hola" })).ok, false);
+    assert.equal(f.envios.length, 0);
+    assert.equal((cerrarDe(f)[0]?.args as { p_error_codigo: number }).p_error_codigo, CODIGO_RESPUESTA_INESPERADA);
+  }
+});
+
 test("los errores del RPC con mensaje propio (ventana cerrada, pausado, ajena) se muestran tal cual y sin Sentry", async () => {
   const mensaje = "La ventana de 24 horas cerró: WhatsApp solo permite responder dentro de las 24 horas siguientes al último mensaje del cliente. Espera a que te vuelva a escribir.";
   const f = await cargar({ rpc: { preparar_envio_whatsapp: { error: { code: "55000", message: mensaje } } } });

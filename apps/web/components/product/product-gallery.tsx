@@ -1,15 +1,17 @@
 "use client";
 
+import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { VisibleVideo } from "@/components/product/visible-video";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Play, Pencil, Save, X, ChevronLeft, ChevronRight } from "lucide-react";
+import { ImageOff, Play, Pencil, Save, X, ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { conTope, esTope } from "@/lib/auth/con-tope";
+import { fotoYaVista } from "@/lib/navigation/tarjeta-tocada";
 import { createClient } from "@/lib/supabase/client";
 import { derivedThumbnailUrl, isVideoUrl as isVideo } from "@/lib/video-thumbnail";
 import { ANCHO_FOTO_FICHA, FotoYaVista } from "./foto-ya-vista";
@@ -46,6 +48,31 @@ function VideoGridThumbnail({ url }: { url: string }) {
         <Play className="w-8 h-8 text-white drop-shadow-lg fill-white/90" />
       </div>
     </>
+  );
+}
+
+/** Lo que se ve si la foto no carga. Si la pequeña de la tarjeta ya se ve debajo, no se pone y se queda esa. */
+const HUECO = (
+  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-card px-2 text-center text-muted-foreground dark:bg-neutral-900">
+    <ImageOff className="h-8 w-8 opacity-60" aria-hidden />
+    <span className="text-sm">Foto no disponible</span>
+  </div>
+);
+
+/** La foto a pantalla completa. Va con <img>, a su tamaño, y no con FotoPublicacion, que usa next/image. */
+function FotoAmpliada({ src, alt }: { src: string; alt: string }) {
+  const [rota, setRota] = useState<string | null>(null);
+  if (src === rota) {
+    return (
+      <div className="flex flex-col items-center gap-2 text-white">
+        <ImageOff className="h-10 w-10 opacity-60" aria-hidden />
+        <span className="text-base">Foto no disponible</span>
+      </div>
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- se amplía el archivo original, no una copia del tamaño de la pantalla.
+    <img src={src} alt={alt} draggable={false} onError={() => setRota(src)} className="foto-sin-menu max-w-full max-h-[90vh] object-contain" onClick={(e) => e.stopPropagation()} />
   );
 }
 
@@ -89,6 +116,9 @@ export function ProductGallery({
   const [originalImages, setOriginalImages] = useState<string[]>(images);
   const [originalSizes, setOriginalSizes] = useState<ImageSize[]>(sizes);
   const [editMode, setEditMode] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  // El estado de React llega tarde para un doble toque: el ref corta el segundo.
+  const enCurso = useRef(false);
   const [lightbox, setLightbox] = useState<number | null>(null);
   useBodyScrollLock(lightbox !== null);
   useCerrarConEscape(lightbox !== null, () => setLightbox(null));
@@ -115,7 +145,10 @@ export function ProductGallery({
   if (images.length === 1) {
     const url = images[0]!;
     return (
-      <div className="relative aspect-[4/3] md:rounded-3xl overflow-hidden bg-card dark:bg-neutral-900 border-x-0 md:border border-border/40">
+      <div
+        className="foto-sin-menu relative aspect-[4/3] md:rounded-3xl overflow-hidden bg-card dark:bg-neutral-900 border-x-0 md:border border-border/40"
+        onDragStart={(event) => event.preventDefault()}
+      >
         {isVideo(url) ? (
           // Reproductor completo. Sin poster a proposito: el fragmento #t=0.1
           // pinta el primer fotograma con la forma real del video, mientras que
@@ -129,7 +162,7 @@ export function ProductGallery({
         ) : (
           <>
             <FotoYaVista src={url} />
-            <Image src={url} alt={title} fill className="object-cover" sizes={ANCHO_FOTO_FICHA} priority />
+            <FotoPublicacion src={url} alt={title} fill className="object-cover" sizes={ANCHO_FOTO_FICHA} priority hueco={fotoYaVista(url) ? null : HUECO} />
           </>
         )}
       </div>
@@ -137,24 +170,37 @@ export function ProductGallery({
   }
 
   async function handleSave() {
-    if (productId) {
-      const supabase = createClient();
-      const { error } = await supabase.from("products_services").update({
-        gallery_sizes: sizes,
-        galeria_imagenes: editImages,
-        imagen_principal: editImages[0] ?? null,
-      }).eq("id", productId);
-      if (error) {
-        // No salimos de edit mode: el reacomodo y la portada siguen vivos en
-        // `editImages`/`sizes` y el vendedor puede reintentar Guardar.
-        toast.error("No se pudo guardar el diseño de la galería. Intenta de nuevo.");
-        return;
+    if (enCurso.current) return;
+    enCurso.current = true;
+    setGuardando(true);
+    try {
+      if (productId) {
+        const supabase = createClient();
+        const { error } = await conTope(Promise.resolve(supabase.from("products_services").update({
+          gallery_sizes: sizes,
+          galeria_imagenes: editImages,
+          imagen_principal: editImages[0] ?? null,
+        }).eq("id", productId)));
+        if (error) {
+          // No salimos de edit mode: el reacomodo y la portada siguen vivos en
+          // `editImages`/`sizes` y el vendedor puede reintentar Guardar.
+          toast.error("No se pudo guardar el diseño de la galería. Intenta de nuevo.");
+          return;
+        }
+        // Fuera de edit mode el grid pinta la prop `images` (server), no
+        // `editImages`. Sin refresh el reacomodo recién guardado se ve revertido.
+        router.refresh();
       }
-      // Fuera de edit mode el grid pinta la prop `images` (server), no
-      // `editImages`. Sin refresh el reacomodo recién guardado se ve revertido.
-      router.refresh();
+      setEditMode(false);
+    } catch (error: unknown) {
+      if (!esTope(error)) throw error;
+      // La respuesta no llegó, pero pudo guardarse. Repetir manda lo mismo, así que
+      // no hace daño; y sin refresh, que sin red recarga la página y borra lo acomodado.
+      toast.error("No sabemos si se guardó el diseño de la galería. Toca Guardar otra vez.");
+    } finally {
+      enCurso.current = false;
+      setGuardando(false);
     }
-    setEditMode(false);
   }
 
   return (
@@ -165,7 +211,8 @@ export function ProductGallery({
           return (
             <div
               key={i}
-              className={cn("relative overflow-hidden cursor-pointer", editMode && "border-2 border-dashed border-primary/40")}
+              className={cn("foto-sin-menu relative overflow-hidden cursor-pointer", editMode && "border-2 border-dashed border-primary/40")}
+              onDragStart={(event) => event.preventDefault()}
               style={{ gridColumn: `span ${Math.min(size.colSpan, 3)}`, gridRow: `span ${size.rowSpan}` }}
               onClick={() => !editMode && setLightbox(i)}
             >
@@ -174,7 +221,7 @@ export function ProductGallery({
               ) : (
                 <>
                   <FotoYaVista src={url} />
-                  <Image src={url} alt={title} fill className="object-cover" sizes={i === 0 ? ANCHO_FOTO_FICHA : "(max-width:768px) 100vw, 50vw"} />
+                  <FotoPublicacion src={url} alt={title} fill className="object-cover" sizes={i === 0 ? ANCHO_FOTO_FICHA : "(max-width:768px) 100vw, 50vw"} hueco={fotoYaVista(url) ? null : HUECO} />
                 </>
               )}
               {editMode && (
@@ -182,9 +229,9 @@ export function ProductGallery({
                   <div className="absolute inset-0 flex items-center justify-center bg-black/50">
                     <div className="flex gap-1.5">
                       {SIZE_PRESETS.map((p) => (
-                        <button key={p.label} type="button"
+                        <button key={p.label} type="button" disabled={guardando}
                           onClick={(e) => { e.stopPropagation(); const u = [...sizes]; u[i] = { colSpan: p.colSpan, rowSpan: p.rowSpan }; setSizes(u); }}
-                          className={cn("w-8 h-8 rounded-md text-xs font-bold transition-all",
+                          className={cn("w-8 h-8 rounded-md text-xs font-bold transition-all disabled:opacity-50",
                             size.colSpan === p.colSpan && size.rowSpan === p.rowSpan ? "bg-primary text-primary-foreground scale-110" : "bg-white/20 text-white hover:bg-white/40")}>
                           {p.label}
                         </button>
@@ -198,14 +245,14 @@ export function ProductGallery({
                   {/* Reorder arrows */}
                   <div className="absolute top-1.5 left-1.5 z-10 flex gap-1">
                     {i > 0 && (
-                      <button type="button" onClick={(e) => { e.stopPropagation(); swapImages(i, i - 1); }}
-                        className="w-6 h-6 rounded-md bg-black/70 text-white flex items-center justify-center hover:bg-black/90">
+                      <button type="button" disabled={guardando} onClick={(e) => { e.stopPropagation(); swapImages(i, i - 1); }}
+                        className="w-6 h-6 rounded-md bg-black/70 text-white flex items-center justify-center hover:bg-black/90 disabled:opacity-50">
                         <ChevronLeft className="w-3.5 h-3.5" />
                       </button>
                     )}
                     {i < editImages.length - 1 && (
-                      <button type="button" onClick={(e) => { e.stopPropagation(); swapImages(i, i + 1); }}
-                        className="w-6 h-6 rounded-md bg-black/70 text-white flex items-center justify-center hover:bg-black/90">
+                      <button type="button" disabled={guardando} onClick={(e) => { e.stopPropagation(); swapImages(i, i + 1); }}
+                        className="w-6 h-6 rounded-md bg-black/70 text-white flex items-center justify-center hover:bg-black/90 disabled:opacity-50">
                         <ChevronRight className="w-3.5 h-3.5" />
                       </button>
                     )}
@@ -226,12 +273,12 @@ export function ProductGallery({
 
       {editMode && (
         <div className="flex gap-2">
-          <button onClick={handleSave}
-            className="flex-1 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-sm font-medium transition-colors flex items-center justify-center gap-1.5">
-            <Save className="w-3.5 h-3.5" /> Guardar
+          <button onClick={handleSave} disabled={guardando}
+            className="flex-1 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-sm font-medium transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50">
+            <Save className="w-3.5 h-3.5" /> {guardando ? "Guardando…" : "Guardar"}
           </button>
-          <button onClick={() => { setSizes([...originalSizes]); setEditImages([...originalImages]); setEditMode(false); }}
-            className="flex-1 py-2 rounded-lg border border-border text-sm text-muted-foreground hover:text-foreground transition-colors flex items-center justify-center gap-1.5">
+          <button onClick={() => { setSizes([...originalSizes]); setEditImages([...originalImages]); setEditMode(false); }} disabled={guardando}
+            className="flex-1 py-2 rounded-lg border border-border text-sm text-muted-foreground hover:text-foreground transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50">
             <X className="w-3.5 h-3.5" /> Cancelar
           </button>
         </div>
@@ -266,7 +313,7 @@ export function ProductGallery({
               onClick={(e) => e.stopPropagation()}
             />
           ) : (
-            <img src={images[lightbox]} alt={title} className="max-w-full max-h-[90vh] object-contain" onClick={(e) => e.stopPropagation()} />
+            <FotoAmpliada src={images[lightbox]!} alt={title} />
           )}
         </div>
       )}

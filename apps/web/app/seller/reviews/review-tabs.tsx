@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { ReviewProductLink } from "@/components/shared/review-product-link";
 import { formatDate } from "@vicino/shared";
+import { tituloAcordado } from "@/lib/historial/titulo-acordado";
+import type { Json } from "@/types/database.types";
 import { RespondForm } from "./respond-form";
 
 interface ReviewTabsProps {
@@ -41,7 +43,10 @@ interface ReviewTabsProps {
   }>;
   pending: Array<{
     id: string;
-    products_services: { id: string; titulo: string } | { id: string; titulo: string }[] | null;
+    product_id: string;
+    /** Trae el nombre con que se vendió. */
+    terms_snapshot: Json | null;
+    products_services: { titulo: string } | { titulo: string }[] | null;
     buyer: { nombre: string } | { nombre: string }[] | null;
   }>;
   currentUserId: string;
@@ -94,14 +99,7 @@ export function ReviewTabs({ received, given, pending }: ReviewTabsProps) {
                     <span className="text-xs text-[color:var(--fg-muted)] ml-auto shrink-0 whitespace-nowrap">{r.created_at ? new Date(r.created_at).toLocaleDateString('es-MX', {day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'America/Mexico_City'}) : null}</span>
                   </div>
                   {r.comentario && <p className="text-sm text-[color:var(--fg-muted)] break-words">{r.comentario}</p>}
-                  {r.respuesta ? (
-                    <div className="ml-4 pl-3 border-l border-[color:var(--border)] text-sm">
-                      <span className="font-medium">Tu respuesta:</span>{" "}
-                      <span className="text-[color:var(--fg-muted)]">{r.respuesta}</span>
-                    </div>
-                  ) : (
-                    <RespondForm reviewId={r.id} />
-                  )}
+                  <RespondForm reviewId={r.id} respuestaActual={r.respuesta} />
                   <div className="pt-2 border-t border-[color:var(--border)]">
                     <ReviewProductLink product={reviewedProduct ?? null} />
                   </div>
@@ -109,7 +107,10 @@ export function ReviewTabs({ received, given, pending }: ReviewTabsProps) {
               );
             })
           ) : (
-            <p className="text-sm text-[color:var(--fg-muted)] py-8 text-center">Sin reseñas recibidas</p>
+            <div className="py-8 text-center text-sm text-[color:var(--fg-muted)]">
+              <p>Sin reseñas recibidas</p>
+              <p className="mt-1">Quien te compre podrá calificarte cuando confirmen una venta.</p>
+            </div>
           )}
         </div>
       )}
@@ -151,11 +152,11 @@ export function ReviewTabs({ received, given, pending }: ReviewTabsProps) {
               return (
                 <div key={s.id} className="rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)] p-4 flex items-center justify-between gap-3 overflow-hidden min-w-0">
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium text-sm truncate">{product?.titulo ?? "Producto"}</p>
+                    <p className="font-medium text-sm truncate">{tituloAcordado(s.terms_snapshot) ?? product?.titulo ?? "Producto"}</p>
                     <p className="text-xs text-[color:var(--fg-muted)] truncate">Comprador: {publicProfileName(buyer, "Usuario")}</p>
                   </div>
                   <Link
-                    href={`/historial/review?sale=${s.id}&type=seller_to_buyer&product=${product?.id ?? ""}`}
+                    href={`/historial/review?sale=${s.id}&type=seller_to_buyer&product=${s.product_id}`}
                     className="text-xs font-medium text-[color:var(--fg)] hover:opacity-80 underline shrink-0 whitespace-nowrap"
                   >
                     Evaluar →

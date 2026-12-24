@@ -77,7 +77,7 @@ function ForgotPasswordForm() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4">
+    <main className="flex min-h-screen items-center justify-center px-4">
       <div className="w-full max-w-sm space-y-6">
         <div className="text-center space-y-2">
           <h1 className="text-3xl font-bold">VICINO</h1>
@@ -90,7 +90,7 @@ function ForgotPasswordForm() {
               Si este correo puede recibir recuperación, encontrarás un enlace en <strong>{email}</strong>.
               Revisa tu bandeja de entrada. Si pediste varios, solo sirve el más reciente.
             </p>
-            <Link href={hrefAuth("/login", destino)} className="text-sm text-primary hover:underline">
+            <Link href={hrefAuth("/login", destino)} className="text-sm text-brand-texto hover:underline">
               Volver a iniciar sesión
             </Link>
           </div>
@@ -133,14 +133,14 @@ function ForgotPasswordForm() {
             </button>
 
             <p className="text-center text-sm text-muted-foreground">
-              <Link href={hrefAuth("/login", destino)} className="text-primary hover:underline">
+              <Link href={hrefAuth("/login", destino)} className="text-brand-texto hover:underline">
                 Volver a iniciar sesión
               </Link>
             </p>
           </form>
         )}
       </div>
-    </div>
+    </main>
   );
 }
 

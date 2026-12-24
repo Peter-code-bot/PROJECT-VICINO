@@ -23,11 +23,13 @@ const PERFIL = {
   id: USUARIO.id, nombre: "Ana", foto: null, bio: null, user_id: null, username: "ana", ubicacion: null,
   es_vendedor: null, seller_type: null, nombre_negocio: null, categoria_negocio: null, metodos_pago_aceptados: null,
   trust_level: null, trust_points: null, total_sales: null, average_rating: null, reviews_count: null,
-  is_verified: null, created_at: "2026-09-01T00:00:00Z", alta_vendedor_paso: null,
+  is_verified: null, created_at: "2026-09-01T00:00:00Z",
 };
+/** El paso del alta no sale de profiles: lo da la funcion mi_perfil. */
+const propio = (filas: Array<{ alta_vendedor_paso: string | null }>) => ({ mi_perfil: () => ({ status: 200, body: filas }) });
 
 function cliente(opciones: Partial<OpcionesSupabaseFalso>) {
-  return crearSupabaseFalso({ usuario: USUARIO, tablas: { products_services: [] }, ...opciones }).cliente;
+  return crearSupabaseFalso({ usuario: USUARIO, tablas: { products_services: [] }, rpc: propio([{ alta_vendedor_paso: "publicacion" }]), ...opciones }).cliente;
 }
 
 async function pedirCore(opciones: Partial<OpcionesSupabaseFalso>) {
@@ -37,7 +39,7 @@ async function pedirCore(opciones: Partial<OpcionesSupabaseFalso>) {
     stubs: {
       "@sentry/nextjs": sentry,
       "@/lib/supabase/server": { createClient: async () => supabase },
-      "@/lib/rate-limit": { readHeavyRateLimit: null, enforce: async () => ({ ok: true }), getClientIp: () => "10.0.0.1" },
+      "@/lib/rate-limit": { paginaRateLimit: null, enforce: async () => ({ ok: true }), getClientIp: () => "10.0.0.1" },
     },
   });
   const res = await ruta.GET(new Request("https://vicino.test/api/session/profile?part=core"), {
@@ -74,7 +76,7 @@ function esAvisoSinPerfil(sentry: ReturnType<typeof sentryEspia>) {
 }
 
 test("/api/session/profile?part=core sin fila en profiles: 503 (no 401) y un aviso, no una excepcion", async () => {
-  const { res, sentry } = await pedirCore({ tablas: { profiles: [] } });
+  const { res, sentry } = await pedirCore({ tablas: { profiles: [] }, rpc: propio([]) });
   // 503 y no 401: con 401 el cliente vacia la memoria y manda a /login, y con
   // la sesion viva /login lo devuelve: un bucle.
   assert.equal(res.status, 503);
@@ -90,22 +92,28 @@ test("/api/session/profile?part=core con perfil: 200 con los valores de reposo a
   assert.equal(cuerpo.value.email, USUARIO.email);
   assert.equal(cuerpo.value.es_vendedor, false);
   assert.equal(cuerpo.value.trust_level, "nuevo");
+  assert.equal(cuerpo.value.alta_vendedor_paso, "publicacion");
   assert.equal(sentry.captureException.llamadas.length + sentry.captureMessage.llamadas.length, 0);
 });
 
-test("/api/session/profile?part=core con un error real de la consulta: sigue siendo excepcion", async () => {
-  // El caso que motivo capturar aqui (columna sin GRANT, 42501) no puede
-  // quedar tapado por el arreglo del perfil inexistente.
-  const { res, sentry } = await pedirCore({
-    errores: { profiles: { status: 403, body: { code: "42501", details: null, hint: null, message: "permission denied for column alta_vendedor_paso" } } },
+const SIN_PERMISO = { status: 403, body: { code: "42501", details: null, hint: null, message: "permission denied" } };
+const FALLOS: Array<[string, Partial<OpcionesSupabaseFalso>]> = [
+  ["la tabla", { errores: { profiles: SIN_PERMISO } }],
+  ["la funcion", { tablas: { profiles: [PERFIL] }, rpc: { mi_perfil: () => SIN_PERMISO } }],
+];
+for (const [donde, opciones] of FALLOS) {
+  test(`/api/session/profile?part=core con un error real de ${donde}: sigue siendo excepcion`, async () => {
+    // El caso que motivo capturar aqui (columna sin GRANT, 42501) no puede
+    // quedar tapado por el arreglo del perfil inexistente.
+    const { res, sentry } = await pedirCore(opciones);
+    assert.equal(res.status, 503);
+    assert.equal(sentry.captureException.llamadas.length, 1);
+    assert.equal(sentry.captureMessage.llamadas.length, 0);
   });
-  assert.equal(res.status, 503);
-  assert.equal(sentry.captureException.llamadas.length, 1);
-  assert.equal(sentry.captureMessage.llamadas.length, 0);
-});
+}
 
 test("/perfil sin fila en profiles: core sin semilla, products sembrada, y un aviso en vez de excepcion", async () => {
-  const { seeds, sentry } = await abrirPerfil({ tablas: { profiles: [] } });
+  const { seeds, sentry } = await abrirPerfil({ tablas: { profiles: [] }, rpc: propio([]) });
   assert.equal(seeds.core, undefined, "sin semilla: el cliente la pide y ofrece el reintento");
   assert.ok(seeds.products, "las demas partes no caen con el perfil");
   esAvisoSinPerfil(sentry);

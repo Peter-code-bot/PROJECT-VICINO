@@ -18,7 +18,8 @@ import {
   PinOff,
   X,
 } from "lucide-react";
-import { formatRelativeTime, TRUST_LEVELS, type TrustLevel } from "@vicino/shared";
+import { formatRelativeTime } from "@vicino/shared";
+import { esNivel } from "@/lib/perfil/confianza";
 import { cn } from "@/lib/utils";
 import { cortarTexto } from "@/lib/cortar-texto";
 import { hapticLight } from "@/lib/haptics";
@@ -26,7 +27,7 @@ import { enlaceAlChat } from "@/lib/chat/entrada-chat";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { PublicationOptionsSheet, type PublicationOption } from "@/components/shared/publication-options-sheet";
-import { SellerBadge } from "@/components/shared/seller-badge";
+import { InsigniasDeConfianza } from "@/components/shared/insignias-de-confianza";
 import { ReportModal } from "@/components/moderation/report-modal";
 import { alternarLike, eliminarPublicacion } from "@/app/(marketplace)/comunidades/actions";
 import { fijarPublicacion, establecerPublicacionGuardada } from "@/app/(marketplace)/comunidades/acciones-muro";
@@ -40,10 +41,6 @@ import type { PostComunidad } from "@/lib/comunidades/tipos";
 import type { EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 import { ConfirmarDialog } from "./confirmar-dialog";
 import { EventoTarjeta } from "./eventos/evento-tarjeta";
-
-function esTrustLevel(v: string | null | undefined): v is TrustLevel {
-  return typeof v === "string" && v in TRUST_LEVELS;
-}
 
 /** Identidad estable para el caso sin firmas: evita repintados por un Map nuevo. */
 const SIN_FIRMAS: ReadonlyMap<string, string> = new Map<string, string>();
@@ -193,8 +190,9 @@ export function ImagenesPublicacion({
       </div>
 
       {abierta && (
+        // Mas de 50: BottomNav lleva z-50 y va despues del contenido, asi que con la misma capa la barra queda encima.
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4"
           onClick={() => setAbierta(null)}
           data-modal-open="true"
           role="dialog"
@@ -407,7 +405,7 @@ export function PostCard({
   return (
     <article className="rounded-2xl bg-[color:var(--sidebar-bg)] p-4 shadow-[0_3px_9px_rgba(26,26,46,.13)]">
       {fijada && (
-        <p className="mb-2 flex items-center gap-1 text-[11px] font-bold text-[color:var(--brand-hi)]">
+        <p className="mb-2 flex items-center gap-1 text-[11px] font-bold text-brand-texto">
           <Pin className="h-3 w-3" aria-hidden="true" />
           Fijada
         </p>
@@ -421,8 +419,8 @@ export function PostCard({
             <Link href={`/vendedor/${local.author_id}`} className="truncate text-sm font-semibold text-[color:var(--fg)]">
               {local.author_nombre}
             </Link>
-            {esTrustLevel(local.author_trust_level) && (
-              <SellerBadge level={local.author_trust_level} size="sm" />
+            {(local.author_verificada || esNivel(local.author_trust_level)) && (
+              <InsigniasDeConfianza cuenta={{ is_verified: local.author_verificada, trust_level: local.author_trust_level }} />
             )}
           </div>
           {conComunidad && (
@@ -495,7 +493,7 @@ export function PostCard({
           <Link
             {...enlaceAlChat({ vendedorId: local.author_id })}
             aria-label={`Escribirle a ${local.author_nombre} por chat`}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-[color:var(--brand-hi)] transition-colors hover:bg-[color:var(--brand-tint-strong)]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-brand-texto transition-colors hover:bg-[color:var(--brand-tint-strong)]"
           >
             <Send className="h-4 w-4" aria-hidden="true" />
             Mensaje

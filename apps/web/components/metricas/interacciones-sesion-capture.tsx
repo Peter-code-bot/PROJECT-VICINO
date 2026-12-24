@@ -167,12 +167,25 @@ export function InteraccionesSesionCapture() {
       });
     }
 
+    // Enter en la caja del chat aprieta «Enviar» por código. Ese clic no es de la persona y no cuenta;
+    // el envío del formulario que sale de él, sí.
+    let porCodigo: EventTarget | null = null;
     function pulsar({ target, isTrusted, type, button }: MouseEvent) {
+      porCodigo = isTrusted ? null : target;
+      if (isTrusted) contar(target, type === "auxclick" ? button : undefined);
+    }
+    function enviar({ submitter, isTrusted }: SubmitEvent) {
+      if (isTrusted && submitter && submitter === porCodigo) contar(submitter);
+      porCodigo = null;
+    }
+
+    /** `botonAuxiliar`: solo si fue un toque con otro botón del ratón. */
+    function contar(target: EventTarget | null, botonAuxiliar?: number) {
       const { pantalla } = ubicacion.current;
-      if (!isTrusted || !(target instanceof Element) || !pantalla || !disponible()) return;
+      if (!(target instanceof Element) || !pantalla || !disponible()) return;
       const control = target.closest(SELECTOR_CONTROL);
       if (!control || control.matches(":disabled, [aria-disabled='true']") || control.closest("[data-sin-interacciones]")) return;
-      if (type === "auxclick" && (button !== 1 || !control.matches("a[href]"))) return;
+      if (botonAuxiliar !== undefined && (botonAuxiliar !== 1 || !control.matches("a[href]"))) return;
       const codigo = control.getAttribute("data-interaccion");
       const evento = codigo?.startsWith(`${pantalla}_`) && !codigo.endsWith("_vista") && Object.hasOwn(eventosDeSesion, codigo)
         ? codigo as EventoDeSesion : eventoDeControl(pantalla, control);
@@ -208,6 +221,7 @@ export function InteraccionesSesionCapture() {
     });
     document.addEventListener("click", pulsar, true);
     document.addEventListener("auxclick", pulsar, true);
+    document.addEventListener("submit", enviar, true);
     document.addEventListener("visibilitychange", verPantalla);
     window.addEventListener("online", verPantalla);
     return () => {
@@ -217,6 +231,7 @@ export function InteraccionesSesionCapture() {
       registrarVista.current = undefined;
       document.removeEventListener("click", pulsar, true);
       document.removeEventListener("auxclick", pulsar, true);
+      document.removeEventListener("submit", enviar, true);
       document.removeEventListener("visibilitychange", verPantalla);
       window.removeEventListener("online", verPantalla);
     };

@@ -3,14 +3,17 @@
  *
  * La descripción que sale al compartir una ficha y las etiquetas de reportar
  * cortaban con slice, que cuenta unidades UTF-16. Un emoji ocupa varias: si el
- * límite caía dentro, el texto terminaba en «�».
+ * límite caía dentro, el texto terminaba en «�». En un campo es peor: la base no
+ * admite medio emoji y lo que se escribió no se puede mandar.
  *
  * Aquí corren la página y las pantallas reales, que es donde se ve el corte.
  */
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { cortarTexto } from "./cortar-texto";
-import { buscarPorProp, cargarReal, sentryEspia } from "./pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal, sentryEspia, WEB } from "./pruebas/cargar-real";
 import { pintorDeCliente } from "./pruebas/pintar-cliente";
 import { crearSupabaseFalso } from "./pruebas/supabase-falso";
 
@@ -117,10 +120,8 @@ const RESENA_DE_ANA = {
 
 async function resenaDelPerfil(comentario: string | null): Promise<unknown> {
   const { montar } = await pantalla("app/(marketplace)/perfil/profile-tabs.tsx");
-  const lista = montar("ProfileReviews", {
-    reviewsAsSeller: [{ ...RESENA_DE_ANA, comentario }], reviewsAsBuyer: [], currentUserId: "yo",
-  });
-  return etiqueta(lista.arbol(), "review");
+  const tarjeta = montar("TarjetaDeResena", { r: { ...RESENA_DE_ANA, comentario }, currentUserId: "yo" });
+  return etiqueta(tarjeta.arbol(), "review");
 }
 
 async function resenaDelLocal(comentario: string | null): Promise<unknown> {
@@ -175,6 +176,50 @@ test("al reportar algo sin texto, la etiqueta dice qué es, como antes", async (
   assert.equal(await publicacion(" "), "Publicación con imágenes");
 });
 
+test("la reseña que se adelanta en la ficha no termina en medio emoji", async () => {
+  const { montar } = await pantalla("components/product/reviews-summary.tsx");
+  const adelanto = (comentario: string) => {
+    const resumen = montar("ReviewsSummary", {
+      reviews: [{ ...RESENA_DE_ANA, comentario }], onOpenReviews: () => {},
+      summary: { count: 1, average: 5, buckets: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 1 } },
+    });
+    return buscarElementos(resumen.arbol(), "p").at(-1)?.props?.children;
+  };
+  assert.equal(adelanto(`${letras(139)}😀 y sigue`), `${letras(139)}...`);
+  assert.equal(adelanto(`${letras(138)} 🇲🇽 y sigue`), `${letras(138)}...`);
+  assert.equal(adelanto("Muy rico 😀"), "Muy rico 😀");
+});
+
+test("al pegar un texto largo en un reporte, lo que queda no termina en medio emoji", async () => {
+  const { montar } = await pantalla("components/moderation/report-modal.tsx");
+  const reporte = montar("ReportModal", { open: true, onClose: () => {}, targetType: "listing", targetId: "p1" });
+  const campo = () => buscarElementos(reporte.arbol(), "textarea")[0]?.props as { value: string; onChange(e: object): void };
+  const quedaAl = (value: string) => {
+    campo().onChange({ target: { value } });
+    return campo().value;
+  };
+  assert.equal(quedaAl(`${letras(499)}😀 y sigue`), letras(499));
+  assert.equal(quedaAl(`${letras(498)}😀 y sigue`), `${letras(498)}😀`);
+  assert.equal(quedaAl("Me cobró dos veces 😡 "), "Me cobró dos veces 😡 ", "mientras se escribe no se toca nada");
+});
+
+/** Cortar a mano lo que alguien escribe o escribió. «slice(0, 5)» es la hora de un evento. */
+const A_MANO = [
+  /\.target\.value\.slice\(0, (?!5\))/,
+  /\.(?:texto|cuerpo|comentario|descripcion|mensaje|motivo)(?:\.trim\(\))?\.slice\(0,/,
+];
+
+test("ninguna pantalla corta a mano lo que alguien escribe", () => {
+  const cortes = ["app", "components"]
+    .flatMap((carpeta) => readdirSync(path.join(WEB, carpeta), { recursive: true, encoding: "utf8" })
+      .map((ruta) => `${carpeta}/${ruta.replaceAll("\\", "/")}`))
+    // El cuadro de publicar se queda fuera hasta que entre el #394, que lo está cambiando.
+    .filter((ruta) => ruta.endsWith(".tsx") && !ruta.endsWith(".test.tsx") && !ruta.endsWith("/post-composer.tsx"))
+    .flatMap((ruta) => readFileSync(path.join(WEB, ruta), "utf8").split("\n")
+      .flatMap((linea, i) => (A_MANO.some((forma) => forma.test(linea)) ? [`${ruta}:${i + 1}`] : [])));
+  assert.deepEqual(cortes, [], "usa cortarTexto()");
+});
+
 test("un carácter se queda entero o se va entero, caiga donde caiga el límite", () => {
   for (const [nombre, caracter] of Object.entries({ simple: "😀", "acento suelto": "e\u0301", ...DE_VARIAS_PIEZAS })) {
     const texto = `pan${caracter}dulce`;
@@ -188,6 +233,21 @@ test("el espacio del final solo se quita al cortar", () => {
   assert.equal(cortarTexto("pan dulce de elote", 10), "pan dulce");
   assert.equal(cortarTexto("pan\n\nde elote", 5), "pan");
   assert.equal(cortarTexto("pan dulce ", 10), "pan dulce ");
+});
+
+test("el separador de caracteres se crea en el primer corte y ya no se repite", async () => {
+  let creados = 0;
+  class Segmenter extends Intl.Segmenter {
+    constructor(...opciones: ConstructorParameters<typeof Intl.Segmenter>) {
+      super(...opciones);
+      creados += 1;
+    }
+  }
+  const { cortarTexto: cortar } = await cargarReal<typeof import("./cortar-texto")>("lib/cortar-texto.ts", { globales: { Intl: { Segmenter } } });
+  assert.equal(cortar("pan", 4), "pan");
+  assert.equal(creados, 0, "abrir la pantalla, o no cortar nada, no lo crea");
+  assert.deepEqual(["pan😀dulce", "pan🇲🇽dulce", "pan de elote"].map((texto) => cortar(texto, 4)), ["pan", "pan", "pan"]);
+  assert.equal(creados, 1);
 });
 
 test("un navegador sin Intl.Segmenter no se cae y tampoco deja medio emoji", async () => {

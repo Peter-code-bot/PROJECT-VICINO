@@ -17,13 +17,16 @@
 // Lee el matcher del fuente con el parser de TypeScript (importar proxy.ts
 // arrastraria Supabase y server-only) y lo compila con getMiddlewareMatchers,
 // la funcion que usa next build para el manifiesto del proxy, sufijos de RSC
-// incluidos.
+// incluidos. Las entradas con condicion (has) se miden como las mide Next en
+// cada peticion: aqui, en vicinomarket.com y sin cabeceras de navegador. Las de
+// conectar.vicinomarket.com las prueba apps/web/lib/redes/dominio-del-viaje.test.ts.
 //
-// FRAGIL: getMiddlewareMatchers es interno de Next
-// (next/dist/build/analysis/get-page-static-info.js), no una API publica. Si una
-// version nueva lo mueve o le cambia la firma, esto falla al cargar: hay que
-// buscar el reemplazo, no borrar la prueba. Supone ademas que la app no tiene
-// basePath ni i18n (hoy no los tiene).
+// FRAGIL: getMiddlewareMatchers y getMiddlewareRouteMatcher son internos de Next
+// (next/dist/build/analysis/get-page-static-info.js y
+// next/dist/shared/lib/router/utils/middleware-route-matcher.js), no una API
+// publica. Si una version nueva los mueve o les cambia la firma, esto falla al
+// cargar: hay que buscar el reemplazo, no borrar la prueba. Supone ademas que la
+// app no tiene basePath ni i18n (hoy no los tiene).
 
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -79,7 +82,20 @@ const INCLUIDAS = [
   "/sitemap.xml.rsc",
 ];
 
-/** Las cadenas de `export const config = { matcher: [...] }`, o null. */
+/** Next lee el matcher sin ejecutar proxy.ts: solo entiende cadenas, listas y objetos escritos ahi mismo. */
+function literal(ts, nodo) {
+  if (ts.isStringLiteralLike(nodo)) return nodo.text;
+  if (ts.isArrayLiteralExpression(nodo)) return nodo.elements.map((e) => literal(ts, e));
+  if (ts.isObjectLiteralExpression(nodo)) {
+    return Object.fromEntries(nodo.properties.map((p) => {
+      if (!ts.isPropertyAssignment(p) || !ts.isIdentifier(p.name)) throw new Error("el matcher lleva algo que no es un literal: actualiza esta prueba");
+      return [p.name.text, literal(ts, p.initializer)];
+    }));
+  }
+  throw new Error("el matcher lleva algo que no es un literal: actualiza esta prueba");
+}
+
+/** Lo que hay en `export const config = { matcher: [...] }`, o null. */
 function matchersDelFuente(ts, codigo) {
   const archivo = ts.createSourceFile("proxy.ts", codigo, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   for (const sentencia of archivo.statements) {
@@ -93,12 +109,8 @@ function matchersDelFuente(ts, codigo) {
       const propiedad = objeto.properties.find((p) =>
         ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === "matcher");
       if (!propiedad) return null;
-      const valor = propiedad.initializer;
-      const elementos = ts.isArrayLiteralExpression(valor) ? [...valor.elements] : [valor];
-      if (!elementos.every((e) => ts.isStringLiteralLike(e))) {
-        throw new Error("el matcher ya no es una lista de cadenas: actualiza esta prueba");
-      }
-      return elementos.map((e) => e.text);
+      const valor = literal(ts, propiedad.initializer);
+      return Array.isArray(valor) ? valor : [valor];
     }
   }
   return null;
@@ -106,7 +118,9 @@ function matchersDelFuente(ts, codigo) {
 
 function compilar(matchers) {
   const { getMiddlewareMatchers } = req("next/dist/build/analysis/get-page-static-info");
-  return getMiddlewareMatchers(matchers, { basePath: "", i18n: null }).map((m) => new RegExp(m.regexp));
+  const { getMiddlewareRouteMatcher } = req("next/dist/shared/lib/router/utils/middleware-route-matcher");
+  const casa = getMiddlewareRouteMatcher(getMiddlewareMatchers(matchers, { basePath: "", i18n: null }));
+  return (ruta) => casa(ruta, { headers: { host: "vicinomarket.com" } }, {});
 }
 
 const fallos = [];
@@ -120,8 +134,7 @@ try {
   const ts = req("typescript");
   const matchers = matchersDelFuente(ts, readFileSync(resolve(web, "proxy.ts"), "utf8"));
   if (!matchers) throw new Error("no encontre export const config = { matcher } en proxy.ts");
-  const expresiones = compilar(matchers);
-  const pasaPorElProxy = (ruta) => expresiones.some((re) => re.test(ruta));
+  const pasaPorElProxy = compilar(matchers);
 
   console.log("No pasan por el proxy");
   for (const ruta of EXCLUIDAS) {

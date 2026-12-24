@@ -102,6 +102,23 @@ Deno.test("estadoCuenta lee la cuenta y dice si puede cobrar", async () => {
   assert.equal(new URL(peticiones[0]!.url).pathname, "/v1/accounts/acct_1Falso");
 });
 
+// La cuenta recien creada de la referencia de Stripe (docs.stripe.com/api/accounts/object): ya trae un motivo.
+Deno.test("estadoCuenta: sin terminar el alta esta pendiente; terminada, el motivo de Stripe la restringe", async () => {
+  const con = (details_submitted: boolean) =>
+    crearProveedorStripe({
+      secreta: "rk_test_FALSO",
+      webhook: null,
+      fetch: fetchFalso(() =>
+        json({
+          id: "acct_1Falso", object: "account", charges_enabled: false, details_submitted,
+          requirements: { disabled_reason: "requirements.past_due", past_due: ["external_account", "tos_acceptance.date"] },
+        })
+      ).f,
+    }).estadoCuenta("acct_1Falso");
+  assert.deepEqual(await con(false), { estado: "pendiente", puedeCobrar: false });
+  assert.deepEqual(await con(true), { estado: "restringida", puedeCobrar: false });
+});
+
 // Sin esto un alta rechazada solo decia "proveedor_no_disponible", sin una linea en el registro.
 Deno.test("un rechazo de Stripe deja en el registro la operacion y la peticion, sin mensaje ni llave", async () => {
   const secretos = "The provided key 'rk_test_FALSO1234' does not have access to account 'acct_1Falso'";

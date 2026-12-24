@@ -60,20 +60,23 @@ export const COLUMNAS_REDACTADAS = {
   // ai_analysis_raw guarda la nota completa del modelo, con el nombre leido de
   // la INE y observaciones libres; university_name es la universidad declarada;
   // reviewer_note es la nota del equipo al rechazar (hoy la escribe
-  // reject_verification_atomic, cuyo p_note ya sale tachado).
+  // rechazar_verificacion_con_fotos, cuyo p_note ya sale tachado).
   seller_verification: ["ai_analysis_raw", "university_name", "reviewer_note"],
   // El token de un enlace de invitacion abre la comunidad a quien lo tenga.
   // canjear responde P0002 a cada enlace caducado o revocado, y la integracion
-  // captura ese error con el cuerpo: sin estas dos lineas, el token iria en
+  // captura ese error con el cuerpo: sin estas tres lineas, el token iria en
   // contexts.supabase.body.
   canjear_invitacion_comunidad: ["p_token"],
   vista_invitacion_comunidad: ["p_token"],
+  invitacion_pide_aprobacion: ["p_token"],
   buscar_comunidades_admin: ["p_texto"],
   // El cursor del directorio de comercios es el nombre visible del ultimo
   // comercio de la pagina: nombra a una persona o a su negocio.
   comercios_de_comunidad: ["p_despues_nombre"],
   crear_evento_comunidad: ["p_descripcion", "p_lugar_direccion"],
   editar_evento_comunidad: ["p_descripcion", "p_lugar_direccion"],
+  // p_abierto es el evento entero, con su descripcion y su direccion.
+  editar_evento_comunidad_v2: ["p_abierto", "p_descripcion", "p_lugar_direccion"],
   // fcm_token es la direccion con la que FCM entrega avisos a ese telefono; la
   // escribe usePushNotifications. El null del cierre de sesion pasa tal cual.
   // Lo demas identifica o contacta a la persona, como en los argumentos de las
@@ -101,6 +104,10 @@ export const COLUMNAS_REDACTADAS = {
   // montos y rutas de imagenes.
   // El texto del chat, lo mas privado de la app. Los adjuntos son rutas con ids.
   messages: ["texto"],
+  // Las respuestas rapidas del chat: suelen traer un telefono, una direccion o una cuenta para pagar.
+  respuestas_rapidas: ["nombre", "texto"],
+  // Lo que quien vende apunta de un cliente.
+  fichas_de_cliente: ["etiquetas", "recordar_que"],
   // metadata lleva la nota del equipo al rechazar una verificacion y el folio de
   // la denuncia ante la autoridad. Quedan action, target_type y target_id.
   audit_log: ["metadata"],
@@ -110,6 +117,8 @@ export const COLUMNAS_REDACTADAS = {
   // Lo que se escribe para otros: suele traer un telefono o una direccion.
   reviews: ["comentario", "respuesta"],
   request_responses: ["message_offer"],
+  // La app solo la cierra. Lo mismo que se tacha en create_purchase_request_v2.
+  purchase_requests: ["title", "description"],
   // Lo que se escriben comprador y vendedor al agendar y al cancelar una venta.
   appointments: ["notes"],
   sale_confirmations: ["cancel_reason", "notas"],
@@ -153,7 +162,9 @@ export const COLUMNAS_REDACTADAS = {
   iniciar_confirmacion_venta: ["p_notas"],
   responder_intencion_compra: ["p_notas"],
   solicitar_union_comunidad: ["p_mensaje"],
-  reject_verification_atomic: ["p_note"],
+  // p_fotos lleva las rutas de las fotos de un documento de identidad, su tipo y la universidad.
+  aprobar_verificacion_con_fotos: ["p_fotos"],
+  rechazar_verificacion_con_fotos: ["p_note", "p_fotos"],
   moderate_resolve_report_atomic: ["p_notes"],
   // El aviso del rechazo repite la nota del equipo.
   notify_user_as_staff: ["p_mensaje"],
@@ -189,6 +200,21 @@ export const COLUMNAS_REDACTADAS = {
   pagos_resolver_disputa: ["p_nota"],
   pagos_atender_alerta: ["p_nota"],
 
+  // Conectar una red desde «Mis redes». Los pases no llegan a la base, solo sus
+  // huellas; aun asi salen, porque con una se sigue un intento de punta a punta (y
+  // la del estado es la que va y vuelve de Meta). p_cuenta_id es la cuenta que la
+  // persona eligio, sin confirmar. Quedan la tienda, la red y donde empezo.
+  // Al guardar, ademas: la llave de su cuenta (cifrada, y aun asi sale), las cuentas
+  // que compartio con su nombre, y el portafolio de su negocio. Quedan el intento, los
+  // permisos, la configuracion con la que se pidieron y cuando vence.
+  empezar_conexion_de_red: ["p_estado_hash", "p_inicio_hash"],
+  abrir_conexion_de_red: ["p_estado_hash", "p_navegador_hash", "p_inicio_hash"],
+  recibir_vuelta_de_red: ["p_estado_hash", "p_navegador_hash"],
+  cancelar_conexion_de_red: ["p_navegador_hash"],
+  guardar_llave_de_red: ["p_llave_id", "p_llave_cifrada", "p_opciones", "p_comprobante_hash", "p_negocio_meta_id"],
+  ver_conexion_de_red: ["p_comprobante_hash"],
+  terminar_conexion_de_red: ["p_comprobante_hash", "p_cuenta_id"],
+
   // Bandeja de WhatsApp (PR #98). El cuerpo del webhook trae los mensajes, los
   // numeros y los nombres de perfil de los clientes del negocio; p_texto es lo
   // que el negocio les responde. El wamid de WhatsApp lleva codificado el numero
@@ -198,6 +224,19 @@ export const COLUMNAS_REDACTADAS = {
   preparar_envio_whatsapp: ["p_texto"],
   cerrar_envio_whatsapp: ["p_wamid", "p_error_detalle"],
   conectar_canal_whatsapp: ["p_numero_mostrado"],
+  // Bandeja de Instagram y Messenger: lo mismo. El mid lleva dentro ids de la
+  // platica, y p_nombre y p_usuario son los del cliente. Quedan los ids de la
+  // cuenta y de la pagina del negocio, que son publicos.
+  ingerir_webhook_meta: ["p_cuerpo"],
+  preparar_envio_meta: ["p_texto"],
+  cerrar_envio_meta: ["p_mid", "p_error_detalle"],
+  guardar_perfil_conversacion_meta: ["p_nombre", "p_usuario"],
+  conectar_canal_meta: ["p_nombre_mostrado"],
+  // La llave de una cuenta que conecto el vendedor. Viene cifrada en la respuesta,
+  // que la integracion no adjunta. Quedan la red, la cuenta y lo que se anoto.
+  leer_llave_de_red: ["p_negocio_id"],
+  anotar_conexion_de_red: ["p_llave_id"],
+  recifrar_llave_de_red: ["p_llave_id", "p_anterior", "p_nueva"],
 } as const satisfies ReglasDeRedaccion;
 
 /**

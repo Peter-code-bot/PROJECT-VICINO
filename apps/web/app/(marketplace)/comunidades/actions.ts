@@ -40,6 +40,7 @@ import {
   CODIGO_NO_EXISTE,
   CODIGO_ARGUMENTO,
   CODIGO_DUPLICADO,
+  creacionYaGuardada,
 } from "@/lib/comunidades/errores";
 import {
   esRutaDeAutor,
@@ -58,6 +59,7 @@ import {
   type CursorComunidad,
 } from "@/lib/comunidades/tipos";
 import { z } from "zod";
+import { conAutoresVerificados } from "@/lib/comunidades/autores-verificados";
 import { isCommunityPhotoPath, withCommunityPhotos } from "@/lib/comunidades/group-photo";
 
 const uuid = z.string().uuid();
@@ -110,6 +112,7 @@ function cursorSeguro(cursor: CursorComunidad | null): CursorComunidad | null | 
 
 // ─── FUNDAR ────────────────────────────────────────────────────────────────
 
+/** `quedoPrivada` solo viene si esa creacion ya se habia guardado con otros datos y se pudo leer como quedo. */
 export async function fundarComunidad(input: {
   nombre: string;
   categoria_id: string;
@@ -118,7 +121,9 @@ export async function fundarComunidad(input: {
   lat: number;
   lng: number;
   es_privada?: boolean;
-}): Promise<{ error: string } | { data: { id: string; nombre: string; es_privada: boolean } }> {
+}): Promise<
+  { error: string; quedoPrivada?: boolean } | { data: { id: string; nombre: string; es_privada: boolean } }
+> {
   const s = await sesionYFreno();
   if (!s.ok) return { error: s.error };
 
@@ -139,7 +144,11 @@ export async function fundarComunidad(input: {
   });
   if (error) {
     reportarSiInesperado(error, "fundar_comunidad_v2");
-    return { error: traducirErrorComunidad(error) };
+    const mensaje = traducirErrorComunidad(error);
+    if (!creation_id || !creacionYaGuardada(mensaje)) return { error: mensaje };
+    // Con varios envios cortados, solo la base sabe con que datos quedo.
+    const { data: guardada } = await s.supabase.rpc("detalle_comunidad", { p_community_id: creation_id });
+    return { error: mensaje, quedoPrivada: guardada?.[0]?.es_privada };
   }
   const id = leerTexto(data, "id");
   if (!id) return { error: "No se pudo fundar la comunidad. Intenta de nuevo." };
@@ -181,9 +190,8 @@ export async function editarIdentidad(input: { community_id: string; categoria_i
  * DECISION DEL IDENTIFICADOR, que hay que tomarla y no heredarla: se usa
  * `read:` — el MISMO que lib/geo/actions.ts — y no uno nuevo tipo `com:`. En
  * Upstash la clave es prefijo + identificador, asi que un identificador propio
- * habria sido una cubeta MAS: el techo agregado de lectura pesada por IP
- * habria pasado de 120/min a 180/min sin que nadie lo decidiera. Compartir
- * cubeta mantiene el techo donde esta.
+ * habria sido una cubeta MAS: otras 60/min de lectura pesada por IP sin que
+ * nadie lo decidiera. Compartir cubeta mantiene el techo donde esta.
  *
  * Por IP y no por usuario: estas lecturas las hace tambien quien no ha entrado.
  *
@@ -603,9 +611,10 @@ const ERROR_IMAGENES = "No se pudieron adjuntar las imágenes. Vuelve a elegirla
  * dos veces es como acabaron divergiendo los mensajes de otros modulos.
  */
 function revisarEntradaDeMuro(
-  entrada: { community_id: string; parent_post_id: string | null; texto: string; imagenes?: string[] },
+  entrada: { community_id: string; parent_post_id: string | null; texto: string; imagenes?: string[]; clave?: string },
   userId: string,
 ): { error: string } | { texto: string; rutas: string[] } {
+  if (entrada.clave !== undefined && !uuid.safeParse(entrada.clave).success) return { error: "Datos inválidos" };
   const rutas = rutasPropias(entrada.imagenes, entrada.community_id, userId);
   if (rutas === null) return { error: ERROR_IMAGENES };
 
@@ -646,11 +655,13 @@ function argsPublicar(
   texto: string,
   rutas: string[],
   parentPostId: string | null,
+  clave: string | undefined,
 ): Database["public"]["Functions"]["publicar_en_comunidad"]["Args"] {
   const base: Database["public"]["Functions"]["publicar_en_comunidad"]["Args"] = {
     p_community_id: communityId,
     p_texto: texto,
     p_imagenes: rutas,
+    ...(clave === undefined ? {} : { p_clave: clave }),
   };
   // undefined omite el argumento y Postgres aplica su DEFAULT NULL, que es
   // exactamente "esto es una publicacion de muro, no un comentario".
@@ -662,12 +673,14 @@ export async function publicarEnComunidad(input: {
   texto: string;
   /** Rutas del bucket community-media, ya subidas por el cliente. */
   imagenes?: string[];
+  /** Repetir un envio con la misma no lo publica dos veces. Las paginas de antes no la mandan. */
+  clave?: string;
 }): Promise<{ error: string } | { data: { id: string; created_at: string } }> {
   const s = await sesionYFreno();
   if (!s.ok) return { error: s.error };
 
   const revisada = revisarEntradaDeMuro(
-    { community_id: input.community_id, parent_post_id: null, texto: input.texto, imagenes: input.imagenes },
+    { community_id: input.community_id, parent_post_id: null, texto: input.texto, imagenes: input.imagenes, clave: input.clave },
     s.userId,
   );
   if ("error" in revisada) {
@@ -681,7 +694,7 @@ export async function publicarEnComunidad(input: {
 
   const { data, error } = await s.supabase.rpc(
     "publicar_en_comunidad",
-    argsPublicar(input.community_id, revisada.texto, revisada.rutas, null),
+    argsPublicar(input.community_id, revisada.texto, revisada.rutas, null, input.clave),
   );
   if (error) {
     reportarSiInesperado(error, "publicar_en_comunidad");
@@ -701,6 +714,8 @@ export async function comentarPublicacion(input: {
   texto: string;
   /** Rutas del bucket community-media, ya subidas por el cliente. */
   imagenes?: string[];
+  /** Ver publicarEnComunidad. */
+  clave?: string;
 }): Promise<{ error: string } | { data: { id: string; created_at: string } }> {
   const s = await sesionYFreno();
   if (!s.ok) return { error: s.error };
@@ -711,6 +726,7 @@ export async function comentarPublicacion(input: {
       parent_post_id: input.parent_post_id,
       texto: input.texto,
       imagenes: input.imagenes,
+      clave: input.clave,
     },
     s.userId,
   );
@@ -723,7 +739,7 @@ export async function comentarPublicacion(input: {
 
   const { data, error } = await s.supabase.rpc(
     "publicar_en_comunidad",
-    argsPublicar(input.community_id, revisada.texto, revisada.rutas, input.parent_post_id),
+    argsPublicar(input.community_id, revisada.texto, revisada.rutas, input.parent_post_id, input.clave),
   );
   if (error) {
     reportarSiInesperado(error, "publicar_en_comunidad@comentar");
@@ -801,7 +817,7 @@ export async function cargarMuro(input: {
     reportarSiInesperado(error, "feed_muro_comunidad");
     return { items: [], nextCursor: null, error: traducirErrorComunidad(error) };
   }
-  const items = data ?? [];
+  const items = await conAutoresVerificados(supabase, data ?? []);
   const ultima = items[items.length - 1];
   return {
     items,
@@ -829,7 +845,7 @@ export async function cargarMuroUnificado(input: {
     reportarSiInesperado(error, "feed_comunidades_explorar");
     return { items: [], nextCursor: null, error: traducirErrorComunidad(error) };
   }
-  const items = data ?? [];
+  const items = await conAutoresVerificados(supabase, data ?? []);
   const ultima = items[items.length - 1];
   return {
     items,

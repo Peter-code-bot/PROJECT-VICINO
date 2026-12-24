@@ -75,7 +75,7 @@ export function PublicationOptionsSheet({ trigger, options, share }: Props) {
           </div>
           {sharing && share ? (
             <>
-              {share.private && <p className="mb-3 flex items-center gap-2 text-sm leading-relaxed text-fg-muted"><Lock size={16} className="shrink-0 text-brand-hi" aria-hidden="true" />Solo los integrantes pueden abrir esta publicación privada.</p>}
+              {share.private && <p className="mb-3 flex items-center gap-2 text-sm leading-relaxed text-fg-muted"><Lock size={16} className="shrink-0 text-brand-texto" aria-hidden="true" />Solo los integrantes pueden abrir esta publicación privada.</p>}
               <button ref={copyRef} type="button" className={optionClass} onClick={() => void copyLink()}><Link2 aria-hidden="true" />Copiar enlace</button>
             </>
           ) : options.map((option) => (

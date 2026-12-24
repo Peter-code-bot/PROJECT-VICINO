@@ -12,7 +12,7 @@ import { crearSupabaseFalso, type Fila, type OpcionesSupabaseFalso } from "../..
 
 type Pagina = { default: (props: { searchParams: Promise<Record<string, string>> }) => Promise<unknown> };
 
-const REALES = ["@vicino/shared", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/university"];
+const REALES = ["@vicino/shared", "@/lib/catalogo/buscar-publicaciones", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/university", "@/lib/perfil/cuentas-de-publicaciones", "@/lib/precio/leer-unidades"];
 const CENTRO = "19.0437,-98.1987";
 
 const fila = (id: string, dia: number): Fila => ({
@@ -76,7 +76,7 @@ const DE_LA_ZONA = {
 const DE_TODO_MEXICO = {
   recurso: "products_services",
   opciones: { sort_by_distance: undefined, result_limit: undefined, sin_limite: undefined },
-  orden: "created_at.desc.nullslast",
+  orden: "created_at.desc.nullslast,id.desc",
   tarjetas: [],
 };
 
@@ -89,8 +89,8 @@ test("con la ubicación en la dirección de la página, también", async () => {
 });
 
 test("«Más recientes» y los precios se respetan con ubicación", async () => {
-  assert.deepEqual(await buscar({ sort: "newest" }, { ubicacion: CENTRO }), { ...DE_LA_ZONA, orden: "created_at.desc.nullslast" });
-  assert.deepEqual(await buscar({ sort: "price_asc" }, { ubicacion: CENTRO }), { ...DE_LA_ZONA, orden: "precio.asc.nullslast" });
+  assert.deepEqual(await buscar({ sort: "newest" }, { ubicacion: CENTRO }), { ...DE_LA_ZONA, orden: "created_at.desc.nullslast,id.desc" });
+  assert.deepEqual(await buscar({ sort: "price_asc" }, { ubicacion: CENTRO }), { ...DE_LA_ZONA, orden: "precio.asc.nullslast,created_at.desc.nullslast,id.desc" });
 });
 
 test("sin ubicación, primero lo más nuevo, aunque el enlace pida lo más cercano", async () => {

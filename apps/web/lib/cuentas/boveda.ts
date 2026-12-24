@@ -211,11 +211,12 @@ export function actualizarPerfil(userId: string, perfil: Pick<DatosCuenta, "nomb
   return escribir(actuales.map((c) => (c.userId === userId ? { ...c, nombre: perfil.nombre, username: perfil.username, foto: perfil.foto, email } : c)));
 }
 
-export function quitarCuenta(userId: string): void {
+/** Si la cuenta ya no esta en la lista: false es que no se pudo escribir y sigue ahi. */
+export function quitarCuenta(userId: string): boolean {
   const actuales = leerCuentas();
   const resto = actuales.filter((c) => c.userId !== userId);
-  if (resto.length === actuales.length) return;
-  escribir(resto);
+  if (resto.length === actuales.length) return true;
+  return escribir(resto);
 }
 
 export function vaciarBoveda(): void {

@@ -5,8 +5,10 @@ import { publicProfileName } from "@vicino/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { ProductCard } from "@/components/product/product-card";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
 import { getMoreFeedProducts } from "@/app/(marketplace)/actions";
+import { pideActualizar } from "@/lib/avisar-error";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import { normalizeCardCategories, type TrustLevel } from "@vicino/shared";
 
@@ -17,7 +19,8 @@ import { normalizeCardCategories, type TrustLevel } from "@vicino/shared";
  * Option C of the design: the carousels above stay frozen on the
  * initial 150 products (grouping is server-side, deterministic, never
  * re-shuffles under the user's finger). This component owns
- * everything BEYOND those 150, ordered strictly by created_at DESC,
+ * everything BEYOND those 150, newest first and without more than two
+ * in a row from the same account (the Server Action spreads each page),
  * in a flat responsive grid.
  *
  * Cursor boundary: page.tsx passes initialCursor = the OLDEST
@@ -50,6 +53,7 @@ interface MasProductosProduct {
   created_at: string;
   precio_negociable: boolean | null;
   modo_precio: string | null;
+  unidad_precio?: string | null;
   profiles: unknown;
   product_categories: unknown;
 }
@@ -159,7 +163,7 @@ export function MasProductos({ initialCursor, lat, lng }: MasProductosProps) {
     <section className="px-4 pb-8">
       <div className="max-w-7xl mx-auto">
         <div className="mb-3">
-          <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">
+          <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brand-texto">
             Sigue explorando
           </div>
           <h2 className="font-heading text-xl font-bold text-[color:var(--fg)]">
@@ -175,6 +179,7 @@ export function MasProductos({ initialCursor, lat, lng }: MasProductosProps) {
                 | {
                     nombre?: string;
                     trust_level?: string;
+                    is_verified?: boolean | null;
                     average_rating?: number;
                     reviews_count?: number;
                   }
@@ -193,11 +198,13 @@ export function MasProductos({ initialCursor, lat, lng }: MasProductosProps) {
                   vendedor={{
                     nombre: publicProfileName(profileShape, "Vendedor"),
                     trust_level: (profileShape?.trust_level as TrustLevel) ?? "nuevo",
+                    is_verified: profileShape?.is_verified,
                   }}
                   rating={Number(profileShape?.average_rating ?? 0)}
                   reviewsCount={Number(profileShape?.reviews_count ?? 0)}
                   precioNegociable={p.precio_negociable ?? false}
                   modoPrecio={p.modo_precio}
+                  unidadPrecio={p.unidad_precio}
                   categories={normalizeCardCategories(p.product_categories)}
                 />
               );
@@ -219,7 +226,8 @@ export function MasProductos({ initialCursor, lat, lng }: MasProductosProps) {
 
         {error && <div role="alert" className="px-2 py-3 text-center text-xs text-[color:var(--danger)]">
           <p>{rateLimited ? "Demasiadas solicitudes. Espera antes de cargar más productos." : error}</p>
-          {hasMore && <button type="button" onClick={() => void retry()} disabled={isLoading || (retryUntil !== null && retryUntil > now)}>
+          <BotonActualizar mensaje={error} />
+          {hasMore && !pideActualizar(error) && <button type="button" onClick={() => void retry()} disabled={isLoading || (retryUntil !== null && retryUntil > now)}>
             {retryUntil !== null && retryUntil > now
               ? `Reintentar en ${Math.ceil((retryUntil - now) / 1000)} s`
               : "Reintentar"}

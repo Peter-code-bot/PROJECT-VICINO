@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getNotificationHref } from "@/lib/notificaciones/destino";
-import { avisarError } from "@/lib/avisar-error";
+import { avisarError, pideActualizar } from "@/lib/avisar-error";
 import { sinLanzar } from "@/lib/sin-lanzar";
 
 interface TipoConfig {
@@ -76,6 +76,15 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     tagColor: "text-[color:var(--fg)]",
     accent: true,
   },
+  recordatorio_cliente: {
+    icon: BellRing,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: "Recordatorio",
+    tagBg: "bg-[color:var(--bg)]",
+    tagColor: "text-[color:var(--fg)]",
+    accent: true,
+  },
   message: {
     icon: MessageCircle,
     iconBg: "bg-[color:var(--fg)]",
@@ -84,6 +93,14 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     accent: false,
   },
   sale_confirmation: {
+    icon: Handshake,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: null,
+    accent: false,
+  },
+  // La otra persona cancelo o rechazo la venta (lib/chat/avisar-venta-cerrada.ts).
+  venta_cancelada: {
     icon: Handshake,
     iconBg: "bg-[color:var(--fg)]",
     iconColor: "text-[color:var(--bg)]",
@@ -126,15 +143,16 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     tag: null,
     accent: false,
   },
-  // Comunidades (20260912200000 y 20260912230000). Sin push en v1: basta el
-  // badge de la campana (decision 11). Cada una abre el hilo o la comunidad.
+  // Comunidades (20260912200000 y 20260912230000). Basta el badge de la campana
+  // (decision 11), y al telefono solo llegan los recordatorios de los eventos
+  // (20261229000200). Cada una abre el hilo, la comunidad o el evento.
   comunidad_comentario: {
     icon: MessageSquareText,
     iconBg: "bg-[color:var(--fg)]",
     iconColor: "text-[color:var(--bg)]",
     tag: "Comunidad",
     tagBg: "bg-[color:var(--brand-tint)]",
-    tagColor: "text-[color:var(--brand-hi)]",
+    tagColor: "text-brand-texto",
     accent: false,
   },
   comunidad_solicitud: {
@@ -143,7 +161,7 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     iconColor: "text-[color:var(--bg)]",
     tag: "Solicitud",
     tagBg: "bg-[color:var(--brand-tint)]",
-    tagColor: "text-[color:var(--brand-hi)]",
+    tagColor: "text-brand-texto",
     accent: true,
   },
   comunidad_solicitud_resuelta: {
@@ -152,7 +170,7 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     iconColor: "text-[color:var(--bg)]",
     tag: "Comunidad",
     tagBg: "bg-[color:var(--brand-tint)]",
-    tagColor: "text-[color:var(--brand-hi)]",
+    tagColor: "text-brand-texto",
     accent: false,
   },
   comunidad_moderador: {
@@ -161,7 +179,7 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     iconColor: "text-[color:var(--bg)]",
     tag: "Comunidad",
     tagBg: "bg-[color:var(--brand-tint)]",
-    tagColor: "text-[color:var(--brand-hi)]",
+    tagColor: "text-brand-texto",
     accent: false,
   },
   comunidad_evento: {
@@ -170,7 +188,16 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     iconColor: "text-[color:var(--bg)]",
     tag: "Evento",
     tagBg: "bg-[color:var(--brand-tint)]",
-    tagColor: "text-[color:var(--brand-hi)]",
+    tagColor: "text-brand-texto",
+    accent: false,
+  },
+  comunidad_evento_recordatorio: {
+    icon: CalendarDays,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: "Evento",
+    tagBg: "bg-[color:var(--brand-tint)]",
+    tagColor: "text-brand-texto",
     accent: false,
   },
 };
@@ -179,7 +206,8 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
  * Sin pedir que recargue aunque se pierda la respuesta: repetirlo no hace dano,
  * y tocar una notificacion puede haber abierto ya otra pantalla.
  */
-const avisar = (e: unknown) => avisarError(e instanceof Error ? e.message : "No se pudo completar");
+const NO_SE_MARCO = "No se pudo marcar como leída. Intenta de nuevo.";
+const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : "No se pudo completar");
 
 interface Notification {
   id: string;
@@ -214,7 +242,7 @@ export function NotificationList({ notifications, esVendedor }: NotificationList
   }, [notifications]);
 
   const markOneMutation = useOptimisticMutation(
-    (notificationId: string) => sinLanzar(markAsRead(notificationId), "No se pudo marcar como leída. Intenta de nuevo."),
+    (notificationId: string) => sinLanzar(markAsRead(notificationId), NO_SE_MARCO),
     {
       onMutate: (notificationId) => {
         const previous = localNotifs;
@@ -232,7 +260,12 @@ export function NotificationList({ notifications, esVendedor }: NotificationList
           if (affectsBadge) increment();
         };
       },
-      onError: avisar,
+      onError: (e, notificationId) => {
+        const tocada = localNotifs.find((n) => n.id === notificationId);
+        const abrioOtra = tocada && getNotificationHref(tocada.tipo, tocada.data ?? {}, esVendedor);
+        // Recargar la pantalla recien abierta borraria lo que se escriba en ella.
+        avisarError(abrioOtra && pideActualizar(mensajeDe(e)) ? NO_SE_MARCO : mensajeDe(e));
+      },
     },
   );
 
@@ -253,7 +286,7 @@ export function NotificationList({ notifications, esVendedor }: NotificationList
           for (let i = 0; i < unreadBadgeCount; i += 1) increment();
         };
       },
-      onError: avisar,
+      onError: (e) => avisarError(mensajeDe(e)),
     },
   );
 

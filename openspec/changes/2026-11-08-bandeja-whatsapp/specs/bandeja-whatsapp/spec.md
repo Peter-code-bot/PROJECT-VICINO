@@ -15,7 +15,8 @@ negocio y se escriben solo por RPC.
 
 - **Canal** — fila de `canales_whatsapp`: un `phone_number_id` de Meta conectado a un
   `negocio_id` (perfil vendedor). `activo` o `pausado`.
-- **Conversacion** — fila de `conversaciones_whatsapp`: (canal, `wa_id` del cliente).
+- **Conversacion** — fila de `conversaciones_whatsapp`: (canal, cliente). El cliente es su
+  numero (`wa_id`), el identificador que Meta le da para ese negocio (`bsuid`) o los dos.
 - **wamid** — identificador de mensaje de WhatsApp; unico en `mensajes_whatsapp`.
 - **Estado huerfano** — un `statuses[]` de Meta que llego antes de que el mensaje saliente
   tuviera wamid; vive en `estados_huerfanos_whatsapp` hasta que `cerrar_envio` lo aplica.
@@ -98,6 +99,67 @@ cambio como `sin_canal` y no crear conversaciones ni mensajes. WHEN corresponde 
 - THEN el mensaje se guarda y `preparar_envio_whatsapp` sigue rechazando con 55000 hasta que
   el admin reactive
 
+### Requirement: Una conversacion por cliente y canal, ensene o no su numero
+
+WHEN llega un mensaje, the system SHALL reconocer al cliente por su numero, por su
+identificador o por los dos, y SHALL ignorarlo si no trae ninguno valido. WHEN Meta dice que
+dos conversaciones de un canal son de la misma persona, the system SHALL pasar los mensajes y
+los no leidos a la que tiene el numero y dejar la otra vacia, con `unida_a` apuntando a ella,
+sin borrarla; dos conversaciones con identificadores distintos SHALL no juntarse. WHEN llega
+`user_changed_number` o `user_changed_user_id`, the system SHALL conservar la conversacion con
+los datos nuevos, sin cambiar `ultimo_entrante_at` ni `no_leidos`. La pantalla SHALL no
+mostrar nunca el identificador.
+
+Anclado en `supabase/migrations/20261227000700_whatsapp_sin_numero.sql` y
+`apps/web/lib/whatsapp/presentacion.ts` (`nombreDeCliente`, `usuarioONumero`).
+
+#### Scenario: Responder a quien no ensena su numero
+- GIVEN una conversacion con `bsuid` y sin `wa_id`, con la ventana de 24 h abierta
+- WHEN el negocio responde
+- THEN Graph recibe `recipient` con el identificador, sin `to`
+
+### Requirement: Lo que el negocio contesta desde su telefono sale una sola vez y como propio
+
+WHEN llega `message_echoes[]` (campo `smb_message_echoes`), the system SHALL guardar cada
+mensaje como `saliente` y `enviado`, con `enviado_por` nulo, en la conversacion de ese cliente,
+sin cambiar `ultimo_entrante_at` ni `no_leidos`. WHEN ese `wamid` ya esta guardado, the system
+SHALL no repetirlo; WHEN es el de un envio de VICINO que sigue `pendiente`, SHALL quedar una
+sola fila, con quien lo mando. El limite de respuestas por minuto SHALL contar solo las de
+VICINO. Un celular de Mexico SHALL ser la misma persona con `521` o con `52`.
+
+Anclado en `supabase/migrations/20261227000800_whatsapp_telefono_y_ediciones.sql`
+(`whatsapp_ingerir_mensaje`, `whatsapp_juntar_envio`).
+
+#### Scenario: El aviso del telefono llega antes que el cierre
+- GIVEN un envio de VICINO `pendiente`
+- WHEN llega su aviso en `message_echoes[]` y despues se cierra con ese `wamid`
+- THEN la conversacion tiene un solo mensaje, con `enviado_por` de quien lo mando
+
+### Requirement: Lo editado y lo eliminado se ven, sin guardar el texto anterior
+
+WHEN llega `edit` o `revoke`, the system SHALL cambiar solo el mensaje de
+`original_message_id` que sea de ese negocio y del mismo lado (lo del cliente en `messages[]`,
+lo del negocio en `message_echoes[]`). `edit` SHALL dejar el texto nuevo y `editado_at`;
+`revoke` SHALL dejar `texto` nulo y `eliminado_at`. El texto anterior SHALL no quedar en
+`eventos_webhook_whatsapp`. WHEN llegan antes que su mensaje, the system SHALL guardar la
+edicion como el mensaje, o el hueco del retiro, y el original SHALL no reponer el texto. La
+pantalla SHALL decir «Editado» y «Se eliminó este mensaje».
+
+Anclado en la misma migracion y en `apps/web/app/(marketplace)/chat/whatsapp/hilo-whatsapp.tsx`.
+
+#### Scenario: El cliente elimina un mensaje
+- GIVEN un mensaje entrante con texto
+- WHEN llega `revoke` con su `wamid`
+- THEN la conversacion y la lista dicen «Se eliminó este mensaje» y su texto no esta en ninguna tabla
+
+### Requirement: Un evento no detiene a los demas del mismo aviso
+
+WHEN un aviso trae un `field` que no se conoce, the system SHALL contarlo en `ignorados`. WHEN
+la base rechaza los datos de un evento, SHALL contarlo en `fallidos` con su SQLSTATE y la ruta
+SHALL reportarlo a Sentry sin datos del cliente. En los dos casos los demas eventos SHALL
+guardarse y la ruta SHALL responder 200. Cualquier otro fallo SHALL deshacer el aviso entero y
+responder 500, para que Meta lo repita.
+
 ### Requirement: Solo el negocio dueno ve sus conversaciones y mensajes
 
 WHEN un usuario autenticado consulta `conversaciones_whatsapp` o `mensajes_whatsapp`, the
@@ -117,7 +179,7 @@ rechazar con P0002 si la conversacion no es suya, con 55000 si el canal esta pau
 `ultimo_entrante_at` es nulo o anterior a `now() - 24 h`, o si lleva 30 salientes en el
 ultimo minuto, y con 22023 si el texto limpio no tiene entre 1 y 4096 caracteres; si todo
 pasa SHALL insertar el mensaje como `pendiente` y devolver `{mensaje_id, phone_number_id,
-wa_id, texto}`. Los mensajes de esos errores SHALL estar escritos para la persona, con
+wa_id, bsuid, texto}`, con `bsuid` solo si no hay `wa_id`. Los mensajes de esos errores SHALL estar escritos para la persona, con
 acentos.
 
 Anclado en la migracion, seccion 5, y en `app/seller/bandeja/actions.ts`

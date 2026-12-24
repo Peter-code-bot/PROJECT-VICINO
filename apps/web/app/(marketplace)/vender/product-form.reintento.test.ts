@@ -14,7 +14,8 @@ import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 const VALORES = {
   id: "p1", titulo: "Pan de prueba", descripcion: "", precio: 25, tipo: "producto", tipo_entrega: "punto_encuentro",
   categories: [{ slug: "comida", is_primary: true }], ubicacion: "Zona de prueba", ubicacion_lat: 19.04, ubicacion_lng: -98.21,
-  galeria_imagenes: [],
+  // Con una foto: sin ninguna, antes de publicar se pregunta.
+  galeria_imagenes: ["https://proyecto.invalid/pan.jpg"],
 };
 
 const cortada = () => new TypeError("Failed to fetch");
@@ -45,7 +46,7 @@ async function montar(mode: "create" | "edit", fallos: Array<() => Error> = []) 
       "./actions": { createProduct: sinRespuesta, updateProductFull: (_id: string, formData: FormData) => sinRespuesta(formData) },
     },
     aislarEntrada: {
-      reales: ["@vicino/shared", "@/lib/accion-de-otra-version", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
+      reales: ["./renta-o-inmueble", "./use-respaldo", "@/lib/publicaciones/respaldo-de-publicar", "@vicino/shared", "@/lib/accion-de-otra-version", "@/lib/auth/con-tope", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
     },
     globales: {
       FormData: class { constructor() { return new FormData(); } },
@@ -59,7 +60,7 @@ async function montar(mode: "create" | "edit", fallos: Array<() => Error> = []) 
     botones: () => pintado.botones(),
     tocar: (nombre: string) => pintado.tocar(nombre),
     leer: () => textoDe(pintado.arbol()),
-    /** Con qué se manda el tipo: dos opciones para elegir, o uno fijo. */
+    /** Con qué se manda el tipo: las opciones para elegir, o uno fijo. */
     tipos: () => buscarElementos(pintado.arbol(), "input").filter((campo) => campo.props?.name === "tipo").map((campo) => campo.props?.type),
     enviar: async () => {
       const [formulario] = buscarElementos(pintado.arbol(), "form");
@@ -102,12 +103,12 @@ test("si VICINO se actualizó, no pide repetir un envío que nunca va a salir: o
 
 test("si se perdió la respuesta, el tipo ya no se cambia: la publicación pudo quedar guardada con él", async () => {
   const formulario = await montar("create", [deOtraVersion, cortada]);
-  assert.deepEqual(formulario.tipos(), ["radio", "radio"]);
+  assert.deepEqual(formulario.tipos(), ["radio", "radio", "radio"]);
   await formulario.enviar();
-  assert.deepEqual(formulario.tipos(), ["radio", "radio"], "ese envío no llegó a correr: no hay nada guardado");
+  assert.deepEqual(formulario.tipos(), ["radio", "radio", "radio"], "ese envío no llegó a correr: no hay nada guardado");
   await formulario.enviar();
   assert.deepEqual(formulario.tipos(), ["hidden"]);
-  assert.match(formulario.leer(), /Producto físico\s*Puede que ya se haya publicado así, y después no se puede cambiar\./);
+  assert.match(formulario.leer(), /Producto físico\s*Puede que ya se haya publicado así, y después no se puede cambiar\. Para elegir otro, sal y vuelve a entrar a «Vender»; las fotos y la ubicación no se guardan\./);
 });
 
 test("si antes se perdió una respuesta, manda a revisar el perfil: esa pudo haber salido", async () => {

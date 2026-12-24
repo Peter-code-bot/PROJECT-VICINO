@@ -26,7 +26,7 @@ async function listasConEtiqueta(initialValues: object): Promise<Record<string, 
       "./actions": {},
     },
     aislarEntrada: {
-      reales: ["@vicino/shared", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
+      reales: ["./use-respaldo", "@/lib/publicaciones/respaldo-de-publicar", "@vicino/shared", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
     },
   });
   const arbol = pintor.montar(ProductForm, { userId: "v1", mode: "create", decimalesAproximada: 2, initialValues }).arbol();
@@ -59,7 +59,7 @@ async function formularioCategorias(tipo: "producto" | "servicio", mode = "creat
       "./actions": {},
     },
     aislarEntrada: {
-      reales: ["@vicino/shared", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
+      reales: ["./renta-o-inmueble", "./use-respaldo", "@/lib/publicaciones/respaldo-de-publicar", "@vicino/shared", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
     },
   });
   return pintor.montar(ProductForm, { userId: "v1", mode, initialValues: { ...VALORES, tipo, categories } });

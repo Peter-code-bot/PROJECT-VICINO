@@ -15,6 +15,7 @@ import { loadBehaviorReport } from "@/lib/metricas/read-report.server";
 import { metricsPeriod, reporteTraeVentas } from "@/lib/metricas/read-report";
 import { diaEnCdmx } from "@/lib/actividad/marcar-visto";
 import { BehaviorPanel } from "@/components/metricas/behavior-panel";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 
 /**
  * recharts pesa 379.377 B sin comprimir (112.827 B gzip) y es el 43 % de los
@@ -44,6 +45,8 @@ function reportar(error: PostgrestError | null, query: string): void {
   });
 }
 
+const RECARGA = "Recarga la página en un momento";
+
 export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ periodo?: string }> }) {
   const days = metricsPeriod((await searchParams).periodo);
   const supabase = await createClient();
@@ -68,7 +71,12 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   reportar(errorVentas, "sale_confirmations");
 
   // Aggregate by day
-  const salesByDay: Record<string, number> = {};
+  // Con alguna venta, los dias sin ventas van en cero: si faltan, la linea los salta.
+  const salesByDay: Record<string, number> = recentSales?.length
+    ? Object.fromEntries(
+        Array.from({ length: 30 }, (_, i) => [diaEnCdmx(new Date(ahora.getTime() - (29 - i) * DIA_MS)), 0]),
+      )
+    : {};
   // Por id y no por titulo: dos publicaciones pueden llamarse igual.
   const productSales = new Map<string, { id: string; name: string; ventas: number }>();
 
@@ -129,7 +137,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       <BehaviorPanel result={behavior} scope="vendedor" days={days} />
       {errorVentas ? (
         <p className="text-xs text-destructive" role="status">
-          No pudimos cargar tus ventas ahora. Recarga en un momento.
+          No pudimos cargar tus ventas ahora. {RECARGA}.
         </p>
       ) : null}
       {conGraficas && !errorVentas ? <div className="w-full min-w-0">
@@ -154,12 +162,12 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         </div>
         {errorEnlaces ? (
           <p className="text-xs text-destructive" role="status">
-            No pudimos cargar tus enlaces ahora. Recarga en un momento.
+            No pudimos cargar tus enlaces ahora. {RECARGA}.
           </p>
         ) : null}
         {errorClics ? (
           <p className="text-xs text-destructive" role="status">
-            No pudimos cargar los clics ahora. Recarga en un momento.
+            No pudimos cargar los clics ahora. {RECARGA}.
           </p>
         ) : null}
         <p className="text-xs text-muted-foreground">
@@ -168,6 +176,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           <Link href="/perfil/editar" className="underline underline-offset-4">Editar perfil</Link>.
         </p>
       </section>
+      {/* Uno solo, aunque fallen las tres lecturas: recargar las pide todas. */}
+      {errorVentas || errorEnlaces || errorClics ? <BotonActualizar mensaje={RECARGA} /> : null}
     </div>
   );
 }

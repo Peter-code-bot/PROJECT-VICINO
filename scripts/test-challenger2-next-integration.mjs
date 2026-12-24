@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { abrir, motores } from './lib/navegador.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const web = resolve(root, 'apps/web');
@@ -63,9 +64,9 @@ function record(name, pass, details = '') {
 }
 
 try {
-  for (const [engineName, driver] of [['chromium', chromium], ['webkit', webkit]]) {
+  for (const [engineName, driver] of motores({ chromium, webkit })) {
     console.log(`\nTesting engine: ${engineName}...`);
-    const browser = await driver.launch();
+    const browser = await abrir(driver);
 
     try {
       const page = await browser.newPage();

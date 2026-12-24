@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CATEGORIES } from "@vicino/shared";
+import { CATEGORIES, NEGOCIO_CON_CORREO, NOMBRE_CON_CORREO, nombreSinCorreo } from "@vicino/shared";
 import { Check } from "lucide-react";
 import { iconoDeCategoria } from "@/lib/categories/icons";
 import { useGeolocation } from "@/hooks/useGeolocation";
@@ -24,6 +24,11 @@ const OnboardingLocationMap = dynamic(() => import("@/components/map/onboarding-
   { loading: () => <p role="status" className="text-sm text-fg-muted">Preparando el mapa…</p>, ssr: false });
 const PedirPermiso = dynamic(() => import("../activar-notificaciones/pedir-permiso").then((module) => module.PedirPermiso));
 const VISIBLE_CATEGORIES = CATEGORIES.filter((category) => !category.hidden_in_form);
+
+interface FotoSubida {
+  url: string;
+  descartar: () => void;
+}
 
 /** Mounted once by the shared layout. Only the question body changes between URLs. */
 export function CompletarPerfil() {
@@ -50,6 +55,10 @@ export function CompletarPerfil() {
   const [fotoBusy, setFotoBusy] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const running = useRef(false);
+  // Solo las que se suben aquí: la elegida que no se ha mandado, y las que se mandaron a guardar, en orden.
+  const fotoSinMandar = useRef<FotoSubida | null>(null);
+  const fotosMandadas = useRef<FotoSubida[]>([]);
+  const seFue = useRef(false);
   const { state: locationState, setManualPosition } = useGeolocation();
   const [locationDraft, setLocationDraft] = useState<{ lat: number; lng: number; address: string } | null>(null);
   const ocupado = enviando || session.busy || fotoBusy || !session.ready;
@@ -81,6 +90,30 @@ export function CompletarPerfil() {
     }, 300);
     return () => window.clearTimeout(timer);
   }, [paso, camino, context, session.ready, session.blocked, router]);
+
+  // El servidor confirmó la foto del perfil: las que se mandaron antes ya no las usa nadie.
+  useEffect(() => {
+    const actual = fotosMandadas.current.findIndex((foto) => foto.url === profile.foto);
+    if (actual < 1) return;
+    const anteriores = fotosMandadas.current.slice(0, actual);
+    fotosMandadas.current = fotosMandadas.current.slice(actual);
+    for (const foto of anteriores) foto.descartar();
+  }, [profile.foto]);
+
+  // Al salir no se borra la elegida: el avance guardado en este navegador la vuelve a enseñar.
+  useEffect(() => {
+    seFue.current = false;
+    return () => { seFue.current = true; };
+  }, []);
+
+  function alSubirFoto(url: string, descartar: () => void) {
+    // Terminó de subirse cuando la persona ya no estaba aquí.
+    if (seFue.current) return descartar();
+    const cambiada = fotoSinMandar.current;
+    fotoSinMandar.current = { url, descartar };
+    update("foto", url);
+    cambiada?.descartar();
+  }
 
   function navigate(next: PasoOnboardingActual, expectedLocation?: string) {
     // Browser Back can change questions while a barrier is waiting for its ACK.
@@ -123,6 +156,10 @@ export function CompletarPerfil() {
     const expectedLocation = window.location.pathname + window.location.search;
     run(async () => {
       session.discardStep(paso, negocio);
+      if (paso === "foto") {
+        fotoSinMandar.current?.descartar();
+        fotoSinMandar.current = null;
+      }
       if (paso === "ubicacion") setLocationDraft(null);
       await session.checkpoint(paso, next, camino);
       navigate(next, expectedLocation);
@@ -131,12 +168,19 @@ export function CompletarPerfil() {
 
   function continueStep() {
     if (!canContinue[paso] || session.blocked || ocupado) return;
+    // Se avisa antes de guardar: lo que el servidor rechaza se queda en la cola y no deja seguir.
+    if (paso === "nombre" && !nombreSinCorreo(nombreValue)) { setError(negocio ? NEGOCIO_CON_CORREO : NOMBRE_CON_CORREO); return; }
     startOnboardingNavigation(paso, paso === "listo" ? "finish" : "continue");
     const expectedLocation = window.location.pathname + window.location.search;
     run(async () => {
       if (paso === "listo") { await session.finalize(finalVendedor ? "activar" : "explorar"); return; }
       const next = siguientePaso(paso, paso === "tipo" ? { ...context, tipo: draft.tipo } : context)!;
       if (paso === "ubicacion" && locationDraft) setManualPosition({ lat: locationDraft.lat, lng: locationDraft.lng, name: locationDraft.address });
+      // Desde aquí ya puede ser la del perfil, aunque la respuesta se pierda.
+      if (paso === "foto" && fotoSinMandar.current) {
+        fotosMandadas.current = [...fotosMandadas.current, fotoSinMandar.current];
+        fotoSinMandar.current = null;
+      }
       await session.checkpoint(paso, next, camino, fieldsForOnboardingStep(paso, draft, negocio),
         paso === "usuario" || paso === "foto" || paso === "tipo");
       navigate(next, expectedLocation);
@@ -204,7 +248,7 @@ export function CompletarPerfil() {
         {paso === "nombre" && <div><label htmlFor="onboarding-name" className="mb-2 block text-sm font-medium">{negocio ? "Nombre del negocio" : "Tu nombre"}</label>
           <input id="onboarding-name" name={negocio ? "nombre_negocio" : "nombre"} autoComplete={negocio ? "organization" : "name"} value={nombreValue} maxLength={negocio ? 100 : 60}
             className={onboardingInputClassName} onChange={(event) => update(negocio ? "nombreNegocio" : "nombre", event.target.value)} /></div>}
-        {paso === "foto" && <AvatarInlineUpload initial={inicialDeNombre(nombreValue)} avatarUrl={draft.foto} conRecorte onUploadSuccess={(url) => update("foto", url)} onError={setError} onBusyChange={setFotoBusy} />}
+        {paso === "foto" && <AvatarInlineUpload initial={inicialDeNombre(nombreValue)} avatarUrl={draft.foto} conRecorte onUploadSuccess={alSubirFoto} onError={setError} onBusyChange={setFotoBusy} />}
         {paso === "descripcion" && <div><label htmlFor="onboarding-bio" className="mb-2 block text-sm font-medium">{negocio ? "Descripción del negocio" : "Tu descripción"}</label>
           <textarea id="onboarding-bio" name={negocio ? "descripcion_negocio" : "bio"} rows={5} value={bioValue} maxLength={maxBio} aria-describedby="description-count"
             className={`${onboardingInputClassName} resize-y`} onChange={(event) => update(negocio ? "descripcionNegocio" : "bio", event.target.value)} />
@@ -215,7 +259,7 @@ export function CompletarPerfil() {
           return <button key={category.slug} type="button" aria-pressed={selected} disabled={!selected && draft.intereses.length >= 5}
             onClick={() => update("intereses", selected ? draft.intereses.filter((value) => value !== category.slug) : [...draft.intereses, category.slug])}
             className={`flex min-h-12 w-full items-center gap-3 rounded-xl border px-4 py-3 text-left disabled:opacity-50 ${selected ? "border-brand bg-brand-tint dark:border-brand-hi" : "border-border"}`}>
-            <Icon className="h-5 w-5 shrink-0 text-fg-muted" aria-hidden="true" /><span className="min-w-0 flex-1">{category.name}</span>{selected && <Check className="h-5 w-5 text-brand dark:text-brand-hi" aria-hidden="true" />}</button>;
+            <Icon className="h-5 w-5 shrink-0 text-fg-muted" aria-hidden="true" /><span className="min-w-0 flex-1">{category.name}</span>{selected && <Check className="h-5 w-5 text-brand-texto" aria-hidden="true" />}</button>;
         })}<p role="status" className="text-sm text-fg-muted">{draft.intereses.length} de 5 seleccionados</p></div>}
         {paso === "ubicacion" && <div className="space-y-4"><p className="text-sm text-fg-muted">Tu zona no publica tu dirección exacta. La ubicación de cada publicación la eliges al publicar.</p>
           <OnboardingLocationMap initialSelection={locationDraft} onSelectionChange={(lat, lng, address) => setLocationDraft({ lat, lng, address })} />
@@ -224,7 +268,7 @@ export function CompletarPerfil() {
           <Activar nombre={negocio ? profile.nombre_negocio ?? "" : profile.nombre} categoria={profile.categoria_negocio} tipo={context.tipo}
             username={profile.username} foto={profile.foto} descripcion={negocio ? profile.descripcion_negocio : profile.bio} pagos={profile.metodos_pago_aceptados} activo={!!profile.es_vendedor} />
           {!puedeActivar && !profile.es_vendedor && <p className="text-sm text-fg-muted">Para activar necesitas una categoría{negocio ? " y el nombre de tu negocio" : ""}. Puedes regresar para completarlo o entrar por ahora y seguir explorando.</p>}
-        </div> : <div className="space-y-4"><div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-tint text-brand dark:text-brand-hi"><Check className="h-8 w-8" aria-hidden="true" /></div>
+        </div> : <div className="space-y-4"><div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-tint text-brand-texto"><Check className="h-8 w-8" aria-hidden="true" /></div>
           <p className="font-medium">@{profile.username}</p><p className="text-base text-fg-muted">Puedes completar o cambiar tus datos cuando quieras desde tu perfil.</p></div>)}
       </fieldset>
     </form>

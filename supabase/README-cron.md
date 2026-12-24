@@ -30,7 +30,7 @@ Esto significa que el job de producción **no lo creó este archivo**. No sabemo
 
 Notas:
 
-- La ventana del recordatorio de 1 h dentro de la función es de 45–75 min antes de la cita, por eso el cron debe dispararse **al menos** cada 30 min o se pierde la ventana. La de 1 día es más ancha (23–25 h) y la granularidad de 30 min la cubre de sobra.
+- La ventana del recordatorio de 1 h dentro de la función es de 15–75 min antes de la cita. Con el cron cada 30 min le tocan dos corridas: la suya (45–75) y una de repaso (15–45), que solo lo manda si la primera no lo dejó. Por eso el cron debe dispararse **al menos** cada 30 min. La de 1 día es más ancha (23–25 h) y la granularidad de 30 min la cubre de sobra.
 - **`expire-purchase-requests` no hace HTTP.** Es un `UPDATE` directo, no usa el secreto y **nunca aparece en `net._http_response`**. Si lo buscas ahí y no está, no es un fallo.
 - `purge-verification-documents-hourly` pertenece al flujo de verificación de identidad. No lo toques sin hablar con Alejandro.
 

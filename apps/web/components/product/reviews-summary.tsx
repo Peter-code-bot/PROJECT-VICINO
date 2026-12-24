@@ -6,6 +6,7 @@ import { Star, Plus } from "lucide-react";
 import { RatingStars } from "@/components/shared/rating-stars";
 import type { ProductDetailReview } from "./types";
 import type { SellerReviewSummary } from "@/lib/reviews/contracts";
+import { cortarTexto } from "@/lib/cortar-texto";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 
 interface ReviewsSummaryProps {
@@ -35,7 +36,7 @@ function pickBestReview(reviews: ProductDetailReview[]): ProductDetailReview | n
 
 function truncate(s: string, n: number): string {
   if (s.length <= n) return s;
-  return `${s.slice(0, n).trimEnd()}...`;
+  return `${cortarTexto(s, n)}...`;
 }
 
 export function ReviewsSummary({
@@ -63,7 +64,7 @@ export function ReviewsSummary({
             type="button"
             onClick={onAddReview}
             aria-label="Escribir reseña del local"
-            className="absolute top-2.5 right-2.5 min-h-[48px] min-w-[48px] flex items-center justify-center rounded-full text-brand-hi hover:bg-brand-tint transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand z-10"
+            className="absolute top-2.5 right-2.5 min-h-[48px] min-w-[48px] flex items-center justify-center rounded-full text-brand-texto hover:bg-brand-tint transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand z-10"
           >
             <Plus className="h-5 w-5" aria-hidden="true" />
           </button>
@@ -92,7 +93,7 @@ export function ReviewsSummary({
           type="button"
           onClick={onAddReview}
           aria-label="Escribir reseña del local"
-          className="absolute top-2.5 right-2.5 min-h-[48px] min-w-[48px] flex items-center justify-center rounded-full text-brand-hi hover:bg-brand-tint transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand z-10"
+          className="absolute top-2.5 right-2.5 min-h-[48px] min-w-[48px] flex items-center justify-center rounded-full text-brand-texto hover:bg-brand-tint transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brand z-10"
         >
           <Plus className="h-5 w-5" aria-hidden="true" />
         </button>
@@ -169,7 +170,7 @@ export function ReviewsSummary({
       <button
         type="button"
         onClick={onOpenReviews}
-        className="inline-flex min-h-12 w-full items-center justify-center gap-1.5 rounded-[var(--r-md)] bg-card-2 px-4 py-2.5 text-sm font-semibold text-brand-hi shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] transition-colors hover:bg-brand-tint focus-visible:ring-2 focus-visible:ring-brand"
+        className="inline-flex min-h-12 w-full items-center justify-center gap-1.5 rounded-[var(--r-md)] bg-card-2 px-4 py-2.5 text-sm font-semibold text-brand-texto shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] transition-colors hover:bg-brand-tint focus-visible:ring-2 focus-visible:ring-brand"
       >
         Ver {totalLabel}
         <span aria-hidden>→</span>

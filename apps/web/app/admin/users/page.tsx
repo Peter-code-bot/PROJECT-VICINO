@@ -2,7 +2,7 @@ import Link from "next/link";
 import { cleanDisplayName, publicProfileName } from "@vicino/shared";
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { SellerBadge } from "@/components/shared/seller-badge";
+import { InsigniasDeConfianza } from "@/components/shared/insignias-de-confianza";
 import { Constants } from "@/types/database.types";
 import {
   enmascararCorreo,
@@ -160,7 +160,7 @@ export default async function AdminUsersPage({ searchParams }: Props) {
                             (20260916150000), pero esta defensa se queda: quien
                             revisa cuentas no puede ser el unico que vea basura. */}
                         <span className="font-medium text-sm [overflow-wrap:anywhere]">{nombre}</span>
-                        <SellerBadge level={u.trust_level ?? "nuevo"} size="sm" />
+                        <InsigniasDeConfianza cuenta={u} />
                         {u.es_vendedor && (
                           <span className="text-xs bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-300 px-2 py-0.5 rounded-full">
                             Vendedor
@@ -217,7 +217,7 @@ export default async function AdminUsersPage({ searchParams }: Props) {
               {roleFilter && (
                 <Link
                   href={hrefDePagina("/admin/users", { q: q || undefined }, 1)}
-                  className="text-sm font-medium text-primary hover:underline"
+                  className="text-sm font-medium text-brand-texto hover:underline"
                 >
                   {buscando ? "Buscar en todos los roles" : "Ver todas las cuentas"}
                 </Link>

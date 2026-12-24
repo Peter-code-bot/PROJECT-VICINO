@@ -73,6 +73,9 @@
    Esto las reengancha a la misma clase que todo lo demas. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Un telefono acostado: mas ancho que alto y sin alto para una columna (hasta 544 px). Una computadora no entra. */
+@custom-variant acostado (@media (orientation: landscape) and (max-height: 34rem));
+
 /* ─── VICINO DESIGN TOKENS — V2 Green Quiet Luxury ────────── */
 
 :root {
@@ -92,6 +95,8 @@
   /* Aliases used inline in the V2 reference */
   --brand:    var(--brand-base);
   --brand-hi: var(--brand-light);
+  /* El verde cuando es texto o icono. --brand y --brand-hi son para rellenos, bordes y anillos: en oscuro no se leen. */
+  --brand-texto: var(--brand-base);
   --brand-tint:        rgba(46, 135, 115, 0.10);
   --brand-tint-strong: rgba(46, 135, 115, 0.18);
 
@@ -175,6 +180,7 @@
   --fg:            #F4F1EB;
   --fg-muted:      #A8B0AD;
   --fg-dim:        #5C6360;
+  --brand-texto:   #4AB59F;
   --border:        #FFF8F0;
   --border-strong: #FFF8F0;
   --auth-card: #0D0D1A;
@@ -243,6 +249,7 @@
 
   --color-brand:        var(--brand-base);
   --color-brand-hi:     var(--brand-light);
+  --color-brand-texto:  var(--brand-texto);
   --color-brand-dark:   var(--brand-dark);
   --color-brand-tint:   var(--brand-tint);
   --color-brand-tint-strong: var(--brand-tint-strong);
@@ -285,9 +292,16 @@
   outline: none;
 }
 :focus-visible {
-  outline: 2px solid var(--primary);
+  /* --ring y no --primary: en oscuro el verde de marca no se distingue del fondo. */
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
   border-radius: 4px;
+}
+
+/* Para el Safari 15.4, que aun no conoce `inert`: ahi el atributo queda puesto y no
+   hace nada. En los demas no cambia nada. El teclado, en lib/respaldo-de-inert.ts. */
+[inert] {
+  pointer-events: none;
 }
 
 html {
@@ -915,8 +929,13 @@ h1, h2, h3, h4, h5, h6 {
 
 @media (prefers-reduced-motion: reduce) {
   .esqueleto-demorado,
-  .esqueleto-demorado .skeleton {
+  .skeleton {
     animation: none;
+  }
+
+  /* La franja que corre, detenida, seria una mancha oscura a la derecha. */
+  .skeleton {
+    background: var(--muted);
   }
 }
 
@@ -978,7 +997,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .product-card-muted {
-  color: rgba(26, 26, 46, 0.6);
+  color: rgba(26, 26, 46, 0.7);
 }
 .dark .product-card-muted {
   color: #8E8E9A;
@@ -1005,6 +1024,22 @@ h1, h2, h3, h4, h5, h6 {
 .dark .product-card-btn {
   background-color: #222222;
   color: #F5F5F5;
+}
+
+/* Fotos de una publicacion (tarjeta, carrusel, galeria y vista ampliada). Al
+   mantenerlas pulsadas en el iPhone no se abre el menu del sistema ni se
+   seleccionan o arrastran: en la app ese gesto no hace nada, igual que en el
+   resto de las pantallas. La clase va en la caja de la foto (o en la propia
+   foto) y no lleva touch-action ni pointer-events: deslizar el carrusel y
+   ampliar con dos dedos siguen siendo del navegador. */
+.foto-sin-menu {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.foto-sin-menu img,
+img.foto-sin-menu {
+  -webkit-user-drag: none;
 }
 
 /* Chip de categoría seleccionada */

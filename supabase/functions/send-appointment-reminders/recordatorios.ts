@@ -15,6 +15,10 @@ const MS_DIA = 24 * MS_HORA;
 const ABRE = 8 * MS_HORA;
 const CIERRA = 22 * MS_HORA;
 
+// El de una hora antes sale en la corrida del cron que cae de 75 a 45 minutos antes
+// de la cita. Si esa no pudo, media hora despues hay otra: la de repaso.
+const UNA_HORA = { desde: 75 * MS_MINUTO, repaso: 45 * MS_MINUTO, hasta: 15 * MS_MINUTO };
+
 const FECHA_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 /** "16:00" o "16:00:00", como llega un `time` de Postgres. */
 const HORA_RE = /^(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/;
@@ -44,6 +48,8 @@ export interface Aviso {
 export interface Recordatorio {
   cita: string;
   marca: "reminder_1d_sent" | "reminder_1h_sent";
+  /** Ya hubo una corrida para este aviso: solo sale si consta que aquella no lo dejo. */
+  repaso: boolean;
   avisos: Aviso[];
 }
 
@@ -117,33 +123,40 @@ function diaDe(cita: Cita): string {
 /**
  * `para1d` y `para1h` son las citas confirmadas que aun no tienen ese aviso.
  * - 1 dia: es manana en Puebla y toca avisar a esta hora (tocaUnDiaAntes).
- * - 1 hora: empieza dentro de 45 a 75 minutos.
+ * - 1 hora: empieza dentro de 15 a 75 minutos (UNA_HORA). El de repaso no dice
+ *   «en 1 hora», porque ya falta menos.
  */
 export function recordatoriosPorEnviar(
   citas: { para1d: Cita[]; para1h: Cita[] },
   ahora: Date,
 ): Recordatorio[] {
   const de1d = citas.para1d.filter((cita) => tocaUnDiaAntes(cita, ahora));
-  const de1h = citas.para1h.filter((cita) => empiezaEntre(cita, ahora, 45 * MS_MINUTO, 75 * MS_MINUTO));
+  const de1h = citas.para1h.filter((cita) => empiezaEntre(cita, ahora, UNA_HORA.hasta, UNA_HORA.desde));
 
   return [
     ...de1d.map((cita): Recordatorio => ({
       cita: cita.id,
       marca: "reminder_1d_sent",
+      repaso: false,
       avisos: avisosDe(cita, {
         tipo: "recordatorio_cita_1d",
         titulo: "Cita mañana",
         mensaje: `Recordatorio: "${tituloDe(cita)}" mañana, ${diaDe(cita)}, a las ${horaDe(cita)}`,
       }),
     })),
-    ...de1h.map((cita): Recordatorio => ({
-      cita: cita.id,
-      marca: "reminder_1h_sent",
-      avisos: avisosDe(cita, {
-        tipo: "recordatorio_cita_1h",
-        titulo: "Cita en 1 hora",
-        mensaje: `Tu cita "${tituloDe(cita)}" es en 1 hora (${horaDe(cita)})`,
-      }),
-    })),
+    ...de1h.map((cita): Recordatorio => {
+      const repaso = empiezaEntre(cita, ahora, UNA_HORA.hasta, UNA_HORA.repaso);
+      const cuando = repaso ? "en menos de 1 hora" : "en 1 hora";
+      return {
+        cita: cita.id,
+        marca: "reminder_1h_sent",
+        repaso,
+        avisos: avisosDe(cita, {
+          tipo: "recordatorio_cita_1h",
+          titulo: `Cita ${cuando}`,
+          mensaje: `Tu cita "${tituloDe(cita)}" es ${cuando} (${horaDe(cita)})`,
+        }),
+      };
+    }),
   ];
 }

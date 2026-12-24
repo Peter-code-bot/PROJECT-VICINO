@@ -35,13 +35,28 @@ test("el avatar sin foto llega al navegador como lo escribió el servidor", asyn
   assert.match(html, /<span>🌮<\/span>/);
 });
 
-/** Las formas de cortar a mano. Comparar, o volver a unir con `+ s.slice(1)`, no parte nada y no cuenta. */
+/** El principio de un texto: s[0], s.at(0), s.charAt(0), s.slice(0, 1) o s.substring(0, 1). */
+const CORTE = String.raw`(?:\[0\]|\.(?:at|charAt)\(0\)|\.(?:slice|substring)\(0, 1\))`;
+/** Lo que puede seguirle sin cambiar lo que se ve: `!`, un paréntesis o un respaldo como `?? "?"`. */
+const RESPALDO = String.raw`(?:!|\)| (?:\?\?|\|\|) "[^"]*")*`;
+/** Comparar, o volver a unir con `+ s.slice(1)`, no parte nada y no cuenta. */
+const SIN_PARTIR = String.raw`(?! [!=]==|[!?]?\.to(?:Locale)?UpperCase\([^)]*\) \+ [\w.?!]+\.(?:slice|substring)\(1\))`;
+
+/** Las formas de cortar a mano, línea por línea. Lo demás de `CORTE` también sirve para el primero de una lista. */
 const A_MANO = [
-  /\.charAt\(0\)(?!\.to(?:Locale)?UpperCase\([^)]*\) \+| [!=]==)/,
-  /\[0\]\??\.toUpperCase\(\)/,
-  /\[0\] \?\? "[^"]*"\)\.toUpperCase\(\)/,
-  /(?<![=$])\{[\w.?]+\[0\]\}/,
-];
+  // De algo que solo puede ser un texto.
+  String.raw`\.charAt\(0\)${SIN_PARTIR}`,
+  String.raw`(?:nombre|name|titulo|title)(?:\([^()]*\))?(?:\.trim\(\))?\??\.?${CORTE}${SIN_PARTIR}`,
+  // En mayúscula. `Array.from` ya separa por caracteres enteros.
+  String.raw`${CORTE}(?<!Array\.from\(.*)${SIN_PARTIR}${RESPALDO}\??\.to(?:Locale)?UpperCase\(`,
+  // Pintado tal cual. Lo que sale de una llamada con datos, como `split(" ")`, puede ser una lista.
+  String.raw`(?<![=$])\{(?:[\w.?!]|\(\))*${CORTE}${RESPALDO}\}`,
+  // La de cada palabra.
+  String.raw`${CORTE}\)[^;]*\.join\(""\)`,
+].map((forma) => new RegExp(forma, "i"));
+
+const COMENTARIO = /^\s*(?:\*|\/[/*])/;
+const cortaLaInicial = (linea: string) => !COMENTARIO.test(linea) && A_MANO.some((forma) => forma.test(linea));
 
 test("ninguna pantalla corta la inicial a mano", () => {
   const cortes = ["app", "components", "lib"]
@@ -49,6 +64,41 @@ test("ninguna pantalla corta la inicial a mano", () => {
       .map((ruta) => `${carpeta}/${ruta.replaceAll("\\", "/")}`))
     .filter((ruta) => /\.tsx?$/.test(ruta) && !/\.test\.tsx?$/.test(ruta))
     .flatMap((ruta) => readFileSync(path.join(WEB, ruta), "utf8").split("\n")
-      .flatMap((linea, i) => (A_MANO.some((forma) => forma.test(linea)) ? [`${ruta}:${i + 1}`] : [])));
+      .flatMap((linea, i) => (cortaLaInicial(linea) ? [`${ruta}:${i + 1}`] : [])));
   assert.deepEqual(cortes, [], "usa inicialDeNombre()");
+});
+
+test("la guardia distingue la inicial cortada de lo que no parte nada", () => {
+  for (const linea of [
+    "<b>{apodo[0]}</b>",
+    "<b>{apodo.trim().at(0)}</b>",
+    '<b>{apodo?.slice(0, 1) || "?"}</b>',
+    "apodo?.[0]?.toUpperCase()",
+    '(apodo[0] ?? "?").toUpperCase()',
+    "apodo.at(0)!.toUpperCase()",
+    'apodo.substring(0, 1).toLocaleUpperCase("es")',
+    "<Circulo letra={apodo.charAt(0)} />",
+    'apodo.charAt(0).toUpperCase() + "."',
+    "const inicial = perfil.nombre?.[0];",
+    "const inicial = publicProfileName(perfil)[0];",
+    "<Circulo letra={displayName.trim().slice(0, 1)} />",
+    'apodo.split(" ").map((palabra) => palabra[0]).join("")',
+  ]) assert.ok(cortaLaInicial(linea), linea);
+
+  for (const linea of [
+    "mes.charAt(0).toUpperCase() + mes.slice(1)",
+    "nombre[0].toUpperCase() + nombre.slice(1)",
+    "nombre[0]!.toUpperCase() + nombre.slice(1)",
+    "cat.nombre.charAt(0).toUpperCase() + cat.nombre.slice(1)",
+    '<p>Hola, {nombre.split(" ")[0]}</p>',
+    'apodo.charAt(0) === "@"',
+    'nombre[0] !== "@"',
+    'Array.from(apodo)[0]?.toLocaleUpperCase("es")',
+    "<Foto src={fotos[0]} />",
+    "`Falta ${partes[0]}.`",
+    "const portada = fotos.at(0);",
+    "{fotos.slice(0, 1).map(pintar)}",
+    'filas.map((fila) => fila[0]).join(", ")',
+    "// nombre[0] parte un emoji",
+  ]) assert.ok(!cortaLaInicial(linea), linea);
 });

@@ -10,9 +10,10 @@ import { cn } from "@/lib/utils";
 import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { ReviewProductLink } from "@/components/shared/review-product-link";
-import { formatPrice, formatDate, primaryCategorySlug } from "@vicino/shared";
-import { Grid3X3, Star, GripVertical, Check, X, Loader2, EyeOff } from "lucide-react";
+import { formatDate, primaryCategorySlug } from "@vicino/shared";
+import { Grid3X3, Star, GripVertical, Check, X, Loader2, EyeOff, PackageX, Hourglass } from "lucide-react";
 import { priceFallbackLabel } from "@/lib/price-mode";
+import { precioConUnidad } from "@/lib/precio/unidad-del-precio";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import {
@@ -32,18 +33,32 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { toast } from "sonner";
+import { avisarError } from "@/lib/avisar-error";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
+import { conTope } from "@/lib/auth/con-tope";
 import { updateProductsOrder } from "./actions";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { cortarTexto } from "@/lib/cortar-texto";
+import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
+import { cargarMasResenas } from "@/lib/perfil/cargar-mas-resenas";
+import { RESENAS_POR_PAGINA, type CursorDeResena, type LadoDeResena, type MasResenas } from "@/lib/perfil/resenas";
 
 // --- Subcomponente SortableProductCard ---
 // F10: p type derived from ProfileTabsProps["products"] element so the
 // shape stays single-sourced with the parent's typed prop (no `any`).
 type SortableProduct = ProfileTabsProps["products"][number];
 
+/** Las que nadie mas ve: sin esta marca salen igual que las demas. */
+const MARCAS: Record<string, { texto: string; Icono: typeof EyeOff }> = {
+  pausado: { texto: "Publicación oculta", Icono: EyeOff },
+  agotado: { texto: "Publicación agotada", Icono: PackageX },
+};
+const EN_REVISION = { texto: "Publicación en revisión", Icono: Hourglass };
+
 function SortableProductCard({ p, isEditing }: { p: SortableProduct; isEditing: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: p.id });
+  const marca = p.is_hidden ? EN_REVISION : MARCAS[p.estatus ?? ""];
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -75,18 +90,18 @@ function SortableProductCard({ p, isEditing }: { p: SortableProduct; isEditing: 
       {!isEditing && (
         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
           <span className="text-white font-heading font-bold text-sm">
-            {formatPrice(p.precio) ?? priceFallbackLabel(p.modo_precio)}
+            {precioConUnidad(p.precio, p.unidad_precio, "corta") ?? priceFallbackLabel(p.modo_precio)}
           </span>
         </div>
       )}
 
-      {p.estatus === "pausado" && (
+      {marca && (
         <div
           className="absolute left-1.5 top-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-[#1E222E] text-white shadow-sm"
-          title="Publicación oculta"
-          aria-label="Publicación oculta"
+          title={marca.texto}
+          aria-label={marca.texto}
         >
-          <EyeOff className="h-3.5 w-3.5 text-white" />
+          <marca.Icono className="h-3.5 w-3.5 text-white" />
         </div>
       )}
 
@@ -113,6 +128,7 @@ export interface ProfileTabsProps {
     titulo: string;
     precio: number | null;
     modo_precio?: string | null;
+    unidad_precio?: string | null;
     imagen_principal: string | null;
     categoria: string;
     // slug, estatus y ventas_count admiten nulo en products_services. slug es
@@ -120,6 +136,8 @@ export interface ProfileTabsProps {
     // la tarjeta se pinta sin envolver en Link (ver el map de abajo).
     slug: string | null;
     estatus: string | null;
+    /** En revisión: por ahora solo la ve su dueño. En una tienda ajena no llega. */
+    is_hidden?: boolean;
     ventas_count: number | null;
     product_categories?: unknown;
   }>;
@@ -153,14 +171,21 @@ export interface ProfileTabsProps {
       | { id: string; titulo: string; categoria: string; slug: string | null; imagen_principal: string | null; product_categories?: unknown }[]
       | null;
   }>;
+  /** De quien son las reseñas, cuantas hay y donde sigue cada lista. Sin esto no se ofrece «Ver más». */
+  masResenas?: MasResenas;
   isVendedor: boolean;
   /** Id del usuario autenticado. Se usa para esconder el botón "Reportar" en
    *  reseñas escritas por el propio usuario. */
   currentUserId?: string | null;
 }
 
-export function ProfileTabs({ products, reviewsAsSeller, reviewsAsBuyer, isVendedor, currentUserId,
-  productsPanel, reviewsPanel, reviewCount = reviewsAsSeller.length + reviewsAsBuyer.length,
+/** Las que hay, y no solo las que ya se cargaron. */
+export function cuantasResenas({ reviewsAsSeller, reviewsAsBuyer, masResenas }: Pick<ProfileTabsProps, "reviewsAsSeller" | "reviewsAsBuyer" | "masResenas">) {
+  return masResenas?.total ?? reviewsAsSeller.length + reviewsAsBuyer.length;
+}
+
+export function ProfileTabs({ products, reviewsAsSeller, reviewsAsBuyer, masResenas, isVendedor, currentUserId,
+  productsPanel, reviewsPanel, reviewCount = cuantasResenas({ reviewsAsSeller, reviewsAsBuyer, masResenas }),
 }: ProfileTabsProps & { productsPanel?: ReactNode; reviewsPanel?: ReactNode; reviewCount?: ReactNode }) {
   const profilePath = usePathname();
   const searchParams = useSearchParams();
@@ -209,7 +234,7 @@ export function ProfileTabs({ products, reviewsAsSeller, reviewsAsBuyer, isVende
       </div>
 
     <div hidden={tab !== "products"}>{productsPanel ?? <ProfileProducts products={products} isVendedor={isVendedor} />}</div>
-    <div hidden={tab !== "reviews"}>{reviewsPanel ?? <ProfileReviews reviewsAsSeller={reviewsAsSeller} reviewsAsBuyer={reviewsAsBuyer} currentUserId={currentUserId} />}</div>
+    <div hidden={tab !== "reviews"}>{reviewsPanel ?? <ProfileReviews reviewsAsSeller={reviewsAsSeller} reviewsAsBuyer={reviewsAsBuyer} masResenas={masResenas} currentUserId={currentUserId} />}</div>
   </div>;
 }
 
@@ -248,8 +273,15 @@ export function ProfileProducts({ products, isVendedor }: Pick<ProfileTabsProps,
   const handleSaveOrder = async () => {
     setIsSaving(true);
     const updates = localProducts.map((p, index) => ({ id: p.id, sort_order: index }));
-    const res = await updateProductsOrder(updates);
-    setIsSaving(false);
+    let res: Awaited<ReturnType<typeof updateProductsOrder>>;
+    try {
+      res = await conTope(updateProductsOrder(updates));
+    } catch (error) {
+      avisarError(avisoDeCorte(error, "No pudimos confirmar si se guardó el orden. Revisa tu conexión y vuelve a tocar «Guardar»."));
+      return;
+    } finally {
+      setIsSaving(false);
+    }
     if (res?.error) {
       // Salir de edición aquí dejaba el orden arrastrado pintado en pantalla sin
       // haberse guardado: localProducts es estado local y no se re-sincroniza
@@ -328,13 +360,13 @@ export function ProfileProducts({ products, isVendedor }: Pick<ProfileTabsProps,
               <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl product-card-custom">
                 <span className="text-2xl">📦</span>
               </div>
-              <p className="text-sm text-[color:var(--fg-muted)]">Sin productos publicados</p>
+              <p className="text-sm text-[color:var(--fg-muted)]">Sin publicaciones</p>
               {isVendedor && (
                 <Link
                   href="/vender?from=/perfil"
                   className="mt-3 inline-block text-sm font-semibold text-[color:var(--fg)] hover:opacity-80"
                 >
-                  Publicar mi primer producto →
+                  Hacer mi primera publicación →
                 </Link>
               )}
             </div>
@@ -343,65 +375,111 @@ export function ProfileProducts({ products, isVendedor }: Pick<ProfileTabsProps,
   );
 }
 
-export function ProfileReviews({ reviewsAsSeller, reviewsAsBuyer, currentUserId }: Pick<ProfileTabsProps, "reviewsAsSeller" | "reviewsAsBuyer" | "currentUserId">) {
-  const allReviews = [...reviewsAsSeller, ...reviewsAsBuyer];
+export function ProfileReviews({ reviewsAsSeller, reviewsAsBuyer, masResenas, currentUserId }: Pick<ProfileTabsProps, "reviewsAsSeller" | "reviewsAsBuyer" | "masResenas" | "currentUserId">) {
+  if (reviewsAsSeller.length + reviewsAsBuyer.length === 0) {
+    return (
+      <div className="py-12 text-center">
+        <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl product-card-custom">
+          <Star className="h-6 w-6 text-[color:var(--fg)]" />
+        </div>
+        <p className="text-sm text-[color:var(--fg-muted)]">Sin reseñas aún</p>
+      </div>
+    );
+  }
+  const grupo = (lado: LadoDeResena, resenas: Resena[], siguiente: CursorDeResena | null | undefined) => resenas.length > 0 && (
+    <GrupoDeResenas
+      // Si cambia la primera pagina (llego una nueva, se oculto otra), la lista empieza de cero.
+      key={`${lado}:${resenas.map(({ id }) => id).join()}`}
+      lado={lado}
+      resenas={resenas}
+      persona={masResenas?.persona ?? ""}
+      siguiente={siguiente ?? null}
+      currentUserId={currentUserId}
+    />
+  );
   return (
-        <div className="space-y-3">
-          {allReviews.length > 0 ? (
-            allReviews.map((r) => {
-              const reviewer = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
-              const reviewedProduct = Array.isArray(r.products_services)
-                ? r.products_services[0]
-                : r.products_services;
-              const isOwnReview = currentUserId != null && r.reviewer_id === currentUserId;
-              return (
-                <div
-                  key={r.id}
-                  className="space-y-2 rounded-xl bg-[color:var(--sidebar-bg)] p-4"
-                >
-                  <div className="flex items-center gap-2">
-                    <div className="h-7 w-7 shrink-0 overflow-hidden rounded-full bg-[color:var(--bg-elev-2)] shadow-[inset_0_0_0_1px_var(--border)]">
-                      {reviewer?.foto ? (
-                        <Image src={reviewer.foto} alt="" width={28} height={28} className="h-full w-full object-cover" />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center text-xs font-bold text-[color:var(--fg-muted)]">
-                          {inicialDeNombre(publicProfileName(reviewer))}
-                        </div>
-                      )}
-                    </div>
-                    <span className="text-sm font-semibold text-[color:var(--fg)]">{publicProfileName(reviewer, "Usuario")}</span>
-                    <RatingStars rating={r.rating} size="sm" />
-                    <span className="ml-auto text-xs text-[color:var(--fg-dim)]">{r.created_at ? formatDate(r.created_at) : null}</span>
-                    {currentUserId && !isOwnReview && (
-                      <ReportMenuButton
-                        targetType="review"
-                        targetId={r.id}
-                        targetLabel={r.comentario ? cortarTexto(r.comentario, 60) : `Reseña de ${publicProfileName(reviewer, "usuario")}`}
-                        iconSize={14}
-                        ariaLabel="Reportar reseña"
-                      />
-                    )}
-                  </div>
-                  {r.comentario && (
-                    <p className="text-sm text-[color:var(--fg-muted)]">{r.comentario}</p>
-                  )}
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <span className="shrink-0 text-[10px] uppercase tracking-wide text-[color:var(--fg-dim)]">
-                      {r.review_type === "buyer_to_seller" ? "Como vendedor" : "Como comprador"}
-                    </span>
-                    <ReviewProductLink product={reviewedProduct ?? null} />
-                  </div>
-                </div>
-              );
-            })
+    <div className="space-y-3">
+      {grupo("buyer_to_seller", reviewsAsSeller, masResenas?.comoVendedor)}
+      {grupo("seller_to_buyer", reviewsAsBuyer, masResenas?.comoComprador)}
+    </div>
+  );
+}
+
+type Resena = ProfileTabsProps["reviewsAsSeller"][number];
+
+export function GrupoDeResenas({ lado, resenas, persona, siguiente, currentUserId }: {
+  lado: LadoDeResena; resenas: Resena[]; persona: string; siguiente: CursorDeResena | null; currentUserId?: string | null;
+}) {
+  const [accion] = useState(() => cargarMasResenas(persona, lado));
+  const { items, hasMore, isLoading, error, loadMore } = useInfiniteCursor<Resena, CursorDeResena>({
+    action: accion, initialItems: resenas, initialCursor: siguiente, limit: RESENAS_POR_PAGINA, getKey: idDeResena,
+  });
+  return (
+    <>
+      {items.map((r) => <TarjetaDeResena key={r.id} r={r} currentUserId={currentUserId} />)}
+      {error && <p role="alert" className="text-center text-sm text-[color:var(--fg-muted)]">{error}</p>}
+      {hasMore && (
+        <div className="flex justify-center pb-2">
+          <button
+            type="button"
+            onClick={loadMore}
+            disabled={isLoading}
+            aria-label={`${error ? "Reintentar: ver" : "Ver"} más reseñas como ${lado === "buyer_to_seller" ? "vendedor" : "comprador"}`}
+            className="inline-flex h-11 items-center gap-2 rounded-full bg-[color:var(--card-2)] px-5 text-sm font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-[color:var(--border)]/20 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--fg)]"
+          >
+            {isLoading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+            {error ? "Reintentar" : "Ver más"}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+const idDeResena = ({ id }: Resena) => id;
+
+export function TarjetaDeResena({ r, currentUserId }: { r: Resena; currentUserId?: string | null }) {
+  const reviewer = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
+  const reviewedProduct = Array.isArray(r.products_services)
+    ? r.products_services[0]
+    : r.products_services;
+  const isOwnReview = currentUserId != null && r.reviewer_id === currentUserId;
+  return (
+    <div
+      className="space-y-2 rounded-xl bg-[color:var(--sidebar-bg)] p-4"
+    >
+      <div className="flex items-center gap-2">
+        <div className="h-7 w-7 shrink-0 overflow-hidden rounded-full bg-[color:var(--bg-elev-2)] shadow-[inset_0_0_0_1px_var(--border)]">
+          {reviewer?.foto ? (
+            <Image src={reviewer.foto} alt="" width={28} height={28} className="h-full w-full object-cover" />
           ) : (
-            <div className="py-12 text-center">
-              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl product-card-custom">
-                <Star className="h-6 w-6 text-[color:var(--fg)]" />
-              </div>
-              <p className="text-sm text-[color:var(--fg-muted)]">Sin reseñas aún</p>
+            <div className="flex h-full w-full items-center justify-center text-xs font-bold text-[color:var(--fg-muted)]">
+              {inicialDeNombre(publicProfileName(reviewer))}
             </div>
           )}
         </div>
+        <span className="text-sm font-semibold text-[color:var(--fg)]">{publicProfileName(reviewer, "Usuario")}</span>
+        <RatingStars rating={r.rating} size="sm" />
+        <span className="ml-auto text-xs text-[color:var(--fg-dim)]">{r.created_at ? formatDate(r.created_at) : null}</span>
+        {currentUserId && !isOwnReview && (
+          <ReportMenuButton
+            targetType="review"
+            targetId={r.id}
+            targetLabel={r.comentario ? cortarTexto(r.comentario, 60) : `Reseña de ${publicProfileName(reviewer, "usuario")}`}
+            iconSize={14}
+            ariaLabel="Reportar reseña"
+          />
+        )}
+      </div>
+      {r.comentario && (
+        <p className="text-sm text-[color:var(--fg-muted)]">{r.comentario}</p>
+      )}
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <span className="shrink-0 text-[10px] uppercase tracking-wide text-[color:var(--fg-dim)]">
+          {r.review_type === "buyer_to_seller" ? "Como vendedor" : "Como comprador"}
+        </span>
+        <ReviewProductLink product={reviewedProduct ?? null} />
+      </div>
+    </div>
   );
 }

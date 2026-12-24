@@ -5,6 +5,7 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { abrir } from './lib/navegador.mjs';
 
 const require = createRequire(new URL('../apps/web/package.json', import.meta.url));
 const esbuild = require(require.resolve('esbuild', { paths: [require.resolve('tsx')] }));
@@ -37,7 +38,7 @@ const prefetchBundle = await esbuild.build({
   write: false,
   jsx: 'automatic',
   tsconfig: web + '/tsconfig.json',
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"' },
   plugins: [{
     name: 'router-boundary',
     setup(build) {
@@ -94,7 +95,7 @@ const sellLinkBundle = await esbuild.build({
   write: false,
   jsx: 'automatic',
   tsconfig: web + '/tsconfig.json',
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"' },
   plugins: [
     {
       name: 'haptics-mock',
@@ -130,9 +131,10 @@ const sellLinkBundle = await esbuild.build({
               };
 
               const handleClick = (e) => {
-                e.preventDefault();
                 window.__linkClickEvents = (window.__linkClickEvents || 0) + 1;
+                // Como Next: primero el onClick de quien lo usa y despues se cancela.
                 if (onClick) onClick(e);
+                e.preventDefault();
 
                 let prevented = false;
                 const fakeNavEvent = {
@@ -167,7 +169,7 @@ const sellLinkBundle = await esbuild.build({
   ]
 });
 
-const browser = await chromium.launch();
+const browser = await abrir(chromium);
 const testResults = [];
 
 function record(name, pass, details = '') {

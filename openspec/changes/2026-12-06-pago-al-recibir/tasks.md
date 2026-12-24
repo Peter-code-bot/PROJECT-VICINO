@@ -64,7 +64,8 @@ Cada una ya esta resuelta aqui y, cuando cambia el design, tambien en `design.md
   bloqueadas no hay aviso, y un aviso que falla no frena el pago: abre la alerta `aviso_fallido`
   (21-dic). No hay CHECK de `message_type` (20260501000001:14) y las metricas solo cuentan
   `user_text`/`purchase_intent`. Desde 20261223220000 hay nueve avisos mas, para lo que pasa con
-  el monto ya apartado; esos pueden repetirse (22-dic).
+  el monto ya apartado; esos pueden repetirse (22-dic). Desde 20261227000900, tambien
+  `pago_reclamo_respondido` (autor: el vendedor), al responder un reclamo (23-dic).
   design sec. 3 y sec. 5; T-01, T-02, T-22.
 - **B7. Categorias** (decidido por recomendacion). Tabla `pagos_categorias(slug, permitida,
   clase_plazo)` que Pedro edita en el SQL Editor; semilla con los 30 slugs de producto de
@@ -391,7 +392,8 @@ Codigo: `lpad(((('x' || encode(extensions.gen_random_bytes(4), 'hex'))::bit(32):
   `codigo_en_chat` = hay `codigo_en_chat` en la bitacora de la orden, alerta `reclamo_abierto`.
 - `responder_reclamo_orden(p_reclamo_id uuid, p_respuesta text) RETURNS void`. Solo el vendedor
   (`PT404 reclamo_no_disponible`); `PT409 reclamo_cerrado`, `reclamo_ya_respondido`,
-  `respuesta_fuera_de_plazo`; `PT422 respuesta_invalida`.
+  `respuesta_fuera_de_plazo`; `PT422 respuesta_invalida`. Al guardarla escribe el aviso
+  `pago_reclamo_respondido` en el chat (`20261227000900`); si el aviso falla, la respuesta queda.
 
 Las operaciones que crea un RPC de cliente nacen con `siguiente_intento_at = now() + interval '2
 minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
@@ -445,6 +447,12 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   `EventoPendiente`; `FOR UPDATE SKIP LOCKED`, arriendo de 2 min.
 - `pagos_tomar_operaciones(p_limite integer DEFAULT 20) RETURNS jsonb` -> arreglo de
   `{operacion_id, tipo}` pendientes y vencidas, sin `reservar`; arriendo de 2 min.
+- `pagos_por_vencer(p_limite integer DEFAULT 20) RETURNS jsonb` (anadida el 22-dic,
+  `20261223235600`; `STABLE`) -> arreglo de `{orden_id, proveedor, cuenta_externa_id,
+  pago_externo_id}`: las `pendiente_pago` con pago externo y `pagar_antes_de < now() + 2 min`, la de
+  plazo mas nuevo primero; da 100 a lo mas. El trabajador pide las 100 y, hasta donde alcanzan sus
+  20 s, relee cada pago desde la de plazo mas viejo y lo aplica como `pago.sincronizado` antes de
+  llamar a `vencer_ordenes`.
 - `vencer_ordenes() RETURNS jsonb` -> `{expiradas, canceladas, alertas}`, con `alertas` =
   `[{alerta, orden_id}]`, las que abrio (desde `20261222120000`; antes era un conteo):
   `pendiente_pago` vencida -> `expirada` (+ `anular` si hay pago externo); `autorizada` con
@@ -1372,7 +1380,8 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   cancellation_reason === 'automatic'`. Contracargo: `warning_needs_response`,
   `warning_under_review`, `needs_response`, `under_review` -> `abierto`; `won`, `warning_closed` ->
   `ganado`; `lost` -> `perdido`. Cuenta: `charges_enabled` -> `activa`;
-  `requirements.disabled_reason` -> `restringida`; si no `pendiente`. Errores:
+  `requirements.disabled_reason` -> `restringida`, salvo que falte terminar el alta
+  (`details_submitted` en `false`) y no sea un rechazo (`rejected.*`); si no `pendiente`. Errores:
   `StripeCardError`, `StripeInvalidRequestError` -> `rechazo`; idempotencia o 409 ->
   `desconocido`/`clave_en_uso`; 401/403 -> `desconocido`/`llave_sin_permiso`; red, 429, 5xx y lo
   demas -> `desconocido`.
@@ -1570,8 +1579,10 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   `supabase/config.toml` y `supabase/functions/delete-account/index.ts:84-93`.
 
   Interfaces. Usa: T-11..T-13; RPC `pagos_registrar_evento`, `pagos_tomar_eventos`,
-  `pagos_marcar_evento`, `vencer_ordenes`, `pagos_tomar_operaciones`, `pagos_purgar_eventos`,
-  `pagos_registrar_latido`. Deja: `crearManejadorWebhook`, `crearManejadorTrabajador(deps &
+  `pagos_marcar_evento`, `pagos_por_vencer` (desde el 22-dic), `vencer_ordenes`,
+  `pagos_tomar_operaciones`, `pagos_purgar_eventos`, `pagos_registrar_latido`; `sincronizarPago` de
+  `_shared/pagos/sincronizar-pago.ts`, la misma que usa `pagos-reserva`. Deja:
+  `crearManejadorWebhook`, `crearManejadorTrabajador(deps &
   {ahora: () => number; presupuestoMs: number})` (presupuesto 20000 ms).
   1. Pruebas:
      ```ts
@@ -1581,7 +1592,8 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
      Deno.test("webhook: repetido -> 200 sin procesar", async () => { });
      Deno.test("webhook: nuevo -> 200 y procesa al fondo con solo campos minimos", async () => { });
      Deno.test("trabajador: sin secreto o con otro -> 401", async () => { });
-     Deno.test("trabajador: eventos, vencer, operaciones, purga y latido en ese orden", async () => { });
+     Deno.test("trabajador: eventos, relectura, vencer, operaciones, purga y latido en ese orden", async () => { });
+     Deno.test("trabajador: antes de vencer pregunta como va el pago de las que ya tienen uno", async () => { });
      Deno.test("trabajador: deja de tomar trabajo al pasar el presupuesto", async () => { });
      ```
   2. Correr. Esperado: falla al importar.

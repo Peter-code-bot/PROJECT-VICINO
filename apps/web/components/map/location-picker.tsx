@@ -25,7 +25,7 @@ const AppleMapContainer = dynamic(() => import("./apple-map-container"), {
   ssr: false,
   loading: () => (
     <div className="flex h-[250px] items-center justify-center rounded-xl bg-[color:var(--card-2)]">
-      <Loader2 className="h-5 w-5 animate-spin text-[color:var(--brand)]" />
+      <Loader2 className="h-5 w-5 animate-spin text-brand-texto" />
     </div>
   ),
 });
@@ -101,6 +101,7 @@ export default function LocationPicker({
   const [hasSearched, setHasSearched] = useState(false);
   const [outOfCoverage, setOutOfCoverage] = useState(false);
   const [outsideMexico, setOutsideMexico] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [showMap, setShowMap] = useState(hasInitial);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inversaRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -241,6 +242,7 @@ export default function LocationPicker({
           setSuggestions(results.results);
           setOutOfCoverage(results.outOfCoverage);
           setOutsideMexico(results.reason === "fuera-de-mexico");
+          setSearchFailed(Boolean(results.error));
           setHasSearched(true);
         }
       } catch {
@@ -248,6 +250,7 @@ export default function LocationPicker({
           setSuggestions([]);
           setOutOfCoverage(false);
           setOutsideMexico(false);
+          setSearchFailed(true);
           setHasSearched(true);
         }
       } finally {
@@ -278,6 +281,7 @@ export default function LocationPicker({
     if (resolved.needsResolution || !Number.isFinite(resolved.lat) || !Number.isFinite(resolved.lng)) {
       setOutOfCoverage(!!resolved.outOfCoverage);
       setOutsideMexico(resolved.rejectionReason === "fuera-de-mexico");
+      setSearchFailed(!resolved.rejectionReason);
       setHasSearched(true);
       return;
     }
@@ -401,7 +405,19 @@ export default function LocationPicker({
               ? "Ese lugar está fuera de México."
               : outOfCoverage
               ? "Encontramos ese lugar, pero está fuera de la zona donde VICINO opera por ahora."
+              : searchFailed
+              ? "No pudimos buscar. Intenta de nuevo."
               : "No se encontraron ubicaciones para esa búsqueda."}
+            {searchFailed && !outsideMexico && !outOfCoverage && (
+              <button
+                type="button"
+                aria-label="Reintentar búsqueda"
+                onClick={() => handleSearch(searchQuery)}
+                className="mx-auto mt-1 block min-h-11 px-3 font-semibold text-brand-texto underline underline-offset-4"
+              >
+                Reintentar
+              </button>
+            )}
           </div>
         )}
 
@@ -415,7 +431,7 @@ export default function LocationPicker({
                 onClick={() => selectSuggestion(s)}
                 className="w-full text-left px-4 py-3 text-sm hover:bg-primary/10 transition-colors border-b border-border/20 last:border-0 flex items-start gap-2.5"
               >
-                <MapPin className="w-3.5 h-3.5 text-primary mt-0.5 shrink-0" />
+                <MapPin className="w-3.5 h-3.5 text-brand-texto mt-0.5 shrink-0" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium truncate">{s.name}</span>

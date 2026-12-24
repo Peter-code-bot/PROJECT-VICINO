@@ -1,6 +1,6 @@
 "use client";
 
-import { publicProfileName } from "@vicino/shared";
+import { publicProfileName, unificarSaltosDeLinea } from "@vicino/shared";
 
 import { useState, useRef, useEffect } from "react";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
@@ -9,7 +9,7 @@ import Link from "next/link";
 import { updateProfile, setUsername } from "./actions";
 import { invalidateSessionData } from "@/lib/session-events";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
-import { ChevronRight, Loader2, ShieldAlert, User, Store } from "lucide-react";
+import { ChevronRight, Loader2, ShieldAlert, ShieldCheck, User, Store } from "lucide-react";
 import { MetodosPagoSelector } from "@/components/profile/metodos-pago-selector";
 import { AvatarInlineUpload } from "@/components/profile/avatar-inline-upload";
 import { CampoWhatsApp } from "@/components/profile/campo-whatsapp";
@@ -29,6 +29,7 @@ interface ProfileFormProps {
     descripcion_negocio: string | null;
     metodos_pago_aceptados: string | null;
     trust_level: string;
+    is_verified?: boolean | null;
     user_id: string | null;
     username?: string | null;
     instagram_usuario?: string | null;
@@ -57,7 +58,9 @@ export function ProfileForm({
   profile,
   activeProductCount,
 }: ProfileFormProps) {
-  const initialEsVendedor = profile?.es_vendedor ?? false;
+  // Cómo se abrió: no cambia aunque la página se repinte con el perfil de ahora, solo
+  // con lo que guarda este formulario.
+  const [initialEsVendedor, setInitialEsVendedor] = useState(profile?.es_vendedor ?? false);
   const [error, setError] = useState("");
   // Aparte: elegir otra foto quita su aviso, y el de que no se guardó se tiene que quedar.
   const [errorFoto, setErrorFoto] = useState("");
@@ -153,6 +156,7 @@ export function ProfileForm({
       }
       const result = await updateProfile(formData);
       if (result?.error) {
+        if ("perfilGuardado" in result) setInitialEsVendedor(formData.get("es_vendedor") === "on");
         setError(describeFailure(result.error));
         return;
       }
@@ -177,9 +181,9 @@ export function ProfileForm({
     setError("");
     setErrorFoto("");
     // Al cargar la página, React devuelve los <textarea> a lo guardado: si esto se envió
-    // antes, vuelve a su campo.
+    // antes, vuelve a su campo. Si ahí ya hay otra cosa, se siguió escribiendo y se queda.
     for (const campo of [bioRef.current, negocioRef.current]) {
-      if (!campo || !formData.has(campo.name)) continue;
+      if (!campo || !formData.has(campo.name) || campo.value !== unificarSaltosDeLinea(campo.defaultValue)) continue;
       campo.value = String(formData.get(campo.name));
       autoGrow(campo);
     }
@@ -210,9 +214,9 @@ export function ProfileForm({
   }
 
   function confirmDeactivation() {
-    if (!formRef.current) return;
+    // Con el aviso abierto se puede seguir corrigiendo: se revisa y se lee otra vez.
+    if (!formRef.current?.reportValidity()) return;
     setPendingDeactivation(false);
-    // Se lee otra vez: con el aviso abierto se puede seguir corrigiendo.
     void runUpdate(new FormData(formRef.current));
   }
 
@@ -238,7 +242,7 @@ export function ProfileForm({
         <button
           type="submit"
           disabled={loading || pendingDeactivation}
-          className="pointer-events-auto min-h-11 shrink-0 rounded-full bg-[color:var(--bg)] px-3 text-[15px] font-semibold text-primary shadow-sm transition-opacity disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-primary/40 dark:text-accent"
+          className="pointer-events-auto min-h-11 shrink-0 rounded-full bg-[color:var(--bg)] px-3 text-[15px] font-semibold text-brand-texto shadow-sm transition-opacity disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-primary/40"
         >
           {loading ? (
             <span className="inline-flex items-center gap-1.5">
@@ -285,7 +289,7 @@ export function ProfileForm({
         {initialEsVendedor ? (
         <label className="flex items-center justify-between cursor-pointer group mb-1">
           <div>
-            <h3 className="font-heading font-semibold text-[15px] group-hover:text-primary transition-colors">
+            <h3 className="font-heading font-semibold text-[15px] group-hover:text-brand-texto transition-colors">
               Modo Vendedor
             </h3>
             <p className="text-[13px] text-muted-foreground mt-0.5">
@@ -316,7 +320,7 @@ export function ProfileForm({
         ) : (
           <Link href="/empezar-a-vender" className="flex min-h-11 items-center justify-between gap-3 group">
             <span>
-              <span className="block font-heading font-semibold text-[15px] group-hover:text-primary transition-colors">
+              <span className="block font-heading font-semibold text-[15px] group-hover:text-brand-texto transition-colors">
                 Empieza a vender
               </span>
               <span className="block text-[13px] text-muted-foreground mt-0.5">
@@ -466,10 +470,14 @@ export function ProfileForm({
                 className="flex items-center gap-3 bg-primary/[0.06] rounded-xl px-3 py-2.5 group"
               >
                 <div className="w-5 h-5 rounded-full bg-primary/10 flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
-                  <ShieldAlert className="w-3 h-3 text-primary" />
+                  {profile?.is_verified ? (
+                    <ShieldCheck className="w-3 h-3 text-brand-texto" />
+                  ) : (
+                    <ShieldAlert className="w-3 h-3 text-brand-texto" />
+                  )}
                 </div>
-                <span className="text-[12px] font-medium text-primary flex-1">
-                  Verifica tu identidad para más confianza →
+                <span className="text-[12px] font-medium text-brand-texto flex-1">
+                  {profile?.is_verified ? "Identidad verificada" : "Verifica tu identidad para más confianza →"}
                 </span>
               </Link>
             </div>

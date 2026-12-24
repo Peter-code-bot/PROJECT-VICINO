@@ -8,6 +8,7 @@ import { esCategoriaDeFicha, rutaDeFicha } from "@/lib/navigation/ruta-de-ficha"
 import { loginPara, requiereSesion } from "@/lib/auth/acceso-invitado";
 import { ogImageUrl } from "@/lib/og-image";
 import { cortarTexto } from "@/lib/cortar-texto";
+import { leerUnidadDePrecio } from "@/lib/precio/leer-unidades";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { ChevronRight } from "lucide-react";
@@ -15,10 +16,14 @@ import * as Sentry from "@sentry/nextjs";
 import { primaryCategoryFull, primaryCategorySlug, textoDeEntrega } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { ProductView } from "@/components/product/product-view";
+import { AvisoRecienPublicada } from "@/components/product/aviso-recien-publicada";
+import { AvisoEnRevision } from "@/components/shared/aviso-en-revision";
 import { ProductDetailMobile } from "@/components/product/product-detail-mobile";
 import { ProductDetailDesktop } from "@/components/product/product-detail-desktop";
+import { leerDiasDeAtencion } from "@/lib/citas/leer-dias-de-atencion";
 import { readSellerReviews } from "@/lib/reviews/read";
 import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
+import { cuentaEnRevision } from "@/lib/perfil/cuenta-en-revision";
 import type {
   ProductDetailCoupon,
   ProductDetailData,
@@ -150,7 +155,7 @@ export default async function ProductDetailPage({ params }: Props) {
       color, modo_precio, sort_order,
       profiles!inner(
         id, nombre, foto, trust_level, metodos_pago_aceptados,
-        average_rating, reviews_count, total_sales, es_vendedor, seller_type, nombre_negocio),
+        average_rating, reviews_count, total_sales, es_vendedor, seller_type, nombre_negocio, is_verified),
       product_categories(is_primary, categories(slug, nombre))
     `
     )
@@ -170,6 +175,10 @@ export default async function ProductDetailPage({ params }: Props) {
   const seller = Array.isArray(product.profiles)
     ? product.profiles[0]
     : product.profiles;
+
+  const isOwner = user?.id === product.creador_id;
+  // Solo a quien publicó se le pregunta por su cuenta, y solo a esa persona se le dice.
+  const cuentaPromise = isOwner ? cuentaEnRevision(supabase, product.creador_id) : Promise.resolve(false);
 
   const reviewsQuery = readSellerReviews(supabase, product.creador_id);
 
@@ -201,6 +210,11 @@ export default async function ProductDetailPage({ params }: Props) {
     }
   })();
 
+  // Los días de quien da citas, también en paralelo y aparte: si no se pueden leer, la ficha sale sin ellos.
+  const diasPromise = product.allow_appointments ? leerDiasDeAtencion(supabase, product.id) : undefined;
+  // También en paralelo. Nunca falla: si no se pudo leer, el precio sale solo.
+  const unidadPromise = leerUnidadDePrecio(supabase, product.id);
+
   // Start both queries now; only their local Suspense boundaries wait for them.
   const extras: Promise<ProductDetailExtras> = Promise.allSettled([reviewsQuery, couponsQuery])
     .then(([reviewResult, couponResult]) => ({
@@ -227,8 +241,6 @@ export default async function ProductDetailPage({ params }: Props) {
   // La entrega se dice con las palabras de la opcion que eligio quien vende,
   // aunque ya no se ofrezca. Una desconocida no se traduce a otra: la celda no sale.
   const deliveryLabel = textoDeEntrega(product.tipo_entrega) ?? "";
-
-  const isOwner = user?.id === product.creador_id;
 
   // MP#08 #4 Fase 1A: derive primary del pivote para breadcrumb + MetaRow.
   // Si el pivote esta vacio (edge improbable post-29ccefe pero defensivo
@@ -257,7 +269,8 @@ export default async function ProductDetailPage({ params }: Props) {
   // TTFB de cada ficha. Y si falla, el texto de ubicacion sigue siendo util;
   // el fallo queda en Sentry, porque un catch mudo aqui escondia una clave
   // ausente o rotada para siempre.
-  const location = await locationPromise;
+  const [location, todaLaCuenta] = await Promise.all([locationPromise, cuentaPromise]);
+  const enRevision = isOwner && (todaLaCuenta || product.is_hidden);
 
   const data: ProductDetailData = {
     // Una sola clave por render de la ficha, compartida por el detalle movil y
@@ -270,10 +283,12 @@ export default async function ProductDetailPage({ params }: Props) {
     purchaseIntentKey: crypto.randomUUID(),
     product: {
       ...publicProduct(product),
+      unidad_precio: await unidadPromise,
       location_map_available: location.available,
       location_precision: location.precision,
       location_revision: location.revision,
       location_decimales: location.decimales,
+      appointment_days: await diasPromise,
     },
     seller: seller as unknown as ProductDetailData["seller"],
     reviews: [],
@@ -282,6 +297,7 @@ export default async function ProductDetailPage({ params }: Props) {
     isFavorite,
     user: user ? { id: user.id } : null,
     isOwner,
+    sePuedeCompartir: !enRevision,
     deliveryLabel,
     categoryName,
   };
@@ -289,8 +305,12 @@ export default async function ProductDetailPage({ params }: Props) {
   return (
     <div data-navigation-kind="product" data-navigation-ready={crypto.randomUUID()} className="max-w-4xl mx-auto md:py-8">
       <ProductView productId={product.id} />
+      {isOwner && (
+        <AvisoRecienPublicada titulo={product.titulo} seVe={product.estatus === "disponible" && !enRevision} enRevision={enRevision} />
+      )}
+      {enRevision && <AvisoEnRevision dondeSeComparte de={todaLaCuenta ? "cuenta" : undefined} className="m-4 md:mt-0" />}
       <div className="hidden md:flex items-center gap-2 text-sm text-muted-foreground mb-6 px-4">
-        <Link href="/" className="hover:text-primary transition-colors">
+        <Link href="/" className="hover:text-brand-texto transition-colors">
           Inicio
         </Link>
         <ChevronRight className="w-4 h-4" />
@@ -300,12 +320,12 @@ export default async function ProductDetailPage({ params }: Props) {
           // label-del-pivote/href-del-TEXT de 1A. Fallback TEXT activo
           // mientras 1C no corra. label + href = misma fuente.
           href={`/buscar?category=${primaryCat?.slug ?? product.categoria}`}
-          className="hover:text-primary transition-colors capitalize"
+          className="hover:text-brand-texto transition-colors capitalize"
         >
           {categoryName ?? product.categoria.replaceAll("-", " ")}
         </Link>
         <ChevronRight className="w-4 h-4" />
-        <span className="text-foreground truncate max-wxs">
+        <span className="text-foreground truncate max-w-xs">
           {product.titulo}
         </span>
       </div>

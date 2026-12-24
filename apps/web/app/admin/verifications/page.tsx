@@ -1,8 +1,8 @@
-import { publicProfileName } from "@vicino/shared";
+import { publicProfileName, type FotosMostradas } from "@vicino/shared";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import * as Sentry from "@sentry/nextjs";
-import { VerificationActions } from "./verification-actions";
+import { RevisarSolicitud } from "./revisar-solicitud";
 import {
   VisorDeImagenes,
   type DocumentoDeVerificacion,
@@ -30,6 +30,9 @@ const SIGNED_URL_TTL_SECONDS = 60 * 30; // 30 min — long enough to review, sho
  * uploads, or a legacy public URL constructed before the signed-URL migration.
  * Strip any "/storage/v1/object/.../verification-documents/" prefix to get
  * the bucket-relative path.
+ *
+ * vicino_guard.verificacion_con_estas_fotos (20261228000600) hace la misma
+ * cuenta para comparar el archivo que se enseno: si cambia una, cambia la otra.
  */
 function extractStoragePath(stored: string): string {
   const marker = "/object/public/verification-documents/";
@@ -99,7 +102,8 @@ function motivoDeRechazo(bruto: unknown): string | null {
 /**
  * updated_at actual de cada foto guardada en la fila, o null si no se pudo
  * listar la carpeta. Es la mitad de la comparacion que decide si la nota de la
- * IA es sobre estas fotos (ver lib/verificacion/vigencia-analisis.ts).
+ * IA es sobre estas fotos (ver lib/verificacion/vigencia-analisis.ts), y viaja
+ * con la decision para que la base compruebe que siguen siendo las mismas.
  */
 async function versionesActuales(
   supabase: SupabaseClient,
@@ -236,10 +240,24 @@ export default async function VerificationsPage() {
         signOrNull(adminSupabase, v.selfie_url, v.user_id),
         signOrNull(adminSupabase, v.ine_front_url, v.user_id),
         signOrNull(adminSupabase, v.ine_back_url, v.user_id),
-        v.ai_analysis_raw
-          ? versionesActuales(adminSupabase, v.user_id, [v.selfie_url, v.ine_front_url, v.ine_back_url])
-          : Promise.resolve([]),
+        versionesActuales(adminSupabase, v.user_id, [v.selfie_url, v.ine_front_url, v.ine_back_url]),
       ]);
+      // Con lo que se decide: de cada foto, la ruta guardada y la version del
+      // archivo. Sin version va la que no se pudo ensenar o comprobar, y asi no
+      // se puede aprobar (20261226000200). La version se lee antes de que el
+      // navegador pida la imagen: si el archivo cambia despues, ya no cuadra. El
+      // tipo y la universidad van como estan guardados (20261228000600).
+      const mostrada = (ruta: string | null, url: string | null, i: number) => {
+        const version = url ? versiones?.[i] : null;
+        return { ruta, version: version ? new Date(version).toISOString() : null };
+      };
+      const fotos: FotosMostradas = {
+        selfie: mostrada(v.selfie_url, selfieUrl, 0),
+        frente: mostrada(v.ine_front_url, ineFrontUrl, 1),
+        reverso: mostrada(v.ine_back_url, ineBackUrl, 2),
+        tipo: v.document_type,
+        universidad: v.university_name,
+      };
       const analisis = estadoDelAnalisis({
         hayAnalisis: !!v.ai_analysis_raw,
         vigente: v.ai_vigente,
@@ -260,7 +278,7 @@ export default async function VerificationsPage() {
         (f) => f.reviewed_at && (f.reviewer_note || f.status !== "approved"),
       );
       const resumen = resumenDeLaNota(v.ai_analysis_raw);
-      return { ...v, selfieUrl, ineFrontUrl, ineBackUrl, analisis, anteriores, revisionesPrevias, resumen };
+      return { ...v, selfieUrl, ineFrontUrl, ineBackUrl, fotos, analisis, anteriores, revisionesPrevias, resumen };
     })
   );
 
@@ -281,6 +299,37 @@ export default async function VerificationsPage() {
               { etiqueta: "Frente", url: v.ineFrontUrl },
               { etiqueta: "Reverso", url: v.ineBackUrl },
             ].filter((doc): doc is DocumentoDeVerificacion => doc.url !== null);
+            const avisosDeImagenes = (
+              <>
+                {/* Una firma que no se pudo generar se nombra aparte y no
+                    entra al visor: no es un fallo de carga que un reintento
+                    arregle, es la ruta guardada o el permiso del bucket, y el
+                    revisor tiene que ver que ese documento falta. */}
+                {v.selfie_url && !v.selfieUrl && (
+                  <p className="text-xs text-red-500 break-words">
+                    Selfie: no se pudo generar URL firmada
+                  </p>
+                )}
+                {v.ine_front_url && !v.ineFrontUrl && (
+                  <p className="text-xs text-red-500 break-words">
+                    Frente: no se pudo generar URL firmada
+                  </p>
+                )}
+                {v.ine_back_url && !v.ineBackUrl && (
+                  <p className="text-xs text-red-500 break-words">
+                    Reverso: no se pudo generar URL firmada
+                  </p>
+                )}
+                {documentos.length === 0 &&
+                  !v.selfie_url &&
+                  !v.ine_front_url &&
+                  !v.ine_back_url && (
+                    <p className="text-xs text-muted-foreground">
+                      Esta solicitud no trae documentos.
+                    </p>
+                  )}
+              </>
+            );
             return (
               <div key={v.id} className="rounded-lg border p-4 space-y-3 w-full">
                 <div className="flex items-start justify-between gap-4">
@@ -410,44 +459,21 @@ export default async function VerificationsPage() {
                     es exactamente lo que antes viajaba en el href del enlace.
                     El bucket es privado y el navegador del revisor es el unico
                     que tiene por que pedir el documento. */}
-                <div className="space-y-2">
-                  <VisorDeImagenes documentos={documentos} />
-                  {/* Una firma que no se pudo generar se nombra aparte y no
-                      entra al visor: no es un fallo de carga que un reintento
-                      arregle, es la ruta guardada o el permiso del bucket, y el
-                      revisor tiene que ver que ese documento falta. */}
-                  {v.selfie_url && !v.selfieUrl && (
-                    <p className="text-xs text-red-500 break-words">
-                      Selfie: no se pudo generar URL firmada
-                    </p>
-                  )}
-                  {v.ine_front_url && !v.ineFrontUrl && (
-                    <p className="text-xs text-red-500 break-words">
-                      Frente: no se pudo generar URL firmada
-                    </p>
-                  )}
-                  {v.ine_back_url && !v.ineBackUrl && (
-                    <p className="text-xs text-red-500 break-words">
-                      Reverso: no se pudo generar URL firmada
-                    </p>
-                  )}
-                  {documentos.length === 0 &&
-                    !v.selfie_url &&
-                    !v.ine_front_url &&
-                    !v.ine_back_url && (
-                      <p className="text-xs text-muted-foreground">
-                        Esta solicitud no trae documentos.
-                      </p>
-                    )}
-                </div>
-
                 {revisor && v.user_id === revisor.id ? (
-                  <p className="text-xs text-muted-foreground">
-                    <span className="font-medium text-foreground">Tu solicitud.</span> La tiene que
-                    revisar otro administrador.
-                  </p>
+                  <>
+                    <div className="space-y-2">
+                      <VisorDeImagenes documentos={documentos} />
+                      {avisosDeImagenes}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      <span className="font-medium text-foreground">Tu solicitud.</span> La tiene que
+                      revisar otro administrador.
+                    </p>
+                  </>
                 ) : (
-                  <VerificationActions id={v.id} userId={v.user_id} />
+                  <RevisarSolicitud id={v.id} userId={v.user_id} fotos={v.fotos} documentos={documentos}>
+                    {avisosDeImagenes}
+                  </RevisarSolicitud>
                 )}
               </div>
             );

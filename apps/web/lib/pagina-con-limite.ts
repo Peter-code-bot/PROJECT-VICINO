@@ -2,11 +2,14 @@
  * Paginas con limite de cargas por IP en proxy.ts, y el prefijo de la clave de
  * cada una. Cada prefijo es un cubo propio, y proxy.ts le da su limitador.
  *
- * - `pagina`: el home y /buscar, las dos superficies mas caras del sitio
- *   (readHeavyRateLimit).
+ * - `pagina`: el home y /buscar, las dos superficies mas caras del sitio, y
+ *   /comunidades, que se abre sin cuenta y manda al home (paginaRateLimit).
  * - `unirse`: la pagina de un enlace de invitacion, /comunidades/unirse/<token>.
  *   Es publica, y cada carga con un token de forma valida lee la base
- *   (unirseRateLimit, mas holgado: en un evento la abre una sala entera).
+ *   (unirseRateLimit: en un evento la abre una sala entera).
+ *
+ * Las paginas legales no van aqui: el pie de cada pagina y la pantalla de
+ * entrar las piden por adelantado, y gastarian el cupo de toda una conexion.
  *
  * El proxy arma la clave como `<prefijo>:<ip>`: de la ruta solo sale el
  * prefijo, asi que el token no llega ni a la clave ni a un log.
@@ -44,7 +47,8 @@ function sinEscapesDeMas(ruta: string): string {
 
 /** El prefijo del cubo de `ruta`, o null si esa ruta no tiene limite de pagina. */
 export function paginaConLimite(ruta: string): PrefijoDeLimite | null {
-  if (ruta === "/" || ruta === "/buscar") return "pagina";
-  if (PAGINA_DE_INVITACION.test(sinEscapesDeMas(ruta))) return "unirse";
+  const limpia = sinEscapesDeMas(ruta);
+  if (limpia === "/" || limpia === "/buscar" || limpia === "/comunidades") return "pagina";
+  if (PAGINA_DE_INVITACION.test(limpia)) return "unirse";
   return null;
 }

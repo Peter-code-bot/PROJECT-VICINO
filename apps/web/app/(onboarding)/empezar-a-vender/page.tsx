@@ -27,9 +27,8 @@ export default async function AltaVendedorPage() {
   if (!user) redirect("/login?next=/empezar-a-vender");
 
   const { data: perfil, error } = await supabase
-    .from("profiles")
+    .rpc("mi_perfil")
     .select("nombre, foto, es_vendedor, alta_vendedor_paso, has_seen_onboarding, seller_type, categoria_negocio, nombre_negocio, descripcion_negocio, metodos_pago_aceptados")
-    .eq("id", user.id)
     .single();
 
   // A read error must not look like an empty new account or restart the flow.

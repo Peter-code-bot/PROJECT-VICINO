@@ -29,6 +29,13 @@ export function ultimoConfirmado(messages: Array<{ id: string; created_at: strin
   }, null);
 }
 
+/** Los ultimos que mando esa persona a este chat, del mas nuevo al mas viejo. */
+export function ultimosMensajesPropios(client: SupabaseClient<Database>, chatId: string, autorId: string) {
+  return client.from("messages").select(CAMPOS_MENSAJE)
+    .eq("chat_id", chatId).eq("autor_id", autorId)
+    .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(50);
+}
+
 /** Lecturas solamente. La marca se devuelve, no se muta: una generacion
  * cancelada o un fallo de acuses no pueden adelantar el intervalo confirmado.
  */
@@ -37,7 +44,7 @@ export async function reconciliarChat(client: SupabaseClient<Database>, args: {
   loadedIds: string[]; cursor: Cursor | null; intervalo: Intervalo | null;
 }) {
   const { data: chat, error: membershipError } = await client.from("chats")
-    .select("comprador_id, vendedor_id, deleted_at_comprador, deleted_at_vendedor, producto_revision, ultimo_producto:products_services!ultimo_producto_id(id, titulo, precio, modo_precio, precio_negociable, imagen_principal, creador_id, estatus, is_hidden)")
+    .select("comprador_id, vendedor_id, deleted_at_comprador, deleted_at_vendedor, producto_revision, ultimo_producto:products_services!ultimo_producto_id(id, titulo, precio, modo_precio, precio_negociable, imagen_principal, creador_id, estatus, is_hidden, slug, categoria)")
     .eq("id", args.chatId).maybeSingle();
   if (membershipError) throw new Error("VICINO_CHAT_RECOVERY_PENDING");
   if (!chat || ![chat.comprador_id, chat.vendedor_id].includes(args.userId)) return { denied: true } as const;

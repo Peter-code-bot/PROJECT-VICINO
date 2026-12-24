@@ -30,7 +30,7 @@ import { actualizarTokens, bovedaDelRegistro, buscarCuenta, guardarCuenta, quita
 import { desmarcarCambioEnCurso, hayCambioEnCursoEnAlgunaPestana, marcarCambioEnCurso } from "./cambio-en-curso";
 import type { PuertoCambio } from "./cambio";
 import { crearLlavero, type Llavero } from "./llavero";
-import { revocarConCandado } from "./revocar-guardada";
+import { revocarConCandado, type ResultadoRevocarGuardada } from "./revocar-guardada";
 import { probarSesion, refrescarSesion, revocarSesion, type ResultadoRevocar } from "./sesion-aislada";
 
 export function reportarCuentas(paso: string, error: unknown, nivel: "warning" | "error" = "error"): void {
@@ -70,7 +70,7 @@ export const conCandadoDeCuenta: Candado = crearCandado({
  * candado y su entrada releida dentro, y guarda los tokens rotados. Revocada,
  * la saca de la boveda antes de soltar el candado (revocar-guardada.ts).
  */
-export function revocarCuentaGuardada(cuenta: Cuenta): Promise<ResultadoRevocar> {
+export function revocarCuentaGuardada(cuenta: Cuenta): Promise<ResultadoRevocarGuardada> {
   return revocarConCandado(cuenta, {
     candado: conCandadoDeCuenta,
     buscar: buscarCuenta,
@@ -80,6 +80,15 @@ export function revocarCuentaGuardada(cuenta: Cuenta): Promise<ResultadoRevocar>
     quitar: quitarCuenta,
     olvidarPistas: borrarPistasDeCuenta,
   });
+}
+
+/**
+ * Cierra en todos los dispositivos, con sus propios tokens, una cuenta que ya
+ * salio de la boveda: "Cerrar sesion" sin cookie (cierre.ts). Sin candado ni
+ * `alRotar`: los de revocarCuentaGuardada la volverian a guardar.
+ */
+export function cerrarCuentaGuardada({ accessToken, refreshToken }: Cuenta): Promise<ResultadoRevocar> {
+  return conTope(revocarSesion({ accessToken, refreshToken }, undefined, undefined, "global"));
 }
 
 let llavero: Llavero | null = null;

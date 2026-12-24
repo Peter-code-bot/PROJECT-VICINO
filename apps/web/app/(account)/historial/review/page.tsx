@@ -2,13 +2,14 @@ import { publicProfileName } from "@vicino/shared";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { RatingStars } from "@/components/shared/rating-stars";
 import { ReviewForm } from "./review-form";
 import { ChevronLeft } from "lucide-react";
 import { historialHref, parseHistorialLocation, type HistorialParams } from "@/lib/historial/navigation";
 import { tituloAcordado } from "@/lib/historial/titulo-acordado";
 
 export const metadata = {
-  title: "Dejar reseña",
+  title: "Tu reseña",
 };
 
 // review_type es un enum de dos valores en la base, no texto libre. Se declara
@@ -62,15 +63,13 @@ export default async function ReviewPage({ searchParams }: Props) {
   // Check if already reviewed
   const { data: existingReview, error: reviewError } = await supabase
     .from("reviews")
-    .select("id")
+    .select("rating, comentario, fotos, visible")
     .eq("sale_confirmation_id", params.sale)
     .eq("review_type", reviewType)
     .eq("reviewer_id", user.id)
     .maybeSingle();
 
   if (reviewError) throw new Error("No se pudo comprobar tu reseña. Intenta de nuevo.");
-
-  if (existingReview) redirect(returnHref);
 
   const { data: reviewedProfile } = await supabase
     .from("profiles")
@@ -86,23 +85,45 @@ export default async function ReviewPage({ searchParams }: Props) {
     <div className="w-full min-w-0 max-w-lg mx-auto px-4 py-6 [overflow-wrap:anywhere]">
       <Link
         href={returnHref}
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors"
+        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground min-h-11 mb-2 transition-colors"
       >
         <ChevronLeft className="w-4 h-4" />
         Volver al historial
       </Link>
-      <h1 className="text-xl font-bold mb-2">Dejar reseña</h1>
+      <h1 className="text-xl font-bold mb-2">{existingReview ? "Ya escribiste esta reseña" : "Dejar reseña"}</h1>
       <p className="text-sm text-muted-foreground mb-6">
-        Evalúa a <strong>{publicProfileName(reviewedProfile, "Usuario")}</strong> por{" "}
-        <strong>{product?.titulo ?? tituloAcordado(sale.terms_snapshot) ?? "una publicación que ya no está visible"}</strong>
+        {existingReview ? "Evaluaste" : "Evalúa"} a <strong>{publicProfileName(reviewedProfile, "Usuario")}</strong> por{" "}
+        <strong>{tituloAcordado(sale.terms_snapshot) ?? product?.titulo ?? "una publicación que ya no está visible"}</strong>
       </p>
-      <ReviewForm
-        saleConfirmationId={params.sale}
-        productId={sale.product_id}
-        reviewedId={reviewedId}
-        reviewType={reviewType}
-        returnHref={returnHref}
-      />
+      {existingReview ? (
+        <div className="space-y-3 rounded-xl border border-border/50 bg-card p-4">
+          {!existingReview.visible && (
+            <p className="text-sm text-muted-foreground">Está oculta por moderación.</p>
+          )}
+          <div role="img" aria-label={`${existingReview.rating} de 5 estrellas`}>
+            <RatingStars rating={existingReview.rating} size="lg" />
+          </div>
+          {existingReview.comentario && (
+            <p className="text-sm whitespace-pre-wrap">{existingReview.comentario}</p>
+          )}
+          {!!existingReview.fotos?.length && (
+            <div className="flex flex-wrap gap-2">
+              {existingReview.fotos.map((foto, i) => (
+                // eslint-disable-next-line @next/next/no-img-element -- next/image tira la pagina si la URL es de otro dominio
+                <img key={i} src={foto} alt={`Foto ${i + 1} de tu reseña`} loading="lazy" className="h-24 w-24 rounded-xl object-cover" />
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <ReviewForm
+          saleConfirmationId={params.sale}
+          productId={sale.product_id}
+          reviewedId={reviewedId}
+          reviewType={reviewType}
+          returnHref={returnHref}
+        />
+      )}
     </div>
   );
 }

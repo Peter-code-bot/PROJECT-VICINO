@@ -48,7 +48,7 @@ export default async function SellerLayout({
       <div className="sticky top-[calc(env(safe-area-inset-top)+0.5rem)] z-30 md:static flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8 min-w-0">
         <div className="flex items-center gap-3 md:gap-4 min-w-0">
           <div className="shrink-0 flex items-center">
-            <SellerMobileDrawer storeName={storeName} />
+            <SellerMobileDrawer storeName={storeName} vendedorId={user.id} />
           </div>
           <Link 
             href="/" 
@@ -78,7 +78,7 @@ export default async function SellerLayout({
         {/* Sidebar — desktop only */}
         <aside className="hidden md:block w-full md:w-56 lg:w-64 shrink-0">
           <div className="sticky top-24">
-            <SellerSidebar />
+            <SellerSidebar vendedorId={user.id} />
           </div>
         </aside>
 

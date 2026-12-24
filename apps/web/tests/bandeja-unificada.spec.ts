@@ -22,7 +22,7 @@ import { test, expect, type Browser, type BrowserContext, type BrowserContextOpt
  * escribir en la base a la que apunte .env.local). Los casos de lectura nunca
  * tocan una fila de la bandeja.
  *
- * Los inicios de sesion estan limitados (5 cada 15 min por IP): un solo
+ * Los inicios de sesion estan limitados (5 cada 15 min por IP y correo): un solo
  * contexto por corrida, que todos los casos comparten (serial). Entradas por
  * corrida: interruptor apagado 2 (seed de A + B); interruptor encendido sin
  * escritura 2; con escritura y tercera cuenta 3 (seed + B + C). Dos corridas
@@ -392,7 +392,7 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
       test.info().annotations.push({ type: "refresco", description: `${Date.now() - inicio} ms hasta el chat como B` });
       // R41: pasado ESPERA_DEL_REFRESCO_MS (6 s) con margen, ni «Reintentar» ni el aviso.
       await page.waitForTimeout(ESPERA_DEL_REFRESCO_MS + 1_000);
-      await expect(page.getByText("Esa cuenta ya no está en este teléfono.")).toHaveCount(0);
+      await expect(page.getByText("Esa cuenta ya no está en este dispositivo.")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Reintentar" })).toHaveCount(0);
     });
 
@@ -409,7 +409,7 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
       await expect(filasDeB()).toHaveCount(antes - 1, { timeout: 30_000 });
     });
 
-    test("quitar B con su chat abierto avisa «Esa cuenta ya no está en este teléfono.»", async () => {
+    test("quitar B con su chat abierto avisa «Esa cuenta ya no está en este dispositivo.»", async () => {
       await activarC();
       await page.goto("/chat");
       await filtrosConConteo(page);
@@ -419,16 +419,16 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
       // La hoja «Cuentas» no ofrece Quitar: se quita desde Configuracion, en otra pestana.
       const otra = await ctx.newPage();
       await otra.goto("/configuracion#cuentas-guardadas");
-      const gestion = otra.getByRole("region", { name: "Cuentas guardadas en este teléfono" });
-      await gestion.getByRole("button", { name: `Quitar ${nombreB} de este teléfono`, exact: true }).click();
+      const gestion = otra.getByRole("region", { name: "Cuentas guardadas en este dispositivo" });
+      await gestion.getByRole("button", { name: `Quitar ${nombreB} de este dispositivo`, exact: true }).click();
       await otra
         .getByRole("dialog", { name: `¿Quitar ${nombreB}?`, exact: true })
-        .getByRole("button", { name: `Confirmar quitar ${nombreB}`, exact: true })
+        .getByRole("button", { name: "Quitar", exact: true })
         .click();
-      await expect(gestion.getByRole("button", { name: `Quitar ${nombreB} de este teléfono`, exact: true })).toHaveCount(0, { timeout: 30_000 });
+      await expect(gestion.getByRole("button", { name: `Quitar ${nombreB} de este dispositivo`, exact: true })).toHaveCount(0, { timeout: 30_000 });
       await otra.close();
 
-      await expect(page.getByText("Esa cuenta ya no está en este teléfono.")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText("Esa cuenta ya no está en este dispositivo.")).toBeVisible({ timeout: 30_000 });
     });
   });
 });

@@ -7,10 +7,11 @@ import { iniciarConversacion } from "./actions";
 import { ConfirmarEntrada } from "./confirmar-entrada";
 import { chatEntryRequest, chatEntryDestination } from "@/lib/atribucion/chat-entry";
 import { prepararAperturaCompra } from "@/lib/atribucion/compra-panel-captura";
-import { tomarToque } from "@/lib/chat/entrada-chat";
+import { tomarTexto, tomarToque } from "@/lib/chat/entrada-chat";
+import { leaveChatDraft } from "@/lib/chat/view-state";
 
-export function ChatEntry({ sellerId, productId, intent, purchaseKey }: {
-  sellerId: string; productId?: string; intent?: string; purchaseKey?: string;
+export function ChatEntry({ sellerId, userId, productId, intent, purchaseKey }: {
+  sellerId: string; userId: string; productId?: string; intent?: string; purchaseKey?: string;
 }) {
   const router = useRouter();
   const request = useRef<ReturnType<typeof iniciarConversacion> | null>(null);
@@ -36,6 +37,8 @@ export function ChatEntry({ sellerId, productId, intent, purchaseKey }: {
         if (result.error) {
           router.replace(result.error.includes("contigo mismo") ? "/chat?selfChatError=1" : `/chat?chatError=${encodeURIComponent(result.error)}`);
         } else if (result.chatId) {
+          const texto = tomarTexto(entrada);
+          if (texto) leaveChatDraft(userId, result.chatId, texto);
           const compraLista = !!result.messageId && !!entrada.clave && prepararAperturaCompra(result.chatId, entrada.clave);
           router.replace(chatEntryDestination(result.chatId, productId, intent, purchaseKey, compraLista));
         } else setFailed(true);
@@ -44,7 +47,7 @@ export function ChatEntry({ sellerId, productId, intent, purchaseKey }: {
     enter();
     document.addEventListener("visibilitychange", enter);
     return () => { cancelled = true; document.removeEventListener("visibilitychange", enter); };
-  }, [sellerId, productId, intent, purchaseKey, router, preguntar]);
+  }, [sellerId, userId, productId, intent, purchaseKey, router, preguntar]);
 
   if (preguntar) {
     return <ConfirmarEntrada
@@ -55,6 +58,6 @@ export function ChatEntry({ sellerId, productId, intent, purchaseKey }: {
     />;
   }
   return <div className="p-6 text-center" role="status">{failed
-    ? <><p>No se pudo abrir la conversación. Revisa tu conexión.</p><Link href="/chat" className="text-primary underline">Volver a conversaciones</Link></>
+    ? <><p>No se pudo abrir la conversación. Revisa tu conexión.</p><Link href="/chat" className="text-brand-texto underline">Volver a conversaciones</Link></>
     : "Abriendo conversación…"}</div>;
 }

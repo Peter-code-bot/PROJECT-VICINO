@@ -415,7 +415,7 @@ const SUBIDAS: readonly Subida[] = [
     archivo: "apps/web/app/(account)/historial/review/review-form.tsx",
     llamada: ".upload(path, m.file,",
     bucket: "review-media",
-    plantilla: "`${userId}/${saleConfirmationId}/${ts}-${i}.${ext}`",
+    plantilla: "`${userId}/${saleConfirmationId}/${ts}-${i}.jpg`",
     ejemplo: `${U}/${VENTA_VIVA}/1712345678-0.jpg`,
   },
   {
@@ -434,10 +434,10 @@ const SUBIDAS: readonly Subida[] = [
   },
   {
     archivo: "apps/web/app/seller/verificacion/verification-upload.tsx",
-    llamada: ".upload(path, file, { upsert: true",
+    llamada: ".upload(path, file, { contentType: file.type })",
     bucket: "verification-documents",
-    plantilla: "`${userId}/${key}`",
-    ejemplo: `${U}/ine_front`,
+    plantilla: "`${userId}/${key}-${crypto.randomUUID()}`",
+    ejemplo: `${U}/ine_front-${CON_LETRAS}`,
   },
   {
     archivo: "apps/web/components/profile/avatar-inline-upload.tsx",
@@ -455,7 +455,7 @@ const SUBIDAS: readonly Subida[] = [
   },
   {
     archivo: "apps/web/components/solicitudes/create-request-drawer.tsx",
-    llamada: '.from("product-media").upload(path, imageFile,',
+    llamada: '.from("product-media").upload(path, foto,',
     bucket: "product-media",
     plantilla: 'user.id + "/solicitudes-" + attempt.input.operation_id',
     ejemplo: `${U}/solicitudes-${CON_LETRAS}.jpg`,
@@ -478,7 +478,7 @@ const SUBIDAS: readonly Subida[] = [
     archivo: "apps/web/lib/comunidades/media.ts",
     llamada: ".upload(ruta, blob,",
     bucket: "community-media",
-    plantilla: "`${prefijoImagenesComunidad(communityId, userId)}${crypto.randomUUID()}.webp`",
+    plantilla: "`${prefijoImagenesComunidad(communityId, userId)}${nuevoUuid()}.webp`",
     ejemplo: `${COMUNIDAD}/${U}/${CON_LETRAS}.webp`,
   },
   {

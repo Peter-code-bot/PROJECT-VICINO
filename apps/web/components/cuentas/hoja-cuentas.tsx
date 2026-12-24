@@ -26,6 +26,8 @@ interface HojaCuentasProps {
   userId: string;
   /** Cierra la hoja Y el cajon que la abrio, justo antes de navegar. */
   onNavegar: () => void;
+  /** De donde sale: de abajo en el telefono, de la derecha en la computadora. */
+  side?: "bottom" | "right";
 }
 
 type Ocupado =
@@ -34,7 +36,7 @@ type Ocupado =
   | null;
 
 /**
- * La hoja "Cuentas": las cuentas guardadas en este telefono, la activa marcada,
+ * La hoja "Cuentas": las cuentas guardadas en este dispositivo, la activa marcada,
  * y "Agregar cuenta" al final. Es lo que Instagram abre al tocar el nombre de
  * usuario en el perfil (decision D1).
  *
@@ -43,7 +45,7 @@ type Ocupado =
  * dejar a nadie atrapado en un modal. Si se cierra con la accion en vuelo, el
  * error llega por toast; el cambio exitoso se refleja en el perfil.
  */
-export function HojaCuentas({ open, onClose, userId, onNavegar }: HojaCuentasProps) {
+export function HojaCuentas({ open, onClose, userId, onNavegar, side = "bottom" }: HojaCuentasProps) {
   const router = useRouter();
   const cuentas = useCuentas();
   // Los no leidos de cada dormida (ChatUnreadProvider); vacio con el interruptor apagado.
@@ -182,8 +184,8 @@ export function HojaCuentas({ open, onClose, userId, onNavegar }: HojaCuentasPro
   }
 
   return (
-    <BottomSheet open={open} onClose={cerrar} title="Cuentas" zIndex={60} className="pb-2">
-      <ul className="-mx-4 -mt-2" aria-label="Cuentas en este teléfono">
+    <BottomSheet open={open} onClose={cerrar} title="Cuentas" side={side} zIndex={60} className="pb-2">
+      <ul className="-mx-4 -mt-2" aria-label="Cuentas en este dispositivo">
         {activa && (
           <li>
             <button
@@ -197,7 +199,7 @@ export function HojaCuentas({ open, onClose, userId, onNavegar }: HojaCuentasPro
             >
               <UserAvatar src={activa.foto} name={nombreVisible(activa)} size="md" />
               <FilaTexto cuenta={activa} />
-              <Check className="h-5 w-5 shrink-0 text-[color:var(--brand)]" aria-hidden="true" />
+              <Check className="h-5 w-5 shrink-0 text-brand-texto" aria-hidden="true" />
             </button>
           </li>
         )}
@@ -223,7 +225,7 @@ export function HojaCuentas({ open, onClose, userId, onNavegar }: HojaCuentasPro
                   className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-muted disabled:opacity-60"
                 >
                   {cambiando ? (
-                    <Loader2 className="h-10 w-10 shrink-0 animate-spin p-2 text-[color:var(--brand)]" aria-hidden="true" />
+                    <Loader2 className="h-10 w-10 shrink-0 animate-spin p-2 text-brand-texto" aria-hidden="true" />
                   ) : (
                     <UserAvatar src={cuenta.foto} name={nombre} size="md" />
                   )}
@@ -252,13 +254,13 @@ export function HojaCuentas({ open, onClose, userId, onNavegar }: HojaCuentasPro
             aria-label="Agregar cuenta"
             className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-muted disabled:opacity-60"
           >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand)]">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-brand-texto">
               {ocupado?.tipo === "agregar" ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <Plus className="h-5 w-5" aria-hidden="true" />}
             </span>
             <span className="min-w-0 flex-1">
               <span className="block font-display text-sm font-semibold text-foreground">Agregar cuenta</span>
               <span className="block truncate text-xs text-muted-foreground">
-                {llena ? `Máximo ${MAX_CUENTAS} cuentas por teléfono` : "La actual sigue guardada en este teléfono"}
+                {llena ? `Máximo ${MAX_CUENTAS} cuentas por dispositivo` : "La actual sigue guardada en este dispositivo"}
               </span>
             </span>
           </button>
@@ -266,7 +268,7 @@ export function HojaCuentas({ open, onClose, userId, onNavegar }: HojaCuentasPro
       </ul>
       {llena && (
         <Link href="/configuracion#cuentas-guardadas" prefetch={false} onClick={onNavegar}
-          className="mt-3 inline-flex min-h-12 items-center text-sm font-semibold text-[color:var(--brand)] underline underline-offset-4">
+          className="mt-3 inline-flex min-h-12 items-center text-sm font-semibold text-brand-texto underline underline-offset-4">
           Gestionar cuentas en Configuración
         </Link>
       )}

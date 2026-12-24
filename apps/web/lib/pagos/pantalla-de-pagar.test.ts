@@ -42,10 +42,14 @@ async function montar(guion: Guion) {
   let efectos: Array<() => unknown> = [];
   let enviar: ((evento: { preventDefault: () => void }) => void) | undefined;
   let noCarga: ((evento: { error: { type: string; code?: string; payment_intent?: object } }) => void) | undefined;
+  let opcionesDelRecuadro: unknown;
   let botones = new Map<unknown, () => void>();
   const crear = (como: "jsx" | "jsxs") => (tipo: ElementType, props: Record<string, unknown>, clave?: string) => {
     if (tipo === "form") enviar = props.onSubmit as typeof enviar;
-    if (props.onLoadError) noCarga = props.onLoadError as typeof noCarga;
+    if (props.onLoadError) {
+      noCarga = props.onLoadError as typeof noCarga;
+      opcionesDelRecuadro = props.options;
+    }
     if (tipo === "button" && props.onClick) botones.set(props.children, props.onClick as () => void);
     return runtime[como](tipo, props, clave);
   };
@@ -117,6 +121,7 @@ async function montar(guion: Guion) {
     pintar,
     llamadas,
     avisosASentry: reportarError.llamadas,
+    recuadro: () => opcionesDelRecuadro,
     /** Stripe.js si cargo, pero el recuadro de la tarjeta no. */
     fallaElRecuadro: async () => {
       pintar();
@@ -227,6 +232,17 @@ test("cancelada o vencida no prometen que el banco nunca aparto nada: pudo apart
     assert.doesNotMatch(html, /no se apartó nada/, estado);
     assert.match(html, /No se cobró nada; si tu banco apartó el monto, lo libera\./, estado);
   }
+});
+
+test("con el monto apartado dice que sigue: revisar el producto, el codigo y llevárselo cuando diga Cobrado", async () => {
+  const { html } = await abrir({ sincronizar: "autorizada" });
+  assert.match(html, /revisa el producto[^]*Ya estoy con el vendedor[^]*tu código[^]*Llévatelo cuando diga Cobrado/);
+});
+
+test("el recuadro de la tarjeta va en pestañas y sin el bloque de Link", async () => {
+  const pantalla = await montar({ sincronizar: "pendiente_pago" });
+  assert.match(pantalla.pintar(), FORMULARIO);
+  assert.deepEqual(pantalla.recuadro(), { layout: "tabs", wallets: { link: "never" } });
 });
 
 test("si el formulario de la tarjeta no se pudo descargar, lo dice y deja intentar otra vez", async () => {

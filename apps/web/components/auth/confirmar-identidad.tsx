@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
+import { AvisoNavegadorDeOtraApp } from "@/components/auth/aviso-navegador-de-otra-app";
 import { CodigoInput } from "@/components/auth/codigo-input";
 import { conTope } from "@/lib/auth/con-tope";
 import {
@@ -10,8 +11,8 @@ import {
   type MetodosDeIdentidad,
   type ProveedorIdentidad,
 } from "@/lib/auth/identidad-reciente";
-import { signInWithApple, signInWithGoogle } from "@/lib/auth/native-oauth";
 import { LARGO_CODIGO } from "@/lib/auth/otp-formato";
+import { useEntrarConProveedor } from "@/hooks/use-entrar-con-proveedor";
 
 type Forma = "contrasena" | "codigo" | ProveedorIdentidad;
 
@@ -66,8 +67,15 @@ export function ConfirmarIdentidad({ userId, metodos, pantalla, onConfirmar, onS
   const [codigo, setCodigo] = useState("");
   const [enviado, setEnviado] = useState(false);
   const [segundos, setSegundos] = useState(0);
-  const [ocupado, setOcupado] = useState<"borrando" | "enviando" | "saliendo" | null>(null);
+  const [ocupado, setOcupado] = useState<"borrando" | "enviando" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // En la app se abre encima y esta pantalla sigue montada debajo: entre o cierre sin
+  // entrar, la persona vuelve aqui y tiene que poder seguir.
+  const proveedor = useEntrarConProveedor(rutaParaTerminarBaja(userId, pantalla), setError, {
+    elegirCuenta: true,
+    alAbrir: onSalir,
+  });
+  const quieto = ocupado !== null || proveedor.ocupado;
 
   // El paso aparece solo, tras contestar el servidor: sin mover el foco, un
   // lector de pantalla se queda en el boton que ya no existe.
@@ -86,7 +94,7 @@ export function ConfirmarIdentidad({ userId, metodos, pantalla, onConfirmar, onS
 
   async function confirmar(evento: React.SyntheticEvent): Promise<void> {
     evento.preventDefault();
-    if (ocupado) return;
+    if (quieto) return;
     setOcupado("borrando");
     setError(null);
     const fallo = await onConfirmar(forma === "codigo" ? { codigo } : { contrasena });
@@ -98,7 +106,7 @@ export function ConfirmarIdentidad({ userId, metodos, pantalla, onConfirmar, onS
   }
 
   async function enviarCodigo(): Promise<void> {
-    if (ocupado) return;
+    if (quieto) return;
     setOcupado("enviando");
     setError(null);
     try {
@@ -122,27 +130,15 @@ export function ConfirmarIdentidad({ userId, metodos, pantalla, onConfirmar, onS
     }
   }
 
-  async function volverAEntrar(proveedor: ProveedorIdentidad): Promise<void> {
-    if (ocupado) return;
-    setOcupado("saliendo");
+  function volverAEntrar(cual: ProveedorIdentidad): void {
+    if (quieto) return;
     setError(null);
-    const regreso = rutaParaTerminarBaja(userId, pantalla);
-    const resultado = proveedor === "google"
-      ? await signInWithGoogle(regreso, { elegirCuenta: true })
-      : await signInWithApple(regreso);
-    if (resultado.error) {
-      setError(resultado.error);
-      setOcupado(null);
-      return;
-    }
-    // En la app se abre encima y esta pantalla sigue montada debajo: entre o
-    // cierre sin entrar, la persona vuelve aqui y tiene que poder seguir.
-    onSalir();
+    void proveedor.entrar(cual);
   }
 
   const listo = forma === "codigo" ? codigo.length === LARGO_CODIGO : contrasena.length > 0;
   const borrar = (
-    <button type="submit" disabled={ocupado !== null || !listo} className={`${BOTON_PELIGRO} w-full`}>
+    <button type="submit" disabled={quieto || !listo} className={`${BOTON_PELIGRO} w-full`}>
       {ocupado === "borrando" ? "Eliminando..." : "Eliminar mi cuenta"}
     </button>
   );
@@ -180,7 +176,7 @@ export function ConfirmarIdentidad({ userId, metodos, pantalla, onConfirmar, onS
             autoComplete="current-password"
             value={contrasena}
             onChange={(evento) => setContrasena(evento.target.value)}
-            disabled={ocupado !== null}
+            disabled={quieto}
             aria-invalid={error !== null}
             className="w-full rounded-lg bg-[color:var(--card-2)] px-3 py-2 text-base text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] focus:outline-none focus:shadow-[inset_0_0_0_1px_rgba(255,59,48,0.45)] disabled:opacity-50"
           />
@@ -189,7 +185,7 @@ export function ConfirmarIdentidad({ userId, metodos, pantalla, onConfirmar, onS
       )}
 
       {forma === "codigo" && !enviado && (
-        <button type="button" onClick={() => void enviarCodigo()} disabled={ocupado !== null} className={`${BOTON_NEUTRO} w-full`}>
+        <button type="button" onClick={() => void enviarCodigo()} disabled={quieto} className={`${BOTON_NEUTRO} w-full`}>
           {ocupado === "enviando" ? "Enviando..." : "Enviarme un código"}
         </button>
       )}
@@ -204,7 +200,7 @@ export function ConfirmarIdentidad({ userId, metodos, pantalla, onConfirmar, onS
             onChange={(valor) => { setCodigo(valor); setError(null); }}
             // Nada se borra solo: completar el codigo no lo envia.
             onCompleto={() => undefined}
-            deshabilitado={ocupado !== null}
+            deshabilitado={quieto}
             error={error !== null}
             etiqueta={`Código de ${LARGO_CODIGO} dígitos para eliminar tu cuenta`}
           />
@@ -213,7 +209,7 @@ export function ConfirmarIdentidad({ userId, metodos, pantalla, onConfirmar, onS
             {segundos > 0 ? (
               <>¿No llegó? Revisa tu correo no deseado. Puedes pedir otro en {segundos} s.</>
             ) : (
-              <button type="button" onClick={() => void enviarCodigo()} disabled={ocupado !== null} className="min-h-11 font-semibold text-[color:var(--fg)] underline disabled:opacity-50">
+              <button type="button" onClick={() => void enviarCodigo()} disabled={quieto} className="min-h-11 font-semibold text-[color:var(--fg)] underline disabled:opacity-50">
                 {ocupado === "enviando" ? "Enviando..." : "Enviar otro código"}
               </button>
             )}
@@ -223,16 +219,17 @@ export function ConfirmarIdentidad({ userId, metodos, pantalla, onConfirmar, onS
 
       {(forma === "google" || forma === "apple") && (
         <div className="space-y-3">
+          {forma === "google" && <AvisoNavegadorDeOtraApp />}
           <p className="text-xs text-[color:var(--fg-muted)]">
             Entra otra vez con {NOMBRE[forma]}. Al volver, escribe ELIMINAR para terminar.
           </p>
-          <button type="button" onClick={() => void volverAEntrar(forma)} disabled={ocupado !== null} className={`${BOTON_NEUTRO} w-full`}>
-            {ocupado === "saliendo" ? "Abriendo..." : `Continuar con ${NOMBRE[forma]}`}
+          <button type="button" onClick={() => volverAEntrar(forma)} disabled={quieto} className={`${BOTON_NEUTRO} w-full`}>
+            {proveedor.ocupado ? "Abriendo..." : `Continuar con ${NOMBRE[forma]}`}
           </button>
         </div>
       )}
 
-      <button type="button" onClick={onCancelar} disabled={ocupado !== null} className={`${BOTON_NEUTRO} w-full`}>
+      <button type="button" onClick={onCancelar} disabled={quieto} className={`${BOTON_NEUTRO} w-full`}>
         Cancelar
       </button>
 
@@ -242,7 +239,7 @@ export function ConfirmarIdentidad({ userId, metodos, pantalla, onConfirmar, onS
             key={otra}
             type="button"
             onClick={() => elegir(otra)}
-            disabled={ocupado !== null}
+            disabled={quieto}
             className="block min-h-11 w-full text-left font-semibold text-[color:var(--fg)] underline disabled:opacity-50"
           >
             {OPCION[otra]}

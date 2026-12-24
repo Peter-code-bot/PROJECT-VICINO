@@ -120,8 +120,8 @@ export function AltaPagos({
           <CreditCard className="h-4 w-4" aria-hidden /> Pago al recibir
         </h2>
         <p>
-          Tu comprador paga con tarjeta desde el chat. Su banco aparta el monto y se cobra cuando te da su código al
-          recibir el producto en persona.
+          Tu comprador paga con tarjeta desde el chat y su banco aparta el monto. Al verse, tu comprador revisa el
+          producto y te da su código: lo tecleas y se cobra.
         </p>
         <p>Acepta su compra en el chat antes de entregar: ahí le sale el botón para pagar.</p>
         <p className="font-semibold">No entregues hasta ver Cobrado.</p>

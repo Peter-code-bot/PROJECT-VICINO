@@ -18,10 +18,12 @@ import { primaryCategorySlug } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { citaPasada } from "@/lib/citas/pasada";
 import { publicacionesDeCitas } from "@/lib/citas/publicaciones";
+import { leerUnidadDePrecio } from "@/lib/precio/leer-unidades";
 import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { CancelAppointmentButton } from "@/components/appointments/cancel-appointment-button";
+import { EscribirButton } from "@/components/appointments/escribir-button";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -54,8 +56,8 @@ export default async function CitaDetailPage({ params }: PageProps) {
   // (solo slug) para derivar el href via primaryCategorySlug. nombre no
   // necesario porque citas no muestra label de categoria.
   // La resena NO cuelga de la cita, cuelga de una VENTA CONFIRMADA: la pagina
-  // /historial/review exige un sale_confirmation en estado completed y sin
-  // resena previa (historial/review/page.tsx:35-56). Una cita no lo es.
+  // /historial/review exige un sale_confirmation en estado completed. Una cita
+  // no lo es.
   //
   // Por eso hay que buscar si existe esa venta antes de ofrecer el boton. El
   // enlace anterior iba a /resenar/<producto>, una ruta que NO EXISTE en todo
@@ -86,9 +88,11 @@ export default async function CitaDetailPage({ params }: PageProps) {
 
   const otherUser = unwrap(isBuyer ? cita.seller : cita.buyer);
   const product = unwrap(cita.products_services);
+  const unidadPromise = product ? leerUnidadDePrecio(supabase, product.id) : null;
   // Si ya no se puede leer, lo que la cita todavia puede decir de ella.
   const oculta = (await publicacionesDeCitas(supabase, [cita])).get(cita.id);
   const ubicacion = product?.ubicacion ?? oculta?.ubicacion;
+  const unidad = await unidadPromise;
 
   const d = new Date(cita.appointment_date + "T12:00:00");
   const fechaCompleta = `${DIAS[d.getDay()]}, ${d.getDate()} de ${MESES[d.getMonth()]} de ${d.getFullYear()}`;
@@ -108,6 +112,14 @@ export default async function CitaDetailPage({ params }: PageProps) {
   const sePuedeCancelar = isUpcoming
     && `${cita.appointment_date} ${cita.appointment_start.slice(0, 5)}` > `${ahora.fecha} ${ahora.hora}`;
 
+  // Con un bloqueo de por medio el chat no acepta mensajes, y una cuenta suspendida
+  // no contesta. No se dice cual es: quien bloquea no tiene que quedar expuesto.
+  const hayQuePreguntar = isBuyer && isUpcoming && !product && !ubicacion;
+  const otraPersona = isBuyer ? cita.seller_id : cita.buyer_id;
+  const { data: vetado, error: errorVeto } = await supabase.rpc("autor_vetado_para_mi", { p_autor: otraPersona });
+  if (errorVeto) Sentry.captureException(errorVeto, { tags: { surface: "cita", query: "autor_vetado_para_mi" } });
+  const sinChat = vetado === true;
+
   // El destino de "Dejar resena", si es que existe algo que resenar.
   //
   // Se busca cuando la cita ya paso. No se espera a que este «completada»: nada
@@ -116,8 +128,8 @@ export default async function CitaDetailPage({ params }: PageProps) {
   // Si NO hay venta confirmada, hrefResena queda null y el boton NO se pinta.
   // Es lo honesto: sin venta, /historial/review rebota al historial, asi que
   // ensenar el boton seria prometer algo que no ocurre. El caso normal es real
-  // — se agenda una cita y la venta se confirma en el chat despues. Tambien
-  // rebota si esa venta ya tiene su resena: se busca la mas nueva que no.
+  // — se agenda una cita y la venta se confirma en el chat despues. Una venta
+  // que ya tiene su resena no sirve: se busca la mas nueva que no la tenga.
   let hrefResena: string | null = null;
   if (cita.status === "completed" || (cita.status !== "cancelled" && isPast)) {
     const tipoResena = isBuyer ? "buyer_to_seller" : "seller_to_buyer";
@@ -179,11 +191,12 @@ export default async function CitaDetailPage({ params }: PageProps) {
                   El formateo manual tampoco manejaba un importe invalido. */}
               <PriceDisplay
                 amount={product.precio}
+                unidad={unidad}
                 size="sm"
                 className="text-sm font-normal text-muted-foreground"
                 fallback={priceFallbackLabel(product.modo_precio)}
               />
-              <p className="text-xs text-primary mt-0.5">Ver publicación →</p>
+              <p className="text-xs text-brand-texto mt-0.5">Ver publicación →</p>
             </div>
           </Link>
         ) : (
@@ -196,7 +209,8 @@ export default async function CitaDetailPage({ params }: PageProps) {
               {/* En pausa, oculta o borrada: a quien agendo, la base no le dice cual. */}
               <p className="text-sm text-muted-foreground">
                 Esta publicación ya no está visible.
-                {isBuyer && isUpcoming && !ubicacion && " Escríbele al vendedor para confirmar el lugar."}
+                {hayQuePreguntar && !sinChat && " Escríbele al vendedor para confirmar el lugar."}
+                {hayQuePreguntar && sinChat && sePuedeCancelar && " Si no sabes el lugar, puedes cancelar la cita."}
               </p>
             </div>
           </div>
@@ -265,6 +279,7 @@ export default async function CitaDetailPage({ params }: PageProps) {
 
       {/* Acciones */}
       <div className="space-y-3">
+        {!sinChat && <EscribirButton personaId={otraPersona} />}
         {sePuedeCancelar && <CancelAppointmentButton appointmentId={cita.id} />}
 
         {hrefResena && (
@@ -310,7 +325,7 @@ function StatusBadge({ status, isPast }: { status: string | null; isPast: boolea
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/15 text-primary text-xs font-semibold">
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/15 text-brand-texto text-xs font-semibold">
       <Calendar size={12} />
       Próxima
     </span>

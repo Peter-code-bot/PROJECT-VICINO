@@ -8,14 +8,17 @@ export interface FeedProduct {
   created_at: string;
   precio_negociable: boolean | null;
   modo_precio: string | null;
+  unidad_precio?: string | null;
   profiles: {
     nombre: string;
     trust_level: string;
+    is_verified?: boolean | null;
     average_rating: number;
     reviews_count: number;
   } | {
     nombre: string;
     trust_level: string;
+    is_verified?: boolean | null;
     average_rating: number;
     reviews_count: number;
   }[] | null;

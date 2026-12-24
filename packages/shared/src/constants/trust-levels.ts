@@ -1,3 +1,10 @@
+/**
+ * Niveles que se ganan con actividad (ventas, compras, reseñas). La clave es el
+ * valor guardado en la base y `label` es su nombre en pantalla: el nivel
+ * «Activo» se guarda como `verificado`. Tener la identidad revisada es otra
+ * cosa y vive en `profiles.is_verified`; quien pinta usa `leerConfianza`
+ * (apps/web/lib/perfil/confianza.ts), que separa las dos.
+ */
 export const TRUST_LEVELS = {
   nuevo: {
     label: "Nuevo",
@@ -6,10 +13,10 @@ export const TRUST_LEVELS = {
     benefits: ["Funcionalidad básica"],
   },
   verificado: {
-    label: "Verificado",
-    color: "blue",
+    label: "Activo",
+    color: "orange",
     minPoints: 50,
-    benefits: ["Badge azul"],
+    benefits: ["Badge naranja"],
   },
   confiable: {
     label: "Confiable",
@@ -19,9 +26,9 @@ export const TRUST_LEVELS = {
   },
   estrella: {
     label: "Estrella",
-    color: "purple",
+    color: "blue",
     minPoints: 500,
-    benefits: ["Destacado en home", "Badge morado"],
+    benefits: ["Destacado en home", "Badge azul"],
   },
   elite: {
     label: "Élite",

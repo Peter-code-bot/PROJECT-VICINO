@@ -29,7 +29,7 @@ jobs:
     name: Escaneo de secretos
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
@@ -132,12 +132,12 @@ jobs:
     name: npm audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: "pnpm"
@@ -158,12 +158,12 @@ jobs:
     name: TypeScript type check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: "pnpm"
@@ -201,13 +201,16 @@ jobs:
       # funcion que encuentra los archivos de la cuenta por dueno. La prueba de
       # rutas tambien falla si una migracion crea un bucket que el barrido no
       # conoce, o si una subida de archivos aparece o cambia de ruta sin que el
-      # barrido la cubra. Las dos ultimas: que la funcion exige haberse
-      # identificado hace poco, con la misma regla que la web.
+      # barrido la cubra. Las dos siguientes: que la funcion exige haberse
+      # identificado hace poco, con la misma regla que la web. Y lo que la baja
+      # conserva sin la persona: sus reportes (20261221204500) y las disputas en
+      # las que estuvo (20261223233000).
       - name: Borrado de cuenta sin archivos huerfanos
         run: |
           pnpm exec tsx --test scripts/test-delete-account-rutas.ts scripts/test-delete-account-barrido.ts scripts/test-delete-account-funcion.ts scripts/test-delete-account-identidad.ts
           pnpm exec tsx scripts/test-delete-account-sql.ts
           pnpm exec tsx --test scripts/test-baja-conserva-reportes-sql.ts
+          pnpm exec tsx --test scripts/test-baja-conserva-disputas-sql.ts
 
       # Pago al recibir (openspec/changes/2026-12-06-pago-al-recibir): el contrato
       # SQL en PGlite (estados, RPC, topes, codigo, baja y cron), la logica pura
@@ -244,12 +247,48 @@ jobs:
         run: |
           cd apps/web && node --import tsx --test lib/geo/escritura-ubicacion.test.ts lib/geo/ubicacion-publica.test.ts lib/geo/map-coverage.exacta.test.ts app/api/products/location-map.route.test.ts app/api/publications/map/coverage/route.v4.test.ts
 
+      # Funciones SQL del mapa, de la v1 a la v5: lo que ven los demas no trae el
+      # punto exacto, la direccion ni el nombre de la persona detras de un negocio;
+      # la cobertura, los grupos y sus paginas; quien puede ejecutar cada version;
+      # y la reversion de la v5. PGlite con sustitutos de PostGIS.
+      - name: Funciones SQL del mapa
+        run: pnpm exec tsx scripts/test-s13-map-sql.ts
+
       # Topes de largo de los textos de una publicacion (20261214010500 y, por
       # URL de la galeria, 20261221193000): la consulta de medicion para
       # produccion, cada tope para todos los roles, la negativa de la migracion
       # si ya hay filas largas y su reversion.
       - name: Topes de largo de las publicaciones
         run: pnpm exec tsx scripts/test-publicaciones-largo-de-textos-sql.ts
+
+      # Una publicacion se elimina cambiando su estado (20261223130000): su fila se queda, la
+      # baja de la cuenta se la sigue llevando, y publicar o editar no cambian.
+      - name: Una publicacion se elimina cambiando su estado
+        run: pnpm exec tsx scripts/test-publicaciones-se-eliminan-por-estado-sql.ts
+
+      # La lista de categorias de una publicacion cambia de una vez (20261227000200): de una a
+      # tres, la primera es la principal, y si algo no vale se queda la que habia. Quien puede
+      # y quien no, lo que hace la web sin la funcion, y su reversion.
+      - name: Las categorias de una publicacion cambian de una vez
+        run: pnpm exec tsx scripts/test-categorias-de-publicacion-sql.ts
+
+      # Cuatro categorias de servicio (20261228000100): la base y la lista de la web dicen lo
+      # mismo, se publica en ellas, las comunidades las eligen, nadie las escribe desde la web,
+      # lo ya publicado no se mueve, y la reversion las esconde sin quitar nada.
+      - name: Cuatro categorias de servicio
+        run: pnpm exec tsx scripts/test-cuatro-categorias-de-servicio-sql.ts
+
+      # Ampliacion completa del catalogo (20261229001000): 36+10 -> 61+10, comunidades 37 -> 62,
+      # IDs y relaciones conservados, roles anon/authenticated, pagos por defecto denegados,
+      # frenos, rollback y reaplicacion.
+      - name: Ampliacion del catalogo de categorias
+        run: pnpm exec tsx scripts/test-catalogo-categorias-sql.ts
+
+      # El precio dice por que se cobra (20261228000200): las seis palabras y ninguna otra, quien
+      # la escribe y quien no, la web que no la conoce no la borra, una llamada lee las de toda la
+      # pagina sin enseñar mas que la lista, y la reversion no quita lo que cada quien eligio.
+      - name: Unidad del precio
+        run: pnpm exec tsx scripts/test-unidad-del-precio-sql.ts
 
       # products_services.updated_at (20261214130000): una vista, una venta o un
       # favorito ya no lo mueven; una edicion si, y un updated_at puesto a mano
@@ -311,6 +350,11 @@ jobs:
       - name: review-media y avatars sin listado anonimo
         run: pnpm exec tsx scripts/test-review-media-y-avatars-sin-listado.ts
 
+      # Las fotos de una resena que no se publico se retiran: cada quien sube y
+      # borra solo en su carpeta, igual en una base del repo que en produccion.
+      - name: Fotos de resenas solo en su carpeta
+        run: pnpm exec tsx scripts/test-fotos-de-resenas-en-su-carpeta-sql.ts
+
       # Panel de admin (18-nov-2026): la lista de usuarios tenia un tope de 50
       # sin paginas y un buscador que solo miraba dos campos. Aqui van la
       # busqueda sin acentos en todos los campos, las paginas y el criterio del
@@ -336,6 +380,18 @@ jobs:
       # 20261221200000 estos casos solo se corrian a mano.
       - name: Metricas de comportamiento privadas
         run: node scripts/test-metricas-sql.mjs
+
+      # PGlite tiene una sola conexion y no puede ver quien espera a quien. La misma base, en el PostgreSQL
+      # que ya trae el corredor, con dos conexiones a la vez.
+      - name: Metricas de comportamiento con dos conexiones a la vez
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres createuser --superuser "$(whoami)"
+          createdb metricas
+          export PGDATABASE=metricas
+          node scripts/test-metricas-sql.mjs --base-output "$RUNNER_TEMP/metricas.sql"
+          psql -qX -v ON_ERROR_STOP=1 -o /dev/null -f "$RUNNER_TEMP/metricas.sql"
+          node scripts/test-metricas-dos-conexiones.mjs
 
       # Saneo de privacidad de Sentry (PR #87): coordenadas, la busqueda del
       # panel de admin (/admin/users?q=...), cuerpos, cookies y credenciales
@@ -421,6 +477,12 @@ jobs:
       # comunidades en PGlite, y las pruebas de comunidades que ya pasaban.
       # El glob incluye scripts/test-comunidades-invitaciones-vista-sql.ts
       # (vista previa del enlace y marca de moderacion del evento).
+      # Tambien scripts/test-comunidades-invitacion-pide-aprobacion-sql.ts
+      # (20261227000400: si el enlace entra directo o manda una solicitud),
+      # scripts/test-comunidades-aviso-al-cerrar-corto-migracion-sql.ts
+      # (20261227000500: el aviso de eventos cancelados nombra dos y cuenta los demas)
+      # y scripts/test-comunidades-eventos-dos-organizadores-sql.ts (editar un
+      # evento que cambio mientras tanto, 20261227001100).
       # La de contratos importa modulos de apps/web que usan su alias @/: sin
       # --tsconfig apps/web/tsconfig.json no los resuelve.
       - name: Comunidades para organizadores
@@ -457,10 +519,12 @@ jobs:
         run: pnpm exec tsx scripts/test-chat-bloqueo-y-permisos-sql.ts
 
       # Moderacion desde el panel (20261221201500, 20261221203500,
-      # 20261221203600, 20261221220500, 20261222160000 y 20261222170000): quien
-      # modera no decide sobre su propio contenido, los reportes cambian de
-      # estado solo por los RPC, cada veredicto y cada aviso a la autoridad deja
-      # su fila en la bitacora, un evento de comunidad se reporta, se oculta y se
+      # 20261221203600, 20261221220500, 20261222160000, 20261222170000,
+      # 20261223235930, 20261226000200, 20261226000300 y 20261228000600): quien
+      # modera no decide sobre su propio contenido, los reportes cambian de estado
+      # solo por los RPC, una verificacion se decide una vez y con lo que se enseno,
+      # cada cambio de su estado y cada aviso a la autoridad deja una sola fila en
+      # la bitacora, un evento de comunidad se reporta, se oculta y se
       # restaura por su id, se reporta lo que existe y es de otra persona, una
       # cuenta guarda por hora hasta 10 reportes y, aparte, 60 de seguridad
       # infantil, y lo oculto por ese motivo lo restaura y lo cierra un admin. Corren
@@ -470,10 +534,20 @@ jobs:
           pnpm exec tsx scripts/test-moderacion-permisos-del-equipo-sql.ts
           pnpm exec tsx scripts/test-moderacion-de-eventos-sql.ts
           pnpm exec tsx scripts/test-reportes-ritmo-y-aviso-sql.ts
+          pnpm exec tsx scripts/test-bitacora-de-verificaciones-sql.ts
+          pnpm exec tsx scripts/test-decidir-verificacion-con-fotos-sql.ts
+          pnpm exec tsx scripts/test-verificacion-con-lo-que-se-enseno-sql.ts
           pnpm exec tsx scripts/test-reportes-comprobados-sql.ts
           pnpm exec tsx scripts/test-restaurar-y-resenas-sql.ts
           pnpm exec tsx scripts/test-seguridad-infantil-lo-decide-un-admin-sql.ts
           pnpm exec tsx scripts/test-reportes-ritmo-por-motivo-sql.ts
+
+      # Al eliminar una publicacion o un comentario de comunidad, lo que esta en
+      # revision por seguridad infantil se conserva oculto, y se termina de
+      # quitar al desestimar el ultimo de esos reportes. Corre sobre las
+      # migraciones reales, con su reversion.
+      - name: Eliminar una publicacion de comunidad en revision
+        run: pnpm exec tsx scripts/test-publicacion-de-comunidad-al-eliminar-sql.ts
 
       # PostgREST carga safeupdate: un UPDATE o DELETE sin WHERE dentro de una
       # funcion o trigger falla con 21000 para toda escritura que la dispare,
@@ -522,6 +596,20 @@ jobs:
       - name: El cliente no crea filas de profiles
         run: pnpm exec tsx scripts/test-el-cliente-no-crea-perfiles-sql.ts
 
+      # Cada quien lee su propio perfil con mi_perfil() (20261225000000): una
+      # fila, la suya, y nada sin sesion. Revisa ademas el codigo de la web: cada
+      # llamada pide columnas que la funcion da, y el alta, los intereses y los
+      # avisos no se piden a la tabla.
+      - name: El perfil propio se lee por su funcion
+        run: pnpm exec tsx scripts/test-mi-perfil-sql.ts
+
+      # El alta, los intereses y los avisos ya no se leen de la tabla
+      # (20261225000100). Corre sobre las migraciones reales del alta y de los
+      # avisos: cada quien ve y guarda lo suyo igual que antes, y lo demas de
+      # profiles no cambia.
+      - name: El alta y los avisos se leen con mi_perfil
+        run: pnpm exec tsx scripts/test-alta-y-avisos-por-mi-perfil-sql.ts
+
       # Avisos push por dispositivo (20261222001500): de que cuenta es cada
       # telefono despues de entrar, cambiar de cuenta y salir, que el cliente no
       # toca la tabla, y que send-push avisa a todos los telefonos de la cuenta.
@@ -553,9 +641,9 @@ jobs:
       - name: El aviso de una oferta recibida
         run: pnpm exec tsx scripts/test-aviso-de-oferta-sql.ts
 
-      # Los recordatorios de cita y las ofertas recibidas tambien suenan en el telefono
-      # (20261222224103), y ningun otro aviso de la campana. Vault y pg_net son de mentira:
-      # se anota lo que saldria.
+      # Los recordatorios de cita y de eventos y las ofertas recibidas tambien suenan en el
+      # telefono (20261222224103 y 20261229000200), y ningun otro aviso de la campana. Vault y
+      # pg_net son de mentira: se anota lo que saldria.
       - name: Avisos de la campana que suenan en el telefono
         run: pnpm exec tsx scripts/test-avisos-al-telefono-sql.ts
 
@@ -581,10 +669,132 @@ jobs:
       - name: Una cita se agenda de hoy a 180 dias
         run: pnpm exec tsx scripts/test-citas-hasta-seis-meses-sql.ts
 
+      # Una cita la leen sus dos personas y administracion (20261227001000): la regla ya corria en
+      # produccion y no estaba en las migraciones.
+      - name: Una cita la leen sus dos personas
+        run: pnpm exec tsx scripts/test-citas-las-ven-sus-dos-personas-sql.ts
+
+      # Quien da citas elige que dias atiende (20261228000400): una cita nueva en otro dia no entra, lo
+      # publicado hasta hoy atiende todos, y la base y la web cuentan el mismo dia de la semana.
+      - name: Dias de atencion de quien da citas
+        run: pnpm exec tsx scripts/test-dias-de-atencion-sql.ts
+
+      # Una cita nueva cae dentro del horario de la publicacion, tambien si pasa de medianoche, y dura
+      # lo que su turno (20261228000900): la base acepta todos los turnos que arma la hoja de agendar.
+      - name: Una cita cae dentro del horario de la publicacion
+        run: pnpm exec tsx scripts/test-citas-dentro-del-horario-sql.ts
+
+      # Los sistemas de coordenadas de PostGIS solo los escribe la base (20261227001200): quien entra
+      # por la API los lee, y la reparacion de cada hora sigue funcionando.
+      - name: Coordenadas de solo lectura
+        run: pnpm exec tsx scripts/test-coordenadas-solo-lectura-sql.ts
+
+      # Fotos y videos de publicaciones eliminadas (20261224000000): la lista respeta el plazo de
+      # 30 dias y lo que sigue en uso, la cuenta solo anota su renglon, nada quita un archivo, y
+      # el guion de ensayo de staging lleva el mismo cuerpo y corre entero.
+      - name: Medios de publicaciones eliminadas, solo contar
+        run: pnpm exec tsx scripts/test-medios-de-publicaciones-eliminadas-sql.ts
+
       # Editar una oferta pide lo mismo que hacerla (20261222210000), y nadie ve ni oferta
       # distinto que antes. La migracion se detiene si las reglas vivas no son las conocidas.
       - name: Editar una oferta pide lo mismo que hacerla
         run: pnpm exec tsx scripts/test-editar-oferta-sql.ts
+
+      # Cerrar una solicitud no trae migracion: se apoya en las reglas que ya habia. Solo su
+      # duena la cierra, deja de recibir ofertas y de salir en Inicio, y las recibidas se quedan.
+      - name: Solo su duena cierra una solicitud
+        run: pnpm exec tsx scripts/test-cerrar-solicitud-sql.ts
+
+      # Las respuestas rapidas del chat (20261226000000): cada quien ve y cambia solo las suyas, hasta 20.
+      - name: Respuestas rapidas del chat
+        run: pnpm exec tsx scripts/test-respuestas-rapidas-sql.ts
+
+      # La lista de chats por paginas (20261227000600): lo que esta sin leer va siempre en la primera, ningun chat
+      # se repite ni se salta entre dos paginas, la web ensena la misma lista con las funciones que sin ellas, y el
+      # globo y el icono del telefono dicen lo que suman sus renglones.
+      # Importa la lista de apps/web, que usa el alias @/: por eso --tsconfig.
+      - name: La lista de chats por paginas
+        run: pnpm exec tsx --tsconfig apps/web/tsconfig.json scripts/test-chats-por-paginas-sql.ts
+
+      # El buscador por paginas (20261229000100): con 600 publicaciones en la zona, la unica que cumple sale; ninguna se
+      # repite ni se salta entre dos paginas; salen las mismas que daba la funcion de siempre y, sin zona, las que la
+      # tabla le deja leer a cada quien; y la zona se mide sobre la celda publica, no sobre el punto exacto.
+      - name: Buscador por paginas
+        run: pnpm exec tsx scripts/test-buscar-por-paginas-sql.ts
+
+      # Etiquetas y recordatorio por cliente (20261226000100): solo los ve quien vende, y el recordatorio avisa una vez.
+      - name: Etiquetas y recordatorio por cliente
+        run: pnpm exec tsx scripts/test-fichas-de-cliente-sql.ts
+
+      # Avisos de una venta por confirmar (20261227000300): recordatorio a quien falta y aviso de vencida a las dos, una vez.
+      - name: Avisos de una venta por confirmar
+        run: pnpm exec tsx scripts/test-avisos-de-venta-por-confirmar-sql.ts
+
+      # Recordatorios de los eventos de comunidades (20261229000200): la vispera y dos horas antes, una vez por fecha,
+      # solo a quien marco «Asistire» y todavia puede abrir el evento.
+      - name: Recordatorios de los eventos de comunidades
+        run: pnpm exec tsx scripts/test-recordatorios-de-eventos-sql.ts
+
+      # Clientes de WhatsApp que no ensenan su numero (20261227000700): una conversacion por persona
+      # aunque cambie de numero o de identificador, sin mensajes repetidos ni perdidos, y se les contesta.
+      - name: Clientes de WhatsApp sin numero
+        run: pnpm exec tsx scripts/test-whatsapp-sin-numero-sql.ts
+
+      # Lo que el negocio contesta desde su telefono, y lo que se edita o se elimina en WhatsApp
+      # (20261227000800): sale una sola vez, lo eliminado no deja su texto, y un evento no tira a los demas.
+      - name: WhatsApp desde el telefono, ediciones y mensajes eliminados
+        run: pnpm exec tsx scripts/test-whatsapp-telefono-sql.ts
+
+      # Cuando un cliente escribe por WhatsApp, Instagram o Messenger suena el telefono de esa tienda (20261228000800):
+      # una vez por conversacion mientras no la lea, sin el texto ni quien escribio. Vault y pg_net son de mentira.
+      - name: Avisos de las redes al telefono
+        run: pnpm exec tsx scripts/test-avisos-de-las-redes-al-telefono-sql.ts
+
+      # La base de Mis redes (20261228000000): cada paso lo da solo quien debe, una cuenta es de una sola tienda, la
+      # llave entra cifrada y se tira en cuanto sobra, y lo que el equipo ya conecto sigue igual.
+      - name: Conexiones de Mis redes
+        run: pnpm exec tsx scripts/test-redes-del-vendedor-sql.ts
+
+      # Lo que llega de una cuenta que su tienda ya solto no se guarda (20261228001000), ni lo de antes de que la
+      # conectara. Lo que borra el cliente si se borra, y las cuentas del equipo reciben igual que antes.
+      - name: Lo que llega de una cuenta soltada
+        run: pnpm exec tsx scripts/test-soltar-una-red-sql.ts
+
+      # El viaje para dar el permiso, de punta a punta con un Meta fingido: el dominio
+      # aparte, el boleto y la cookie de una sola vez, la vuelta, cancelar y confirmar.
+      - name: Viaje para conectar una red
+        run: pnpm exec tsx scripts/test-viaje-de-redes.ts
+
+      # El mismo viaje con el modulo que habla con Meta, contra un Meta fingido: la ventana, la
+      # llave, confirmar, prender los avisos y volver a comprobar. Y que la llave no salga en ningun lado.
+      - name: Conectar una cuenta con Meta
+        run: pnpm exec tsx scripts/test-conectar-con-meta.ts
+
+      # Soltar una cuenta desde Mis redes: primero se le pide a Meta que deje de avisar y despues se suelta en la base,
+      # aunque Meta falle. Nadie suelta la de otra tienda, y no se apaga una pagina que otra cuenta conectada siga usando.
+      - name: Soltar una cuenta desde Mis redes
+        run: pnpm exec tsx scripts/test-soltar-mis-redes.ts
+
+      - name: El panel del equipo con las cuentas que conecto cada tienda
+        run: pnpm exec tsx scripts/test-panel-de-redes.ts
+
+      # La revision de cada dia de esas cuentas, con la ruta que llama Vercel Cron: si Meta dejo de mandar los mensajes
+      # se vuelven a prender, un tropiezo suyo no cambia nada, y lo cifrado con una clave maestra anterior se vuelve a
+      # cifrar. Contesta solo cuantas, y a Sentry va un aviso por corrida sin decir de quien son.
+      - name: Revisar cada dia las cuentas de Mis redes
+        run: pnpm exec tsx scripts/test-revisar-mis-redes.ts
+
+      # Las mismas conexiones cuando dos cosas pasan a la vez, que PGlite no puede ver. En el PostgreSQL que ya encendio
+      # el paso de metricas con dos conexiones, en su propia base.
+      - name: Conexiones de Mis redes con dos conexiones a la vez
+        run: |
+          createdb --template=template0 --encoding=UTF8 redes
+          PGDATABASE=redes pnpm exec tsx scripts/test-redes-dos-conexiones.ts
+
+      # Contestar en esas conexiones: las acciones del chat sobre la misma base, con un Meta fingido. Cada mensaje sale con
+      # la llave de su tienda, la de una no sirve en la cuenta de otra, y lo que conecto el equipo se contesta igual.
+      - name: Contestar con la llave de cada tienda
+        run: pnpm exec tsx scripts/test-contestar-con-su-llave.ts
 
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos
@@ -667,6 +877,12 @@ jobs:
           node scripts/test-listing-actions.cjs
           pnpm exec tsx --test scripts/test-navigation-critical.ts
 
+      # Registro, sesion y vista de invitado: modulos de la app sin red ni cuentas.
+      - name: Registro, sesion y vista de invitado
+        run: |
+          pnpm exec tsx scripts/test-s02a-registro-sesion.ts
+          pnpm exec tsx scripts/test-home-guest-previews.ts
+
       # Lint no estaba en ningun job, asi que sus errores no los miraba nadie.
       # Llevaba 27, y el dia que se revisaron ninguno era un bug: doce `any` que
       # tapaban contratos (uno escondia un `.eq("id", undefined)` que llevaba
@@ -704,12 +920,12 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: "pnpm"
@@ -781,12 +997,12 @@ jobs:
     name: Pruebas unitarias (apps/web)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - name: Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: pnpm
@@ -799,3 +1015,6 @@ jobs:
 
       - name: Arnes SQL de la bandeja de WhatsApp (PGlite)
         run: node scripts/sql/arnes-bandeja-whatsapp/arnes.mjs
+
+      - name: Arnes SQL de la bandeja de Instagram y Messenger (PGlite)
+        run: node scripts/sql/arnes-bandeja-meta/arnes.mjs

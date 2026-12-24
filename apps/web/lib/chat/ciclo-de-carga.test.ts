@@ -14,7 +14,7 @@ import type { EstadoLista } from "./cargar-lista-de-cuenta";
 
 const REVISION: EventoDeCarga = { tipo: "revision" };
 const REINTENTO: EventoDeCarga = { tipo: "reintento" };
-const OK: EventoDeCarga = { tipo: "terminada", estado: { estado: "ok", chats: [] } };
+const OK: EventoDeCarga = { tipo: "terminada", estado: { estado: "ok", chats: [], siguiente: null } };
 const NADA: AccionDeCarga = { tipo: "nada" };
 
 function terminada(estado: EstadoLista): EventoDeCarga {
@@ -159,6 +159,19 @@ test("una revision con una carga en vuelo sigue marcando la recarga, con o sin t
     assert.deepEqual(paso.accion, NADA);
     assert.deepEqual(paso.ciclo, { cargando: true, recargar: true, esperando: false, intento: 2 });
   }
+});
+
+const PEDIDO: EventoDeCarga = { tipo: "pedido" };
+
+test("lo que pide la persona sale ya, aunque haya un reintento programado, con el intento que lleva", () => {
+  const { acciones, ciclo } = correr(ESPERANDO, [PEDIDO, REINTENTO, fallo(2)]);
+  // El reintento que ya estaba programado vence mientras carga: no pide otra.
+  assert.deepEqual(acciones, [{ tipo: "cargar", intento: 2 }, NADA, { tipo: "esperar", ms: RETRASOS_REINTENTO_MS[2] }]);
+  assert.deepEqual(ciclo, { ...ESPERANDO, intento: 3 });
+});
+
+test("si hay una carga en camino, lo que pide la persona sale al terminar", () => {
+  assert.deepEqual(correr(CARGANDO, [PEDIDO, OK]).acciones, [NADA, { tipo: "cargar", intento: 0 }]);
 });
 
 test("un fin de carga o un reintento que no se esperaban no cambian nada", () => {

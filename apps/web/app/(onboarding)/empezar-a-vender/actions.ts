@@ -5,7 +5,7 @@ import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
-import { CATEGORIES, sellerOnboardingSchema, updateProfileSchema } from "@vicino/shared";
+import { CATEGORIES, NEGOCIO_CON_CORREO, sellerOnboardingSchema, updateProfileSchema } from "@vicino/shared";
 import { z } from "zod";
 
 const profileFields = updateProfileSchema.shape;
@@ -81,7 +81,9 @@ export async function activarModoVendedor(params: {
 
   const parsed = activationSchema.safeParse(params);
   if (!parsed.success) {
-    const field = parsed.error.issues[0]?.path[0];
+    const issue = parsed.error.issues[0];
+    if (issue?.message === NEGOCIO_CON_CORREO) return { error: NEGOCIO_CON_CORREO };
+    const field = issue?.path[0];
     const messages: Record<string, string> = AVISOS;
     return { error: typeof field === "string" ? messages[field] ?? "Revisa los datos del Modo Vendedor." : "Revisa los datos del Modo Vendedor." };
   }

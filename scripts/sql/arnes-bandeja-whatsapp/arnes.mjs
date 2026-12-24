@@ -16,7 +16,12 @@ const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const MIGRACION = path.resolve(process.argv[2] ?? path.join(AQUI, "..", "..", "..", "supabase", "migrations", "20261217100000_bandeja_whatsapp.sql"));
 const MIGRACIONES = path.join(AQUI, "..", "..", "..", "supabase", "migrations");
 // Lo que vino despues de la bandeja, en orden. Va encima, como en la base real.
-const POSTERIORES = ["20261222003000_whatsapp_envio_y_cierre.sql", "20261223235500_whatsapp_estado_por_id_propio.sql"].map((n) => path.join(MIGRACIONES, n));
+const POSTERIORES = [
+  "20261222003000_whatsapp_envio_y_cierre.sql",
+  "20261223235500_whatsapp_estado_por_id_propio.sql",
+  "20261227000700_whatsapp_sin_numero.sql",
+  "20261227000800_whatsapp_telefono_y_ediciones.sql",
+].map((n) => path.join(MIGRACIONES, n));
 for (const archivo of [MIGRACION, ...POSTERIORES]) {
   if (!fs.existsSync(archivo)) {
     console.error(`No existe la migracion: ${archivo}`);
@@ -41,7 +46,8 @@ const BASE_TS = Math.floor(Date.now() / 1000) - 3600; // hace una hora, en segun
 
 const firmar = (cuerpo) => "sha256=" + crypto.createHmac("sha256", SECRETO).update(cuerpo, "utf8").digest("hex");
 
-const payloadMensaje = ({ wamid, de = "5215512345678", nombre = "Cliente Uno", texto = "Hola, tienen pan?", ts = String(BASE_TS), tipo = "text", extra = {}, phone = PHONE, contacts }) =>
+// Con `de: null` el cliente no ensena su numero: solo llega su identificador (bsuid) y, si tiene, su nombre de usuario.
+const payloadMensaje = ({ wamid, de = "5215512345678", bsuid, usuario, nombre = "Cliente Uno", texto = "Hola, tienen pan?", ts = String(BASE_TS), tipo = "text", extra = {}, phone = PHONE, contacts }) =>
   JSON.stringify({
     object: "whatsapp_business_account",
     entry: [{
@@ -51,8 +57,8 @@ const payloadMensaje = ({ wamid, de = "5215512345678", nombre = "Cliente Uno", t
         value: {
           messaging_product: "whatsapp",
           metadata: { display_phone_number: "15550253483", phone_number_id: phone },
-          contacts: contacts === undefined ? [{ profile: { name: nombre }, wa_id: de }] : contacts,
-          messages: [{ from: de, id: wamid, timestamp: ts, type: tipo, ...(tipo === "text" ? { text: { body: texto } } : extra) }],
+          contacts: contacts === undefined ? [{ profile: { name: nombre, username: usuario }, wa_id: de ?? undefined, user_id: bsuid }] : contacts,
+          messages: [{ from: de ?? undefined, from_user_id: bsuid, id: wamid, timestamp: ts, type: tipo, ...(tipo === "text" ? { text: { body: texto } } : extra) }],
         },
       }],
     }],
@@ -263,7 +269,7 @@ async function principal() {
   r = await ingerir(payloadMensaje({ wamid: "wamid.DEINVALIDO000000000000000", de: "+52 55 1234", ts: String(BASE_TS + 201) }));
   ok(r.ignorados === 1 && r.nuevos === 0, "from con + y espacios: ignorado", r);
   r = await ingerir(payloadMensaje({ wamid: "wamid.EDIT0000000000000000000000", tipo: "edit", extra: { edit: { original_message_id: "x" } }, ts: String(BASE_TS + 202) }));
-  ok(r.ignorados === 1 && r.nuevos === 0, "edit se ignora", r);
+  ok(r.ignorados === 1 && r.nuevos === 0, "una edicion que no dice de que mensaje es: ignorada", r);
   r = await ingerir(payloadMensaje({ wamid: "wamid.SINCONTACTS0000000000000", de: "5217771112233", contacts: {}, ts: String(BASE_TS + 203), texto: "sin lista de contactos" }));
   ok(r.nuevos === 1, "contacts que no es array no rompe: el mensaje se guarda", r);
   const sinNombre = (await q(`SELECT nombre_perfil FROM public.conversaciones_whatsapp WHERE wa_id = '5217771112233'`)).rows[0];
@@ -506,6 +512,74 @@ async function principal() {
   ok(eliminado === true && restosB.c === 0 && restosB.v === 0 && restosB.m === 0, "el admin desconecta y se borran canal, conversaciones y mensajes", restosB);
   const reconectaB = (await como("authenticated", D, (q) => q(`SELECT public.conectar_canal_whatsapp($1,$2,$3,$4) id`, [E, PHONE_B, WABA, null]))).rows[0].id;
   ok(typeof reconectaB === "string", "y el numero se puede conectar a otro negocio");
+
+  console.log("== quien no ensena su numero (el detalle, en scripts/test-whatsapp-sin-numero-sql.ts)");
+  const LUZ = "MX.13491208655302741918";
+  const deLuz = (extra) => ({ phone: PHONE_B, de: null, bsuid: LUZ, usuario: "luz.mx", nombre: "Luz", ...extra });
+  const comoEva = (sql, params) => como("authenticated", E, (q) => q(sql, params)).then((x) => x.rows);
+  const lasDeEva = () => comoEva(`SELECT id, wa_id, bsuid, usuario_perfil, no_leidos FROM public.conversaciones_whatsapp WHERE unida_a IS NULL ORDER BY created_at`);
+  const contestar = async (conv) => (await comoEva(`SELECT public.preparar_envio_whatsapp($1, 'claro') r`, [conv]))[0].r;
+
+  r = await ingerir(payloadMensaje(deLuz({ wamid: wamidDe("LUZ1"), ts: String(BASE_TS + 500) })));
+  const [luz, ...nadieMas] = await lasDeEva();
+  ok(r.nuevos === 1 && nadieMas.length === 0 && luz.wa_id === null && luz.bsuid === LUZ && luz.usuario_perfil === "luz.mx" && luz.no_leidos === 1, "sin numero, con identificador: entra con su nombre de usuario", { r, luz });
+  r = await ingerir(payloadMensaje(deLuz({ wamid: wamidDe("NADIE"), bsuid: "no es un identificador" })));
+  ok(r.ignorados === 1 && r.nuevos === 0, "sin numero ni identificador: ignorado", r);
+  ok((await como("authenticated", A, (q) => q(`SELECT 1 FROM public.conversaciones_whatsapp WHERE id = $1`, [luz.id]))).rows.length === 0, "otro negocio no la ve");
+
+  const aLuz = await contestar(luz.id);
+  ok(aLuz.wa_id === null && aLuz.bsuid === LUZ && aLuz.phone_number_id === PHONE_B, "se le contesta a su identificador", aLuz);
+  await comoEva(`SELECT public.cerrar_envio_whatsapp($1,$2)`, [aLuz.mensaje_id, wamidDe("ALUZ")]);
+  const estadoDeLuz = JSON.parse(payloadEstado({ wamid: wamidDe("ALUZ"), status: "delivered", phone: PHONE_B }));
+  estadoDeLuz.entry[0].changes[0].value.statuses[0].recipient_user_id = LUZ;
+  delete estadoDeLuz.entry[0].changes[0].value.statuses[0].recipient_id;
+  r = await ingerir(JSON.stringify(estadoDeLuz));
+  ok(r.estados === 1 && (await mensaje(aLuz.mensaje_id)).estado === "entregado", "y el estado que solo trae el identificador se le aplica", r);
+
+  await ingerir(payloadMensaje({ wamid: wamidDe("LUZNUMERO"), phone: PHONE_B, de: "5212221110000", ts: String(BASE_TS + 400) }));
+  ok((await lasDeEva()).length === 2, "desde un numero todavia sin identificador es otra conversacion");
+  await ingerir(payloadMensaje(deLuz({ wamid: wamidDe("LUZ2"), de: "5212221110000", ts: String(BASE_TS + 600) })));
+  const [junta, ...sobran] = await lasDeEva();
+  const suyos = (await q(`SELECT count(*)::int n FROM public.mensajes_whatsapp WHERE conversacion_id = $1`, [junta.id])).rows[0].n;
+  ok(sobran.length === 0 && junta.wa_id === "5212221110000" && junta.bsuid === LUZ && junta.no_leidos === 3 && suyos === 4, "cuando llegan los dos, queda una con todos sus mensajes", { junta, suyos });
+  ok((await contestar(luz.id)).wa_id === "5212221110000", "y desde la que tenia abierta se le contesta al numero");
+
+  r = await ingerir(payloadMensaje({ wamid: wamidDe("LUZCAMBIA"), phone: PHONE_B, de: "5212221110000", contacts: [], ts: String(BASE_TS + 700), tipo: "system", extra: { system: { type: "user_changed_number", wa_id: "5212229998877", user_id: "MX.555", previous_user_id: LUZ } } }));
+  const [cambiada, ...otraVez] = await lasDeEva();
+  ok(r.nuevos === 1 && otraVez.length === 0 && cambiada.id === junta.id && cambiada.wa_id === "5212229998877" && cambiada.bsuid === "MX.555" && cambiada.no_leidos === 3, "si cambia de numero, sigue en su conversacion", { r, cambiada });
+
+  console.log("== el telefono del negocio, lo editado y lo eliminado (el detalle, en scripts/test-whatsapp-telefono-sql.ts)");
+  const cambioDeEva = (field, value) => ({ field, value: { metadata: { phone_number_id: PHONE_B }, ...value } });
+  const avisoDeEva = (...changes) => ingerir(JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: WABA, changes }] }));
+  const desdeSuTelefono = (msg) => cambioDeEva("smb_message_echoes", { message_echoes: [{ from: "15550009999", to: "5212229998877", timestamp: String(BASE_TS + 800), type: "text", ...msg }] });
+  const delCliente = (msg) => cambioDeEva("messages", { messages: [{ from: "5212229998877", from_user_id: "MX.555", timestamp: String(BASE_TS + 810), type: "text", ...msg }] });
+  const cuantos = async () => (await comoEva(`SELECT count(*)::int n FROM public.mensajes_whatsapp WHERE conversacion_id = $1`, [junta.id]))[0].n;
+  const elDe = async (nombre) => (await comoEva(`SELECT direccion, texto, estado, enviado_por, editado_at IS NOT NULL editado, eliminado_at IS NOT NULL eliminado FROM public.mensajes_whatsapp WHERE wamid = $1`, [wamidDe(nombre)]))[0];
+  const ventanaYPendientes = async () => JSON.stringify((await q(`SELECT ultimo_entrante_at, no_leidos FROM public.conversaciones_whatsapp WHERE id = $1`, [junta.id])).rows[0]);
+
+  const antesDelTelefono = await ventanaYPendientes();
+  const habia = await cuantos();
+  r = await avisoDeEva(desdeSuTelefono({ id: wamidDe("TELEFONO"), text: { body: "te lo aparto" } }));
+  const desdeElTelefono = await elDe("TELEFONO");
+  ok(r.ecos === 1 && (await cuantos()) === habia + 1 && desdeElTelefono.direccion === "saliente" && desdeElTelefono.estado === "enviado" && desdeElTelefono.enviado_por === null, "lo que contesta desde su telefono sale como propio", { r, desdeElTelefono });
+  ok((await ventanaYPendientes()) === antesDelTelefono, "sin abrir la ventana ni dejar nada sin leer");
+  r = await avisoDeEva({ field: "un_campo_nuevo", value: { lo: "que sea" } }, desdeSuTelefono({ id: wamidDe("TELEFONO"), text: { body: "te lo aparto" } }), delCliente({ id: wamidDe("GRACIAS"), text: { body: "gracias, a las 5" } }));
+  ok(r.ignorados === 1 && r.ecos === 0 && r.nuevos === 1 && (await cuantos()) === habia + 2, "repetido no se duplica, y un campo que no conocemos no detiene a los demas", r);
+
+  const porCerrar = await contestar(junta.id);
+  await avisoDeEva(desdeSuTelefono({ id: wamidDe("CARRERA"), timestamp: String(Math.floor(Date.now() / 1000)), text: { body: "claro" } }));
+  await comoEva(`SELECT public.cerrar_envio_whatsapp($1,$2)`, [porCerrar.mensaje_id, wamidDe("CARRERA")]);
+  const deLaCarrera = await elDe("CARRERA");
+  ok((await cuantos()) === habia + 3 && deLaCarrera.texto === "claro" && deLaCarrera.enviado_por === E, "lo que mando VICINO y tambien avisa el telefono sale una sola vez", deLaCarrera);
+
+  r = await avisoDeEva(delCliente({ id: wamidDe("EDICION"), type: "edit", edit: { original_message_id: wamidDe("GRACIAS"), message: { type: "text", text: { body: "gracias, a las 6" } } } }));
+  const editado = await elDe("GRACIAS");
+  ok(r.editados === 1 && editado.texto === "gracias, a las 6" && editado.editado === true, "lo que edita el cliente cambia el texto y lo dice", { r, editado });
+  r = await avisoDeEva(desdeSuTelefono({ id: wamidDe("RETIRO"), type: "revoke", revoke: { original_message_id: wamidDe("TELEFONO") } }));
+  const retirado = await elDe("TELEFONO");
+  ok(r.eliminados === 1 && retirado.texto === null && retirado.eliminado === true, "lo que elimina el negocio se queda sin texto", { r, retirado });
+  const rastros = (await q(`SELECT count(*)::int n FROM public.eventos_webhook_whatsapp WHERE cuerpo::text ~ 'aparto|a las 5'`)).rows[0].n;
+  ok(rastros === 0, "y lo que decian antes no se queda en los avisos guardados", rastros);
 
   console.log("== purgas (SQL de los jobs, ejecutado a mano)");
   await q(`UPDATE public.eventos_webhook_whatsapp SET recibido_at = now() - interval '8 days'`);

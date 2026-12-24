@@ -6,6 +6,10 @@
  *    cada una: «$300 x2» por dos piezas de $150.
  *  - Si fallaba la lectura, decia «Sin ventas aún» a quien si tiene, o volvia a
  *    pedir reseñas ya dejadas.
+ *  - «Pendiente» no decía a quién le tocaba confirmar ni llevaba al chat donde
+ *    se confirma, y la lista se cortaba en 50 sin decirlo.
+ *  - Al cambiarle el nombre a la publicación cambiaba también el de lo ya vendido,
+ *    y en «Mis compras» seguía el de la venta.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -26,12 +30,16 @@ const venta = (cambios: Fila = {}): Fila => ({
   products_services: { titulo: "Pan de prueba" }, buyer: null, ...cambios,
 });
 
+/** El nombre guardado en la venta solo llega si se pide. */
+const comoSePidio = (ventas: Fila[]) => (url: URL): Fila[] =>
+  url.searchParams.get("select")?.includes("terms_snapshot") ? ventas : ventas.map((fila) => ({ ...fila, terms_snapshot: undefined }));
+
 async function misVentas(ventas: Fila[], errores: Record<string, RespuestaFalsa> = {}): Promise<string> {
-  const { cliente } = crearSupabaseFalso({ usuario: VENDEDOR, tablas: { sale_confirmations: ventas }, errores });
+  const { cliente } = crearSupabaseFalso({ usuario: VENDEDOR, tablas: { sale_confirmations: comoSePidio(ventas) }, errores });
   const { default: Pagina } = await cargarReal<{ default: () => Promise<ReactElement> }>("app/seller/ventas/page.tsx", {
     stubs: {
       "next/navigation": { redirect: () => assert.fail("no deberia redirigir") },
-      "next/link": { default: ({ children }: { children?: unknown }) => children },
+      "next/link": { default: ({ href, children }: { href: string; children?: unknown }) => [`[${href}]`, children] },
       "@/lib/supabase/server": { createClient: async () => cliente },
     },
   });
@@ -57,4 +65,25 @@ test("si no se pueden leer las ventas, no dice que no hay ninguna", async () => 
 test("si no se pueden leer las reseñas, no vuelve a pedirlas", async () => {
   await assert.rejects(misVentas([venta()], { reviews: FALLO }), { code: "57014" });
   assert.match(await misVentas([venta()]), /Evaluar/);
+});
+
+test("una venta pendiente dice quién falta y abre su chat", async () => {
+  const pendiente = { status: "pending_confirmation", completed_at: null, chat_id: "chat-9" };
+  const suya = await misVentas([venta({ ...pendiente, seller_confirmed: false })]);
+  assert.match(suya, /Falta que la confirmes/);
+  assert.match(suya, /\[\/chat\/chat-9\]Abrir chat/);
+  const delComprador = await misVentas([venta({ ...pendiente, seller_confirmed: true })]);
+  assert.match(delComprador, /Falta que confirme tu comprador/);
+  assert.doesNotMatch(await misVentas([venta({ chat_id: null })]), /Falta que|Abrir chat/);
+});
+
+test("lo vendido conserva el nombre con que se vendió", async () => {
+  assert.match(await misVentas([venta({ terms_snapshot: { title: "Pan de ayer" } })]), />Pan de ayer<\/span>/);
+  assert.match(await misVentas([venta({ terms_snapshot: null })]), />Pan de prueba<\/span>/);
+});
+
+test("con más ventas de las que caben, lo dice", async () => {
+  const muchas = (cuantas: number) => Array.from({ length: cuantas }, (_, i) => venta({ id: `v${i}` }));
+  assert.match(await misVentas(muchas(60)), /Aquí están tus 50 ventas más recientes/);
+  assert.doesNotMatch(await misVentas(muchas(3)), /más recientes/);
 });

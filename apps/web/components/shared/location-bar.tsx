@@ -67,7 +67,7 @@ export function LocationBar({
       <div>
         <div className="mb-3">
           <div className="flex items-center gap-2">
-            <MapPin className="h-4 w-4 text-[color:var(--brand-hi)]" />
+            <MapPin className="h-4 w-4 text-brand-texto" />
             <h2 className="font-heading text-xl font-bold text-[color:var(--fg)]">Cerca de ti</h2>
             {loading && visibles.length === 0 && (
               <Loader2 className="h-4 w-4 animate-spin text-[color:var(--fg-muted)]" />
@@ -77,7 +77,7 @@ export function LocationBar({
             <div className="mt-1 flex justify-end">
               <Link
                 href="/buscar"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[color:var(--brand-hi)] transition-colors hover:text-[color:var(--brand)]"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-brand-texto transition-colors hover:underline"
               >
                 Ver más
               </Link>
@@ -106,6 +106,8 @@ export function LocationBar({
               id: p.id,
               titulo: p.titulo,
               precio: p.precio,
+              modo_precio: p.modo_precio,
+              unidad_precio: p.unidad_precio,
               imagen_principal: p.imagen_principal,
               categoria: p.categoria,
               slug: p.slug,
@@ -113,6 +115,7 @@ export function LocationBar({
               profiles: {
                 nombre: p.vendedor_nombre,
                 trust_level: p.vendedor_trust,
+                is_verified: p.vendedor_verificado,
                 average_rating: p.vendedor_rating,
                 reviews_count: p.vendedor_reviews,
               },
@@ -131,7 +134,7 @@ export function LocationBar({
             .{" "}
             <Link
               href="/buscar"
-              className="font-medium text-[color:var(--brand-hi)] hover:underline"
+              className="font-medium text-brand-texto hover:underline"
             >
               Explorar todo
             </Link>

@@ -6,6 +6,7 @@ import { ArrowRight, Clock, LocateFixed, Loader2, Plus, Users, MapPin } from "lu
 import { Button } from "glisse";
 import { formatRelativeTime } from "@vicino/shared";
 import { useGeolocation } from "@/hooks/useGeolocation";
+import { ElegirZona } from "@/components/home/hoja-de-zona";
 import { cargarDescubrir, cancelarSolicitud } from "@/app/(marketplace)/comunidades/actions";
 import { tiempoQueFalta } from "@/lib/comunidades/errores";
 import { esFalloDeRed } from "@/lib/net/fallo-de-red";
@@ -194,7 +195,7 @@ export function ComunidadesFeed({
           <div className="relative mx-auto mb-6 h-20 w-20">
             <div className="absolute inset-0 rotate-6 rounded-[20px] bg-[color:var(--brand-tint)]" />
             <div className="absolute inset-0 -rotate-3 rounded-[20px] bg-[color:var(--brand-tint)]" />
-            <div className="relative flex h-20 w-20 items-center justify-center rounded-[20px] bg-[color:var(--brand-tint-strong)] text-[color:var(--brand-hi)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
+            <div className="relative flex h-20 w-20 items-center justify-center rounded-[20px] bg-[color:var(--brand-tint-strong)] text-brand-texto shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
               <Users className="h-8 w-8" />
             </div>
           </div>
@@ -320,13 +321,13 @@ export function ComunidadesFeed({
             <AccesoPublicacionesGuardadas onAbrir={() => setVerGuardadas(true)} recuperarFoco={volverDeGuardadas} />
             {pendientes.length > 0 && (
               <section className="space-y-2">
-                <h3 className="px-1 text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">
+                <h3 className="px-1 text-[10.5px] font-bold uppercase tracking-[0.12em] text-brand-texto">
                   Solicitudes pendientes
                 </h3>
                 <div className="divide-y divide-[color:var(--border)]/20 overflow-hidden rounded-2xl bg-[color:var(--sidebar-bg)]">
                   {pendientes.map((s) => (
                     <div key={s.id} className="flex items-center gap-3 p-4">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color:var(--brand-tint)] text-brand-texto">
                         <Clock className="h-5 w-5" />
                       </div>
                       <div className="min-w-0 flex-1">
@@ -372,18 +373,21 @@ export function ComunidadesFeed({
             {lat === null || lng === null ? (
               <EstadoVacio
                 icono={<MapPin className="h-7 w-7" />}
-                titulo="Activa tu ubicación"
-                texto="Las comunidades se ordenan por cercanía. Solo usamos tu zona aproximada."
+                titulo="Dinos dónde estás"
+                texto="Las comunidades se ordenan por cercanía. Usa tu ubicación o elige tu zona a mano; solo usamos tu zona aproximada."
               >
-                <button
-                  type="button"
-                  onClick={pedirGeo}
-                  disabled={geo.status === "loading"}
-                  className="inline-flex h-11 items-center gap-2 rounded-full bg-[color:var(--fg)] px-5 text-[14px] font-semibold text-[color:var(--bg)] transition-all hover:opacity-90 disabled:opacity-60"
-                >
-                  {geo.status === "loading" ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />}
-                  Usar mi ubicación
-                </button>
+                <div className="flex flex-wrap justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={pedirGeo}
+                    disabled={geo.status === "loading"}
+                    className="inline-flex h-12 items-center gap-2 rounded-xl bg-[color:var(--fg)] px-6 text-base font-semibold text-[color:var(--bg)] transition-all hover:opacity-90 disabled:opacity-60"
+                  >
+                    {geo.status === "loading" ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />}
+                    Usar mi ubicación
+                  </button>
+                  <ElegirZona />
+                </div>
                 {geo.status === "error" && <p className="mt-2 text-xs text-destructive">{geo.message}</p>}
               </EstadoVacio>
             ) : cargandoCercanas ? (
@@ -449,7 +453,7 @@ export function ComunidadesFeed({
       </Button>}
 
       {fundar && (
-        <FundarDrawer onClose={() => setFundar(false)} lat={lat} lng={lng} cuotaInicial={cuota} />
+        <FundarDrawer userId={user.id} onClose={() => setFundar(false)} lat={lat} lng={lng} cuotaInicial={cuota} />
       )}
     </div>
   );
@@ -469,7 +473,7 @@ function EstadoVacio({
   return (
     <div className="px-2 py-14 text-center">
       <div className="mx-auto max-w-sm">
-        {icono && <div className="mx-auto mb-4 inline-flex h-16 w-16 items-center justify-center rounded-[18px] bg-[color:var(--brand-tint-strong)] text-[color:var(--brand-hi)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
+        {icono && <div className="mx-auto mb-4 inline-flex h-16 w-16 items-center justify-center rounded-[18px] bg-[color:var(--brand-tint-strong)] text-brand-texto shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
           {icono}
         </div>}
         <h3 className="mb-2 font-heading text-[20px] font-bold text-[color:var(--fg)]">{titulo}</h3>

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { App } from "@capacitor/app";
+import type { PluginListenerHandle } from "@capacitor/core";
 import { toast } from "sonner";
 import {
   BellRing,
@@ -19,8 +21,22 @@ import {
   pedirPermisoPush,
   type EstadoPermisoPush,
 } from "@/hooks/usePushNotifications";
+import { BajarLaApp } from "@/components/shared/bajar-la-app";
 import type { ClaveNotificacion } from "@/lib/notificaciones/claves";
+import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
+import { conTope } from "@/lib/auth/con-tope";
+import { avisarError, pideActualizar } from "@/lib/avisar-error";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { guardarPreferenciaNotificacion } from "./actions";
+
+/**
+ * Lo que se dice cuando la peticion se corta o no contesta. No afirma que fallo:
+ * la escritura pudo llegar y perderse solo la respuesta. Repetirla no hace dano
+ * —guarda el mismo valor en la misma clave—, asi que se ofrece reintentar. Dice
+ * de que habla porque puede salir cuando ya se esta en otra pantalla.
+ */
+const SIN_CONFIRMAR =
+  "No pudimos confirmar que se guardó tu preferencia. Revisa tu conexión e inténtalo de nuevo.";
 
 /**
  * El catalogo visual: como se cuenta cada tipo. QUE tipos existen lo decide
@@ -52,27 +68,26 @@ const TIPOS: readonly TipoNotificacion[] = [
   {
     clave: "chat",
     titulo: "Mensajes de chat",
-    descripcion:
-      "Cuando alguien te escribe por una publicación tuya o por una que te interesa.",
+    descripcion: CONECTAR_REDES_ACTIVO
+      ? "Cuando alguien te escribe por una publicación o por tus redes conectadas."
+      : "Cuando alguien te escribe por una publicación tuya o por una que te interesa.",
     Icono: MessageCircle,
   },
   {
     clave: "ventas",
     titulo: "Ventas y citas",
     descripcion:
-      "Confirmaciones de venta, citas que te agendan, recordatorios de tus citas y ofertas a tus solicitudes.",
+      "Cuando alguien te quiere comprar, ventas por confirmar o canceladas, citas y sus recordatorios, y ofertas a tus solicitudes.",
     Icono: ShoppingBag,
   },
   {
-    // Nada empuja esto al telefono todavia: el disparador de push de
-    // notifications, que es donde escriben las comunidades, solo manda
-    // recordatorios de cita y ofertas recibidas (20261222224103).
+    // De las comunidades, el disparador de push de notifications solo manda los
+    // recordatorios de los eventos (20261229000200).
     clave: "comunidades",
     titulo: "Comunidades",
     descripcion:
-      "Solicitudes para entrar, respuestas a la tuya y comentarios en tus publicaciones.",
+      "Recordatorios de los eventos a los que vas. Las solicitudes, los comentarios y los avisos de eventos nuevos, cambiados o cancelados solo aparecen en la campana de la app.",
     Icono: Users,
-    soloCampana: true,
   },
   {
     clave: "novedades",
@@ -126,13 +141,38 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
 
   useEffect(() => {
     let vivo = true;
-    void leerPermisoPush().then((estado) => {
-      // Sin este guard, una respuesta que llega despues de salir de la pantalla
-      // escribe estado en un componente desmontado.
-      if (vivo) setPermiso(estado);
-    });
+    const leer = () => {
+      void leerPermisoPush().then((estado) => {
+        // Sin este guard, una respuesta que llega despues de salir de la pantalla
+        // escribe estado en un componente desmontado.
+        if (vivo) setPermiso(estado);
+      });
+    };
+    leer();
+
+    // Y OTRA VEZ AL VOLVER A LA APP. El permiso se cambia en Ajustes del
+    // sistema, fuera de aqui, y esta pantalla sigue montada mientras tanto: con
+    // una sola lectura, quien iba a Ajustes a encenderlo —que es justo lo que le
+    // pide el aviso rojo— volvia a un aviso que seguia diciendo «bloqueadas».
+    // Es el mismo evento con el que usePushNotifications vuelve a registrar el
+    // telefono; en el navegador lo emite el propio plugin al mostrarse la pestaña.
+    let oyente: PluginListenerHandle | undefined;
+    void App.addListener("appStateChange", ({ isActive }) => {
+      if (isActive) leer();
+    }).then(
+      (asa) => {
+        // La pantalla pudo cerrarse mientras el plugin contestaba.
+        if (vivo) oyente = asa;
+        else void asa.remove();
+      },
+      () => {
+        // Sin el plugin la pantalla queda como antes: con la lectura de entrada.
+      },
+    );
+
     return () => {
       vivo = false;
+      void oyente?.remove();
     };
   }, []);
 
@@ -162,7 +202,12 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
     setPreferencias((previas) => ({ ...previas, [clave]: deseado }));
     setEnVuelo((previas) => (previas.includes(clave) ? previas : [...previas, clave]));
 
-    const resultado = await guardarPreferenciaNotificacion(clave, deseado);
+    // La accion devuelve { error } cuando dice que no, pero LANZA si la peticion
+    // se corta o si la pagina es de una version anterior, y sin señal puede pasar
+    // minutos sin contestar ni fallar: de ahi el tope. Sin las dos cosas, nada de
+    // lo de abajo corria: el interruptor se quedaba movido, apagado y girando,
+    // sin aviso, diciendo algo que la cuenta no tenia guardado.
+    const resultado = await sinLanzar(conTope(guardarPreferenciaNotificacion(clave, deseado)), SIN_CONFIRMAR);
 
     // Ya hay otra llamada mas nueva para esta clave: ella manda. Ni se apaga su
     // spinner, ni se revierte la pantalla a un valor que nadie pidio, ni se
@@ -176,6 +221,12 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
     // Se revierte SOLO esta clave, no el objeto entero: restaurar la foto
     // completa borraria lo que otro interruptor haya guardado mientras tanto.
     setPreferencias((previas) => ({ ...previas, [clave]: !deseado }));
+    // Desde una pagina de la version anterior repetir da lo mismo cuantas veces
+    // se haga: ahi el boton que sirve es el de actualizar.
+    if (pideActualizar(resultado.error)) {
+      avisarError(resultado.error);
+      return;
+    }
     const idAviso = toast.error(resultado.error, {
       action: {
         label: "Reintentar",
@@ -246,7 +297,7 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
                 }}
                 className="flex w-full items-center gap-3 rounded-2xl bg-[color:var(--sidebar-bg)] px-4 py-3 text-left transition-shadow shadow-[inset_0_0_0_1px_var(--border)] hover:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-70"
               >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-brand-texto">
                   {guardando ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
@@ -293,20 +344,21 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
           El texto anterior ("lo que se apaga es que suene el teléfono") prometia
           un control que el servidor no ejercia: send-push no consultaba la
           preferencia de nadie. Ya lo hace, pero solo para lo que de verdad
-          manda push — mensajes de chat, confirmaciones de venta y citas. Los
-          otros dos tipos no tienen quien los empuje al telefono todavia
-          (docs/AUDITORIA-push-2026-09-16.md, seccion 3), y eso se dice en cada
-          uno de sus interruptores en vez de insinuar lo contrario aqui.
+          manda push — mensajes de chat, ventas, citas y recordatorios de
+          eventos. Las novedades no tienen quien las empuje al telefono todavia
+          (docs/AUDITORIA-push-2026-09-16.md, seccion 3), y eso se dice en su
+          interruptor en vez de insinuar lo contrario aqui.
 
           Y no dice "sigue en la campana" a secas, que tambien era falso: un
           mensaje de chat NO deja fila en notifications (su trigger se borro en
           20260511000001 y la campana filtra .neq("tipo","message")), asi que lo
           que espera es el chat, no la campana. */}
       <p className="px-1 text-xs text-[color:var(--fg-muted)]">
-        Mensajes, ventas y citas son los avisos que suenan en tu teléfono. Si
-        los apagas, el teléfono se queda callado y nada más: los mensajes te
-        siguen esperando en tu chat, y las ventas y citas en la campana de la
-        app. Apagar un aviso no cancela ni borra nada.
+        En tu teléfono suenan los mensajes, las ventas, las citas y los
+        recordatorios de los eventos a los que vas. Si los apagas, el teléfono
+        se queda callado y nada más: los mensajes te siguen esperando en tu
+        chat, y lo demás en la campana de la app. Apagar un aviso no cancela ni
+        borra nada.
       </p>
     </div>
   );
@@ -366,6 +418,7 @@ function AvisoDePermiso({ permiso, pidiendo, onActivar }: AvisoDePermisoProps) {
             el teléfono. Eso solo ocurre en la app de VICINO para Android y
             iPhone; aquí, en el navegador, los avisos te esperan en la campana.
           </p>
+          <BajarLaApp />
         </div>
       </div>
     );
@@ -393,7 +446,7 @@ function AvisoDePermiso({ permiso, pidiendo, onActivar }: AvisoDePermisoProps) {
   return (
     <div className="space-y-3 rounded-2xl bg-[color:var(--brand-tint)] p-4">
       <div className="flex items-start gap-3">
-        <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-[color:var(--brand-hi)]" />
+        <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-brand-texto" />
         <div className="space-y-1 text-sm">
           <p className="font-semibold text-[color:var(--fg)]">
             Falta el permiso de tu teléfono

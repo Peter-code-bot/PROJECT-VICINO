@@ -4,9 +4,10 @@ import { TabBar, type TabBarItem } from "glisse";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ComponentProps } from "react";
-import { LayoutDashboard, ChartNoAxesColumnIncreasing, Users, ShieldCheck, AlertTriangle, Flag, Settings, ChevronRight, CreditCard, MessageCircle } from "lucide-react";
+import { LayoutDashboard, ChartNoAxesColumnIncreasing, Users, ShieldCheck, AlertTriangle, Flag, Settings, ChevronRight, CreditCard, MessageCircle, MessagesSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { pagosHabilitado } from "@/lib/pagos/flag";
+import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 
 const NAV_ITEMS_BASE = [
@@ -17,9 +18,14 @@ const NAV_ITEMS_BASE = [
   { href: "/admin/comunidades", label: "Comunidades", corto: "Comunidad", icon: Users },
   { href: "/admin/disputes", label: "Disputas", icon: AlertTriangle },
   { href: "/admin/moderation", label: "Moderación", corto: "Moderar", icon: Flag },
-  // Conectar numeros de WhatsApp a negocios (piloto de la bandeja). Con la
-  // bandera apagada la lista queda igual que en master.
-  ...(BANDEJA_WHATSAPP_ACTIVA ? [{ href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle }] : []),
+  // Conectar a un negocio sus cuentas de otras redes (piloto de la bandeja). Una
+  // sola entrada, porque en la barra del telefono no caben mas: las dos paginas se
+  // enlazan entre si (app/admin/whatsapp/pestanas-de-redes.tsx).
+  ...(BANDEJA_META_ACTIVA
+    ? [{ href: "/admin/redes", label: "Otras redes", corto: "Redes", icon: MessagesSquare, tambien: "/admin/whatsapp" }]
+    : BANDEJA_WHATSAPP_ACTIVA
+      ? [{ href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle }]
+      : []),
 ] as const;
 
 // Pago al recibir: la entrada sale con la bandera. La pagina sigue abierta por
@@ -40,7 +46,10 @@ export function AdminSidebar({ esAdmin = false }: { esAdmin?: boolean }) {
     : NAV_ITEMS.filter((item) => item.href === "/admin/moderation");
   const activo =
     itemsVisibles.find(
-      ({ href }) => pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`)),
+      (item) =>
+        pathname === item.href ||
+        (item.href !== "/admin" && pathname.startsWith(`${item.href}/`)) ||
+        ("tambien" in item && pathname === item.tambien),
     )?.href ?? null;
   const pestanas: TabBarItem[] = itemsVisibles.map((item) => {
     const Icon = item.icon;
@@ -68,7 +77,7 @@ export function AdminSidebar({ esAdmin = false }: { esAdmin?: boolean }) {
               className={cn(
                 "group relative flex items-center justify-between overflow-hidden rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-200",
                 isActive
-                  ? "bg-[color:var(--brand-tint-strong)] font-semibold text-[color:var(--brand-hi)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]"
+                  ? "bg-[color:var(--brand-tint-strong)] font-semibold text-brand-texto shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]"
                   : "text-[color:var(--fg-muted)] hover:bg-[color:var(--bg-elev-2)] hover:text-[color:var(--fg)]"
               )}
             >

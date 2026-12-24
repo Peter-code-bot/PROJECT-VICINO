@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, MessageSquare } from "lucide-react";
 import { reportarError } from "@/lib/observability/reportar";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
+import { pideActualizar } from "@/lib/avisar-error";
 import { cargarMuro, cargarMuroUnificado, publicarEnComunidad } from "@/app/(marketplace)/comunidades/actions";
 import { cargarEventosDePublicaciones } from "@/app/(marketplace)/comunidades/acciones-muro";
 import type { PostComunidad, CursorComunidad, PublicacionFijada } from "@/lib/comunidades/tipos";
@@ -192,9 +194,9 @@ export function MuroComunidad({
     });
   }
 
-  async function publicar({ texto, imagenes }: EnvioDeMuro): Promise<string | null> {
+  async function publicar({ texto, imagenes, clave }: EnvioDeMuro): Promise<string | null> {
     if (!communityId || !currentUser) return "Inicia sesión para publicar.";
-    const r = await publicarEnComunidad({ community_id: communityId, texto, imagenes });
+    const r = await publicarEnComunidad({ community_id: communityId, texto, imagenes, clave });
     if ("error" in r) return r.error;
     // La fila optimista se arma con lo que devuelve la RPC (id, created_at) y
     // lo que ya se sabe del autor. Al recargar llega la autoritativa.
@@ -289,13 +291,16 @@ export function MuroComunidad({
       {error && (
         <div className="flex flex-col items-center gap-2 py-4 text-center">
           <p className="text-xs text-[color:var(--fg-muted)]">{error}</p>
-          <button
-            type="button"
-            onClick={() => void loadMore()}
-            className="text-xs font-semibold text-[color:var(--brand-hi)] hover:underline"
-          >
-            Reintentar
-          </button>
+          <BotonActualizar mensaje={error} />
+          {!pideActualizar(error) && (
+            <button
+              type="button"
+              onClick={() => void loadMore()}
+              className="text-xs font-semibold text-brand-texto hover:underline"
+            >
+              Reintentar
+            </button>
+          )}
         </div>
       )}
       {!hasMore && posts.length > 0 && (

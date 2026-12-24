@@ -4,6 +4,9 @@ import { PostgrestError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { ProductForm, type CategorySelection } from "../../product-form";
 import { decimalesRejillaAproximada, esPrecisionUbicacion, type PrecisionUbicacion } from "@/lib/geo/ubicacion-publica";
+import { citasPorVenir } from "@/lib/citas/citas-por-venir";
+import { leerDiasDeAtencion } from "@/lib/citas/leer-dias-de-atencion";
+import { leerUnidadDePrecio } from "@/lib/precio/leer-unidades";
 
 export const metadata = { title: "Editar publicación" };
 
@@ -41,6 +44,12 @@ export default async function EditarPublicacionPage({ params }: Props) {
   if (error && error.code !== "22P02") throw new PostgrestError(error);
   if (!product) notFound();
 
+  // En paralelo con lo demas. Si fallan, el formulario abre igual y lo dice.
+  const agenda = product.tipo === "servicio" ? Promise.all([
+    leerDiasDeAtencion(supabase, id),
+    citasPorVenir(supabase, id, { empieza: product.appointment_start_time, termina: product.appointment_end_time }),
+  ]) : undefined;
+
   // Las coordenadas van por RPC y no en el SELECT de arriba: ubicacion_geo es
   // de tipo geography y PostgREST la devuelve en binario hexadecimal, que
   // habria que interpretar en TypeScript. En todo el repo no hay hoy ni un
@@ -58,7 +67,10 @@ export default async function EditarPublicacionPage({ params }: Props) {
   // a aproximada si el vendedor mueve un punto exacto). Si la funcion aun no existe
   // (migracion pendiente), se cae a get_product_location y la publicacion se
   // trata como aproximada, que es lo que es.
-  const ubicacion = await leerMiUbicacion(supabase, id);
+  //
+  // La unidad del precio tampoco va en el SELECT: si la base todavia no tiene
+  // la columna, no se podria editar nada.
+  const [ubicacion, unidadPrecio] = await Promise.all([leerMiUbicacion(supabase, id), leerUnidadDePrecio(supabase, id)]);
 
   // MP#08 #5c-2: leemos las categorias del pivote (joineamos categories.slug)
   // para pre-poblar el form multi-select. Tras el backfill de 5c-1 cada
@@ -102,11 +114,14 @@ export default async function EditarPublicacionPage({ params }: Props) {
     initialCategories = [{ slug: product.categoria, is_primary: true }];
   }
 
+  const [diasDeAtencion, citasPorDia] = (await agenda) ?? [];
+
   return (
     <div className="mx-auto max-w-2xl px-4 py-6 md:py-10">
       <ProductForm
         userId={user.id}
         mode="edit"
+        citasPorDia={citasPorDia}
         decimalesAproximada={decimalesRejillaAproximada(process.env.VICINO_MAPA_RPC)}
         initialValues={{
           id: product.id,
@@ -114,6 +129,7 @@ export default async function EditarPublicacionPage({ params }: Props) {
           descripcion: product.descripcion,
           precio: product.precio == null ? null : Number(product.precio),
           modo_precio: product.modo_precio ?? "precio",
+          unidad_precio: unidadPrecio,
           tipo: product.tipo,
           categories: initialCategories,
           ubicacion: product.ubicacion,
@@ -134,6 +150,7 @@ export default async function EditarPublicacionPage({ params }: Props) {
           appointment_start_time: product.appointment_start_time,
           appointment_end_time: product.appointment_end_time,
           appointment_duration_minutes: product.appointment_duration_minutes,
+          appointment_days: diasDeAtencion,
           imagen_principal: product.imagen_principal,
           galeria_imagenes: product.galeria_imagenes ?? [],
         }}

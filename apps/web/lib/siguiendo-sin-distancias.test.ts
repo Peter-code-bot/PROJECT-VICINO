@@ -8,7 +8,7 @@
  * Y como la lista trae como mucho 50, quien sigue tiendas con más leía al final que ya
  * no había nada nuevo.
  *
- * Se pinta la pantalla real; de sus piezas, las dos que se prueban aquí
+ * Se pinta la pestaña real; de sus piezas, las dos que se prueban aquí
  * (la tarjeta de la publicación y el avatar) también son las reales.
  */
 import assert from "node:assert/strict";
@@ -31,39 +31,23 @@ const publicacion = {
   profiles: { ...tienda("t1", "Ana", null), average_rating: null, reviews_count: 0 }, product_categories: [],
 };
 
-let datos: Record<string, unknown> = {};
-const portada = cargarReal<{ HomeSession: ComponentType<Record<string, unknown>> }>("app/(marketplace)/home-session.tsx", {
+const pestana = cargarReal<{ SiguiendoFeed: ComponentType<{ data: object }> }>("components/home/siguiendo-feed.tsx", {
   stubs: {
-    "next/navigation": { useSearchParams: () => new URLSearchParams("feed=following") },
     // El real rechaza toda foto remota sin la configuración de Next. Aquí basta saber que pasa por él.
     "next/image": { default: ({ src }: { src: string }) => createElement("img", { src: `next-image:${src}` }) },
-    "@/components/layout/session-data-provider": {
-      SessionScroll: () => null,
-      DataRetry: () => null,
-      useLocationScope: () => null,
-      useSessionData: () => ({ data: datos, error: null, retry: () => undefined, updatedAt: 0 }),
-    },
     "@/components/auth/auth-link": {
       default: ({ href, children }: { href: string; children: unknown }) => createElement("a", { href }, children as string),
     },
     "@/components/home/store-post-options": { StorePostOptions: () => null },
     "@/components/shared/favorite-button": { FavoriteButton: () => null },
   },
-  aislarEntrada: {
-    reales: [
-      "@vicino/shared", "@/components/home/store-post", "@/components/ui/user-avatar", "@/lib/utils",
-      "@/lib/session-scope", "@/lib/university", "@/lib/comunidades/tipos", "@/lib/catalogo/estado-consulta",
-    ],
-  },
+  aislarEntrada: { reales: ["@vicino/shared", "@/components/home/store-post", "@/components/ui/user-avatar"] },
 });
 
 async function siguiendoCon(cambios: Record<string, unknown>): Promise<string> {
-  datos = {
-    feed: "following", user: { id: "u1" }, categoryCarousels: [], universityCarousels: [], all: [],
-    noFollows: false, nearbyStores: [], followingPosts: [], followedStoresData: [], ...cambios,
-  };
-  const { HomeSession } = await portada;
-  return renderToStaticMarkup(createElement(HomeSession, { ranking: null }));
+  const data = { user: { id: "u1" }, noFollows: false, nearbyStores: [], followingPosts: [], followedStoresData: [], ...cambios };
+  const { SiguiendoFeed } = await pestana;
+  return renderToStaticMarkup(createElement(SiguiendoFeed, { data }));
 }
 const texto = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
@@ -84,6 +68,11 @@ test("las publicaciones de las tiendas seguidas salen sin distancia", async () =
   const html = await siguiendoCon({ followingPosts: [publicacion] });
   assert.match(texto(html), /Pan de prueba/);
   assert.doesNotMatch(texto(html), DISTANCIA);
+});
+
+test("una publicación que se cobra por pieza lo dice junto al precio", async () => {
+  const html = await siguiendoCon({ followingPosts: [{ ...publicacion, unidad_precio: "pieza" }] });
+  assert.match(html, />\$40<span[^>]*> por pieza</);
 });
 
 /** Lo que pinta «Siguiendo» cuando las tiendas seguidas tienen ese número de publicaciones. */
@@ -114,4 +103,24 @@ test("con 51 solo llegan 50: no dice «Estás al día», dice que son las más r
   const leido = await siguiendoTiendasCon(51);
   assert.doesNotMatch(leido, /Estás al día/);
   assert.match(leido, /Las 50 más recientes · entra a una tienda para ver más/);
+});
+
+test("«Te sugerimos seguir» sale siempre en el mismo orden y nunca con la tienda propia", async () => {
+  const { cliente, peticiones } = crearSupabaseFalso({
+    usuario: { id: "u1" },
+    tablas: { store_follows: [], profiles: [tienda("t1", "Ana", null)] },
+  });
+  const { getHomeSession } = await cargarReal<typeof import("./home-session-data")>("lib/home-session-data.ts", {
+    stubs: {
+      "next/headers": { cookies: async () => ({ get: () => undefined }) },
+      "@/lib/supabase/server": { createClient: async () => cliente },
+      "@sentry/nextjs": sentryEspia(),
+    },
+  });
+  await getHomeSession({ feed: "following" }, { supabase: cliente, user: { id: "u1" } } as never);
+  const sugeridas = peticiones.map(({ url }) => new URL(url)).find(({ pathname, searchParams }) =>
+    pathname.endsWith("/profiles") && searchParams.get("limit") === "3");
+  assert.ok(sugeridas, "pidió las sugerencias");
+  assert.equal(sugeridas.searchParams.get("id"), "neq.u1");
+  assert.equal(sugeridas.searchParams.get("order"), "average_rating.desc.nullslast,id.asc");
 });

@@ -7,6 +7,7 @@ import { Crown, Loader2, Shield, UserX } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { Button } from "@/components/ui/button";
+import { BotonDeConfirmar } from "@/components/ui/boton-de-confirmar";
 import {
   Dialog,
   DialogContent,
@@ -34,13 +35,18 @@ interface MiembrosSeccionProps {
   miUserId: string;
   /** El padron compartido con Moderadores (vive en el panel). */
   padron: PadronCompartido;
+  /** Alguien salio, o pudo salir: los numeros se vuelven a leer. */
+  onCambio?: () => void;
 }
 
-/** La lista de vetados, de 50 en 50 como el padron; cursor null = no hay mas paginas. */
+/**
+ * La lista de vetados, de 50 en 50 como el padron; cursor null = no hay mas
+ * paginas. `motivo` = por que no se pudo leer; en "listo", la lista es la de antes.
+ */
 type Vetados =
   | { fase: "cargando" }
-  | { fase: "listo"; items: VetadoDeComunidad[]; cursor: CursorPersona | null }
-  | { fase: "error"; mensaje: string };
+  | { fase: "listo"; items: VetadoDeComunidad[]; cursor: CursorPersona | null; motivo?: string }
+  | { fase: "error"; motivo: string };
 
 function comoRol(rol: string): RolComunidad {
   return rol === "owner" || rol === "moderator" ? rol : "member";
@@ -60,10 +66,11 @@ const CLASE_CARGAR_MAS =
  * fuera del padron y, si quedo vetada, la pasa a la lista de vetados sin
  * recargar.
  */
-export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: MiembrosSeccionProps) {
+export function MiembrosSeccion({ communityId, miRol, miUserId, padron, onCambio }: MiembrosSeccionProps) {
   const { miembros, hayMas, cargandoMas, error: errorPadron, cargarMas, quitar } = padron;
   const [vetados, setVetados] = useState<Vetados>({ fase: "cargando" });
   const [cargandoMasVetados, setCargandoMasVetados] = useState(false);
+  const [reintentando, setReintentando] = useState(false);
   const [porSacar, setPorSacar] = useState<MiembroComunidad | null>(null);
   const [tambienVetar, setTambienVetar] = useState(true);
   const [sacando, setSacando] = useState(false);
@@ -72,9 +79,9 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
   const pedidoRef = useRef(0);
 
   // La primera pagina de vetados: al abrir, y otra vez si una llamada se rompe
-  // y no se sabe que quedo hecho. No lanza ni avisa: si falla, la lista que ya
-  // habia se queda con sus botones; si no habia ninguna, se ve el motivo.
-  const cargarPrimeraPagina = useCallback(async (): Promise<void> => {
+  // y no se sabe que quedo hecho. No lanza ni avisa: si falla, se ve el motivo,
+  // y la lista que ya habia se queda debajo con sus botones.
+  const cargarPrimeraPagina = useCallback(async (): Promise<string | undefined> => {
     const pedido = ++pedidoRef.current;
     let r: Awaited<ReturnType<typeof cargarVetados>>;
     try {
@@ -82,12 +89,13 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
     } catch (error) {
       r = { error: avisoDeCorte(error, MENSAJE_LISTA_SIN_CONEXION) };
     }
-    if (pedido !== pedidoRef.current) return;
+    if (pedido !== pedidoRef.current) return undefined;
     const nueva: Vetados =
       "error" in r
-        ? { fase: "error", mensaje: r.error }
+        ? { fase: "error", motivo: r.error }
         : { fase: "listo", items: r.data.items, cursor: r.data.cursor };
-    setVetados((v) => (nueva.fase === "error" && v.fase === "listo" ? v : nueva));
+    setVetados((v) => (nueva.fase === "error" && v.fase === "listo" ? { ...v, motivo: nueva.motivo } : nueva));
+    return nueva.fase === "error" ? nueva.motivo : undefined;
   }, [communityId]);
 
   useEffect(() => {
@@ -97,6 +105,13 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
       pedidoRef.current += 1;
     };
   }, [cargarPrimeraPagina]);
+
+  async function reintentarVetados() {
+    setReintentando(true);
+    const fallo = await cargarPrimeraPagina();
+    setReintentando(false);
+    if (fallo) avisarError(fallo);
+  }
 
   // Como el "Cargar más" del padron (use-padron): la siguiente pagina desde la
   // ultima fila, sin repetir a nadie; si falla, un aviso y la lista se queda.
@@ -114,7 +129,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
       }
       setVetados((v) =>
         v.fase === "listo" && v.cursor?.desde === desde.desde && v.cursor.user_id === desde.user_id
-          ? { fase: "listo", items: unirPorPersona(v.items, r.data.items), cursor: r.data.cursor }
+          ? { ...v, items: unirPorPersona(v.items, r.data.items), cursor: r.data.cursor }
           : v,
       );
     } catch (error) {
@@ -139,8 +154,9 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
         // Ya estaba hecho. El veto no se da por hecho: solo se veta a quien es miembro.
         setPorSacar(null);
         quitar(objetivo.user_id);
+        onCambio?.();
         toast.info(
-          `${objetivo.nombre} ya no estaba en la comunidad.${tambienVetar ? " Mira en Vetados si quedó vetada." : ""}`,
+          `${objetivo.nombre} ya no estaba en la comunidad.${tambienVetar ? " Mira en Vetados si el veto quedó puesto." : ""}`,
         );
         void cargarPrimeraPagina();
         return;
@@ -151,6 +167,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
       }
       setPorSacar(null);
       quitar(objetivo.user_id);
+      onCambio?.();
       if (r.data.vetado) {
         const nuevo: VetadoDeComunidad = {
           user_id: objetivo.user_id,
@@ -166,12 +183,13 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
             : v,
         );
       }
-      toast.success(r.data.vetado ? `${objetivo.nombre} salió y quedó vetada` : `${objetivo.nombre} salió de la comunidad`);
+      toast.success(r.data.vetado ? `${objetivo.nombre} salió y no podrá volver a entrar` : `${objetivo.nombre} salió de la comunidad`);
     } catch (error) {
-      // No se sabe si salio: los vetados se vuelven a pedir, y sacar otra vez
-      // da la respuesta del servidor.
+      // No se sabe si salio: los vetados y los numeros se vuelven a pedir, y
+      // sacar otra vez da la respuesta del servidor.
       avisarError(avisoDeCorte(error, MENSAJE_SE_PUEDE_REPETIR));
       void cargarPrimeraPagina();
+      onCambio?.();
     } finally {
       setSacando(false);
     }
@@ -198,6 +216,8 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
       setQuitandoVeto(null);
     }
   }
+
+  const motivoVetados = vetados.fase === "cargando" ? undefined : vetados.motivo;
 
   return (
     <div className="space-y-5">
@@ -226,7 +246,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
                         <Crown className="h-3.5 w-3.5 shrink-0 text-[color:var(--gold,#D4A853)]" aria-label="Administra" />
                       )}
                       {rol === "moderator" && (
-                        <Shield className="h-3.5 w-3.5 shrink-0 text-[color:var(--brand-hi)]" aria-label="Modera" />
+                        <Shield className="h-3.5 w-3.5 shrink-0 text-brand-texto" aria-label="Modera" />
                       )}
                     </div>
                     <p suppressHydrationWarning className="text-[11px] text-[color:var(--fg-dim)]">Desde {formatRelativeTime(m.joined_at)}</p>
@@ -265,13 +285,23 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
             <span role="status">Cargando vetados</span>
           </div>
         )}
-        {vetados.fase === "error" && (
+        {motivoVetados && (
           <>
-            <p className="px-1 text-sm text-[color:var(--fg-muted)]">{vetados.mensaje}</p>
-            <BotonActualizar mensaje={vetados.mensaje} />
+            <p className="px-1 text-sm text-[color:var(--fg-muted)]">
+              {motivoVetados}{" "}
+              <button
+                type="button"
+                onClick={() => void reintentarVetados()}
+                disabled={reintentando}
+                className="font-semibold text-brand-texto hover:underline disabled:opacity-50"
+              >
+                Reintentar
+              </button>
+            </p>
+            <BotonActualizar mensaje={motivoVetados} />
           </>
         )}
-        {vetados.fase === "listo" && vetados.items.length === 0 && vetados.cursor === null && (
+        {vetados.fase === "listo" && vetados.items.length === 0 && vetados.cursor === null && !motivoVetados && (
           <p className="px-1 text-sm text-[color:var(--fg-muted)]">Nadie está vetado.</p>
         )}
         {vetados.fase === "listo" && vetados.items.length > 0 && (
@@ -340,9 +370,9 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron }: Miembr
             <Button type="button" variant="secondary" onClick={() => setPorSacar(null)} disabled={sacando}>
               Cancelar
             </Button>
-            <Button type="button" variant="danger" onClick={() => void sacar()} loading={sacando}>
+            <BotonDeConfirmar onClick={() => void sacar()} loading={sacando}>
               Sacar
-            </Button>
+            </BotonDeConfirmar>
           </div>
         </DialogContent>
       </Dialog>

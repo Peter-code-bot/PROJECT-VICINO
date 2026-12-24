@@ -4,9 +4,11 @@ import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ElegirZona } from "@/components/home/hoja-de-zona";
 import { useGeolocation } from "@/hooks/useGeolocation";
 
-export function ActivateLocationCard() {
+/** `para`: lo que se podra ver con la ubicacion; completa «Para …, necesitamos saber dónde estás». */
+export function ActivateLocationCard({ para = "ver el ranking de los mejores vendedores cerca de ti" }: { para?: string }) {
   const router = useRouter();
   const { state, request } = useGeolocation();
   // Solo el toque de esta tarjeta vuelve a pintar la ruta. useGeolocation
@@ -54,8 +56,8 @@ export function ActivateLocationCard() {
   const errorMessage = state.status === "error" ? state.message : null;
 
   return (
-    <section className="mx-4 mt-8 rounded-xl border border-border bg-card p-6 text-center">
-      <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+    <section className="rounded-xl border border-border bg-card p-6 text-center">
+      <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-brand-texto">
         <MapPin className="h-6 w-6" aria-hidden />
       </div>
       <h2 className="mt-4 font-display text-xl font-semibold text-foreground">
@@ -66,20 +68,21 @@ export function ActivateLocationCard() {
             de zona y en el almacenamiento del navegador. Tampoco promete «zona
             aproximada, no tu ubicación exacta»: ese almacenamiento guarda mas
             precision que la cookie (lib/geo/location-storage.ts). */}
-        Para ver el ranking de los mejores vendedores cerca de ti, necesitamos
-        saber dónde estás. Guardamos tu ubicación en este dispositivo para
+        Para {para}, necesitamos saber dónde estás.{" "}
+        Guardamos tu ubicación en este dispositivo para
         mostrarte lo que tienes cerca. Puedes cambiarla cuando quieras.
       </p>
-      <div className="mt-5">
+      <div className="mt-5 flex flex-wrap justify-center gap-3">
         <Button
           type="button"
           onClick={activar}
           loading={isLoading}
           variant="primary"
-          size="md"
+          size="lg"
         >
           {isLoading ? "Detectando…" : "Activar ubicación"}
         </Button>
+        <ElegirZona />
       </div>
       {errorMessage ? (
         <p className="mt-3 text-xs text-destructive">{errorMessage}</p>

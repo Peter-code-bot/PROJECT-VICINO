@@ -18,7 +18,7 @@ import { crearSupabaseFalso, type Peticion } from "../../../lib/pruebas/supabase
 type Pagina = { default: (props: { searchParams: Promise<{ q: string }> }) => Promise<unknown> };
 type Condicion = { columna: string; operador: string; patron: string };
 
-const REALES = ["@vicino/shared", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/catalogo/estado-consulta", "@/lib/university"];
+const REALES = ["@vicino/shared", "@/lib/catalogo/buscar-publicaciones", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/catalogo/estado-consulta", "@/lib/precio/leer-unidades", "@/lib/university"];
 const sinComillas = (valor: string) => (valor.startsWith('"') ? valor.slice(1, -1).replace(/\\(.)/g, "$1") : valor);
 
 /** Las condiciones de un .or() sin grupos. Donde algo no encaja, PostgREST rechaza el filtro o deja de leerlo. */

@@ -35,8 +35,12 @@ const DESCRIPCION = "Descripcion sintetica: estamos en Calle Inventada 000";
 const IP = "192.0.2.123";
 const NOTA_PRIVADA = "Nota sintetica: nos vemos en Calle Inventada 000";
 const NOTA_DEL_EQUIPO = "Nota sintetica del equipo sobre la persona";
+const FOTOS_DE_IDENTIDAD = { selfie: { ruta: `${ID_FILA}/selfie-sintetica`, version: "2026-12-23T18:00:00.123Z" } };
 /** Lo que la gente escribe para otros, con un telefono y una calle inventados. */
 const TEXTO_LIBRE = "Texto sintetico: escribeme al 000 000 0000 o ven a Calle Inventada 000";
+
+/** Con la forma de la huella de un pase (64 hexadecimales), inventadas: no son de ningun pase. */
+const [HUELLA_DE_ESTADO, HUELLA_DE_INICIO, HUELLA_DE_NAVEGADOR, HUELLA_DE_COMPROBANTE] = ["1e57", "a1b0", "0e8a", "c0b4"].map((trozo) => trozo.repeat(16));
 
 type CasoRpc = { tachar: Readonly<Record<string, unknown>>; dejar: Readonly<Record<string, unknown>> };
 
@@ -45,6 +49,22 @@ type CasoRpc = { tachar: Readonly<Record<string, unknown>>; dejar: Readonly<Reco
  * con lo que se tacha y lo que se deja para diagnosticar. Valores sinteticos.
  */
 const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
+  leer_llave_de_red: {
+    tachar: { p_negocio_id: "00000000-0000-4000-8000-0000000000a1" },
+    dejar: { p_red: "instagram", p_canal_id: ID_FILA },
+  },
+  anotar_conexion_de_red: {
+    tachar: { p_llave_id: "00000000-0000-4000-8000-0000000000a2" },
+    dejar: { p_conexion: "reconectar" },
+  },
+  recifrar_llave_de_red: {
+    tachar: {
+      p_llave_id: "00000000-0000-4000-8000-0000000000a2",
+      p_anterior: `v1.1.${"A".repeat(16)}.${"B".repeat(22)}.${"C".repeat(40)}`,
+      p_nueva: `v1.2.${"D".repeat(16)}.${"E".repeat(22)}.${"F".repeat(40)}`,
+    },
+    dejar: {},
+  },
   registration_email_exists: { tachar: { p_email: CORREO }, dejar: {} },
   update_profile_and_pause_products: {
     tachar: {
@@ -138,7 +158,15 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     dejar: { p_message_id: ID_FILA, p_accion: "aceptar", p_precio: 150, p_cantidad: 1 },
   },
   solicitar_union_comunidad: { tachar: { p_mensaje: NOTA_PRIVADA }, dejar: { p_community_id: ID_FILA } },
-  reject_verification_atomic: { tachar: { p_note: NOTA_DEL_EQUIPO }, dejar: { p_verification_id: ID_FILA } },
+  // Las rutas de las fotos de un documento de identidad.
+  aprobar_verificacion_con_fotos: {
+    tachar: { p_fotos: FOTOS_DE_IDENTIDAD },
+    dejar: { p_verification_id: ID_FILA, p_user_id: ID_FILA },
+  },
+  rechazar_verificacion_con_fotos: {
+    tachar: { p_note: NOTA_DEL_EQUIPO, p_fotos: FOTOS_DE_IDENTIDAD },
+    dejar: { p_verification_id: ID_FILA },
+  },
   moderate_resolve_report_atomic: {
     tachar: { p_notes: NOTA_DEL_EQUIPO },
     dejar: { p_report_id: ID_FILA, p_status: "resolved", p_hide_target: false },
@@ -223,6 +251,50 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
   conectar_canal_whatsapp: {
     tachar: { p_numero_mostrado: "+00 000 000 0000" },
     dejar: { p_negocio_id: ID_FILA, p_phone_number_id: "000000000000000", p_waba_id: "000000000000000" },
+  },
+  // Bandeja de Instagram y Messenger.
+  ingerir_webhook_meta: {
+    tachar: { p_cuerpo: `{"object":"instagram","entry":[{"messaging":[{"sender":{"id":"0000000000"},"message":{"text":"${TEXTO_LIBRE}"}}]}]}` },
+    dejar: { p_firma: `sha256=${"0".repeat(64)}` },
+  },
+  preparar_envio_meta: { tachar: { p_texto: TEXTO_LIBRE }, dejar: { p_conversacion_id: ID_FILA } },
+  cerrar_envio_meta: {
+    tachar: { p_mid: "m_SINTETICO0000000000000000", p_error_detalle: "Detalle sintetico: la persona 0000000000 no recibe" },
+    dejar: { p_mensaje_id: ID_FILA, p_error_codigo: 2534022 },
+  },
+  guardar_perfil_conversacion_meta: {
+    tachar: { p_nombre: NOMBRE, p_usuario: USUARIO },
+    dejar: { p_conversacion_id: ID_FILA },
+  },
+  conectar_canal_meta: {
+    tachar: { p_nombre_mostrado: NEGOCIO },
+    dejar: { p_negocio_id: ID_FILA, p_plataforma: "instagram", p_cuenta_id: "000000000000000", p_pagina_id: "000000000000000" },
+  },
+  // Conectar una red desde «Mis redes»: las huellas de los pases y la cuenta de Meta.
+  empezar_conexion_de_red: {
+    tachar: { p_estado_hash: HUELLA_DE_ESTADO, p_inicio_hash: HUELLA_DE_INICIO },
+    dejar: { p_negocio_id: ID_FILA, p_red: "instagram", p_superficie: "web" },
+  },
+  abrir_conexion_de_red: {
+    tachar: { p_estado_hash: HUELLA_DE_ESTADO, p_navegador_hash: HUELLA_DE_NAVEGADOR, p_inicio_hash: HUELLA_DE_INICIO },
+    dejar: {},
+  },
+  recibir_vuelta_de_red: { tachar: { p_estado_hash: HUELLA_DE_ESTADO, p_navegador_hash: HUELLA_DE_NAVEGADOR }, dejar: {} },
+  cancelar_conexion_de_red: { tachar: { p_navegador_hash: HUELLA_DE_NAVEGADOR }, dejar: {} },
+  ver_conexion_de_red: { tachar: { p_comprobante_hash: HUELLA_DE_COMPROBANTE }, dejar: {} },
+  guardar_llave_de_red: {
+    tachar: {
+      p_llave_id: "2f1c7a90-0000-4000-8000-000000000002",
+      p_llave_cifrada: "v1.1.AAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBB.CCCC",
+      p_opciones: [{ cuenta_id: "17840000000000000", nombre: "Panadería Ana", pagina_id: "17840000000000000" }],
+      p_comprobante_hash: HUELLA_DE_COMPROBANTE,
+      p_negocio_meta_id: "000000000000001",
+    },
+    dejar: { p_intento_id: ID_FILA, p_permisos: ["pages_messaging"], p_configuracion_id: "000000000000002", p_vence_at: null },
+  },
+  terminar_conexion_de_red: {
+    tachar: { p_comprobante_hash: HUELLA_DE_COMPROBANTE, p_cuenta_id: "17840000000000000" },
+    dejar: { p_negocio_id: ID_FILA },
   },
 };
 
@@ -602,6 +674,7 @@ test("el token de una invitacion no sale en el cuerpo de canjear ni de la vista 
   const token = "ab12".repeat(16);
   assert.equal(sanitizeBodySupabase("canjear_invitacion_comunidad", "p_token", token), REDACTADO);
   assert.equal(sanitizeBodySupabase("vista_invitacion_comunidad", "p_token", token), REDACTADO);
+  assert.equal(sanitizeBodySupabase("invitacion_pide_aprobacion", "p_token", token), REDACTADO);
   // Las otras RPC de comunidades siguen mandando su argumento, que sirve para diagnosticar.
   assert.equal(sanitizeBodySupabase("alternar_membresia_comunidad", "p_community_id", ID_FILA), ID_FILA);
 });

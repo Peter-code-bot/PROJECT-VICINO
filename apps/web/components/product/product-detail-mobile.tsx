@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { PriceDisplay } from "@/components/shared/price-display";
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { AppointmentButton } from "./appointment-button";
+import { CuandoAtiende } from "./cuando-atiende";
 import { ProductCoupons, ProductReviews } from "./product-extras";
 import { DescriptionBlock } from "./description-block";
 import { GalleryTopBar } from "./gallery-top-bar";
@@ -35,6 +36,7 @@ export function ProductDetailMobile({
   user,
   isFavorite,
   isOwner,
+  sePuedeCompartir,
   deliveryLabel,
   categoryName,
 }: ProductDetailMobileProps) {
@@ -71,6 +73,8 @@ export function ProductDetailMobile({
             isFavorite={isFavorite}
             isOwner={effectiveIsOwner}
             estatus={product.estatus ?? ""}
+            tipo={product.tipo}
+            sePuedeCompartir={sePuedeCompartir}
           />
         </div>
       </div>
@@ -102,6 +106,7 @@ export function ProductDetailMobile({
             <div className="flex flex-wrap items-center gap-2">
               <PriceDisplay
                 amount={product.precio}
+                unidad={product.unidad_precio}
                 fallback={priceFallbackLabel(product.modo_precio)}
                 size="lg"
                 className="text-3xl"
@@ -149,6 +154,8 @@ export function ProductDetailMobile({
           <ProductCoupons extras={extras} coupons={coupons} />
         </div>
 
+        <CuandoAtiende product={product} />
+
         {canShowAppointment ? (
           <div>
             <AppointmentButton
@@ -162,6 +169,7 @@ export function ProductDetailMobile({
                   product.appointment_end_time ?? "18:00",
                 appointment_duration_minutes:
                   product.appointment_duration_minutes ?? 60,
+                appointment_days: product.appointment_days,
               }}
             />
           </div>
@@ -179,6 +187,7 @@ export function ProductDetailMobile({
         isOwner={isOwner}
         hasSession={!!user}
         estatus={product.estatus}
+        tipo={product.tipo}
       />
 
     </div>
