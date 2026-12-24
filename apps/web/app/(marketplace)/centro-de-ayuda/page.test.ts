@@ -29,6 +29,15 @@ test("pinta cada pregunta con su respuesta, plegada y con su propio enlace", asy
   }
 });
 
+test("quien pregunta por la app encuentra las dos tiendas en la respuesta", async () => {
+  const html = await pintar();
+  for (const id of ["app-para-el-telefono", "no-suenan-los-avisos"]) {
+    const respuesta = html.match(new RegExp(`<details[^>]*id="${id}"[\\s\\S]*?</details>`))?.[0] ?? "";
+    assert.match(respuesta, /href="https:\/\/apps\.apple\.com\/mx\/app\/vicino\/id6779282941"/, id);
+    assert.match(respuesta, /href="https:\/\/play\.google\.com\/store\/apps\/details\?id=com\.vicino\.mx"/, id);
+  }
+});
+
 test("los consejos de seguridad se leen sin abrir nada", async () => {
   const html = await pintar();
   const seguridad = html.match(/<section[^>]*id="seguridad"[\s\S]*?<\/section>/)?.[0];
