@@ -2,9 +2,9 @@
 
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { DIAS_DE_LA_SEMANA, enLista, type DiasDeAtencion } from "@/lib/citas/dias-de-atencion";
-import type { CitasPorDia } from "@/lib/citas/citas-por-venir";
+import { DIAS_DE_LA_SEMANA, type DiasDeAtencion } from "@/lib/citas/dias-de-atencion";
 import { cn } from "@/lib/utils";
+import { citasEnDiasApagados, type CitasPorVenir } from "./citas-que-quedan";
 
 interface DiasQueAtiendeProps {
   /** Los de la publicación que se edita; undefined si no se pudieron leer. */
@@ -12,29 +12,13 @@ interface DiasQueAtiendeProps {
   /** Los de este formulario. Al editar, undefined mientras no se toquen: así no se mandan y los guardados se quedan. */
   elegidos: DiasDeAtencion | undefined;
   onElegir: (dias: DiasDeAtencion) => void;
-  /** Al publicar no hay; null si no se pudieron contar. */
-  citasPorDia?: CitasPorDia | null;
+  citasPorVenir?: CitasPorVenir;
 }
 
 type Dia = (typeof DIAS_DE_LA_SEMANA)[number];
 
-/** Las citas ya apartadas en un día que se apaga no se cancelan solas: aquí se lee cuántas son. */
-function avisoDeCitas(apagados: readonly Dia[], citasPorDia: CitasPorDia | null | undefined): string | null {
-  if (apagados.length === 0 || citasPorDia === undefined) return null;
-  if (citasPorDia === null) {
-    return "No pudimos ver si ya tienes citas los días que apagaste. Si las hay, se quedan apartadas: revísalas en «Mis citas».";
-  }
-  const conCitas = apagados.filter(({ dia }) => citasPorDia[dia]);
-  const total = conCitas.reduce((suma, { dia }) => suma + (citasPorDia[dia] ?? 0), 0);
-  if (total === 0) return null;
-  const cuando = enLista(conCitas.map(({ nombre }) => nombre));
-  return total === 1
-    ? `Tienes 1 cita por venir en ${cuando}. Se queda apartada: si no puedes atenderla, cancélala en «Mis citas».`
-    : `Tienes ${total} citas por venir en ${cuando}. Se quedan apartadas: si no puedes atenderlas, cancélalas en «Mis citas».`;
-}
-
 /** Los siete días, junto al horario de citas del formulario de publicar y editar. */
-export function DiasQueAtiende({ guardados, elegidos, onElegir, citasPorDia }: DiasQueAtiendeProps) {
+export function DiasQueAtiende({ guardados, elegidos, onElegir, citasPorVenir }: DiasQueAtiendeProps) {
   const router = useRouter();
   const [reintentando, reintentar] = useTransition();
   const dias = elegidos === undefined ? guardados : elegidos;
@@ -54,7 +38,7 @@ export function DiasQueAtiende({ guardados, elegidos, onElegir, citasPorDia }: D
   const encendido = ({ dia }: Dia) => dias === null || dias.includes(dia);
   const encendidos = DIAS_DE_LA_SEMANA.filter(encendido);
   const esElUnico = (dia: Dia) => encendidos.length === 1 && encendido(dia);
-  const citas = avisoDeCitas(DIAS_DE_LA_SEMANA.filter((dia) => !encendido(dia)), citasPorDia);
+  const citas = citasEnDiasApagados(citasPorVenir, DIAS_DE_LA_SEMANA.filter((dia) => !encendido(dia)));
 
   function alternar(tocado: Dia) {
     if (esElUnico(tocado)) return;
