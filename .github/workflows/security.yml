@@ -661,6 +661,11 @@ jobs:
       - name: Dias de atencion de quien da citas
         run: pnpm exec tsx scripts/test-dias-de-atencion-sql.ts
 
+      # Una cita nueva cae dentro del horario de la publicacion, tambien si pasa de medianoche, y dura
+      # lo que su turno (20261228000900): la base acepta todos los turnos que arma la hoja de agendar.
+      - name: Una cita cae dentro del horario de la publicacion
+        run: pnpm exec tsx scripts/test-citas-dentro-del-horario-sql.ts
+
       # Los sistemas de coordenadas de PostGIS solo los escribe la base (20261227001200): quien entra
       # por la API los lee, y la reparacion de cada hora sigue funcionando.
       - name: Coordenadas de solo lectura

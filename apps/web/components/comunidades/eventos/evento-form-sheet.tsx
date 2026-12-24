@@ -105,7 +105,7 @@ const CLASE_NOTA =
 const CLASE_ENLACE =
   "inline-flex items-center gap-1 text-xs font-semibold text-brand-texto hover:underline";
 const CLASE_PRINCIPAL =
-  "inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-[color:var(--fg)] px-4 text-[13px] font-semibold text-[color:var(--bg)] transition-opacity disabled:opacity-40";
+  "inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full bg-[color:var(--fg)] px-4 text-[13px] font-semibold text-[color:var(--bg)] transition-opacity disabled:opacity-40";
 const CLASE_SECUNDARIO =
   "inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full bg-[color:var(--card-2)] px-4 text-[13px] font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-opacity disabled:opacity-50";
 
@@ -680,7 +680,7 @@ function FormularioEvento({
             autoFocus
             onClick={verLosCambios}
             disabled={ocupado}
-            className={`${CLASE_PRINCIPAL} min-h-11`}
+            className={CLASE_PRINCIPAL}
           >
             Ver los cambios
           </button>

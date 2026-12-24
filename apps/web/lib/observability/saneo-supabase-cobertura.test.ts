@@ -58,6 +58,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "editar_identidad_comunidad",
   "editar_visibilidad_comunidad",
   "eliminar_publicacion_comunidad",
+  "es_miembro_de_comunidad",
   "establecer_publicacion_guardada",
   "estado_cuota_fundacion",
   "estado_directorio_comunidad",
