@@ -19,8 +19,8 @@ const ProductMediaCropper = dynamic(
   { ssr: false },
 );
 import { createProduct, updateProductFull } from "./actions";
+import { citasAlDejarDeDarlas, citasFueraDelHorario, type CitasPorVenir } from "./citas-que-quedan";
 import { DiasQueAtiende } from "./dias-que-atiende";
-import type { CitasPorDia } from "@/lib/citas/citas-por-venir";
 import type { DiasDeAtencion } from "@/lib/citas/dias-de-atencion";
 import { idSesionParaPublicacion } from "@/components/metricas/interacciones-sesion-capture";
 import { createClient } from "@/lib/supabase/client";
@@ -126,8 +126,8 @@ interface ProductFormProps {
   decimalesAproximada?: DecimalesRejilla;
   /** La de su última publicación: se propone al publicar otra. */
   ubicacionAnterior?: UbicacionAnterior;
-  /** Al editar, las citas por venir de cada día; null si no se pudieron contar. */
-  citasPorDia?: CitasPorDia | null;
+  /** Al editar, las citas por venir; null si no se pudieron leer. */
+  citasPorVenir?: CitasPorVenir;
 }
 
 /**
@@ -370,7 +370,7 @@ function yaSePublico(redireccion: unknown): boolean {
   return typeof digest === "string" && digest.includes("from=publication");
 }
 
-export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2, ubicacionAnterior, citasPorDia }: ProductFormProps) {
+export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2, ubicacionAnterior, citasPorVenir }: ProductFormProps) {
   const navigationId = useId();
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
   const router = useRouter();
@@ -421,12 +421,17 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const [modoPrecio, setModoPrecio] = useState(initialValues?.modo_precio ?? "precio");
   const [unidad, setUnidad] = useState(unidadAlAbrir(initialValues?.unidad_precio, mode === "edit"));
   const [allowAppointments, setAllowAppointments] = useState(initialValues?.allow_appointments ?? false);
-  const [apptStart, setApptStart] = useState(
-    toHHMM(initialValues?.appointment_start_time, "09:00"),
+  const horarioGuardado = {
+    empieza: toHHMM(initialValues?.appointment_start_time, "09:00"),
+    termina: toHHMM(initialValues?.appointment_end_time, "18:00"),
+  };
+  const [apptStart, setApptStart] = useState(horarioGuardado.empieza);
+  const [apptEnd, setApptEnd] = useState(horarioGuardado.termina);
+  const fueraDelHorario = citasFueraDelHorario(
+    citasPorVenir, { empieza: apptStart, termina: apptEnd }, apptStart !== horarioGuardado.empieza || apptEnd !== horarioGuardado.termina,
   );
-  const [apptEnd, setApptEnd] = useState(
-    toHHMM(initialValues?.appointment_end_time, "18:00"),
-  );
+  // Solo si las daba al abrir: es lo que está por cambiar.
+  const sinDarCitas = initialValues?.allow_appointments && !allowAppointments ? citasAlDejarDeDarlas(citasPorVenir) : null;
   const [apptDuration, setApptDuration] = useState(
     initialValues?.appointment_duration_minutes != null
       ? String(initialValues.appointment_duration_minutes)
@@ -1294,6 +1299,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             <div>
               <p id={`${navigationId}-citas`} className="text-sm font-medium text-foreground">Permitir agendar citas</p>
               <p id={`${navigationId}-citas-ayuda`} className="text-xs text-muted-foreground mt-0.5">{esRenta ? TEXTOS_DE_RENTA.citas : "Los compradores podrán reservar horarios"}</p>
+              <div role="status">{sinDarCitas && <p className="mt-1 text-xs font-medium text-foreground">{sinDarCitas}</p>}</div>
             </div>
             <InterruptorFormulario
               activo={allowAppointments}
@@ -1306,7 +1312,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
 
           {allowAppointments && (
             <div className="space-y-3 pt-3 border-t border-border/30">
-              <DiasQueAtiende guardados={initialValues?.appointment_days} elegidos={diasElegidos} onElegir={setDiasElegidos} citasPorDia={citasPorDia} />
+              <DiasQueAtiende guardados={initialValues?.appointment_days} elegidos={diasElegidos} onElegir={setDiasElegidos} citasPorVenir={citasPorVenir} />
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label htmlFor="appointment_start_time" className="text-xs text-muted-foreground">Mis citas empiezan a las:</label>
@@ -1338,11 +1344,14 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 </div>
               </div>
               {/* Elegir a.m. por p.m. se nota aqui, antes de publicar. */}
-              <p role="status" className={cn("text-xs", apptEnd < apptStart ? "font-medium text-foreground" : "text-muted-foreground")}>
-                {apptEnd < apptStart
-                  ? `Terminas al día siguiente, a ${laHora(apptEnd)}`
-                  : "Si atiendes de noche, puedes terminar después de medianoche."}
-              </p>
+              <div role="status" className="space-y-1 text-xs">
+                <p className={apptEnd < apptStart ? "font-medium text-foreground" : "text-muted-foreground"}>
+                  {apptEnd < apptStart
+                    ? `Terminas al día siguiente, a ${laHora(apptEnd)}`
+                    : "Si atiendes de noche, puedes terminar después de medianoche."}
+                </p>
+                {fueraDelHorario && <p className="font-medium text-foreground">{fueraDelHorario}</p>}
+              </div>
               <div className="space-y-1.5">
                 <label htmlFor="appointment_duration_minutes" className="text-xs text-muted-foreground">Cada cita dura:</label>
                 <select name="appointment_duration_minutes" id="appointment_duration_minutes" value={apptDuration} onChange={(e) => setApptDuration(e.target.value)}

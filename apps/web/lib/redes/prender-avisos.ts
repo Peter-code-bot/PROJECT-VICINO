@@ -10,6 +10,8 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 import type { ClienteDeTienda, ClienteGraph } from "@/lib/whatsapp/graph";
 import { CODIGO_CUENTA_PERSONAL, CODIGO_HAY_QUE_RECONECTAR, CODIGO_LLAVE_EN_DUDA, CODIGO_MENSAJES_APAGADOS } from "@/lib/whatsapp/presentacion";
+import { apagarSiYaNoEsDeNadie } from "./apagar-avisos";
+import type { CanalDeMeta } from "./conexiones";
 import { idDeAppMeta } from "./config";
 import { clienteDePagina, dejaLeerSusMensajes, estanSusAvisos, suscribirInstagram, suscribirPagina, type FalloDeMeta } from "./graph";
 import { llaveDeCanal, type LlaveAbierta, type Revisada } from "./llave-de-canal";
@@ -94,6 +96,9 @@ async function anotado(anotar: LlaveAbierta["anotar"], quedo: Exclude<ComoQuedo,
   return (await anotar(quedo === "cuenta_personal" ? "reconectar" : quedo)) ? quedo : "fallo";
 }
 
+/** No quedó anotado: puede ser que su tienda la haya soltado, o se haya dado de baja, mientras se prendían. */
+const SIN_ANOTAR = new Set<ComoQuedo>(["sin_respuesta", "fallo"]);
+
 /** Solo para una cuenta que conectó su tienda: las del equipo no tienen llave propia. */
 export async function prenderAvisos(cuenta: { id: string; pagina: string }, red: Red, tienda: string): Promise<ComoQuedo> {
   const app = idDeAppMeta();
@@ -109,7 +114,10 @@ export async function prenderAvisos(cuenta: { id: string; pagina: string }, red:
   const noSePudo = red === "instagram" ? await prenderEnInstagram(cliente, cuenta.pagina) : await prenderEnLaPagina(cliente, cuenta.pagina, app);
   const quedo = noSePudo ? comoQuedo(noSePudo, red) : "bien";
   if (noSePudo && !LO_ARREGLA_LA_TIENDA.has(quedo)) avisar(noSePudo, red, cuenta.id);
-  return anotado(llave.anotar, quedo);
+  const anotada = await anotado(llave.anotar, quedo);
+  // Lo que conecta una tienda recibe en la misma cuenta: su página, o su Instagram.
+  if (SIN_ANOTAR.has(anotada)) await apagarSiYaNoEsDeNadie({ id: cuenta.id, cuenta_id: cuenta.pagina, pagina_id: cuenta.pagina }, red, cliente);
+  return anotada;
 }
 
 export interface AvisosRevisados {
@@ -143,14 +151,16 @@ const ESTABA_MAL = new Set(["falta_permiso", "mensajes_apagados"]);
 
 /**
  * La revisión de cada día. `conexion` es como estaba. No avisa a Sentry cuenta por cuenta:
- * quien la llama manda un solo aviso con todas.
+ * quien la llama manda un solo aviso con todas. Null: mientras tanto su tienda la soltó o se dio
+ * de baja, y sus avisos se quitaron.
  */
 export async function revisarAvisos(
   { cliente, anotar }: LlaveAbierta,
-  { pagina, conexion }: { pagina: string; conexion: string },
+  canal: Pick<CanalDeMeta, "id" | "cuenta_id" | "pagina_id" | "conexion">,
   red: Red,
   app: string,
-): Promise<AvisosRevisados> {
+): Promise<AvisosRevisados | null> {
+  const { pagina_id: pagina, conexion } = canal;
   const { noSePudo, sePrendieron } = red === "instagram"
     ? { noSePudo: await prenderEnInstagram(conPrisa(cliente), pagina), sePrendieron: false }
     : await revisarLaPagina(conPrisa(cliente), pagina, app);
@@ -158,6 +168,7 @@ export async function revisarAvisos(
   // «Bien» sin que Meta contestara a todo: vale para la que estaba bien, y a la que no, no la arregla.
   const sinSaber = noSePudo !== null && parece === "bien" && ESTABA_MAL.has(conexion);
   const quedo = await anotado(anotar, sinSaber ? "sin_respuesta" : parece);
+  if (SIN_ANOTAR.has(quedo) && (await apagarSiYaNoEsDeNadie(canal, red, cliente))) return null;
   // Si falló la base, ya lo dijo quien anota; si no, su tienda la conectó otra vez mientras tanto.
   if (quedo === "fallo") return { ...NO_SE_SUPO, sePrendieron };
   if (quedo === "sin_respuesta") return { ...NO_SE_SUPO, raro: noSePudo && !esTropiezo(noSePudo) ? String(noSePudo.codigo ?? "sin_codigo") : null };

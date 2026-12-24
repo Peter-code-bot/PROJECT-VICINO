@@ -172,6 +172,7 @@ test("lo que cuelga de una pagina abierta, lo privado con segmento dinamico y la
     "/chat/00000000-0000-4000-8000-000000000001",
     "/pagar/00000000-0000-4000-8000-000000000002",
     `/comunidades/unirse/${TOKEN_INVITACION}`,
+    `/borrado-de-datos/${"0a".repeat(16)}`,
     "/comunidades",
     `/comunidades/${COMUNIDAD}`,
     `/comunidades/${COMUNIDAD}/miembros`,

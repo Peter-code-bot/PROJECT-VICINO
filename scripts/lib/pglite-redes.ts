@@ -20,6 +20,9 @@ export const REVERSION = "docs/rollback/20261228000000_redes_del_vendedor_rollba
 /** La siguiente: lo que llega de una cuenta que su tienda ya solto. */
 export const SOLTAR = "supabase/migrations/20261228001000_redes_soltar_una_cuenta.sql";
 export const REVERSION_DE_SOLTAR = "docs/rollback/20261228001000_redes_soltar_una_cuenta_rollback.sql";
+/** Y la de lo que Meta avisa: alguien quito el permiso, o pide que se borre lo suyo. */
+export const AVISOS = "supabase/migrations/20261229000300_avisos_de_meta.sql";
+export const REVERSION_DE_AVISOS = "docs/rollback/20261229000300_avisos_de_meta_rollback.sql";
 
 export const PAPELES = ["anon", "authenticated", "service_role"] as const;
 export type Papel = (typeof PAPELES)[number];

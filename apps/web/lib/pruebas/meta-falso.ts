@@ -48,6 +48,8 @@ export interface OpcionesDeMeta {
   /** Cuándo vence la llave, en segundos. Que 0 sea nunca, la documentación no lo dice. */
   vence?: number;
   portafolio?: string | null;
+  /** De quién dice que es la llave: con esta ventana, de un usuario de sistema. Null: no lo dice. */
+  usuario?: unknown;
   enSuLugar?: EnSuLugar;
 }
 
@@ -55,6 +57,7 @@ export const PERMISOS_DE_MESSENGER = [
   "pages_messaging", "pages_manage_metadata", "pages_show_list", "pages_read_engagement", "business_management",
 ];
 export const PERMISOS_DE_INSTAGRAM = ["instagram_basic", "instagram_manage_messages"];
+export const USUARIO_DE_SISTEMA = "122000000000001";
 export const TAREAS = ["MESSAGING", "MODERATE", "CREATE_CONTENT", "ANALYZE"];
 /** Los avisos que existen para una cuenta de Instagram. Con uno de otra red, Meta rechaza los demás. */
 const AVISOS_DE_INSTAGRAM = ["messages", "message_reactions", "messaging_postbacks", "messaging_referral", "messaging_seen", "standby", "comments", "mentions"];
@@ -95,7 +98,7 @@ export const deCuentaPersonal = (): Response =>
 
 export function metaFalso({
   app, secreto, regreso, paginas = [], instagram, porRespuesta = 25,
-  permisos = instagram ? PERMISOS_DE_INSTAGRAM : PERMISOS_DE_MESSENGER, vence = 0, portafolio = null, enSuLugar,
+  permisos = instagram ? PERMISOS_DE_INSTAGRAM : PERMISOS_DE_MESSENGER, vence = 0, portafolio = null, usuario = USUARIO_DE_SISTEMA, enSuLugar,
 }: OpcionesDeMeta) {
   const llave = nuevaLlaveDeMeta();
   /** La de cada página, que es otra. */
@@ -131,7 +134,7 @@ export function metaFalso({
     return Response.json(pedidas.map(({ relative_url }) => {
       const suya = new URLSearchParams(relative_url.split("?")[1]).get("input_token");
       const data = suya === llave
-        ? { app_id: app, type: "SYSTEM_USER", application: "VICINO", is_valid: true, scopes: permisos, granular_scopes: permisos.map((scope) => ({ scope })), expires_at: vence, user_id: "122000000000001" }
+        ? { app_id: app, type: "SYSTEM_USER", application: "VICINO", is_valid: true, scopes: permisos, granular_scopes: permisos.map((scope) => ({ scope })), expires_at: vence, ...(usuario === null ? {} : { user_id: usuario }) }
         : { is_valid: false, scopes: [], error: { code: 190, message: "Malformed access token" } };
       return { code: 200, body: JSON.stringify({ data }) };
     }));
@@ -220,7 +223,7 @@ export function metaFalso({
     if (quitaLosDeUnaPagina) return quitarAvisosDe(de);
     if (de === "me" && resto === "assigned_pages") return listar(paginas, url);
     if (de === "me" && resto === "assigned_instagram_accounts") return listar(instagram ?? [], url);
-    if (de === "me") return Response.json({ id: "122000000000001", ...(portafolio ? { client_business_id: portafolio } : {}) });
+    if (de === "me") return Response.json({ id: USUARIO_DE_SISTEMA, ...(portafolio ? { client_business_id: portafolio } : {}) });
     if (dePagina.has(de)) return dePaginaConcreta(de, resto, peticion);
     return instagram?.some(({ id }) => id === de) ? deUnInstagram(de, resto, peticion) : errorDeMeta(100, { subcodigo: 33 });
   }

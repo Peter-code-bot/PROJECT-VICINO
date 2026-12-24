@@ -2,13 +2,14 @@
  * Paginas con limite de cargas por IP en proxy.ts, y el prefijo de la clave de
  * cada una. Cada prefijo es un cubo propio, y proxy.ts le da su limitador.
  *
- * - `pagina`: el home y /buscar, las dos superficies mas caras del sitio, y
- *   /comunidades, que se abre sin cuenta y manda al home (paginaRateLimit).
+ * - `pagina`: el home y /buscar, las dos superficies mas caras del sitio,
+ *   /comunidades, que se abre sin cuenta y manda al home, y
+ *   /borrado-de-datos/<codigo>, publica y que lee la base (paginaRateLimit).
  * - `unirse`: la pagina de un enlace de invitacion, /comunidades/unirse/<token>.
  *   Es publica, y cada carga con un token de forma valida lee la base
  *   (unirseRateLimit: en un evento la abre una sala entera).
  *
- * Las paginas legales no van aqui: el pie de cada pagina y la pantalla de
+ * Las demas paginas legales no van aqui: el pie de cada pagina y la pantalla de
  * entrar las piden por adelantado, y gastarian el cupo de toda una conexion.
  *
  * El proxy arma la clave como `<prefijo>:<ip>`: de la ruta solo sale el
@@ -31,6 +32,8 @@ export type PrefijoDeLimite = "pagina" | "unirse";
  * `.segments/`, al final.
  */
 const PAGINA_DE_INVITACION = /^\/+comunidades\/+unirse\/+[^/]+?(?:\.rsc|\.segments\/.*)?\/*$/i;
+/** La de una solicitud de borrado, con las mismas formas. */
+const PAGINA_DE_BORRADO = /^\/+borrado-de-datos\/+[^/]+?(?:\.rsc|\.segments\/.*)?\/*$/i;
 
 /**
  * Letras, digitos y `-._~` codificados (%65) son el mismo caracter
@@ -48,7 +51,7 @@ function sinEscapesDeMas(ruta: string): string {
 /** El prefijo del cubo de `ruta`, o null si esa ruta no tiene limite de pagina. */
 export function paginaConLimite(ruta: string): PrefijoDeLimite | null {
   const limpia = sinEscapesDeMas(ruta);
-  if (limpia === "/" || limpia === "/buscar" || limpia === "/comunidades") return "pagina";
+  if (limpia === "/" || limpia === "/buscar" || limpia === "/comunidades" || PAGINA_DE_BORRADO.test(limpia)) return "pagina";
   if (PAGINA_DE_INVITACION.test(limpia)) return "unirse";
   return null;
 }

@@ -81,7 +81,7 @@ const rutasPrivadas = new Set([
   "admin", "api", "auth", "callback", "login", "register", "forgot-password",
   "reset-password", "confirmar-cuenta", "eliminar-cuenta", "cuenta-eliminada",
   "completar-perfil", "bienvenida", "activar-notificaciones", "empezar-a-vender",
-  "privacidad", "terminos",
+  "privacidad", "terminos", "borrado-de-datos",
 ]);
 
 export function seccionDeInteraccion(pathname: string, feed: string | null): SeccionDeInteraccion | null {

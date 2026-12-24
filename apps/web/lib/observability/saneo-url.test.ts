@@ -561,6 +561,42 @@ test("el token de invitacion se oculta en toda forma de URL", () => {
   assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
 });
 
+test("el codigo de una solicitud de borrado sale como [redactado] en toda forma de URL y en cada visita", () => {
+  const C = "0a".repeat(16);
+  const casos: Array<[string, string]> = [
+    [`/borrado-de-datos/${C}`, `/borrado-de-datos/${REDACTADO}`],
+    [`https://vicinomarket.com/borrado-de-datos/${C}`, `https://vicinomarket.com/borrado-de-datos/${REDACTADO}`],
+    [`GET /borrado-de-datos/${C}`, `GET /borrado-de-datos/${REDACTADO}`],
+    [`/borrado-de-datos/${C}/?x=1#ancla`, `/borrado-de-datos/${REDACTADO}/?x=1#ancla`],
+    [`//borrado-de-datos//${C.toUpperCase()}`, `//borrado-de-datos//${REDACTADO}`],
+    [`/login?next=${encodeURIComponent(`/borrado-de-datos/${C}`)}`, `/login?next=${encodeURIComponent(`/borrado-de-datos/${REDACTADO}`)}`],
+  ];
+  for (const [entrada, esperada] of casos) {
+    assert.equal(sanearUrl(entrada), esperada, entrada);
+    assert.equal(sanearUrl(esperada), esperada, `segunda pasada de ${entrada}`);
+  }
+  // La plantilla de la ruta y lo que solo se parece se quedan igual.
+  for (const texto of ["GET /borrado-de-datos/[codigo]", "/borrado-de-datos", "/borrado-de-datos/", `/x-borrado-de-datos/${C}`, `/borrado-de-datosx/${C}`]) {
+    assert.equal(sanearUrl(texto), texto);
+  }
+
+  const ruta = `/borrado-de-datos/${C}`;
+  const visita = sanearEvento({
+    transaction: `GET ${ruta}`,
+    request: { url: `https://vicinomarket.com${ruta}?nxtPcodigo=${C}`, query_string: `nxtPcodigo=${C}`, headers: { referer: `https://vicinomarket.com${ruta}`, "x-now-route-matches": `nxtPcodigo=${C}` } },
+    contexts: { trace: { data: { "http.target": ruta, "url.path": ruta, "http.route": "/borrado-de-datos/[codigo]" } }, nextjs: { request_path: ruta } },
+    breadcrumbs: [{ category: "navigation", data: { from: ruta, to: "/" } }],
+    spans: [{ description: `GET ${ruta}`, data: { "url.full": `https://vicinomarket.com${ruta}` } }],
+    sdkProcessingMetadata: { dynamicSamplingContext: { transaction: `GET ${ruta}` } },
+  } as never);
+  assert.ok(!JSON.stringify(visita).includes(C), JSON.stringify(visita));
+
+  const inicio = Date.now();
+  sanearUrl(`/borrado-de-datos${"/".repeat(200_000)}`);
+  sanearUrl("/borrado-de-datos".repeat(20_000));
+  assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
+});
+
 test("el token de invitacion tambien se oculta en la query como texto y en el evento", () => {
   const T = TOKEN_INVITACION;
   assert.equal(

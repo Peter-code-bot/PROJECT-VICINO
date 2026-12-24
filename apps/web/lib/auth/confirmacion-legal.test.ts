@@ -14,7 +14,7 @@ test("documentos distintos y estado coherente son necesarios para confirmar", ()
 });
 
 test("legales, baja, recuperación y callbacks siguen accesibles sin confirmación", () => {
-  for (const path of ["/terminos", "/privacidad?desde=registro", "/eliminar-cuenta", "/confirmar-cuenta?next=%2F",
+  for (const path of ["/terminos", "/privacidad?desde=registro", "/eliminar-cuenta", "/borrado-de-datos/codigo", "/confirmar-cuenta?next=%2F",
     "/auth/callback-server", "/callback", "/forgot-password", "/reset-password?token=local", "/logout", "/cuenta-eliminada"])
     assert.equal(exentaDeConfirmacionLegal(path), true, path);
   for (const path of ["/", "/bienvenida", "/completar-perfil/usuario", "/perfil", "/vender", "/privacidad-maliciosa"])

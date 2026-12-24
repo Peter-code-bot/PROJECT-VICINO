@@ -67,10 +67,14 @@ async function preparar({ env = {}, cuantas = 0, enLaBase = () => undefined, alL
   const pedidas: Array<[string, unknown]> = [];
   const visto = { creados: 0, leidas: 0 };
   const tablas = crearSupabaseFalso({ usuario: null, tablas: {
+    // Las de una tienda; o quien recibe por una pagina, que se mira cuando no se supo como quedo.
     canales_meta: ({ searchParams }) => {
-      visto.leidas += 1;
-      alLeer();
-      return cuentas.filter(({ tienda }) => searchParams.get("negocio_id") === `eq.${tienda}`)
+      const es = (columna: string, valor: string): boolean => searchParams.get(columna) === `eq.${valor}`;
+      if (searchParams.has("negocio_id")) {
+        visto.leidas += 1;
+        alLeer();
+      }
+      return cuentas.filter(({ tienda, pagina }) => es("negocio_id", tienda) || es("pagina_id", pagina))
         .map(({ tienda, canal, pagina }) => ({ id: canal, negocio_id: tienda, plataforma: "messenger", cuenta_id: pagina, pagina_id: pagina, origen: "vendedor", conexion: "bien" }));
     },
   } }).cliente;
