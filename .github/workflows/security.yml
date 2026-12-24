@@ -502,9 +502,9 @@ jobs:
 
       # Moderacion desde el panel (20261221201500, 20261221203500,
       # 20261221203600, 20261221220500, 20261222160000, 20261222170000,
-      # 20261223235930, 20261226000200 y 20261226000300): quien modera no decide
-      # sobre su propio contenido, los reportes cambian de estado solo por los
-      # RPC, una verificacion se decide una vez y con las fotos que se ensenaron,
+      # 20261223235930, 20261226000200, 20261226000300 y 20261228000600): quien
+      # modera no decide sobre su propio contenido, los reportes cambian de estado
+      # solo por los RPC, una verificacion se decide una vez y con lo que se enseno,
       # cada cambio de su estado y cada aviso a la autoridad deja una sola fila en
       # la bitacora, un evento de comunidad se reporta, se oculta y se
       # restaura por su id, se reporta lo que existe y es de otra persona, una
@@ -518,6 +518,7 @@ jobs:
           pnpm exec tsx scripts/test-reportes-ritmo-y-aviso-sql.ts
           pnpm exec tsx scripts/test-bitacora-de-verificaciones-sql.ts
           pnpm exec tsx scripts/test-decidir-verificacion-con-fotos-sql.ts
+          pnpm exec tsx scripts/test-verificacion-con-lo-que-se-enseno-sql.ts
           pnpm exec tsx scripts/test-reportes-comprobados-sql.ts
           pnpm exec tsx scripts/test-restaurar-y-resenas-sql.ts
           pnpm exec tsx scripts/test-seguridad-infantil-lo-decide-un-admin-sql.ts

@@ -162,7 +162,7 @@ export const COLUMNAS_REDACTADAS = {
   iniciar_confirmacion_venta: ["p_notas"],
   responder_intencion_compra: ["p_notas"],
   solicitar_union_comunidad: ["p_mensaje"],
-  // p_fotos lleva las rutas de las fotos de un documento de identidad.
+  // p_fotos lleva las rutas de las fotos de un documento de identidad, su tipo y la universidad.
   aprobar_verificacion_con_fotos: ["p_fotos"],
   rechazar_verificacion_con_fotos: ["p_note", "p_fotos"],
   moderate_resolve_report_atomic: ["p_notes"],

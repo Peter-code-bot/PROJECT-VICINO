@@ -1,12 +1,13 @@
 /**
- * Cada tarjeta decide con las fotos que ensena: sus botones reciben, de cada una, la
- * ruta guardada y la version del archivo. La que no se pudo ensenar o comprobar va sin
- * version.
+ * Cada tarjeta decide con lo que ensena: el tipo de documento, la universidad y, de cada
+ * foto, la ruta guardada y la version del archivo. La que no se pudo ensenar o comprobar
+ * va sin version.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { approveVerificationSchema, type FotosMostradas } from "@vicino/shared";
 import { buscarElementos, cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
+import { textoDe } from "../../../lib/pruebas/pintar-cliente";
 import { crearSupabaseFalso } from "../../../lib/pruebas/supabase-falso";
 
 const ADMIN = "00000000-0000-4000-8000-000000000001";
@@ -27,13 +28,16 @@ const COMPLETAS: FotosMostradas = {
   selfie: { ruta: RUTAS.selfie_url, version: "2026-12-23T18:00:00.123Z" },
   frente: { ruta: RUTAS.ine_front_url, version: "2026-12-23T18:00:01.456Z" },
   reverso: { ruta: RUTAS.ine_back_url, version: "2026-12-23T18:00:02.789Z" },
+  tipo: "INE",
+  universidad: null,
 };
 
-const VerificationActions = () => null;
+const RevisarSolicitud = () => null;
+const VisorDeImagenes = () => null;
 
 interface Escena {
   /** Lo que cambia de la fila guardada. */
-  fila?: Partial<Record<keyof typeof RUTAS, string | null>> & { user_id?: string };
+  fila?: Partial<Record<keyof typeof RUTAS | "document_type" | "university_name", string | null>> & { user_id?: string };
   /** Los archivos que no se pueden firmar. */
   sinFirma?: string[];
   /** Los archivos que no salen en el listado; con "todos", el listado falla. */
@@ -42,8 +46,8 @@ interface Escena {
   fechas?: Record<string, string>;
 }
 
-/** Pinta la cola con una sola solicitud y devuelve las props de sus botones. */
-async function botonesDeLaTarjeta({ fila = {}, sinFirma = [], sinListar = [], fechas = {} }: Escena = {}) {
+/** Pinta la cola con una sola solicitud. */
+async function pintarCola({ fila = {}, sinFirma = [], sinListar = [], fechas = {} }: Escena = {}) {
   const dueno = fila.user_id ?? VENDEDOR;
   const falso = crearSupabaseFalso({
     usuario: null,
@@ -81,15 +85,15 @@ async function botonesDeLaTarjeta({ fila = {}, sinFirma = [], sinListar = [], fe
       "@sentry/nextjs": sentryEspia(),
       "@/lib/auth/require-admin-page": { requireAdminPage: async () => ({ user: { id: ADMIN } }) },
       "@/lib/supabase/admin": { createAdminClient: () => ({ ...falso.cliente, storage }) },
-      "@/components/admin/visor-de-imagenes": { VisorDeImagenes: () => null },
-      "./verification-actions": { VerificationActions },
+      "@/components/admin/visor-de-imagenes": { VisorDeImagenes },
+      "./revisar-solicitud": { RevisarSolicitud },
     },
   });
-  return buscarElementos(await Pagina(), VerificationActions).map(({ props }) => props);
+  return Pagina();
 }
 
 async function fotosDeLaTarjeta(escena?: Escena): Promise<FotosMostradas> {
-  const [props, ...resto] = await botonesDeLaTarjeta(escena);
+  const [props, ...resto] = buscarElementos(await pintarCola(escena), RevisarSolicitud).map((tarjeta) => tarjeta.props);
   assert.deepEqual(resto, []);
   assert.deepEqual([props?.id, props?.userId], [VERIFICACION, VENDEDOR]);
   // Lo que arma la pagina es lo que acepta la accion.
@@ -99,6 +103,33 @@ async function fotosDeLaTarjeta(escena?: Escena): Promise<FotosMostradas> {
 
 test("los botones reciben la ruta y la version de las tres fotos, haya o no nota de la IA", async () => {
   assert.deepEqual(await fotosDeLaTarjeta(), COMPLETAS);
+});
+
+test("con las fotos van el tipo de documento y la universidad que la tarjeta ensena", async () => {
+  const fila = { document_type: "Credencial Universitaria", university_name: "BUAP" };
+  const texto = textoDe(await pintarCola({ fila }));
+  assert.ok(texto.includes(fila.document_type) && texto.includes(fila.university_name));
+  assert.deepEqual(await fotosDeLaTarjeta({ fila }), {
+    ...COMPLETAS, tipo: fila.document_type, universidad: fila.university_name,
+  });
+  assert.deepEqual(
+    await fotosDeLaTarjeta({ fila: { document_type: null } }),
+    { ...COMPLETAS, tipo: null },
+    "va lo guardado, aunque la insignia diga INE",
+  );
+});
+
+test("la tarjeta recibe las imagenes que se pudieron firmar, y nombra la que no", async () => {
+  const documentos = async (escena?: Escena) =>
+    buscarElementos(await pintarCola(escena), RevisarSolicitud)[0]?.props?.documentos;
+  const todas = [
+    { etiqueta: "Selfie", url: `https://firmadas.invalid/${RUTAS.selfie_url}` },
+    { etiqueta: "Frente", url: `https://firmadas.invalid/${RUTAS.ine_front_url}` },
+    { etiqueta: "Reverso", url: `https://firmadas.invalid/${RUTAS.ine_back_url}` },
+  ];
+  assert.deepEqual(await documentos(), todas);
+  assert.deepEqual(await documentos({ sinFirma: [NOMBRES.frente] }), [todas[0], todas[2]]);
+  assert.match(textoDe(await pintarCola({ sinFirma: [NOMBRES.frente] })), /Frente: no se pudo generar URL firmada/);
 });
 
 test("una ruta guardada como enlace completo viaja tal cual, con la version de su archivo", async () => {
@@ -149,12 +180,17 @@ test("sin version va solo la foto que no se pudo ensenar o comprobar", async () 
 
 test("si no se pueden listar los archivos, ninguna lleva version", async () => {
   assert.deepEqual(await fotosDeLaTarjeta({ sinListar: "todos" }), {
+    ...COMPLETAS,
     selfie: { ...COMPLETAS.selfie, version: null },
     frente: { ...COMPLETAS.frente, version: null },
     reverso: { ...COMPLETAS.reverso, version: null },
   });
 });
 
-test("en la solicitud propia no hay botones para decidir", async () => {
-  assert.deepEqual(await botonesDeLaTarjeta({ fila: { user_id: ADMIN } }), []);
+test("en la solicitud propia se ven las imagenes, sin botones para decidir", async () => {
+  const cola = await pintarCola({ fila: { user_id: ADMIN, selfie_url: `${ADMIN}/${NOMBRES.selfie}` } });
+  assert.deepEqual(buscarElementos(cola, RevisarSolicitud), []);
+  assert.deepEqual(buscarElementos(cola, VisorDeImagenes).map((visor) => visor.props), [
+    { documentos: [{ etiqueta: "Selfie", url: `https://firmadas.invalid/${ADMIN}/${NOMBRES.selfie}` }] },
+  ]);
 });
