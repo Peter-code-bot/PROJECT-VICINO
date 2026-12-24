@@ -9,7 +9,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buscarPorProp, cargarReal } from "../../../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal } from "../../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../../lib/pruebas/pintar-cliente";
 import { MENSAJE_OTRA_VERSION } from "../../../../lib/sin-lanzar";
 
@@ -189,6 +189,16 @@ test("si se guardó, se queda en lo elegido y no avisa de nada", async () => {
  * leía una sola vez, al abrirse: quien iba a Ajustes a encenderlo —que es lo que
  * el propio aviso le pide— volvía a una pantalla que seguía diciendo «bloqueadas».
  */
+const BajarLaApp = () => null;
+
+/** Pinta el primer componente que recibe esa propiedad. */
+function buscarPorTipo(nodo: unknown, propiedad: string): unknown {
+  if (Array.isArray(nodo)) return nodo.map((hijo) => buscarPorTipo(hijo, propiedad)).find((hallado) => hallado !== undefined);
+  if (typeof nodo !== "object" || nodo === null || !("props" in nodo)) return undefined;
+  const { type, props } = nodo as { type: unknown; props: Record<string, unknown> };
+  return typeof type === "function" && propiedad in props ? (type as (p: unknown) => unknown)(props) : buscarPorTipo(props.children, propiedad);
+}
+
 async function montarConPermiso(leer: () => Promise<string>, alEscuchar: () => Promise<void> = async () => undefined) {
   const pintor = pintorDeCliente();
   // Como React con dependencias vacías: el efecto corre una vez, tras la primera pintada.
@@ -213,6 +223,7 @@ async function montarConPermiso(leer: () => Promise<string>, alEscuchar: () => P
           },
         },
         "@/hooks/usePushNotifications": { leerPermisoPush: leer, pedirPermisoPush: leer },
+        "@/components/shared/bajar-la-app": { BajarLaApp },
         "./actions": { guardarPreferenciaNotificacion: async () => ({ success: true }) },
       },
       globales: { window: {} },
@@ -226,6 +237,11 @@ async function montarConPermiso(leer: () => Promise<string>, alEscuchar: () => P
   return {
     /** Lo que la pantalla le pasa al aviso del permiso. */
     permiso: () => buscarPorProp(pantalla.arbol(), "pidiendo", false)[0]?.permiso,
+    /** Si el aviso del permiso trae dónde bajar la app. */
+    diceDondeBajarla: () => {
+      const aviso = buscarPorTipo(pantalla.arbol(), "pidiendo");
+      return buscarElementos(aviso, BajarLaApp).length > 0;
+    },
     volverALaApp: async (activa = true) => {
       alVolver?.({ isActive: activa });
       await asentar();
@@ -238,6 +254,11 @@ async function montarConPermiso(leer: () => Promise<string>, alEscuchar: () => P
     oyentesQuitados: () => oyentesQuitados,
   };
 }
+
+test("en el navegador dice dónde bajar la app; dentro de la app habla del permiso", async () => {
+  assert.equal((await montarConPermiso(async () => "no-nativo")).diceDondeBajarla(), true);
+  for (const permiso of ["denegado", "sin-pedir", "error"]) assert.equal((await montarConPermiso(async () => permiso)).diceDondeBajarla(), false, permiso);
+});
 
 test("al volver de Ajustes con el permiso ya encendido, deja de decir que está bloqueado", async () => {
   let permiso = "denegado";

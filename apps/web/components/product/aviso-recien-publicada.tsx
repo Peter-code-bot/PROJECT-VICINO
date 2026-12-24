@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Share2 } from "lucide-react";
 import { toast } from "sonner";
+import { BajarLaApp } from "@/components/shared/bajar-la-app";
 import { clasesDeBoton } from "@/components/ui/button";
 import { compartirEnlace } from "@/lib/navigation/compartir-enlace";
 import { BottomSheet } from "./bottom-sheet";
@@ -64,6 +65,7 @@ export function AvisoRecienPublicada({ titulo, seVe, enRevision }: AvisoRecienPu
         <Link href="/vender?from=/perfil" className={clasesDeBoton("secondary", "lg")}>
           Publicar otra
         </Link>
+        <BajarLaApp texto="Con la app te suena el teléfono cuando alguien te escribe." className="pt-1 text-center [&>div]:justify-center" />
       </div>
     </BottomSheet>,
     document.body,

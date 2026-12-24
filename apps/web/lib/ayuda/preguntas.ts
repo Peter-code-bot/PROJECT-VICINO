@@ -15,6 +15,8 @@ export interface Pregunta {
   /** Con pasos, se lee después de ellos. */
   texto?: string;
   enlace?: { href: string; texto: string };
+  /** Lleva dónde bajar la app. El texto no nombra las tiendas: la ayuda también se lee dentro de la app. */
+  tiendas?: true;
 }
 
 export interface TemaDeAyuda {
@@ -283,7 +285,8 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
       {
         id: "app-para-el-telefono",
         pregunta: "¿Hay app para el teléfono?",
-        texto: "Sí. Búscala como VICINO en la App Store o en Google Play. También puedes usar VICINO desde el navegador, con la misma cuenta.",
+        texto: "Sí, se llama VICINO. También puedes usarlo desde el navegador, con la misma cuenta.",
+        tiendas: true,
       },
       {
         id: "cambiar-mi-contrasena",
@@ -322,6 +325,7 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
         ],
         texto: "Los avisos de comunidades todavía no suenan; los ves en la campana.",
         enlace: { href: "/configuracion/notificaciones", texto: "Revisar mis avisos" },
+        tiendas: true,
       },
       {
         id: "perdi-mi-telefono",

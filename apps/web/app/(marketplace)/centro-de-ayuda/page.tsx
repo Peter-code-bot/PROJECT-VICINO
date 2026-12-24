@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ChevronDown, Mail, ShieldCheck } from "lucide-react";
 import AuthLink from "@/components/auth/auth-link";
+import { BajarLaApp } from "@/components/shared/bajar-la-app";
 import { CONSEJOS_DE_SEGURIDAD, CORREO_DE_SOPORTE, TEMAS_DE_AYUDA, type Pregunta } from "@/lib/ayuda/preguntas";
 
 export const metadata: Metadata = {
@@ -17,7 +18,7 @@ const INDICE = [
   { id: "contacto", titulo: "Escríbenos" },
 ];
 
-function Respuesta({ pasos, texto, enlace }: Pregunta) {
+function Respuesta({ pasos, texto, enlace, tiendas }: Pregunta) {
   return (
     <div className="space-y-2 px-4 pb-4 text-sm leading-relaxed text-[color:var(--fg)]">
       {pasos && (
@@ -31,6 +32,7 @@ function Respuesta({ pasos, texto, enlace }: Pregunta) {
           {enlace.texto}
         </AuthLink>
       )}
+      {tiendas && <BajarLaApp />}
     </div>
   );
 }

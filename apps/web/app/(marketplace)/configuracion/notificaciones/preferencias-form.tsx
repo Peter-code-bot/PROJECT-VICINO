@@ -21,6 +21,7 @@ import {
   pedirPermisoPush,
   type EstadoPermisoPush,
 } from "@/hooks/usePushNotifications";
+import { BajarLaApp } from "@/components/shared/bajar-la-app";
 import type { ClaveNotificacion } from "@/lib/notificaciones/claves";
 import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
 import { conTope } from "@/lib/auth/con-tope";
@@ -418,6 +419,7 @@ function AvisoDePermiso({ permiso, pidiendo, onActivar }: AvisoDePermisoProps) {
             el teléfono. Eso solo ocurre en la app de VICINO para Android y
             iPhone; aquí, en el navegador, los avisos te esperan en la campana.
           </p>
+          <BajarLaApp />
         </div>
       </div>
     );
