@@ -7081,7 +7081,7 @@ export type Database = {
       }
       pedir_borrado_de_meta: {
         Args: { p_firmada_at: string; p_usuario_meta_id: string }
-        Returns: string
+        Returns: Json
       }
       populate_geometry_columns:
         | { Args: { tbl_oid: unknown; use_typmod?: boolean }; Returns: number }

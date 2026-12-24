@@ -8,7 +8,8 @@
 -- conectado por primera vez (se queda vacia): en esas puede entrar lo que Meta repita de antes, hasta que su tienda la suelte
 -- y la conecte otra vez.
 --
--- Lo que Meta mande de una cuenta desconectada se vuelve a guardar: antes conviene quitarle sus avisos.
+-- Lo que Meta mande de una cuenta desconectada se vuelve a guardar: antes conviene quitarle sus avisos. Quien pidio que se borre
+-- lo suyo cuenta con que no: por eso va despues de la de 20261229000300, y con esa migracion puesta se detiene.
 --
 -- Para quitar tambien 20261228000000, esta va primero.
 -- Se corre a mano como postgres, entera. Se puede correr dos veces.
@@ -23,6 +24,9 @@ BEGIN
   IF to_regprocedure('public.meta_ingerir_evento(text,text,jsonb)') IS NULL
      OR to_regprocedure('public.terminar_conexion_de_red(uuid,text,text)') IS NULL THEN
     RAISE EXCEPTION 'No estan las conexiones de las redes: no hay nada que revertir.';
+  END IF;
+  IF to_regprocedure('public.pedir_borrado_de_meta(text,timestamptz)') IS NOT NULL THEN
+    RAISE EXCEPTION 'Antes va la reversion de 20261229000300_avisos_de_meta.sql.';
   END IF;
 END
 $antes$;
