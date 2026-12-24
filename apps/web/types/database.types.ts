@@ -5198,6 +5198,26 @@ export type Database = {
           verificada_at: string
         }[]
       }
+      buscar_publicaciones: {
+        Args: {
+          p_categoria?: string
+          p_cuantas?: number
+          p_desde?: number
+          p_lat?: number
+          p_lng?: number
+          p_orden?: string
+          p_precio_max?: number
+          p_precio_min?: number
+          p_radio?: number
+          p_solo_de?: string[]
+          p_texto?: string
+          p_tipo?: string
+        }
+        Returns: {
+          ids: string[]
+          total: number
+        }[]
+      }
       cambiar_categorias_de_publicacion: {
         Args: { p_categorias: string[]; p_publicacion: string }
         Returns: undefined
