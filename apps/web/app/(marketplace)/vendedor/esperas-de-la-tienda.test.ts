@@ -92,7 +92,7 @@ test("la tienda completa abre con tres esperas seguidas, no una por lectura", as
   const arbol = await pagina;
   assert.deepEqual(esperas, [
     ["auth", "profiles"],
-    ["loyalty_programs", "products_services", "reviews", "reviews", "sale_confirmations", "store_follows", "store_follows", "store_follows"],
+    ["loyalty_programs", "products_services", "reviews", "reviews", "rpc/contar_seguidores", "sale_confirmations", "store_follows"],
     ["loyalty_memberships", "rpc/unidades_de_precio"],
   ]);
   const [cabecera] = buscarElementos(arbol, ProfileHeader);

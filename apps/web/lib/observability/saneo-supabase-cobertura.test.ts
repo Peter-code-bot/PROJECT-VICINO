@@ -172,6 +172,8 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "preparar_origen_alta",
   // Ids de comercios ya visibles en el directorio y un tope.
   "productos_de_comercios",
+  // El id de una tienda. Contesta dos numeros.
+  "contar_seguidores",
   "registrar_clic_enlace_negocio",
   "registrar_evento_comportamiento",
   "registrar_origen_alta",

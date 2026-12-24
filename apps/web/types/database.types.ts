@@ -5439,6 +5439,13 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      contar_seguidores: {
+        Args: { p_cuenta: string }
+        Returns: {
+          seguidores: number
+          siguiendo: number
+        }[]
+      }
       count_nearby_vendors: {
         Args: { radius_meters?: number; user_lat: number; user_lng: number }
         Returns: number
