@@ -8,7 +8,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import { inspect } from "node:util";
 import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
-import { TAREAS, errorDeMeta, metaFalso, type EnSuLugar, type OpcionesDeMeta } from "../pruebas/meta-falso";
+import { TAREAS, deCuentaPersonal, errorDeMeta, metaFalso, type EnSuLugar, type OpcionesDeMeta } from "../pruebas/meta-falso";
 
 type MetaLogin = typeof import("./meta-login");
 type Cofre = typeof import("./cofre");
@@ -18,21 +18,25 @@ const VICINO = "https://vicinomarket.com";
 const REGRESO = "https://conectar.vicinomarket.com/api/redes/vuelta";
 const APP = "100000000000001";
 const CONFIGURACION = "200000000000002";
+const CONFIGURACION_DE_INSTAGRAM = "400000000000004";
 const PORTAFOLIO = "300000000000003";
 /** De mentira y hechos al correr la prueba. */
 const SECRETO = randomBytes(16).toString("hex");
 const ENTORNO = {
   META_APP_ID: APP,
   META_LOGIN_CONFIG_MESSENGER: CONFIGURACION,
+  META_LOGIN_CONFIG_INSTAGRAM: CONFIGURACION_DE_INSTAGRAM,
   META_APP_SECRET: SECRETO,
   META_GRAPH_VERSION: "v27.0",
   REDES_LLAVE_MAESTRA_1: randomBytes(32).toString("base64"),
   REDES_LLAVE_MAESTRA_ACTIVA: "1",
 };
 const VUELTA = { intento: randomUUID(), tienda: randomUUID(), red: "messenger" } as const;
+const DE_INSTAGRAM = { ...VUELTA, red: "instagram" } as const;
 const ESTADO = randomBytes(32).toString("hex");
 const PANADERIA = { id: "500000000000005", name: "Panadería Ana", tasks: TAREAS };
 const CAFE = { id: "600000000000006", name: "Café Ana", tasks: TAREAS };
+const SU_INSTAGRAM = { id: "17841400000000001", username: "panaderia.ana" };
 
 type DeLaBase = { error: { code: string; message: string } | null };
 
@@ -53,12 +57,13 @@ async function cargar(base: DeLaBase = { error: null }) {
 }
 
 /** Una persona aceptó en la ventana, y Meta la regresa con su código. */
-async function canjear({ base, env = ENTORNO, codigo, ...opciones }: Partial<OpcionesDeMeta> & {
-  base?: DeLaBase; env?: Record<string, string | undefined>; codigo?: string;
+async function canjear({ base, env = ENTORNO, codigo, vuelta = VUELTA, ...opciones }: Partial<OpcionesDeMeta> & {
+  base?: DeLaBase; env?: Record<string, string | undefined>; codigo?: string; vuelta?: typeof VUELTA | typeof DE_INSTAGRAM;
 } = {}) {
-  const meta = metaFalso({ app: APP, secreto: SECRETO, regreso: REGRESO, paginas: [PANADERIA], ...opciones });
+  const suyas = vuelta.red === "instagram" ? { instagram: [SU_INSTAGRAM] } : { paginas: [PANADERIA] };
+  const meta = metaFalso({ app: APP, secreto: SECRETO, regreso: REGRESO, ...suyas, ...opciones });
   const modulo = await cargar(base);
-  const pedir = () => modulo.canjearEnMeta(VUELTA, codigo ?? meta.nuevoCodigo(), { vicino: VICINO, env, fetch: meta.fetch });
+  const pedir = () => modulo.canjearEnMeta(vuelta, codigo ?? meta.nuevoCodigo(), { vicino: VICINO, env, fetch: meta.fetch });
   return { ...modulo, meta, pedir };
 }
 
@@ -75,6 +80,28 @@ test("la ventana lleva la app, la configuración de Messenger, el estado y a dó
   });
   assert.ok(!ventana.href.includes(SECRETO));
   assert.equal(sentry.captureException.llamadas.length, 0);
+});
+
+test("la de Instagram lleva su configuración, y siempre deja entrar con Instagram o con Facebook", async () => {
+  const { direccionEnMeta, sentry } = await cargar();
+  const ventana = new URL(direccionEnMeta("instagram", ESTADO, VICINO, ENTORNO)!);
+  assert.equal(ventana.origin + ventana.pathname, "https://www.facebook.com/v27.0/dialog/oauth");
+  assert.deepEqual(Object.fromEntries(ventana.searchParams), {
+    client_id: APP, config_id: CONFIGURACION_DE_INSTAGRAM, redirect_uri: REGRESO, state: ESTADO, response_type: "code", prompt: "login",
+  });
+  assert.equal(sentry.captureException.llamadas.length, 0);
+});
+
+test("cada red necesita su propia configuración: sin la suya no hay ventana, y la otra sigue", async () => {
+  for (const [variable, sinVentana, laOtra] of [
+    ["META_LOGIN_CONFIG_INSTAGRAM", "instagram", "messenger"], ["META_LOGIN_CONFIG_MESSENGER", "messenger", "instagram"],
+  ] as const) {
+    const { direccionEnMeta, avisos } = await cargar();
+    const env = { ...ENTORNO, [variable]: undefined };
+    assert.equal(direccionEnMeta(sinVentana, ESTADO, VICINO, env), null, variable);
+    assert.deepEqual(avisos(), [{ action: "viaje-de-redes", paso: "abrir", codigo: "sin_configurar" }]);
+    assert.ok(direccionEnMeta(laOtra, ESTADO, VICINO, env), variable);
+  }
 });
 
 test("sin algo que hace falta para terminar no hay ventana, y el equipo se entera", async () => {
@@ -129,6 +156,33 @@ test("cambia el código, comprueba los permisos, lee las páginas y guarda la ll
   const lugar = { fila: String(fila), tienda: VUELTA.tienda, red: VUELTA.red };
   assert.equal(cofre.abrirLlave(String(cifrada), lugar, ENTORNO).revelar(), meta.llave);
   assert.throws(() => cofre.abrirLlave(String(cifrada), { ...lugar, tienda: randomUUID() }, ENTORNO));
+  assert.equal(sentry.captureException.llamadas.length, 0);
+});
+
+test("en Instagram se guardan las cuentas con su usuario, y sin página de Facebook", async () => {
+  const sinUsuario = { id: "17841400000000002" };
+  const { pedir, meta, guardadas, sentry } = await canjear({ vuelta: DE_INSTAGRAM, instagram: [SU_INSTAGRAM, sinUsuario], portafolio: PORTAFOLIO });
+  const canje = await pedir();
+  assert.ok("comprobante" in canje);
+  assert.deepEqual(canje.cuentas, ["@panaderia.ana", ""], "la que no tiene nombre no sale con uno inventado");
+  assert.deepEqual(meta.pedidas(), ["GET /oauth/access_token", "POST /", "GET /me/assigned_instagram_accounts", "GET /me"]);
+  // El regreso va también al canjear, igual que en la ventana.
+  assert.equal(meta.peticiones[0]!.url.searchParams.get("redirect_uri"), REGRESO);
+
+  const cofre = await cargarReal<Cofre>("lib/redes/cofre.ts");
+  const { p_llave_id: fila, p_llave_cifrada: cifrada, ...resto } = guardadas[0]!;
+  assert.deepEqual(resto, {
+    p_intento_id: DE_INSTAGRAM.intento,
+    p_permisos: ["instagram_basic", "instagram_manage_messages"],
+    p_opciones: [{ cuenta_id: SU_INSTAGRAM.id, nombre: "@panaderia.ana" }, { cuenta_id: sinUsuario.id, nombre: null }],
+    p_comprobante_hash: cofre.huellaDePase(canje.comprobante),
+    p_negocio_meta_id: PORTAFOLIO,
+    p_configuracion_id: CONFIGURACION_DE_INSTAGRAM,
+    p_vence_at: undefined,
+  });
+  const lugar = { fila: String(fila), tienda: VUELTA.tienda, red: "instagram" } as const;
+  assert.equal(cofre.abrirLlave(String(cifrada), lugar, ENTORNO).revelar(), meta.llave);
+  assert.throws(() => cofre.abrirLlave(String(cifrada), { ...lugar, red: "messenger" }, ENTORNO));
   assert.equal(sentry.captureException.llamadas.length, 0);
 });
 
@@ -191,9 +245,12 @@ test("lo que no se entiende termina en «Meta no contestó», en cualquiera de l
     ["200 null", () => Response.json(null)],
     ["otra forma", () => Response.json({ access_token: 5, data: "no", 0: "x" })],
   ];
-  for (const [paso, ruta] of [["canjear", "oauth/access_token"], ["permisos", ""], ["cuentas", "me/assigned_pages"]] as const) {
+  for (const [paso, ruta, vuelta] of [
+    ["canjear", "oauth/access_token", VUELTA], ["permisos", "", VUELTA], ["cuentas", "me/assigned_pages", VUELTA],
+    ["cuentas", "me/assigned_instagram_accounts", DE_INSTAGRAM],
+  ] as const) {
     for (const [como, contesta] of raras) {
-      const { pedir, guardadas, avisos } = await canjear({ enSuLugar: en(ruta, contesta) });
+      const { pedir, guardadas, avisos } = await canjear({ vuelta, enSuLugar: en(ruta, contesta) });
       assert.deepEqual(await pedir(), { motivo: "meta_no_responde" }, `${paso}: ${como}`);
       assert.equal(guardadas.length, 0, `${paso}: ${como}`);
       assert.deepEqual(avisos().map((aviso) => aviso.paso), [paso], `${paso}: ${como}`);
@@ -217,6 +274,15 @@ test("si le falta un permiso para leer o contestar no se guarda nada", async () 
   // El de administrar el portafolio se pide, pero sin él también se lee y se contesta.
   const { pedir } = await canjear({ permisos: todos });
   assert.ok("comprobante" in await pedir());
+});
+
+test("Instagram pide sus dos permisos, y los de las páginas ni hacen falta ni bastan", async () => {
+  const [ver, mensajes] = ["instagram_basic", "instagram_manage_messages"];
+  for (const permisos of [[ver], [mensajes], [], ["pages_messaging", "pages_manage_metadata", "pages_show_list", "pages_read_engagement"]] as string[][]) {
+    const { pedir, guardadas, meta } = await canjear({ vuelta: DE_INSTAGRAM, permisos });
+    assert.deepEqual(await pedir(), { motivo: "falta_permiso" }, permisos.join());
+    assert.deepEqual([guardadas.length, meta.pedidas()], [0, ["GET /oauth/access_token", "POST /"]]);
+  }
 });
 
 test("una llave que no vale, o que es de otra app, no se guarda", async () => {
@@ -296,11 +362,40 @@ test("sigue pidiendo páginas hasta cien, y si una parte de la lista falla no se
   assert.equal(sinFin.meta.pedidas().filter((ruta) => ruta === "GET /me/assigned_pages").length, 10);
 });
 
-test("si Meta dice que falta un permiso al leer las páginas, es eso y no que no conteste", async () => {
-  for (const codigo of [10, 200]) {
-    const { pedir, guardadas } = await canjear({ enSuLugar: en("me/assigned_pages", () => errorDeMeta(codigo, { status: 403 })) });
-    assert.deepEqual(await pedir(), { motivo: "falta_permiso" });
-    assert.equal(guardadas.length, 0);
+test("de Instagram también lee hasta cien, y no se queda con media lista", async () => {
+  const muchas = Array.from({ length: 130 }, (_, i) => ({ id: `1784140000${String(i).padStart(7, "0")}`, username: `tienda.${i}` }));
+  const { pedir, guardadas, meta } = await canjear({ vuelta: DE_INSTAGRAM, instagram: [{ id: "no-es-un-id", username: "rara" }, ...muchas], porRespuesta: 40 });
+  assert.ok("comprobante" in await pedir());
+  const opciones = guardadas[0]!.p_opciones as Array<{ cuenta_id: string; nombre: string }>;
+  assert.deepEqual([opciones.length, opciones[0]!.nombre, opciones[99]!.nombre], [100, "@tienda.0", "@tienda.99"]);
+  assert.equal(meta.pedidas().filter((ruta) => ruta === "GET /me/assigned_instagram_accounts").length, 3);
+
+  const aMedias = await canjear({
+    vuelta: DE_INSTAGRAM, instagram: muchas, porRespuesta: 40,
+    enSuLugar: ({ url }) => url.searchParams.get("after") === "40" ? errorDeMeta(2, { status: 500 }) : undefined,
+  });
+  assert.deepEqual(await aMedias.pedir(), { motivo: "meta_no_responde" });
+  assert.equal(aMedias.guardadas.length, 0);
+});
+
+test("una cuenta personal: si Meta lo dice, es eso y no un permiso; si solo no aparece, no hay cuentas", async () => {
+  const personal = await canjear({ vuelta: DE_INSTAGRAM, enSuLugar: en("me/assigned_instagram_accounts", deCuentaPersonal) });
+  assert.deepEqual(await personal.pedir(), { motivo: "cuenta_personal" });
+  assert.equal(personal.guardadas.length, 0);
+  assert.deepEqual(personal.avisos(), [], "lo arregla la persona");
+
+  const ninguna = await canjear({ vuelta: DE_INSTAGRAM, instagram: [] });
+  assert.deepEqual(await ninguna.pedir(), { motivo: "sin_cuentas" });
+  assert.deepEqual([ninguna.guardadas.length, ninguna.avisos()], [0, []]);
+});
+
+test("si Meta dice que falta un permiso al leer las cuentas, es eso y no que no conteste", async () => {
+  for (const [vuelta, ruta] of [[VUELTA, "me/assigned_pages"], [DE_INSTAGRAM, "me/assigned_instagram_accounts"]] as const) {
+    for (const codigo of [10, 200]) {
+      const { pedir, guardadas } = await canjear({ vuelta, enSuLugar: en(ruta, () => errorDeMeta(codigo, { status: 403 })) });
+      assert.deepEqual(await pedir(), { motivo: "falta_permiso" }, ruta);
+      assert.equal(guardadas.length, 0);
+    }
   }
   // Una llave recién dada que Meta no reconoce no es un permiso que la persona pueda prender.
   const { pedir } = await canjear({ enSuLugar: en("me/assigned_pages", () => errorDeMeta(190, { status: 401 })) });
@@ -338,9 +433,12 @@ test("la llave no sale en un aviso, en la consola, en lo que se contesta ni en u
     () => new Response(`<html>${llave}</html>`),
   ];
   const nada: EnSuLugar = () => undefined;
-  const casos = ["oauth/access_token", "", "me/assigned_pages", "me"].flatMap((ruta) => conElla.map((contesta) => en(ruta, contesta)));
-  for (const enSuLugar of [nada, ...casos]) {
-    const viaje = await canjear({ enSuLugar, portafolio: PORTAFOLIO });
+  const casos = ([[VUELTA, "me/assigned_pages"], [DE_INSTAGRAM, "me/assigned_instagram_accounts"]] as const).flatMap(([vuelta, cuentas]) => [
+    { vuelta, enSuLugar: nada },
+    ...["oauth/access_token", "", cuentas, "me"].flatMap((ruta) => conElla.map((contesta) => ({ vuelta, enSuLugar: en(ruta, contesta) }))),
+  ]);
+  for (const { vuelta, enSuLugar } of casos) {
+    const viaje = await canjear({ vuelta, enSuLugar, portafolio: PORTAFOLIO });
     llave = viaje.meta.llave;
     const contestado = await viaje.pedir().catch((error: unknown) => error);
     // La llave se reconoce hasta por un trozo.
@@ -354,8 +452,8 @@ test("la llave no sale en un aviso, en la consola, en lo que se contesta ni en u
   assert.deepEqual(consola, []);
 });
 
-test("Instagram y WhatsApp todavía no tienen ventana", async () => {
+test("WhatsApp todavía no tiene ventana", async () => {
   const { direccionEnMeta, sentry } = await cargar();
-  for (const red of ["instagram", "whatsapp"] as const) assert.equal(direccionEnMeta(red, ESTADO, VICINO, ENTORNO), null);
+  assert.equal(direccionEnMeta("whatsapp", ESTADO, VICINO, ENTORNO), null);
   assert.equal(sentry.captureException.llamadas.length, 0, "no es un descuido de nadie");
 });

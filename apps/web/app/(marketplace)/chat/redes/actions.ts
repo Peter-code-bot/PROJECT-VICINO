@@ -7,7 +7,7 @@
  * lo que se queda «sin confirmar» se cierra solo si Meta manda su eco.
  *
  * En una cuenta que conecto el vendedor se contesta con su llave. Se pide lo primero: sin
- * ella no se prepara nada.
+ * ella no se prepara nada. Su Instagram no tiene pagina: con esa misma llave se manda.
  */
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
@@ -18,19 +18,20 @@ import { enforce, metaEnvioRateLimit, readHeavyRateLimit } from "@/lib/rate-limi
 import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
 import { configuracionMeta } from "@/lib/redes/config";
 import {
-  clienteDePagina,
+  clienteDeCuenta,
   enviarTextoDeRed,
   marcarVistoEnRed,
   type DestinoDeRed,
   type ResultadoEnvioDeRed,
 } from "@/lib/redes/graph";
-import { llaveDeCanal } from "@/lib/redes/llave-de-canal";
+import { llaveDeCanal, type LlaveDeCanal } from "@/lib/redes/llave-de-canal";
 import { LARGO_DE_RED, NOMBRE_DE_RED, mensajeParaUsuarioDeRed, motivoDeMeta, redDe } from "@/lib/redes/presentacion";
 import { createClient } from "@/lib/supabase/server";
-import type { ClienteDeTienda } from "@/lib/whatsapp/graph";
 import {
+  CODIGO_CUENTA_PERSONAL,
   CODIGO_HAY_QUE_RECONECTAR,
   CODIGO_LLAVE_EN_DUDA,
+  CODIGO_MENSAJES_APAGADOS,
   CODIGO_SIN_CONFIGURAR,
   MENSAJE_DEMASIADO_LARGO,
 } from "@/lib/whatsapp/presentacion";
@@ -52,6 +53,14 @@ const preparadoSchema = z.looseObject({ mensaje_id: z.uuid(), texto: z.string() 
 const CON_MENSAJE_PROPIO = new Set(["22023", "55000", "P0002"]);
 /** Del dia a dia: no hay nada que arreglar. */
 const SIN_AVISO = new Set(["ventana", "persona", "ritmo"]);
+/**
+ * Rechazos que son de la cuenta y no de ese mensaje, y como se anotan: los arregla la tienda, y «Mis
+ * redes» le dice como. A una cuenta personal no le sirve su llave ni al volverla profesional.
+ */
+const DE_LA_CUENTA = new Map<number | null, "mensajes_apagados" | "reconectar">([
+  [CODIGO_MENSAJES_APAGADOS, "mensajes_apagados"],
+  [CODIGO_CUENTA_PERSONAL, "reconectar"],
+]);
 const MENSAJE_GENERICO = "No se pudo enviar el mensaje. Intenta de nuevo en un momento.";
 const TAGS = { action: "responderRedes" } as const;
 /** Lo que se espera a Meta en lo que no es mandar el mensaje. */
@@ -59,11 +68,8 @@ const ESPERA_CORTA_MS = 5_000;
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
-interface ConQueContestar {
-  cuenta: { plataforma: string; pagina_id: string };
-  /** null: la cuenta es del equipo y se contesta con el token de VICINO. */
-  cliente: ClienteDeTienda | null;
-}
+/** Con `cliente` null, la cuenta es del equipo y se contesta con el token de VICINO. */
+type ConQueContestar = Extract<LlaveDeCanal, { ok: true }> & { cuenta: { plataforma: string; pagina_id: string } };
 
 /**
  * La cuenta sale de la conversacion, leida con la sesion: si es de otra tienda no se encuentra.
@@ -73,7 +79,7 @@ async function conQueContestar(
   supabase: Supabase,
   conversacionId: string,
   tienda: string,
-): Promise<({ ok: true } & ConQueContestar) | { ok: false; error: string }> {
+): Promise<ConQueContestar | { ok: false; error: string }> {
   const { data, error } = await supabase.from("conversaciones_meta").select("canales_meta(*)").eq("id", conversacionId).maybeSingle();
   if (error) {
     Sentry.captureException(error, { tags: { action: "conQueContestar" } });
@@ -83,18 +89,18 @@ async function conQueContestar(
   if (!cuenta) return { ok: false, error: "No se encontró la conversación." };
   const red = redDe(cuenta.plataforma);
   const llave = await llaveDeCanal(cuenta, red, tienda);
-  if (llave.ok) return { ok: true, cuenta, cliente: llave.cliente };
+  if (llave.ok) return { ...llave, cuenta };
   return { ok: false, error: llave.codigo === null ? MENSAJE_GENERICO : mensajeParaUsuarioDeRed(red, llave.codigo) };
 }
 
-async function comoPagina({ red, paginaId }: DestinoDeRed, { cuenta, cliente }: ConQueContestar): ReturnType<typeof clienteDePagina> {
+async function comoPagina({ red, paginaId }: DestinoDeRed, { cuenta, cliente }: ConQueContestar): ReturnType<typeof clienteDeCuenta> {
   // La llave es de la cuenta por la que se pregunto. Si mientras tanto ya es otra, con esa no se le habla.
   if (cliente && (cuenta.plataforma !== red || cuenta.pagina_id !== paginaId)) {
     return { ok: false, codigo: CODIGO_LLAVE_EN_DUDA, detalle: "La cuenta cambio despues de pedir su llave" };
   }
   const config = cliente ?? configuracionMeta();
   if (!config) return { ok: false, codigo: CODIGO_SIN_CONFIGURAR, detalle: "Servidor sin META_ACCESS_TOKEN ni WHATSAPP_ACCESS_TOKEN" };
-  return clienteDePagina({ ...config, timeoutMs: ESPERA_CORTA_MS }, paginaId);
+  return clienteDeCuenta({ ...config, timeoutMs: ESPERA_CORTA_MS }, { red, paginaId });
 }
 
 /** Sin el token de la pagina no salio nada: es un fallo que se puede repetir, nunca una duda. */
@@ -151,8 +157,10 @@ export async function responderRedes(input: unknown): Promise<ResultadoResponder
       Sentry.captureMessage("Instagram y Messenger: envio sin confirmar", { ...contexto, fingerprint: ["redes_envio_sin_confirmar", codigo] });
     } else {
       await cerrar(supabase, { p_mensaje_id: mensajeId, p_error_codigo: envio.codigo ?? undefined, p_error_detalle: envio.detalle });
-      // Volver a conectar le toca al vendedor, que ya lo leyo.
-      const sinAviso = envio.codigo === CODIGO_HAY_QUE_RECONECTAR || SIN_AVISO.has(motivoDeMeta(envio.codigo));
+      const deLaCuenta = DE_LA_CUENTA.get(envio.codigo);
+      if (deLaCuenta && con.cliente) await con.anotar(deLaCuenta);
+      // Volver a conectar tambien le toca al vendedor, que ya lo leyo.
+      const sinAviso = deLaCuenta !== undefined || envio.codigo === CODIGO_HAY_QUE_RECONECTAR || SIN_AVISO.has(motivoDeMeta(envio.codigo));
       if (!sinAviso) Sentry.captureMessage(`${NOMBRE_DE_RED[destino.red]} rechazo un envio (${codigo})`, contexto);
     }
   }

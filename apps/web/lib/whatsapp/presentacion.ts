@@ -45,6 +45,10 @@ export const CODIGO_RESPUESTA_INESPERADA = -2;
 export const CODIGO_HAY_QUE_RECONECTAR = -3;
 /** Meta rechazo la llave de una tienda, pero no basta para darla por perdida. */
 export const CODIGO_LLAVE_EN_DUDA = -4;
+/** El Instagram de una tienda no deja que otras apps lean sus mensajes: se prende en la app de Instagram. */
+export const CODIGO_MENSAJES_APAGADOS = -5;
+/** El Instagram de una tienda es una cuenta personal, y Meta solo da los mensajes de las profesionales. */
+export const CODIGO_CUENTA_PERSONAL = -6;
 
 const ETIQUETA_TIPO: Record<string, string> = {
   image: "[Imagen]",

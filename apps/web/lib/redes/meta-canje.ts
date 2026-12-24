@@ -2,18 +2,21 @@ import "server-only";
 
 /**
  * Lo que se le pregunta a Meta cuando la persona regresa de su ventana: la llave, qué
- * permisos trae, qué páginas deja usar y de qué portafolio es.
+ * permisos trae, qué cuentas deja usar y de qué portafolio es.
  *
  * Fuentes (Graph v27.0, developers.facebook.com, consultadas el 23-dic-2026):
  *   - canje: GET /oauth/access_token con client_id, client_secret, redirect_uri y code
  *     (documentation/facebook-login/guides/advanced/manual-flow). No documenta otra
  *     forma: por eso el App Secret va en la dirección, y observability/saneo-url.ts lo
- *     quita de lo que llega a Sentry.
+ *     quita de lo que llega a Sentry. El ejemplo de Instagram no trae redirect_uri; se
+ *     manda igual, porque la ventana es la misma y lo llevaba.
  *   - permisos: GET /debug_token con la llave de la app, «{id}|{App Secret}»
  *     (docs/graph-api/reference/debug_token). Pide la otra llave en la dirección; dentro
  *     de un lote, esa dirección va en el cuerpo (docs/graph-api/batch-requests).
  *   - páginas: GET /me/assigned_pages. Es una lista del usuario de sistema, que es de
  *     quien es esta llave (docs/graph-api/reference/system-user/assigned_pages).
+ *   - cuentas de Instagram: GET /me/assigned_instagram_accounts
+ *     (documentation/instagram-platform/instagram-api-with-unified-login/get-started).
  *   - portafolio: GET /me?fields=client_business_id
  *     (documentation/facebook-login/facebook-login-for-business).
  *
@@ -22,11 +25,11 @@ import "server-only";
  */
 import { z } from "zod";
 import { pedirAGraph, type ClienteDeTienda } from "@/lib/whatsapp/graph";
-import { CODIGO_LLAVE_EN_DUDA } from "@/lib/whatsapp/presentacion";
+import { CODIGO_CUENTA_PERSONAL, CODIGO_LLAVE_EN_DUDA } from "@/lib/whatsapp/presentacion";
 import { Llave, pruebaDelAppSecret } from "./cofre";
 import { RE_ID_DE_META } from "./config";
 import type { MotivoDelViaje } from "./finales-del-viaje";
-import { motivoDeMeta } from "./presentacion";
+import { codigoPorElTexto, motivoDeMeta } from "./presentacion";
 import { reportarPaso, type Paso } from "./viaje";
 
 /** La app de Meta de VICINO, y por dónde se le habla. */
@@ -38,8 +41,8 @@ export interface AppDeMeta {
   fetch: typeof fetch;
 }
 
-/** Una de las que se pueden elegir al confirmar, como la guarda la base. */
-export type CuentaDeMeta = { cuenta_id: string; nombre: string | null; pagina_id: string };
+/** Una de las que se pueden elegir al confirmar, como la guarda la base. Un Instagram compartido así no tiene página. */
+export type CuentaDeMeta = { cuenta_id: string; nombre: string | null; pagina_id?: string };
 
 /** Lo que contestó Meta, o cómo termina el viaje. */
 export type DeMeta<T> = { dio: T } | { motivo: MotivoDelViaje };
@@ -59,7 +62,13 @@ const PARAMETRO_QUE_NO_VALE = 100;
 const OTRO_REGRESO = 36008;
 const LLAVE_RECHAZADA = 190;
 
-const errorSchema = z.looseObject({ error: z.looseObject({ code: z.number().int(), error_subcode: z.number().int().optional().catch(undefined) }) });
+const errorSchema = z.looseObject({
+  error: z.looseObject({
+    code: z.number().int(),
+    error_subcode: z.number().int().optional().catch(undefined),
+    message: z.string().optional().catch(undefined),
+  }),
+});
 const canjeSchema = z.looseObject({
   // En cuanto se lee, dentro de su caja.
   access_token: z.string().min(1).transform((valor) => new Llave(valor)),
@@ -69,10 +78,9 @@ const loteSchema = z.tuple([z.looseObject({ body: z.string() })]);
 const permisosSchema = z.looseObject({
   data: z.looseObject({ app_id: z.string(), is_valid: z.literal(true), scopes: z.array(z.string()), expires_at: z.number().optional().catch(undefined) }),
 });
-const paginasSchema = z.looseObject({
-  data: z.array(z.looseObject({ id: z.string(), name: z.string().optional().catch(undefined), tasks: z.array(z.string()).optional() })),
-  paging: z.looseObject({ next: z.string().optional(), cursors: z.looseObject({ after: z.string().optional() }).optional() }).optional(),
-});
+const siguienteSchema = z.looseObject({ next: z.string().optional(), cursors: z.looseObject({ after: z.string().optional() }).optional() }).optional();
+const paginaSchema = z.looseObject({ id: z.string(), name: z.string().optional().catch(undefined), tasks: z.array(z.string()).optional() });
+const instagramSchema = z.looseObject({ id: z.string(), username: z.string().optional().catch(undefined) });
 
 const esBuena = (r: Contestado | null): boolean => r !== null && r.status >= 200 && r.status < 300;
 const errorDe = (r: Contestado | null) => errorSchema.safeParse(r?.json).data?.error ?? null;
@@ -156,6 +164,34 @@ async function preguntar(cliente: ClienteDeTienda, ruta: string): Promise<Contes
   return r.red === undefined ? r : null;
 }
 
+/**
+ * Una lista de lo que compartió, hasta reunir cien que sirvan. Con una parte sin leer no se
+ * da ninguna: podría faltar justo la que busca.
+ */
+async function leerLista<T extends { id: string }>(
+  cliente: ClienteDeTienda,
+  lista: string,
+  una: z.ZodType<T>,
+  sirve: (esta: T) => boolean = () => true,
+): Promise<DeMeta<{ todas: T[]; sirven: T[] }>> {
+  const parteSchema = z.looseObject({ data: z.array(una), paging: siguienteSchema });
+  const leidas = new Map<string, T>();
+  const lasQueSirven = () => [...leidas.values()].filter(sirve);
+  let despues: string | undefined;
+  for (let vuelta = 0; vuelta < MAXIMO_DE_VUELTAS; vuelta += 1) {
+    const desde = despues === undefined ? "" : `&after=${encodeURIComponent(despues)}`;
+    const r = await preguntar(cliente, `${lista}&limit=${MAXIMO_DE_CUENTAS}${desde}`);
+    const parte = parteSchema.safeParse(r?.json);
+    if (!esBuena(r) || !parte.success) return noSeLeyo(r);
+    for (const esta of parte.data.data) if (RE_ID_DE_META.test(esta.id)) leidas.set(esta.id, esta);
+    // `next` trae la llave en la dirección: solo se mira si está, y se sigue con el cursor.
+    const { next, cursors } = parte.data.paging ?? {};
+    despues = next ? cursors?.after : undefined;
+    if (despues === undefined || lasQueSirven().length >= MAXIMO_DE_CUENTAS) break;
+  }
+  return { dio: { todas: [...leidas.values()], sirven: lasQueSirven().slice(0, MAXIMO_DE_CUENTAS) } };
+}
+
 /** Las tareas de una página salen en la referencia con estos nombres, y también con PROFILE_PLUS_ delante. */
 const PARA_CONTESTAR = ["MESSAGING", "FULL_CONTROL"];
 /** Con una de estas se prenden los avisos, que es como se lee. */
@@ -169,36 +205,29 @@ const tiene = (tareas: readonly string[], cuales: readonly string[]): boolean =>
  * no lo dice con esas palabras.
  */
 export async function paginasCompartidas(cliente: ClienteDeTienda): Promise<DeMeta<CuentaDeMeta[]>> {
-  const paginas = new Map<string, { nombre: string | null; tareas: string[] | undefined }>();
-  let despues: string | undefined;
-  for (let vuelta = 0; vuelta < MAXIMO_DE_VUELTAS; vuelta += 1) {
-    const desde = despues === undefined ? "" : `&after=${encodeURIComponent(despues)}`;
-    const r = await preguntar(cliente, `me/assigned_pages?fields=id,name,tasks&limit=${MAXIMO_DE_CUENTAS}${desde}`);
-    const lista = paginasSchema.safeParse(r?.json);
-    if (!esBuena(r) || !lista.success) return noSeLeyo(r);
-    for (const { id, name, tasks } of lista.data.data) {
-      if (RE_ID_DE_META.test(id)) paginas.set(id, { nombre: name?.trim() || null, tareas: tasks });
-    }
-    // `next` trae la llave en la dirección: solo se mira si está, y se sigue con el cursor.
-    const { next, cursors } = lista.data.paging ?? {};
-    despues = next ? cursors?.after : undefined;
-    if (despues === undefined || utiles(paginas).length >= MAXIMO_DE_CUENTAS) break;
+  const seContesta = ({ tasks = [] }: z.infer<typeof paginaSchema>) => tiene(tasks, PARA_CONTESTAR) && tiene(tasks, PARA_LEER);
+  const leidas = await leerLista(cliente, "me/assigned_pages?fields=id,name,tasks", paginaSchema, seContesta);
+  if ("motivo" in leidas) return leidas;
+  const { todas, sirven } = leidas.dio;
+  if (sirven.length > 0 || todas.length === 0) {
+    return { dio: sirven.map(({ id, name }) => ({ cuenta_id: id, nombre: name?.trim() || null, pagina_id: id })) };
   }
-  const cuentas = utiles(paginas).slice(0, MAXIMO_DE_CUENTAS);
-  if (cuentas.length > 0 || paginas.size === 0) return { dio: cuentas };
   // Hay páginas y en ninguna se puede. Si Meta no dijo qué se puede hacer, no se sabe.
-  if ([...paginas.values()].every(({ tareas }) => tareas === undefined)) return sinEntender("cuentas", "sin_tareas");
+  if (todas.every(({ tasks }) => tasks === undefined)) return sinEntender("cuentas", "sin_tareas");
   reportarPaso("cuentas", "ninguna_deja_contestar");
   return { dio: [] };
 }
 
-const utiles = (paginas: ReadonlyMap<string, { nombre: string | null; tareas: string[] | undefined }>): CuentaDeMeta[] =>
-  [...paginas]
-    .filter(([, { tareas = [] }]) => tiene(tareas, PARA_CONTESTAR) && tiene(tareas, PARA_LEER))
-    .map(([id, { nombre }]) => ({ cuenta_id: id, nombre, pagina_id: id }));
+/** Las cuentas de Instagram que compartió, hasta cien, con su @usuario. Se deja elegir cualquiera: Meta no dice aquí en cuáles se puede contestar. */
+export async function cuentasDeInstagram(cliente: ClienteDeTienda): Promise<DeMeta<CuentaDeMeta[]>> {
+  const leidas = await leerLista(cliente, "me/assigned_instagram_accounts?fields=id,username", instagramSchema);
+  if ("motivo" in leidas) return leidas;
+  return { dio: leidas.dio.sirven.map(({ id, username }) => ({ cuenta_id: id, nombre: username?.trim() ? `@${username.trim()}` : null })) };
+}
 
-/** Un permiso que falta lo puede prender la persona; lo demás, no. */
+/** Una cuenta personal o un permiso que falta los puede arreglar la persona; lo demás, no. */
 function noSeLeyo(r: Contestado | null): { motivo: MotivoDelViaje } {
+  if (codigoPorElTexto(errorDe(r)?.message ?? "") === CODIGO_CUENTA_PERSONAL) return { motivo: "cuenta_personal" };
   const { motivo } = sinEntender("cuentas", numerosDe(r));
   const codigo = errorDe(r)?.code;
   const deUnPermiso = codigo !== undefined && codigo !== LLAVE_RECHAZADA && motivoDeMeta(codigo) === "permiso";

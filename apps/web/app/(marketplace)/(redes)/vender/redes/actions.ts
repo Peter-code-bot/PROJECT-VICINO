@@ -15,6 +15,7 @@ import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
 import { huellaDePase } from "@/lib/redes/cofre";
 import { conexionDe, leerCanales, type CanalDeMeta } from "@/lib/redes/conexiones";
 import { origenDelViaje } from "@/lib/redes/dominio-del-viaje";
+import { finalSinConectar } from "@/lib/redes/finales-del-viaje";
 import { NOMBRE_DE_RED, REDES_CONECTABLES, todaviaNoSePuede, type ConexionDeRed } from "@/lib/redes/estados-de-conexion";
 import { esDelEquipo } from "@/lib/redes/llave-de-canal";
 import { RE_PASE, cookieDeInicio } from "@/lib/redes/pases-del-viaje";
@@ -98,6 +99,10 @@ async function ponerAlDia({ supabase, user }: Quien, red: Red): Promise<{ conexi
   const quedo = await prenderAvisos({ id: suya.id, pagina: suya.pagina_id }, red, user.id);
   if (quedo === "fallo") return NO_SE_PUDO;
   if (quedo === "sin_respuesta") return { error: "Meta no contestó. Inténtalo de nuevo en un momento." };
+  if (quedo === "cuenta_personal") {
+    const { titulo, texto } = finalSinConectar(quedo, red);
+    return { conexion: { ...conexionDe({ ...suya, conexion: "reconectar" }), aviso: `${titulo}. ${texto}` } };
+  }
   return { conexion: conexionDe({ ...suya, conexion: quedo }) };
 }
 
@@ -116,7 +121,7 @@ export async function confirmarConexion(comprobante: unknown, cuenta: unknown): 
   if (falla !== null) return { error: falla.rechazo };
   if (vista === "no_vale") return { error: NO_LA_ENCONTRAMOS };
   // Ya es suya. Si lo que falta no se pudo, se queda «Conectando…», con su Reintentar.
-  const quedo = vista.red === "messenger" ? await ponerAlDia(quien, vista.red) : null;
+  const quedo = vista.red === "whatsapp" ? null : await ponerAlDia(quien, vista.red);
   revalidatePath(ESTA_PANTALLA);
   if (quedo && "conexion" in quedo) return quedo;
   const suya = vista.cuentas.find(({ id }) => id === pedido.data.cuenta);
@@ -130,7 +135,7 @@ export async function comprobarConexion(red: unknown): Promise<{ conexion: Conex
   if ("error" in quien) return quien;
   const pedida = redSchema.safeParse(red);
   if (!pedida.success) return { error: "Esa red no se puede comprobar." };
-  if (pedida.data !== "messenger") return { error: todaviaNoSePuede(pedida.data) };
+  if (pedida.data === "whatsapp") return { error: todaviaNoSePuede(pedida.data) };
   const quedo = await ponerAlDia(quien, pedida.data);
   if ("conexion" in quedo) revalidatePath(ESTA_PANTALLA);
   return quedo;

@@ -49,7 +49,10 @@ function idPuesto(valor: string | undefined): string | null {
 export const idDeAppMeta = (env: Entorno = process.env): string | null => idPuesto(env.META_APP_ID);
 
 /** La configuracion de Facebook Login for Business de cada red: dice que permisos se piden. Tampoco es secreta. */
-const VARIABLE_DE_LA_VENTANA: Partial<Record<RedConectable, string>> = { messenger: "META_LOGIN_CONFIG_MESSENGER" };
+const VARIABLE_DE_LA_VENTANA: Partial<Record<RedConectable, string>> = {
+  instagram: "META_LOGIN_CONFIG_INSTAGRAM",
+  messenger: "META_LOGIN_CONFIG_MESSENGER",
+};
 
 export function configuracionDeLaVentana(red: RedConectable, env: Entorno = process.env): string | null {
   const variable = VARIABLE_DE_LA_VENTANA[red];

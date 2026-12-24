@@ -8,7 +8,7 @@ import { afterEach, test } from "node:test";
 import { inspect } from "node:util";
 import { TOPE_ACCION_MS } from "../auth/con-tope";
 import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
-import { TAREAS, errorDeMeta, metaFalso, type EnSuLugar, type PeticionAMeta } from "../pruebas/meta-falso";
+import { TAREAS, conMensajesApagados, deCuentaPersonal, errorDeMeta, metaFalso, type EnSuLugar, type PeticionAMeta } from "../pruebas/meta-falso";
 
 type Cofre = typeof import("./cofre");
 type Modulo = typeof import("./prender-avisos");
@@ -16,8 +16,11 @@ type DeLaBase = { data: unknown; error: { code: string; message: string } | null
 
 const APP = "100000000000001";
 const PAGINA = "500000000000005";
+const INSTAGRAM = "17841400000000001";
 const TIENDA = randomUUID();
 const CUENTA = { id: randomUUID(), pagina: PAGINA };
+/** Un Instagram que conectó el vendedor no tiene página: en su lugar la base guarda el id de la cuenta. */
+const DE_INSTAGRAM = { id: randomUUID(), pagina: INSTAGRAM };
 /** Los que necesita la bandeja para leer, y para saber qué se contestó desde otro lado. */
 const AVISOS = ["messages", "message_echoes", "message_deliveries", "message_reads", "message_edits", "messaging_postbacks"];
 
@@ -37,22 +40,24 @@ const poner = (env: Record<string, string | undefined>) => {
 };
 afterEach(() => poner(antes));
 
-async function preparar({ enSuLugar, leer, anotar = { data: true, error: null }, env = {} }: {
-  enSuLugar?: EnSuLugar; leer?: DeLaBase; anotar?: DeLaBase; env?: Record<string, string | undefined>;
+async function preparar({ red = "messenger", enSuLugar, leer, anotar = { data: true, error: null }, env = {} }: {
+  red?: "instagram" | "messenger"; enSuLugar?: EnSuLugar; leer?: DeLaBase; anotar?: DeLaBase; env?: Record<string, string | undefined>;
 } = {}) {
   poner({ ...ENTORNO, ...env });
+  const cuenta = red === "instagram" ? DE_INSTAGRAM : CUENTA;
   const meta = metaFalso({
-    app: APP, secreto: ENTORNO.META_APP_SECRET!, regreso: "", paginas: [{ id: PAGINA, name: "Panadería Ana", tasks: TAREAS }], enSuLugar,
+    app: APP, secreto: ENTORNO.META_APP_SECRET!, regreso: "", paginas: [{ id: PAGINA, name: "Panadería Ana", tasks: TAREAS }],
+    instagram: [{ id: INSTAGRAM, username: "panaderia.ana" }], enSuLugar,
   });
   const cofre = await cargarReal<Cofre>("lib/redes/cofre.ts");
   const fila = randomUUID();
-  const guardada = { llave_id: fila, llave_cifrada: cofre.cifrarLlave(new cofre.Llave(meta.llave), { fila, tienda: TIENDA, red: "messenger" }, ENTORNO) };
+  const guardada = { llave_id: fila, llave_cifrada: cofre.cifrarLlave(new cofre.Llave(meta.llave), { fila, tienda: TIENDA, red }, ENTORNO) };
   const anotadas: unknown[] = [];
   const sentry = sentryEspia();
   const createAdminClient = () => ({
     rpc: async (funcion: string, argumentos: Record<string, unknown>) => {
       if (funcion === "leer_llave_de_red") {
-        assert.deepEqual(argumentos, { p_red: "messenger", p_canal_id: CUENTA.id, p_negocio_id: TIENDA });
+        assert.deepEqual(argumentos, { p_red: red, p_canal_id: cuenta.id, p_negocio_id: TIENDA });
         return leer ?? { data: guardada, error: null };
       }
       assert.equal(funcion, "anotar_conexion_de_red");
@@ -67,7 +72,7 @@ async function preparar({ enSuLugar, leer, anotar = { data: true, error: null },
   });
   return {
     meta, anotadas, sentry,
-    prender: () => prenderAvisos(CUENTA, "messenger", TIENDA),
+    prender: () => prenderAvisos(cuenta, red, TIENDA),
     avisos: () => sentry.captureException.llamadas.map(([, que]) => que?.tags),
   };
 }
@@ -78,6 +83,13 @@ const PASOS = {
   comprobar: ({ metodo, url }: PeticionAMeta) => metodo === "GET" && url.pathname.endsWith("/subscribed_apps"),
 };
 const PASOS_EN_ORDEN = Object.entries(PASOS);
+const PASOS_DE_INSTAGRAM = {
+  prender: PASOS.prender,
+  comprobar: ({ url }: PeticionAMeta) => url.pathname.endsWith("/conversations"),
+};
+const PASOS_DE_INSTAGRAM_EN_ORDEN = Object.entries(PASOS_DE_INSTAGRAM);
+const enInstagram = (esEste: (peticion: PeticionAMeta) => boolean, contesta: () => Response | Error) =>
+  preparar({ red: "instagram", enSuLugar: (peticion) => esEste(peticion) ? contesta() : undefined });
 
 test("prende los avisos de la página, comprueba que quedaron y anota que está bien", async () => {
   const { prender, meta, anotadas, sentry } = await preparar();
@@ -92,12 +104,89 @@ test("prende los avisos de la página, comprueba que quedaron y anota que está 
   assert.deepEqual([meta.avisos.get(PAGINA), anotadas], [AVISOS, ["bien", "bien"]]);
 });
 
+test("en Instagram los prende en la cuenta con la llave de la tienda, sin pedir otra, y comprueba que deje leer sus mensajes", async () => {
+  const { prender, meta, anotadas, sentry } = await preparar({ red: "instagram" });
+  assert.equal(await prender(), "bien");
+  assert.deepEqual(meta.pedidas(), [`POST /${INSTAGRAM}/subscribed_apps`, `GET /${INSTAGRAM}/conversations`]);
+  assert.ok(meta.peticiones.every(({ bearer }) => bearer === meta.llave));
+  assert.deepEqual(meta.avisos.get(INSTAGRAM), ["messages", "messaging_postbacks", "messaging_seen"]);
+  assert.deepEqual([anotadas, sentry.captureException.llamadas.length], [["bien"], 0]);
+});
+
+test("con los mensajes apagados en Instagram se anota eso y la llave se queda; al prenderlos vuelve a estar bien", async () => {
+  // La documentación no dice si ya se nota al prender los avisos o hasta que se piden los mensajes.
+  for (const [paso, esEste] of PASOS_DE_INSTAGRAM_EN_ORDEN) {
+    const { prender, anotadas, sentry } = await enInstagram(esEste, conMensajesApagados);
+    assert.equal(await prender(), "mensajes_apagados", paso);
+    assert.deepEqual([anotadas, sentry.captureException.llamadas.length], [["mensajes_apagados"], 0], "lo arregla la persona, no el equipo");
+  }
+  const { prender, meta, anotadas } = await preparar({ red: "instagram" });
+  meta.mensajesApagados.add(INSTAGRAM);
+  assert.equal(await prender(), "mensajes_apagados");
+  meta.mensajesApagados.clear();
+  assert.equal(await prender(), "bien");
+  assert.deepEqual(anotadas, ["mensajes_apagados", "bien"]);
+});
+
+test("si la cuenta de Instagram ya es personal, esa llave se tira: hay que cambiarla y volver a conectar", async () => {
+  for (const [paso, esEste] of PASOS_DE_INSTAGRAM_EN_ORDEN) {
+    const { prender, anotadas, sentry } = await enInstagram(esEste, deCuentaPersonal);
+    assert.equal(await prender(), "cuenta_personal", paso);
+    assert.deepEqual([anotadas, sentry.captureException.llamadas.length], [["reconectar"], 0]);
+  }
+  // Si no se pudo tirar, no se dice que ya está.
+  const { prender, meta } = await preparar({ red: "instagram", anotar: { data: null, error: { code: "57P01", message: "sin base" } } });
+  meta.personales.add(INSTAGRAM);
+  assert.equal(await prender(), "fallo");
+});
+
+test("en Instagram, un permiso que falta y quedarse sin respuesta son lo mismo que en Messenger", async () => {
+  for (const [paso, esEste] of PASOS_DE_INSTAGRAM_EN_ORDEN) {
+    for (const [contesta, codigo, quedo] of [
+      [() => errorDeMeta(10, { status: 403 }), "10", "falta_permiso"],
+      [() => errorDeMeta(200, { status: 403 }), "200", "falta_permiso"],
+      [() => new TypeError("fetch failed"), "sin_codigo", "sin_respuesta"],
+      [() => new Response("<html>", { status: 503 }), "sin_codigo", "sin_respuesta"],
+      [() => errorDeMeta(2, { status: 500 }), "2", "sin_respuesta"],
+      [() => errorDeMeta(4), "4", "sin_respuesta"],
+    ] as const) {
+      const { prender, anotadas, avisos } = await enInstagram(esEste, contesta);
+      assert.equal(await prender(), quedo, `${paso}: ${codigo}`);
+      assert.deepEqual(anotadas, quedo === "sin_respuesta" ? [] : [quedo]);
+      assert.deepEqual(avisos(), [{ action: "prenderAvisos", red: "instagram", paso, codigo }]);
+    }
+  }
+});
+
+test("en Instagram la llave se da por perdida si Meta la rechaza al prender los avisos", async () => {
+  const { prender, meta, anotadas } = await enInstagram(PASOS_DE_INSTAGRAM.prender, () => errorDeMeta(190, { status: 401 }));
+  assert.equal(await prender(), "reconectar");
+  assert.deepEqual([anotadas, meta.pedidas().length], [["reconectar"], 2], "dos veces, y ya no pregunta más");
+});
+
+test("si Meta prendió los avisos y no admite la pregunta por los mensajes, vale lo primero y el equipo se entera", async () => {
+  // Con 190 tampoco se tira la llave: acaba de servir para prenderlos.
+  for (const [numero, codigo] of [[100, "100"], [190, "-4"]] as const) {
+    const { prender, anotadas, avisos } = await enInstagram(PASOS_DE_INSTAGRAM.comprobar, () => errorDeMeta(numero));
+    assert.equal(await prender(), "bien");
+    assert.deepEqual([anotadas, avisos()], [["bien"], [{ action: "prenderAvisos", red: "instagram", paso: "comprobar", codigo }]]);
+  }
+  // Si lo que no entiende es que los prenda, no están prendidos.
+  const sinPrender = await enInstagram(PASOS_DE_INSTAGRAM.prender, () => errorDeMeta(100));
+  assert.equal(await sinPrender.prender(), "sin_respuesta");
+  assert.deepEqual(sinPrender.anotadas, []);
+  const nada = await enInstagram(PASOS_DE_INSTAGRAM.prender, () => Response.json({ success: false }));
+  assert.equal(await nada.prender(), "sin_respuesta");
+});
+
 test("si Meta no contesta en algún paso, la cuenta se queda como estaba y el equipo sabe en cuál fue", async () => {
   const mal: Array<[() => Response | Error, string]> = [
     [() => new TypeError("fetch failed"), "sin_codigo"],
     [() => new Response("<html>", { status: 503 }), "sin_codigo"],
     [() => errorDeMeta(2, { status: 500 }), "2"],
     [() => errorDeMeta(4, { status: 400 }), "4"],
+    // La pregunta de la página sí está documentada: si no la entiende, no se sabe si quedaron.
+    [() => errorDeMeta(100), "100"],
   ];
   for (const [paso, esEste] of PASOS_EN_ORDEN) {
     for (const [contesta, codigo] of mal) {
@@ -113,9 +202,12 @@ test("aunque Meta tarde lo más que se le espera en cada paso, contesta antes de
   const esperas: number[] = [];
   const conLimite = AbortSignal.timeout.bind(AbortSignal);
   t.mock.method(AbortSignal, "timeout", (ms: number) => { esperas.push(ms); return conLimite(ms); });
-  assert.equal(await (await preparar()).prender(), "bien");
-  assert.equal(esperas.length, 3);
-  assert.ok(esperas.reduce((suma, ms) => suma + ms, 0) < TOPE_ACCION_MS, String(esperas));
+  for (const [red, preguntas] of [["messenger", 3], ["instagram", 2]] as const) {
+    esperas.length = 0;
+    assert.equal(await (await preparar({ red })).prender(), "bien");
+    assert.equal(esperas.length, preguntas, red);
+    assert.ok(esperas.reduce((suma, ms) => suma + ms, 0) < TOPE_ACCION_MS, String(esperas));
+  }
 });
 
 test("si falta un permiso se anota, sea cual sea el paso donde Meta lo diga", async () => {
@@ -187,14 +279,14 @@ test("sin llave guardada hay que conectar otra vez; si lo que falla es nuestro, 
 test("ni la llave de la tienda ni la de su página salen en un aviso, en la consola o en una dirección", async (t) => {
   const consola: unknown[] = [];
   for (const metodo of ["log", "info", "warn", "error", "debug"] as const) t.mock.method(console, metodo, (...que: unknown[]) => { consola.push(que); });
-  for (const [, esEste] of PASOS_EN_ORDEN) {
+  for (const [red, esEste] of [...Object.values(PASOS).map((paso) => ["messenger", paso] as const), ...Object.values(PASOS_DE_INSTAGRAM).map((paso) => ["instagram", paso] as const)]) {
     for (const contesta of [
       (llave: string) => errorDeMeta(100, { mensaje: `Malformed access token ${llave}` }),
       (llave: string) => errorDeMeta(190, { mensaje: llave }),
       (llave: string) => new TypeError(`fetch https://graph.facebook.com/x?access_token=${llave}`),
       (llave: string) => Response.json({ id: llave, data: [{ id: llave }], error: { message: llave } }),
     ]) {
-      const { prender, meta, sentry } = await preparar({ enSuLugar: (peticion) => esEste(peticion) ? contesta(peticion.bearer!) : undefined });
+      const { prender, meta, sentry } = await preparar({ red, enSuLugar: (peticion) => esEste(peticion) ? contesta(peticion.bearer!) : undefined });
       const quedo = await prender();
       const visto = inspect([quedo, sentry.captureException.llamadas, consola, meta.peticiones.map(({ url }) => decodeURIComponent(url.href))], { depth: 12, showHidden: true });
       for (const llave of meta.secretas) assert.ok(!visto.includes(llave) && !visto.includes(llave.slice(8, 24)));

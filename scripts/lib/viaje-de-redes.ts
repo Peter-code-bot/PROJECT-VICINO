@@ -24,11 +24,12 @@ const DE_LA_WEB = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleW
 type Entorno = Record<string, string | undefined>;
 /** Lo que el servidor tiene configurado para hablar con Meta, inventado en cada corrida. */
 export const CONFIGURADO = {
-  META_APP_ID: idDeMeta(), META_APP_SECRET: randomBytes(16).toString("hex"), META_LOGIN_CONFIG_MESSENGER: idDeMeta(), ...entorno(1),
+  META_APP_ID: idDeMeta(), META_APP_SECRET: randomBytes(16).toString("hex"),
+  META_LOGIN_CONFIG_MESSENGER: idDeMeta(), META_LOGIN_CONFIG_INSTAGRAM: idDeMeta(), ...entorno(1),
 };
 
 /** Corre algo con ese entorno, y despues lo deja como estaba. */
-async function conEntorno<T>(env: Entorno, hacer: () => Promise<T>): Promise<T> {
+export async function conEntorno<T>(env: Entorno, hacer: () => Promise<T>): Promise<T> {
   const poner = (valores: Entorno) => {
     for (const [variable, valor] of Object.entries(valores)) {
       if (valor === undefined) delete process.env[variable];
@@ -140,7 +141,7 @@ function canjeFingido(db: Base, cofre: Cofre, pases: string[]) {
   };
 }
 
-/** Meta con la cuenta ya conectada: da la llave de cualquier pagina y prende los avisos que se le piden. */
+/** Meta con la cuenta ya conectada: da la llave de cualquier pagina, prende los avisos que se le piden y deja leer los mensajes. */
 function metaQueDiceQueSi(): typeof fetch {
   const avisos = new Map<string, string[]>();
   return async (entrada, opciones) => {

@@ -11,7 +11,7 @@ import * as Sentry from "@sentry/nextjs";
 
 import type { ContextoChat } from "@/lib/chat/contexto";
 import { configuracionMeta } from "./config";
-import { clienteDePagina, leerPerfilDeRed } from "./graph";
+import { clienteDeCuenta, leerPerfilDeRed } from "./graph";
 import { esDelEquipo, llaveDeCanal } from "./llave-de-canal";
 import { motivoDeMeta, redDe } from "./presentacion";
 
@@ -31,9 +31,10 @@ interface Cuenta {
 
 /** null: no hay con que pedirlos. */
 async function comoPagina(cuenta: Cuenta, tienda: string) {
-  const llave = await llaveDeCanal(cuenta, redDe(cuenta.plataforma), tienda);
+  const red = redDe(cuenta.plataforma);
+  const llave = await llaveDeCanal(cuenta, red, tienda);
   const config = llave.ok ? (llave.cliente ?? configuracionMeta()) : null;
-  return config && clienteDePagina({ ...config, timeoutMs: ESPERA_MS }, cuenta.pagina_id);
+  return config && clienteDeCuenta({ ...config, timeoutMs: ESPERA_MS }, { red, paginaId: cuenta.pagina_id });
 }
 
 export async function completarNombres({ supabase, userId }: ContextoChat): Promise<void> {

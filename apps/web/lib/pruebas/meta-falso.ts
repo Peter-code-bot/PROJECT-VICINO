@@ -25,6 +25,12 @@ export interface PaginaFalsa {
   tasks?: string[];
 }
 
+/** Una cuenta de Instagram compartida sin página de Facebook: se le habla con la llave de la tienda. */
+export interface InstagramFalso {
+  id: string;
+  username?: string;
+}
+
 /** Lo que contesta en lugar de lo de siempre. Un Error es que no hubo respuesta. */
 export type EnSuLugar = (peticion: PeticionAMeta) => Response | Error | undefined | void;
 
@@ -33,9 +39,11 @@ export interface OpcionesDeMeta {
   secreto: string;
   /** La dirección de regreso con la que se abrió la ventana. */
   regreso: string;
-  paginas?: PaginaFalsa[];
-  /** Cuántas páginas da por respuesta. */
+  paginas?: readonly PaginaFalsa[];
+  instagram?: readonly InstagramFalso[];
+  /** Cuántas cuentas da por respuesta. */
   porRespuesta?: number;
+  /** Si no se dicen, los de la red de la que hay cuentas. */
   permisos?: string[];
   /** Cuándo vence la llave, en segundos. Que 0 sea nunca, la documentación no lo dice. */
   vence?: number;
@@ -46,7 +54,10 @@ export interface OpcionesDeMeta {
 export const PERMISOS_DE_MESSENGER = [
   "pages_messaging", "pages_manage_metadata", "pages_show_list", "pages_read_engagement", "business_management",
 ];
+export const PERMISOS_DE_INSTAGRAM = ["instagram_basic", "instagram_manage_messages"];
 export const TAREAS = ["MESSAGING", "MODERATE", "CREATE_CONTENT", "ANALYZE"];
+/** Los avisos que existen para una cuenta de Instagram. Con uno de otra red, Meta rechaza los demás. */
+const AVISOS_DE_INSTAGRAM = ["messages", "message_reactions", "messaging_postbacks", "messaging_referral", "messaging_seen", "standby", "comments", "mentions"];
 
 export const nuevaLlaveDeMeta = (): string => `EAAfalsa${randomBytes(24).toString("hex")}`;
 
@@ -55,15 +66,24 @@ export function errorDeMeta(code: number, { subcodigo, status = 400, mensaje = "
   return Response.json({ error }, { status });
 }
 
+/** Con los mensajes apagados y con una cuenta personal contesta el número de un permiso que falta: solo cambia el texto. */
+export const conMensajesApagados = (): Response =>
+  errorDeMeta(200, { status: 403, mensaje: "(#200) The account owner has disabled access to Instagram Direct Messaging Outside of Instagram App." });
+export const deCuentaPersonal = (): Response =>
+  errorDeMeta(10, { status: 403, mensaje: "(#10) Access is denied because the instagram account type is not business or creator." });
+
 export function metaFalso({
-  app, secreto, regreso, paginas = [], porRespuesta = 25, permisos = PERMISOS_DE_MESSENGER, vence = 0, portafolio = null, enSuLugar,
+  app, secreto, regreso, paginas = [], instagram, porRespuesta = 25,
+  permisos = instagram ? PERMISOS_DE_INSTAGRAM : PERMISOS_DE_MESSENGER, vence = 0, portafolio = null, enSuLugar,
 }: OpcionesDeMeta) {
   const llave = nuevaLlaveDeMeta();
   /** La de cada página, que es otra. */
   const dePagina = new Map(paginas.map(({ id }) => [id, nuevaLlaveDeMeta()]));
   const peticiones: PeticionAMeta[] = [];
   const codigos = new Map<string, "sin_usar" | "usado">();
-  /** Por página: qué avisos recibe la app. */
+  /** Las cuentas de Instagram que cambiaron en su app después de compartirse. */
+  const [mensajesApagados, personales] = [new Set<string>(), new Set<string>()];
+  /** Por cuenta: qué avisos recibe la app. */
   const avisos = new Map<string, string[]>();
   const enviados: Array<{ desde: string; cuerpo: Record<string, unknown> }> = [];
 
@@ -94,15 +114,15 @@ export function metaFalso({
     }));
   }
 
-  function listar({ searchParams }: URL): Response {
+  function listar(cuentas: readonly object[], { pathname, searchParams }: URL): Response {
     const desde = Number(searchParams.get("after") ?? 0);
     const hasta = desde + Math.min(porRespuesta, Number(searchParams.get("limit") ?? 25));
     return Response.json({
-      data: paginas.slice(desde, hasta),
+      data: cuentas.slice(desde, hasta),
       paging: {
         cursors: { before: String(desde), after: String(hasta) },
         // El de verdad trae la llave en esta dirección.
-        ...(hasta < paginas.length ? { next: `https://graph.facebook.com/v27.0/me/assigned_pages?access_token=${llave}&after=${hasta}` } : {}),
+        ...(hasta < cuentas.length ? { next: `https://graph.facebook.com${pathname}?access_token=${llave}&after=${hasta}` } : {}),
       },
     });
   }
@@ -126,6 +146,32 @@ export function metaFalso({
     ] });
   }
 
+  /**
+   * Escribir y leer conversaciones con el id de la cuenta en la ruta es lo que se deduce de la
+   * documentación, que no da esas dos direcciones escritas. Lo que tampoco dice (ver qué avisos
+   * recibe la app, o apagarlos) aquí se rechaza: nada puede depender de eso.
+   */
+  function deUnInstagram(id: string, resto: string | undefined, { metodo, url, bearer, cuerpo }: PeticionAMeta): Response {
+    if (bearer !== llave) return errorDeMeta(200, { mensaje: "(#200) Hace falta la llave de la tienda" });
+    if (personales.has(id)) return deCuentaPersonal();
+    const mandado = JSON.parse(cuerpo ?? "{}") as Record<string, unknown>;
+    if (metodo === "POST" && resto === "subscribed_apps") {
+      const pedidos = String(mandado.subscribed_fields).split(",");
+      if (!pedidos.every((aviso) => AVISOS_DE_INSTAGRAM.includes(aviso))) return errorDeMeta(100, { mensaje: "(#100) Param subscribed_fields no vale" });
+      avisos.set(id, pedidos);
+      return Response.json({ success: true });
+    }
+    if (mensajesApagados.has(id)) return conMensajesApagados();
+    if (metodo === "POST" && resto === "messages") {
+      enviados.push({ desde: id, cuerpo: mandado });
+      return Response.json({ recipient_id: "1", message_id: `ig_${randomUUID()}` });
+    }
+    if (metodo === "GET" && resto === "conversations" && url.searchParams.get("platform") === "instagram") {
+      return Response.json({ data: [{ id: `conversacion_${randomUUID()}` }] });
+    }
+    return errorDeMeta(100, { mensaje: "(#100) Tried accessing nonexisting field" });
+  }
+
   function contestar(peticion: PeticionAMeta): Response {
     const { metodo, url, bearer, cuerpo } = peticion;
     const [, version = "", ...ruta] = url.pathname.split("/");
@@ -136,8 +182,11 @@ export function metaFalso({
     if (bearer === null || (bearer !== llave && ![...dePagina.values()].includes(bearer))) return errorDeMeta(190, { mensaje: `Malformed access token ${bearer}` });
     if (url.searchParams.get("appsecret_proof") !== prueba(bearer)) return errorDeMeta(100, { mensaje: "Invalid appsecret_proof provided in the API argument" });
     const [de = "", resto] = ruta;
-    if (de === "me") return resto === "assigned_pages" ? listar(url) : Response.json({ id: "122000000000001", ...(portafolio ? { client_business_id: portafolio } : {}) });
-    return dePagina.has(de) ? dePaginaConcreta(de, resto, peticion) : errorDeMeta(100, { subcodigo: 33 });
+    if (de === "me" && resto === "assigned_pages") return listar(paginas, url);
+    if (de === "me" && resto === "assigned_instagram_accounts") return listar(instagram ?? [], url);
+    if (de === "me") return Response.json({ id: "122000000000001", ...(portafolio ? { client_business_id: portafolio } : {}) });
+    if (dePagina.has(de)) return dePaginaConcreta(de, resto, peticion);
+    return instagram?.some(({ id }) => id === de) ? deUnInstagram(de, resto, peticion) : errorDeMeta(100, { subcodigo: 33 });
   }
 
   const hacerFetch: typeof fetch = async (entrada, opciones) => {
@@ -161,6 +210,8 @@ export function metaFalso({
     peticiones,
     avisos,
     enviados,
+    mensajesApagados,
+    personales,
     llave,
     /** Todo lo que no puede salir en ningún lado. */
     secretas: [llave, ...dePagina.values()],

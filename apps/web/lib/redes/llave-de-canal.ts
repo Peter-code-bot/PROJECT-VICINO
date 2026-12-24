@@ -29,8 +29,8 @@ interface CuentaConectada {
   origen?: string | null;
 }
 
-/** Lo que se anota de una cuenta al revisar su llave. Lo de volver a conectarla se anota solo. */
-type Revisada = "bien" | "falta_permiso" | "mensajes_apagados";
+/** Lo que se anota de una cuenta al revisar su llave. `reconectar` la tira; si la rechaza Meta, se anota solo. */
+type Revisada = "bien" | "falta_permiso" | "mensajes_apagados" | "reconectar";
 
 export type LlaveDeCanal =
   /** `cliente` null: es del equipo y se contesta con el token de VICINO. */
@@ -88,7 +88,7 @@ function armarCliente(admin: Admin, cuenta: string, cifrada: string, lugar: Luga
  * Se anota en esa llave y no en la cuenta: si el vendedor acaba de conectar otra vez, la base
  * dice que no, y la nueva se queda como esta.
  */
-async function anotar(admin: Admin, cuenta: string, { fila, red }: LugarDeLlave, como: Revisada | "reconectar"): Promise<boolean> {
+async function anotar(admin: Admin, cuenta: string, { fila, red }: LugarDeLlave, como: Revisada): Promise<boolean> {
   const { data, error } = await admin.rpc("anotar_conexion_de_red", { p_llave_id: fila, p_conexion: como });
   if (error) avisar(error, "anotar", red, cuenta);
   return data === true;

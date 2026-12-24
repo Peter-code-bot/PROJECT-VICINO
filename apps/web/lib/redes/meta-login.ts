@@ -9,14 +9,21 @@ import "server-only";
  * los elige la configuración (`config_id`) de esa red en el panel de la app
  * (developers.facebook.com, documentation/facebook-login/facebook-login-for-business y
  * documentation/facebook-login/guides/advanced/manual-flow, consultadas el 23-dic-2026).
+ * La de Instagram es la misma, con la configuración que se crea en «API setup with Unified
+ * login»: no pide una página de Facebook
+ * (documentation/instagram-platform/instagram-api-with-unified-login/get-started).
  */
 import { randomUUID } from "node:crypto";
+import type { ClienteDeTienda } from "@/lib/whatsapp/graph";
 import { cifrarLlave, generarPase, huellaDePase, sePuedeCifrar } from "./cofre";
 import { configuracionDeLaVentana, direccionDeMeta, idDeAppMeta, secretoAppMeta } from "./config";
 import { origenDelViaje } from "./dominio-del-viaje";
 import type { RedConectable } from "./estados-de-conexion";
 import type { MotivoDelViaje } from "./finales-del-viaje";
-import { cambiarCodigo, conSuLlave, paginasCompartidas, permisosDeLaLlave, portafolioDe, type AppDeMeta } from "./meta-canje";
+import {
+  cambiarCodigo, conSuLlave, cuentasDeInstagram, paginasCompartidas, permisosDeLaLlave, portafolioDe,
+  type AppDeMeta, type CuentaDeMeta, type DeMeta,
+} from "./meta-canje";
 import { guardarLlaveDelViaje, reportarPaso } from "./viaje";
 
 type Entorno = Record<string, string | undefined>;
@@ -36,12 +43,21 @@ export interface IntentoDeVuelta {
  */
 export type CanjeEnMeta = { comprobante: string; cuentas: string[] } | { motivo: MotivoDelViaje };
 
-/**
- * Las redes que ya se pueden conectar, y los permisos sin los que no se puede leer o
- * contestar. La configuración pide además business_management, que no es de mensajes.
- */
-const PERMISOS_NECESARIOS: Partial<Record<RedConectable, readonly string[]>> = {
-  messenger: ["pages_messaging", "pages_manage_metadata", "pages_show_list", "pages_read_engagement"],
+interface Conectable {
+  /** Los permisos sin los que no se puede leer o contestar. */
+  permisos: readonly string[];
+  /** Las cuentas que compartió, y donde se puede. */
+  cuentas: (cliente: ClienteDeTienda) => Promise<DeMeta<CuentaDeMeta[]>>;
+  /** Lo que lleva su ventana además de lo de todas. */
+  ventana?: Record<string, string>;
+}
+
+/** Las redes que ya se pueden conectar. */
+const CONECTABLES: Partial<Record<RedConectable, Conectable>> = {
+  // La configuración pide además business_management, que no es de mensajes.
+  messenger: { permisos: ["pages_messaging", "pages_manage_metadata", "pages_show_list", "pages_read_engagement"], cuentas: paginasCompartidas },
+  // Con `prompt`, también a quien ya entró en Facebook se le ofrece entrar con su Instagram.
+  instagram: { permisos: ["instagram_basic", "instagram_manage_messages"], cuentas: cuentasDeInstagram, ventana: { prompt: "login" } },
 };
 
 interface LoNecesario {
@@ -68,7 +84,8 @@ function loNecesario(red: RedConectable, vicino: string, env: Entorno): LoNecesa
  * del que salió el viaje. Null: no hay ventana que abrir.
  */
 export function direccionEnMeta(red: RedConectable, estado: string, vicino: string, env: Entorno = process.env): string | null {
-  if (!PERMISOS_NECESARIOS[red]) return null;
+  const conectable = CONECTABLES[red];
+  if (!conectable) return null;
   const con = loNecesario(red, vicino, env);
   if (!con) {
     reportarPaso("abrir", "sin_configurar");
@@ -80,6 +97,7 @@ export function direccionEnMeta(red: RedConectable, estado: string, vicino: stri
     redirect_uri: con.regreso,
     state: estado,
     response_type: "code",
+    ...conectable.ventana,
   });
   return `https://www.facebook.com/${con.app.version}/dialog/oauth?${parametros}`;
 }
@@ -95,9 +113,9 @@ export async function canjearEnMeta(
   codigo: string,
   { vicino, env = process.env, fetch: hacerFetch = fetch }: { vicino: string; env?: Entorno; fetch?: typeof fetch },
 ): Promise<CanjeEnMeta> {
-  const necesarios = PERMISOS_NECESARIOS[red];
-  const con = necesarios ? loNecesario(red, vicino, env) : null;
-  if (!necesarios || !con) {
+  const conectable = CONECTABLES[red];
+  const con = conectable ? loNecesario(red, vicino, env) : null;
+  if (!conectable || !con) {
     reportarPaso("canjear", "sin_configurar");
     return { motivo: "meta_no_responde" };
   }
@@ -110,10 +128,10 @@ export async function canjearEnMeta(
   const dados = await permisosDeLaLlave(app, llave);
   if ("motivo" in dados) return dados;
   const { permisos, vence } = dados.dio;
-  if (!necesarios.every((permiso) => permisos.includes(permiso))) return { motivo: "falta_permiso" };
+  if (!conectable.permisos.every((permiso) => permisos.includes(permiso))) return { motivo: "falta_permiso" };
 
   const cliente = conSuLlave(app, llave);
-  const cuentas = await paginasCompartidas(cliente);
+  const cuentas = await conectable.cuentas(cliente);
   if ("motivo" in cuentas) return cuentas;
   if (cuentas.dio.length === 0) return { motivo: "sin_cuentas" };
 

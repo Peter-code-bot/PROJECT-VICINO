@@ -9,15 +9,13 @@ import assert from "node:assert/strict";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { cargarReal, sentryEspia } from "../apps/web/lib/pruebas/cargar-real";
+import { contestarEnElChat } from "./lib/contestar-en-el-chat";
 import { aplicar } from "./lib/pglite-moderacion";
 import {
-  ADMIN, MIGRACION, cargarCofre, como, crearBaseDeRedes, entorno, idDeMeta, llamar, nuevaLlave, nuevaTienda, pagina, pasosEn, telefono,
-  type Cuenta, type ErrorDeLaBase, type Fila, type Red,
+  ADMIN, MIGRACION, cargarCofre, crearBaseDeRedes, entorno, idDeMeta, llamar, nuevaLlave, nuevaTienda, pagina, pasosEn, telefono,
+  type Cuenta, type Fila, type Red,
 } from "./lib/pglite-redes";
 
-type Acciones = typeof import("../apps/web/app/(marketplace)/chat/redes/actions") &
-  typeof import("../apps/web/app/(marketplace)/chat/whatsapp/actions");
 interface Peticion { ruta: string; bearer: string; prueba: string | null }
 interface Lugar { tienda: string; red: Red; canal: string; conversacion: string }
 
@@ -40,69 +38,27 @@ const revocadas = new Set<string>();
 /** El token de la pagina, que Meta da a cambio de la llave. */
 const deSuPagina = (llave: string) => createHash("sha256").update(llave).digest("hex");
 
-async function meta(direccion: string, init: RequestInit): Promise<Response> {
-  const { pathname, searchParams } = new URL(direccion);
-  const bearer = new Headers(init.headers).get("authorization")?.replace("Bearer ", "") ?? "";
+const meta: typeof fetch = async (direccion, init) => {
+  const { pathname, searchParams } = new URL(String(direccion));
+  const bearer = new Headers(init?.headers).get("authorization")?.replace("Bearer ", "") ?? "";
   pedidas.push({ ruta: pathname, bearer, prueba: searchParams.get("appsecret_proof") });
   if (revocadas.has(bearer)) return Response.json({ error: { message: "sintetico", code: 190 } }, { status: 401 });
   if (searchParams.get("fields") === "access_token") return Response.json({ access_token: deSuPagina(bearer) });
   return Response.json({ messages: [{ id: `wamid.${randomUUID()}` }], message_id: `m_${randomUUID()}` });
-}
-
-// --- La base, como la ven las acciones ---
-
-/** supabase-js no lanza el error de la base: lo devuelve. */
-const comoSupabase = (pedido: Promise<unknown>) => pedido.then(
-  (data) => ({ data, error: null }),
-  ({ code, message }: ErrorDeLaBase) => ({ data: null, error: { code, message } }),
-);
-/** Las dos lecturas de la cuenta, como las contesta PostgREST. */
-const LECTURAS: Record<string, string> = {
-  "canales_whatsapp * negocio_id": "select to_jsonb(c) as fila from public.canales_whatsapp c where c.negocio_id = $1",
-  "conversaciones_meta canales_meta(*) id": `select jsonb_build_object('canales_meta', to_jsonb(c)) as fila
-    from public.conversaciones_meta v left join public.canales_meta c on c.id = v.canal_id where v.id = $1`,
 };
-const sesionDe = (tienda: string, antesDePreparar: () => Promise<unknown>) => ({
-  auth: { getUser: async () => ({ data: { user: { id: tienda } } }) },
-  rpc: async (funcion: string, argumentos: Fila) => {
-    if (funcion.startsWith("preparar")) await antesDePreparar();
-    return comoSupabase(llamar(db, "authenticated", tienda, funcion, JSON.parse(JSON.stringify(argumentos)) as Fila));
-  },
-  from: (tabla: string) => ({ select: (columnas: string) => ({ eq: (columna: string, valor: string) => ({
-    maybeSingle: () => {
-      const sql = LECTURAS[`${tabla} ${columnas} ${columna}`];
-      assert.ok(sql, `una lectura que esta prueba no conoce: ${tabla} ${columnas} ${columna}`);
-      return comoSupabase(como<{ fila: Fila }>(db, "authenticated", tienda, sql, [valor]).then(([primera]) => primera?.fila ?? null));
-    },
-  }) }) }),
-});
 
 /** La tienda contesta «Hola» desde el chat. `antesDePreparar`: lo que pasa cuando ya se pidio la llave. */
-async function contestar(tienda: string, { red, conversacion }: Lugar, antesDePreparar = async (): Promise<unknown> => null) {
-  const sentry = sentryEspia();
-  const acciones = await cargarReal<Acciones>(`app/(marketplace)/chat/${red === "whatsapp" ? "whatsapp" : "redes"}/actions.ts`, {
-    stubs: {
-      "@/lib/supabase/server": { createClient: async () => sesionDe(tienda, antesDePreparar) },
-      "@/lib/supabase/admin": {
-        createAdminClient: () => ({ rpc: (funcion: string, argumentos: Fila) => comoSupabase(llamar(db, "service_role", null, funcion, argumentos)) }),
-      },
-      "@/lib/rate-limit": { metaEnvioRateLimit: null, whatsappEnvioRateLimit: null, readHeavyRateLimit: null, enforce: async () => ({ ok: true }) },
-      "next/server": { after: () => undefined },
-      "next/cache": { revalidatePath: () => undefined },
-      "@sentry/nextjs": sentry,
-    },
-    globales: { fetch: meta },
-  });
+async function contestar(tienda: string, { red, conversacion }: Lugar, antesDePreparar?: () => Promise<unknown>) {
   pedidas.length = 0;
-  const responder = red === "whatsapp" ? acciones.responderWhatsApp : acciones.responderRedes;
-  const resultado = await responder({ conversacionId: conversacion, texto: "Hola" });
-  const avisos = [...sentry.captureException.llamadas, ...sentry.captureMessage.llamadas].map(([que]) => String(que));
+  const { resultado, avisos } = await contestarEnElChat(db, { tienda, red, conversacion, meta, antesDePreparar });
   return { resultado, pedidas: [...pedidas], avisos };
 }
 
 // --- Las tiendas ---
 
+/** Un Instagram que conecta el equipo va por la pagina que tiene vinculada; el que conecta su tienda, sin ninguna. */
 const cuentaDe = (red: Red): Cuenta => (red === "whatsapp" ? telefono() : { ...pagina(), ...(red === "instagram" ? { cuenta_id: idDeMeta() } : {}) });
+const suCuentaDe = (red: Red): Cuenta => (red === "instagram" ? { cuenta_id: idDeMeta(), nombre: "@panaderia.ana" } : cuentaDe(red));
 
 /** Alguien le escribe por ahi, y con eso se le puede contestar. */
 async function lugar(tienda: string, red: Red, canal: string): Promise<Lugar> {
@@ -124,7 +80,7 @@ async function conectadaPorElEquipo(red: Red): Promise<Lugar> {
   return lugar(tienda, red, await llamar<string>(db, "authenticated", ADMIN, funcion, { p_negocio_id: tienda, ...argumentos }));
 }
 
-async function conectadaPorSuTienda(red: Red, cuenta = cuentaDe(red)) {
+async function conectadaPorSuTienda(red: Red, cuenta = suCuentaDe(red)) {
   const tienda = await nuevaTienda(db);
   const { canal, llave } = await r.conectar(tienda, red, cuenta);
   return { ...(await lugar(tienda, red, canal)), cuenta, llave };
@@ -137,8 +93,9 @@ const conexionDe = async ({ red, canal }: Lugar) => (await db.query<Fila>(
   `select c.conexion, l.estado, l.llave_cifrada from public.${red === "whatsapp" ? "canales_whatsapp" : "canales_meta"} c
    join redes_privadas.llaves l on c.id = coalesce(l.canal_whatsapp_id, l.canal_meta_id) where c.id = $1 order by l.created_at`, [canal])).rows;
 
-/** Con que llaves se pidio, en orden: en Instagram y Messenger, primero el token de la pagina. */
-const llavesDe = (red: Red, llave: string) => (red === "whatsapp" ? [llave] : [llave, deSuPagina(llave)]);
+/** Con que llaves se pidio, en orden: donde hay pagina, primero el token de la pagina. */
+const llavesDelEquipo = (red: Red) => (red === "whatsapp" ? [TOKEN_DE_VICINO] : [TOKEN_DE_VICINO, deSuPagina(TOKEN_DE_VICINO)]);
+const llavesDe = (red: Red, llave: string) => (red === "messenger" ? [llave, deSuPagina(llave)] : [llave]);
 const ENVIADO = { estado: "enviado", error_codigo: null };
 
 const equipo: Array<{ donde: Lugar; antes: Peticion[] }> = [];
@@ -165,7 +122,7 @@ test("lo que conecto el equipo se contesta igual sin la migracion y con ella: co
     const { resultado, pedidas: ahora, avisos } = await contestar(donde.tienda, donde);
     assert.deepEqual([resultado.ok, avisos], [true, []], donde.red);
     assert.deepEqual(ahora, antes);
-    assert.deepEqual(ahora.map(({ bearer, prueba }) => [bearer, prueba]), llavesDe(donde.red, TOKEN_DE_VICINO).map((llave) => [llave, null]));
+    assert.deepEqual(ahora.map(({ bearer, prueba }) => [bearer, prueba]), llavesDelEquipo(donde.red).map((llave) => [llave, null]));
     assert.deepEqual(await mensajesDe(donde), [ENVIADO, ENVIADO]);
   }
 });
@@ -177,6 +134,8 @@ test("cada tienda contesta con su llave, y con su prueba", async () => {
       const { resultado, pedidas: salieron, avisos } = await contestar(suya.tienda, suya);
       assert.deepEqual([resultado.ok, avisos], [true, []], red);
       assert.deepEqual(salieron.map(({ bearer, prueba }) => [bearer, prueba]), llavesDe(red, suya.llave.valor).map((llave) => [llave, pruebaDe(llave)]));
+      // El mensaje sale por la misma cuenta a la que le escribieron.
+      assert.equal(salieron.at(-1)?.ruta, `/v27.0/${suya.cuenta.cuenta_id}/messages`);
       assert.deepEqual(await mensajesDe(suya), [ENVIADO]);
     }
   }

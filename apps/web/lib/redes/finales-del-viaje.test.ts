@@ -33,3 +33,10 @@ test("si no aparece ninguna cuenta, habla de lo que esa red comparte", () => {
   assert.match(finalSinConectar("sin_cuentas", "messenger").titulo, /ninguna página/);
   assert.match(finalSinConectar("sin_cuentas", "whatsapp").titulo, /ningún número/);
 });
+
+test("en Instagram, no ver ninguna puede ser que la cuenta sea personal: se dice qué hacer en los dos casos", () => {
+  const { titulo, texto } = finalSinConectar("sin_cuentas", "instagram");
+  assert.match(titulo, /profesional/);
+  assert.match(texto, /es personal, cámbialo a profesional/);
+  assert.match(texto, /Si lo administra otra persona, pídele/);
+});
