@@ -37,7 +37,8 @@ async function main() {
   }, "node");
   const mod = { exports: {} as { run: (p: unknown) => Promise<unknown> } };
   new Function("require", "module", "exports", server)(req, mod, mod.exports);
-  for (const geo of [false, true]) for (const membership of ["approved", "pending", "none", "error", "no-peers", "guest"]) {
+  // Con la base que filtra y pagina (buscar_publicaciones) y con la que todavia no la tiene.
+  for (const paginas of [false, true]) for (const geo of [false, true]) for (const membership of ["approved", "pending", "none", "error", "no-peers", "guest"]) {
     const calls: { table: string; args?: Record<string, unknown>; ops: [string, ...unknown[]][] }[] = [];
     const client = {
       auth: { getUser: async () => ({ data: { user: membership === "guest" ? null : { id: "viewer" } }, error: null }) },
@@ -47,11 +48,12 @@ async function main() {
     function builder(table: string, args?: Record<string, unknown>) {
       const call = { table, args, ops: [] as [string, ...unknown[]][] }; calls.push(call);
       const b: Record<string, any> = {};
-      for (const op of ["select", "throwOnError", "eq", "in", "ilike", "limit", "or", "gte", "lte", "order", "range", "maybeSingle"]) {
+      for (const op of ["select", "throwOnError", "eq", "in", "ilike", "limit", "or", "gte", "lte", "order", "range", "maybeSingle", "single"]) {
         b[op] = (...values: unknown[]) => { call.ops.push([op, ...values]); return b; };
       }
       b.then = (resolve: (r: unknown) => unknown, reject: (e: Error) => unknown) => {
         if (table === "seller_verification" && membership === "error") return Promise.reject(new Error("Synthetic DB unavailable")).then(resolve, reject);
+        if (table === "buscar_publicaciones") return Promise.resolve(paginas ? { data: { total: 45, ids: [] }, error: null } : { data: null, error: { code: "PGRST202" } }).then(resolve, reject);
         let data: unknown = [];
         if (table === "seller_verification") {
           const own = call.ops.some(o => o[0] === "eq" && o[1] === "user_id");
@@ -70,8 +72,12 @@ async function main() {
     }
     assert(!calls.some(c => c.table === "categories"), "University must not query product categories");
     const executed = calls.find(c => c.ops.some(o => o[0] === "range"));
-    if (membership === "error") assert(!executed, "DB errors must not produce an unrestricted query");
-    else if (geo) {
+    const search = calls.find(c => c.table === "buscar_publicaciones");
+    if (membership === "error") assert(!executed && !search, "DB errors must not produce an unrestricted query");
+    else if (paginas) {
+      assert.deepEqual([search?.args?.p_solo_de, search?.args?.p_texto], [membership === "approved" ? ["campus-seller"] : [], "mesa"]);
+      assert(!executed, "The database already filtered and cut the page");
+    } else if (geo) {
       assert.equal(executed?.args?.restrict_seller_mode, true);
       assert.equal(executed?.args?.search_term, "mesa");
       assert.deepEqual(executed?.args?.seller_ids, membership === "approved" ? ["campus-seller"] : []);
