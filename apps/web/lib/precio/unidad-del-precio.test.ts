@@ -28,7 +28,7 @@ test("con cada unidad: entera y corta", () => {
     assert.equal(precioConUnidad(6000, unidad), entera);
     assert.equal(precioConUnidad("6000", unidad, "corta"), corta);
   }
-  assert.equal(precioConUnidad(12.5, "kilo"), "$12.5 por kilo");
+  assert.equal(precioConUnidad(12.5, "kilo"), "$12.50 por kilo");
 });
 
 test("sin unidad, el precio es el de siempre", () => {
