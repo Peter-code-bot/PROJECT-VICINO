@@ -6,7 +6,7 @@
 import "../../lib/vidrio/pruebas/sin-server-only.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { cargarReal, sentryEspia } from "../../lib/pruebas/cargar-real";
 import { crearSupabaseFalso, type Fila } from "../../lib/pruebas/supabase-falso";
@@ -36,7 +36,7 @@ async function abrir(pagina: string, cuenta: Fila) {
     stubs: {
       "@sentry/nextjs": sentryEspia(),
       "next/navigation": { notFound: () => assert.fail("quien revisa sí tiene acceso"), useRouter: () => ({}) },
-      "next/link": { default: ({ children }: { children?: ReactNode }) => children },
+      "next/link": { default: ({ href, children }: { href: string; children?: ReactNode }) => createElement("a", { href }, children) },
       "@/lib/supabase/server": { createClient: async () => cliente },
       "@/lib/supabase/admin": { createAdminClient: () => cliente },
       "./role-actions": { RoleActions: () => null },
@@ -73,4 +73,13 @@ test("si la cuenta está suspendida o no se dice con otras palabras que el nivel
   const pagina = "app/admin/moderation/users/page.tsx";
   assert.match((await abrir(pagina, { trust_level: "nuevo", trust_points: 0 })).texto, /Cuenta activa/);
   assert.match((await abrir(pagina, { trust_level: "nuevo", trust_points: 0, is_hidden: true })).texto, /Cuenta suspendida/);
+});
+
+test("en Usuarios, el nombre abre la tienda de esa persona y se dice si está suspendida", async () => {
+  const pagina = "app/admin/users/page.tsx";
+  const activa = await abrir(pagina, { trust_level: "nuevo", trust_points: 0 });
+  assert.ok(activa.html.includes(`<a href="/vendedor/${CUENTA.id}">Ana Prueba</a>`), activa.html);
+  assert.doesNotMatch(activa.texto, /Suspendida/);
+  assert.ok(activa.pedidas.includes("is_hidden"), "la consulta no pide si está suspendida");
+  assert.match((await abrir(pagina, { trust_level: "nuevo", trust_points: 0, is_hidden: true })).texto, /Ana Prueba Suspendida/);
 });

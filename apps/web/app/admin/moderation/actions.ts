@@ -17,9 +17,11 @@ import {
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 
 type ErrorPostgrest = { code?: string; message?: string };
-type ResultadoModeracion = { error?: string; success?: boolean };
+/** `yaResuelto`: el reporte se cerró antes de llegar aquí y no se cambió nada. */
+type ResultadoModeracion = { error?: string; success?: boolean; yaResuelto?: true };
 
 const NO_EXISTE = "El elemento no existe o ya fue procesado.";
+const YA_RESUELTO = "Otra persona del equipo ya lo resolvió.";
 
 const MODERATION_TARGET: Record<ReportTargetType, string> = {
   listing: "product",
@@ -71,6 +73,12 @@ function mensajeErrorModeracion(
     return "Parámetros inválidos para esta acción de moderación.";
   }
   return fallback;
+}
+
+/** Lo que se contesta cuando la base no dejó decidir un reporte. */
+function noSeDecidio(error: ErrorPostgrest, accion: string, fallback: string): ResultadoModeracion {
+  if (error.code === "PT409") return { error: YA_RESUELTO, yaResuelto: true };
+  return { error: mensajeErrorModeracion(error, accion, fallback) };
 }
 
 export async function hideReview(reviewId: string) {
@@ -136,7 +144,7 @@ export async function approveReview(reviewId: string) {
 export async function resolveReport(
   reportId: string,
   options: { hideTarget?: boolean; notes?: string } = {},
-) {
+): Promise<ResultadoModeracion> {
   const ctx = await requireAdminOrModerator();
   if (!ctx) return { error: "No autorizado" };
 
@@ -177,17 +185,13 @@ export async function resolveReport(
     p_notes: parsed.data.notes ?? "",
   });
 
-  if (error) {
-    return {
-      error: mensajeErrorModeracion(error, "resolveReport", "No se pudo resolver el reporte."),
-    };
-  }
+  if (error) return noSeDecidio(error, "resolveReport", "No se pudo resolver el reporte.");
 
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
 
-export async function dismissReport(reportId: string, notes?: string) {
+export async function dismissReport(reportId: string, notes?: string): Promise<ResultadoModeracion> {
   const ctx = await requireAdminOrModerator();
   if (!ctx) return { error: "No autorizado" };
 
@@ -209,11 +213,31 @@ export async function dismissReport(reportId: string, notes?: string) {
     p_notes: parsed.data.notes ?? "",
   });
 
-  if (error) {
-    return {
-      error: mensajeErrorModeracion(error, "dismissReport", "No se pudo desestimar el reporte."),
-    };
-  }
+  if (error) return noSeDecidio(error, "dismissReport", "No se pudo desestimar el reporte.");
+
+  await revalidatePath("/admin/moderation");
+  return { success: true };
+}
+
+/**
+ * Devuelve a la vista lo que señala un reporte abierto y, con `desestimar`, lo cierra: las dos cosas o ninguna. Las
+ * cuentas no pasan por aquí: restaurarlas pide la clave.
+ */
+export async function restoreReport(reportId: string, desestimar: boolean): Promise<ResultadoModeracion> {
+  const ctx = await requireAdminOrModerator();
+  if (!ctx) return { error: "No autorizado" };
+
+  const rate = await enforce(writeRateLimit, `write:${ctx.user.id}`);
+  if (!rate.ok) return { error: rate.error };
+
+  const parsedId = moderateTargetIdSchema.safeParse(reportId);
+  if (!parsedId.success) return { error: "Reporte inválido" };
+
+  const { error } = await ctx.supabase.rpc("moderate_restore_report_atomic", {
+    p_report_id: parsedId.data,
+    p_dismiss: desestimar === true,
+  });
+  if (error) return noSeDecidio(error, "restoreReport", "No se pudo restaurar. Intenta de nuevo.");
 
   await revalidatePath("/admin/moderation");
   return { success: true };
