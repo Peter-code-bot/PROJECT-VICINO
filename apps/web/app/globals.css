@@ -90,6 +90,8 @@
   --trust-silver:    #A8B0AD;
   --trust-bronze:    #C48A5A;
   --danger:          #B42318;
+  /* El corazón de «Guardar» y «Me gusta»: el mismo rojo en claro y en oscuro. */
+  --corazon:         #FF3B30;
   --warning:         #B8862A;
 
   /* Aliases used inline in the V2 reference */
@@ -117,7 +119,7 @@
   --card:          #FFFFFF;
   --card-2:        #F4EFE4;
   --fg:            #1A1A2E;
-  --fg-muted:      #5C6360;
+  --fg-muted:      #555C59;
   --fg-dim:        #666C69;
   --border:        #1A1A2E;
   --border-strong: #1A1A2E;
@@ -218,6 +220,9 @@
   color: var(--fg);
 }
 
+/* En claro, sobre las tarjetas grises el gris tenue no se lee: ahí vale lo que --fg-muted. */
+:root:not(.dark) .bg-\[color\:var\(--sidebar-bg\)\] { --fg-dim: var(--fg-muted); }
+
 /* ─── TAILWIND v4 THEME ──────────────────────────────────── */
 
 @theme inline {
@@ -261,6 +266,7 @@
   --color-silver:       var(--trust-silver);
   --color-bronze:       var(--trust-bronze);
   --color-danger:       var(--danger);
+  --color-corazon:      var(--corazon);
   --color-warning:      var(--warning);
 
   --color-fg:        var(--fg);

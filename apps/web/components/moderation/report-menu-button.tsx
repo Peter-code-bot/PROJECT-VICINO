@@ -212,7 +212,7 @@ export function ReportMenuButton({
           open={confirmingBlock}
           onClose={() => setConfirmingBlock(false)}
           titulo={`¿Bloquear a ${targetLabel ?? "esta persona"}?`}
-          descripcion="No podrán escribirse, y ninguno verá el perfil ni las publicaciones del otro. Puedes deshacerlo en Configuración, «Personas bloqueadas»."
+          descripcion="No podrán escribirse, y ninguno verá el perfil ni las publicaciones del otro. Si tienen una venta por confirmar, ciérrala antes. Puedes deshacerlo en Configuración, «Personas bloqueadas»."
           confirmar="Bloquear"
           botones="lg"
           pendiente={blocking}

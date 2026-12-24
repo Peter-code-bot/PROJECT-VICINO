@@ -119,10 +119,11 @@ test("las sugerencias al escribir solo traen lo que lo dice", async () => {
       react: { useState: (inicial: unknown) => [inicial, () => {}], useEffect: (efecto: () => void) => { efecto(); } },
       "@/lib/supabase/client": { createClient: () => cliente },
     },
-    aislarEntrada: { reales: ["@vicino/shared"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/perfil/filtro-de-personas"] },
   });
   useSearchSuggestions("auto");
   await new Promise((listo) => setTimeout(listo, 400));
+  assert.match(filtroDe(peticiones, "profiles", "or"), /username\.imatch\."\^auto"/, "y a quien tiene ese ID");
   const [, operador = "", patron = ""] = /^(ilike|imatch)\.([\s\S]*)$/.exec(filtroDe(peticiones, "products_services", "titulo")) ?? [];
   for (const condicion of [{ columna: "titulo", operador, patron }, ...nombresDe(filtroDe(peticiones, "profiles", "or"))]) {
     assert.equal(encuentra(condicion, "Lavado de Autos"), true);

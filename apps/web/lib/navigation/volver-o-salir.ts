@@ -6,6 +6,8 @@ import { leerRetornoHome } from "@/lib/auth/retorno-home";
 
 /** Si a estas alturas la pantalla no cambió, detrás no había nada. */
 const ESPERA_MS = 800;
+/** Si detrás hay otra página que se pide de nuevo, avisa al empezar: con mala señal tarda más que la espera. */
+const YA_REGRESA = ["popstate", "beforeunload", "pagehide"] as const;
 
 let regresando = false;
 
@@ -31,15 +33,13 @@ export function useVolverOSalir(): () => void {
     const terminar = () => {
       regresando = false;
       clearTimeout(plazo);
-      window.removeEventListener("popstate", terminar);
-      window.removeEventListener("pagehide", terminar);
+      for (const evento of YA_REGRESA) window.removeEventListener(evento, terminar);
     };
     const plazo = setTimeout(() => {
       terminar();
       salir();
     }, ESPERA_MS);
-    window.addEventListener("popstate", terminar);
-    window.addEventListener("pagehide", terminar);
+    for (const evento of YA_REGRESA) window.addEventListener(evento, terminar);
     router.back();
   };
 }

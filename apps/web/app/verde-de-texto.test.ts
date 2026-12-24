@@ -36,6 +36,26 @@ for (const oscuro of [false, true]) {
   });
 }
 
+for (const oscuro of [false, true]) {
+  test(`--fg-muted se lee sobre todos los fondos de la app (${oscuro ? "oscuro" : "claro"})`, () => {
+    for (const fondo of FONDOS) {
+      const medida = contraste(color("fg-muted", oscuro), color(fondo, oscuro));
+      assert.ok(medida >= 4.5, `sobre --${fondo}: ${medida.toFixed(2)}`);
+    }
+  });
+}
+
+test("en claro, dentro de una tarjeta gris --fg-dim vale lo que --fg-muted: ahí no se leía", () => {
+  // La clase, tal como la escribe Tailwind. Si las tarjetas cambian de clase, la regla deja de alcanzarlas.
+  const clase = "bg-[color:var(--sidebar-bg)]";
+  const regla = `:root:not(.dark) .${clase.replace(/[[\]:()]/g, "\\$&")} { --fg-dim: var(--fg-muted); }`;
+  assert.ok(readFileSync("app/globals.css", "utf8").includes(regla), `falta: ${regla}`);
+  for (const ruta of ["components/comunidades/hilo-publicacion.tsx", "app/(marketplace)/chat/chat-item-card.tsx"]) {
+    const codigo = readFileSync(ruta, "utf8");
+    assert.ok(codigo.includes(clase) && codigo.includes("text-[color:var(--fg-dim)]"), ruta);
+  }
+});
+
 // El rojo dice lo que falló y lo que se va a borrar. También es el fondo de los botones con letra blanca.
 for (const oscuro of [false, true]) {
   test(`--danger se lee sobre los fondos de la app (${oscuro ? "oscuro" : "claro"})`, () => {

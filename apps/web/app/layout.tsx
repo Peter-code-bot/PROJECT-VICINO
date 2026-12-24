@@ -115,6 +115,8 @@ export default function RootLayout({
   return (
     <html
       lang="es"
+      // Next quita el desplazamiento suave (globals.css) al cambiar de página: sin esto, la nueva abre deslizándose.
+      data-scroll-behavior="smooth"
       className={`${inter.variable} ${outfit.variable} h-full`}
       suppressHydrationWarning
     >

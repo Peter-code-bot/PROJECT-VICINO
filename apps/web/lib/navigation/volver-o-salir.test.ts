@@ -74,6 +74,14 @@ test("si «atrás» no mueve nada, sale al inicio; tocar otra vez mientras tanto
   assert.deepEqual(pasos, ["atrás", "/"]);
 });
 
+test("si detrás hay una página que se vuelve a pedir, la espera aunque tarde", async () => {
+  const { pasos, oyentes, abrir } = await pestana();
+  (await abrir())();
+  oyentes.get("beforeunload")?.();
+  mock.timers.tick(5_000);
+  assert.deepEqual([pasos, oyentes.size], [["atrás"], 0]);
+});
+
 test("en la primera pantalla después de entrar sale al inicio; si la abre otra vez, regresa como siempre", async () => {
   const { pasos, anotarLlegada, abrir } = await pestana({ detras: true });
   anotarLlegada(`${FICHA}?de=whatsapp`);
