@@ -65,6 +65,10 @@ test("solo de la que ven los demás se dice que está visible", async () => {
   assert.equal(await letrero({ enRevision: true }), "Ocultar publicación");
 });
 
+test("mientras está en revisión no se ofrece un enlace que a los demás no les abre", async () => {
+  assert.ok(!(await abrir({ enRevision: true })).fila.botones().includes("Enlace y QR"));
+});
+
 test("desde el panel se saca el enlace y el QR de esa publicación", async () => {
   const { fila } = await abrir({ estatus: "agotado" });
   const hoja = () => buscarElementos(fila.arbol(), Hoja)[0]?.props as { open: boolean; ruta: string; estatus: string; onClose: () => void } | undefined;

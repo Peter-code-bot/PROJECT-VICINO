@@ -1242,7 +1242,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 className="peer sr-only"
               />
               <div className={cn(
-                "flex flex-col items-center justify-center rounded-2xl p-4 transition-all duration-200",
+                "flex flex-col items-center justify-center rounded-2xl p-4 transition-all duration-200 peer-focus-visible:ring-2 peer-focus-visible:ring-primary",
                 tipoSeleccionado === "producto"
                   ? "bg-white text-black"
                   : "product-card-custom text-[color:var(--fg-muted)] hover:opacity-90"
@@ -1267,7 +1267,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 className="peer sr-only"
               />
               <div className={cn(
-                "flex flex-col items-center justify-center rounded-2xl p-4 transition-all duration-200",
+                "flex flex-col items-center justify-center rounded-2xl p-4 transition-all duration-200 peer-focus-visible:ring-2 peer-focus-visible:ring-primary",
                 esServicio
                   ? "bg-white text-black"
                   : "product-card-custom text-[color:var(--fg-muted)] hover:opacity-90"

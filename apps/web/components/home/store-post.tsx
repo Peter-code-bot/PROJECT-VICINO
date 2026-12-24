@@ -203,9 +203,10 @@ export function StorePost({
             href={href}
             data-interaccion="siguiendo_abrir_ficha"
             data-interaccion-publicacion={id}
-            className="flex items-center justify-center h-9 px-4 rounded-full product-card-btn text-[13.5px] font-medium hover:opacity-90 transition-colors"
+            aria-label={`Ver ${title}`}
+            className="flex shrink-0 items-center justify-center whitespace-nowrap h-9 px-4 rounded-full product-card-btn text-[13.5px] font-medium hover:opacity-90 transition-colors"
           >
-            Ver producto
+            Ver
             <ArrowRight className="w-4 h-4 ml-1.5" />
           </Link>
         )}

@@ -111,3 +111,11 @@ test("ni un servicio ni quien visita ven «Marcar como agotada»", async () => {
 test("con la hoja del teléfono no se copia nada", async () => {
   assert.deepEqual(await compartir({ share: bien, copiar: bien }), { copiado: [], avisos: [] });
 });
+
+test("en revisión no se ofrece compartirla ni su enlace: quien lo abriera no la vería", async () => {
+  for (const isOwner of [true, false]) {
+    const { opciones } = await tocar(null, { isOwner, sePuedeCompartir: false });
+    assert.ok(opciones.length > 0);
+    assert.deepEqual(opciones.filter((nombre) => /Compartir|Enlace/.test(nombre)), []);
+  }
+});

@@ -14,7 +14,7 @@ const FICHA = "https://vicino.test/educacion/clases";
 const Hoja = () => null;
 const Link = () => null;
 
-async function llegar(busqueda: string, seVe = true) {
+async function llegar(busqueda: string, seVe = true, enRevision = false) {
   const pintor = pintorDeCliente();
   const efectos: (() => unknown)[] = [];
   const compartidos: unknown[] = [];
@@ -38,7 +38,7 @@ async function llegar(busqueda: string, seVe = true) {
       navigator: { share: async (datos: unknown) => { compartidos.push(datos); } },
     },
   });
-  const pintada = pintor.montar(AvisoRecienPublicada, { titulo: "Clases de piano", seVe });
+  const pintada = pintor.montar(AvisoRecienPublicada, { titulo: "Clases de piano", seVe, enRevision });
   const pintar = () => { pintada.arbol(); efectos.splice(0).forEach((efecto) => efecto()); return pintada.arbol(); };
   pintar();
   const hoja = () => { const props = buscarElementos(pintar(), Hoja)[0]?.props; return props?.open ? props : undefined; };
@@ -73,6 +73,14 @@ test("si nadie más la ve, no dice que ya está ni ofrece compartirla", async ()
   assert.equal(hoja()?.title, "Tu publicación no está visible");
   assert.match(textoDe(hoja()?.children), /Por ahora solo tú la ves\./);
   assert.deepEqual(pintada.botones(), []);
+});
+
+test("en revisión dice que se podrá compartir cuando se publique; en pausa no", async () => {
+  const enRevision = await llegar("?from=publication&nueva=1", false, true);
+  assert.match(textoDe(enRevision.hoja()?.children), /Podrás compartirla cuando se publique\./);
+  assert.deepEqual(enRevision.pintada.botones(), []);
+  const enPausa = await llegar("?from=publication&nueva=1", false);
+  assert.doesNotMatch(textoDe(enPausa.hoja()?.children), /compartirla/);
 });
 
 test("la ficha solo se lo da a quien publicó, y le dice si se ve", async () => {

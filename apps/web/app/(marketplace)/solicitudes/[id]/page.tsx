@@ -1,4 +1,4 @@
-import { publicProfileName } from "@vicino/shared";
+import { formatPrice, publicProfileName } from "@vicino/shared";
 import { notFound } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
@@ -292,7 +292,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
             <p className="mb-6 font-heading text-base font-semibold text-foreground">
               Presupuesto:{" "}
               <span className="font-bold">
-                ${request.budget_estimated.toLocaleString("es-MX")} MXN
+                {formatPrice(request.budget_estimated)} MXN
               </span>
             </p>
           )}

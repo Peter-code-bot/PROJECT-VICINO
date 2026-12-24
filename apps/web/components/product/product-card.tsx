@@ -188,7 +188,7 @@ export function ProductCard({
         rememberExploreNavigation(id, metricSurface);
       }}
       className={cn(
-        "group relative block w-full min-w-0 overflow-hidden rounded-2xl product-card-custom transition-all duration-300",
+        "group relative isolate block w-full min-w-0 overflow-hidden rounded-2xl product-card-custom transition-all duration-300",
         "hover:-translate-y-0.5"
       )}
       draggable={false}
@@ -238,24 +238,28 @@ export function ProductCard({
           }
         />
 
-        {/* Price chip — refinada variant, top-right. La cinta de Negociable llega a 3.25rem de la orilla: si el
-            precio con su unidad no cabe después de ella (tarjetas de un teléfono angosto), la unidad baja de renglón. */}
-        <div className={cn("pointer-events-none absolute top-2 right-2", unidadPrecio && precioNegociable && "max-w-[calc(100%-3.25rem)] text-right")}>
-          <div
-            className={cn(
-              "inline-flex items-center rounded-md px-2 py-1",
-              "bg-white/92 text-brand-dark",
-              "shadow-[inset_0_0_0_1px_rgba(0,0,0,0.06)]"
-            )}
-          >
-            <PriceDisplay
-              amount={precio}
-              unidad={unidadPrecio}
-              corta
-              size="sm"
-              fallback={priceFallbackLabel(modoPrecio)}
-              className="font-heading font-bold text-brand-dark"
-            />
+        {/* Price chip — refinada variant, top-right. Con la cinta de Negociable, el hueco de la izquierda le guarda su
+            sitio: si el precio no cabe a un lado (tarjetas de un teléfono angosto) baja de renglón, y antes que eso
+            baja la unidad. */}
+        <div className={cn("pointer-events-none absolute top-2", precioNegociable ? "inset-x-2 flex flex-wrap justify-end" : "right-2")}>
+          {precioNegociable && <span aria-hidden="true" className="h-8 w-9" />}
+          <div className={precioNegociable ? "ml-auto min-w-min max-w-[calc(100%-2.25rem)] text-right" : "contents"}>
+            <div
+              className={cn(
+                "inline-flex items-center rounded-md px-2 py-1",
+                "bg-white/92 text-brand-dark",
+                "shadow-[inset_0_0_0_1px_rgba(0,0,0,0.06)]"
+              )}
+            >
+              <PriceDisplay
+                amount={precio}
+                unidad={unidadPrecio}
+                corta
+                size="sm"
+                fallback={priceFallbackLabel(modoPrecio)}
+                className="font-heading font-bold text-brand-dark"
+              />
+            </div>
           </div>
         </div>
 
@@ -266,7 +270,8 @@ export function ProductCard({
             Liquid Glass prohibe el vidrio en ProductCard y cada corazon
             desenfocado contaba como capa (tope de 3 por pantalla). El negro
             va al 55 % para que el corazon blanco tenga 3:1 aun sobre una
-            foto blanca (components/vidrio/vidrio.test.tsx). */}
+            foto blanca (components/vidrio/vidrio.test.tsx). Encima de la
+            etiqueta de la categoría, que con un nombre largo llega hasta aquí. */}
         <button
           type="button"
           data-interaccion={metricSurface === "inicio" ? "inicio_guardar" : undefined}
@@ -282,7 +287,7 @@ export function ProductCard({
           }}
           aria-label={isFavorite ? "Quitar de favoritos" : "Agregar a favoritos"}
           className={cn(
-            "absolute bottom-2 right-2 inline-flex h-8 w-8 items-center justify-center rounded-full transition-all duration-200",
+            "absolute bottom-2 right-2 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full transition-all duration-200",
             "hover:scale-110 active:scale-95",
             isFavorite
               ? "bg-danger text-white shadow-[0_4px_12px_rgba(255,59,48,0.35)]"

@@ -118,6 +118,8 @@ export interface ProductDetailData {
   isFavorite: boolean;
   user: ProductDetailUser | null;
   isOwner: boolean;
+  /** false solo para quien publicó, mientras está en revisión. */
+  sePuedeCompartir?: boolean;
   deliveryLabel: string;
   // MP#08 #4 Fase 1A: nombre display de la primary derivado en el page
   // parent (via primaryCategoryFull del pivote). Null si no hay primary

@@ -36,6 +36,7 @@ export function ProductDetailMobile({
   user,
   isFavorite,
   isOwner,
+  sePuedeCompartir,
   deliveryLabel,
   categoryName,
 }: ProductDetailMobileProps) {
@@ -73,6 +74,7 @@ export function ProductDetailMobile({
             isOwner={effectiveIsOwner}
             estatus={product.estatus ?? ""}
             tipo={product.tipo}
+            sePuedeCompartir={sePuedeCompartir}
           />
         </div>
       </div>

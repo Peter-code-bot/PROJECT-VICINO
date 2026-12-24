@@ -128,6 +128,7 @@ test("una oferta en $0 se lee como precio", async () => {
   // El precio va entre el nombre y el mensaje.
   const precioDe = async (price_offer: number | null) => /Ana(.*)Va/.exec((await abrir(undefined, [{ ...OFERTA, price_offer }])).leer())?.[1];
   assert.equal(await precioDe(0), "$0 MXN");
+  assert.equal(await precioDe(1250.5), "$1,250.50 MXN", "los miles y los dos centavos, como en toda la app");
   assert.equal(await precioDe(null), "");
 });
 

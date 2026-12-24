@@ -10,6 +10,7 @@ import { buscarElementos, cargarReal, sentryEspia } from "../../lib/pruebas/carg
 import { crearSupabaseFalso, type Fila, type OpcionesSupabaseFalso } from "../../lib/pruebas/supabase-falso";
 
 const AVISO = "Está en revisión y por ahora solo tú la ves. Si crees que es un error, escríbenos.";
+const EN_LA_FICHA = AVISO.replace("tú la ves. ", "tú la ves. Podrás compartir tu publicación cuando se publique. ");
 const AvisoRecienPublicada = () => null;
 const Detalle = () => null;
 
@@ -55,14 +56,16 @@ async function ficha(quien: string, publicacion: Fila, { cuenta = {}, ...opcione
       renderToStaticMarkup(createElement(AvisoEnRevision, props)).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").replace(/ \./g, ".").trim()),
     seVe: buscarElementos(arbol, AvisoRecienPublicada).map(({ props }) => props?.seVe),
     datos: datos.join(),
+    sePuedeCompartir: buscarElementos(arbol, Detalle).map(({ props }) => props?.sePuedeCompartir),
     preguntaPorCuentas: peticiones.filter(({ recurso }) => recurso === "profiles").length,
     reportados: sentry.captureException.llamadas.length,
   };
 }
 
 test("a quien publicó, la ficha se lo dice una vez; el detalle no recibe el dato", async () => {
-  const { avisos, datos, seVe } = await ficha("v1", { is_hidden: true });
-  assert.deepEqual(avisos, [AVISO]);
+  const { avisos, datos, seVe, sePuedeCompartir } = await ficha("v1", { is_hidden: true });
+  assert.deepEqual(avisos, [EN_LA_FICHA]);
+  assert.deepEqual(sePuedeCompartir, [false, false]);
   assert.deepEqual(seVe, [false]);
   assert.doesNotMatch(datos, /is_hidden|en ?revisi/i);
 });
@@ -70,7 +73,7 @@ test("a quien publicó, la ficha se lo dice una vez; el detalle no recibe el dat
 test("con la cuenta entera en revisión se habla de la cuenta, una sola vez", async () => {
   for (const is_hidden of [false, true]) {
     const { avisos, datos, seVe } = await ficha("v1", { is_hidden }, { cuenta: { is_hidden: true } });
-    assert.deepEqual(avisos, [`Tu cuenta ${AVISO}`]);
+    assert.deepEqual(avisos, [`Tu cuenta ${EN_LA_FICHA}`]);
     assert.deepEqual(seVe, [false], "recién publicada, tampoco dice que ya está en VICINO");
     assert.doesNotMatch(datos, /is_hidden|en ?revisi/i);
   }
@@ -78,6 +81,7 @@ test("con la cuenta entera en revisión se habla de la cuenta, una sola vez", as
 
 test("si se ve, no hay aviso; en pausa tampoco: eso ya lo dice su franja", async () => {
   assert.deepEqual((await ficha("v1", { is_hidden: false })).avisos, []);
+  assert.deepEqual((await ficha("v1", { is_hidden: false })).sePuedeCompartir, [true, true]);
   assert.deepEqual((await ficha("v1", { is_hidden: false, estatus: "pausado" })).avisos, []);
 });
 
@@ -91,6 +95,6 @@ test("a nadie más se le dice, aunque la base le deje abrirla, ni se pregunta po
 test("si no se puede leer la cuenta, la ficha abre igual y queda avisado", async () => {
   const caida = { status: 503, body: { code: "PGRST002", message: "sin base", details: null, hint: null } };
   const { avisos, reportados } = await ficha("v1", { is_hidden: true }, { errores: { profiles: caida } });
-  assert.deepEqual(avisos, [AVISO]);
+  assert.deepEqual(avisos, [EN_LA_FICHA]);
   assert.equal(reportados, 1);
 });

@@ -20,8 +20,8 @@
  * consulta, y con `reset` ese mismo error vuelve a salir.
  */
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { mock, test } from "node:test";
+import React, { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ErrorInfo } from "next/error";
 import { ErrorBoundaryHandler } from "next/dist/client/components/error-boundary";
@@ -111,8 +111,10 @@ function caerEnElLimite(componente: LimiteDeError): { props: ErrorInfo; efectos:
  * Pinta el error.tsx dentro de un render de React, para que sus hooks corran, y
  * devuelve el árbol que produce: con sus manejadores, que el HTML no lleva.
  */
-function pintar(componente: LimiteDeError, props: ErrorInfo): ReactNode {
+function pintar(componente: LimiteDeError, props: ErrorInfo, reintentando = false): ReactNode {
   let arbol: ReactNode = null;
+  // En el render de servidor no hay transiciones: aquí corre en el acto y `reintentando` dice si sigue en marcha.
+  const transicion = mock.method(React, "useTransition", () => [reintentando, (accion: () => void) => accion()]);
   function Capturar() {
     arbol = componente(props);
     return null;
@@ -122,6 +124,7 @@ function pintar(componente: LimiteDeError, props: ErrorInfo): ReactNode {
       <Capturar />
     </SearchParamsContext.Provider>,
   );
+  transicion.mock.restore();
   return arbol;
 }
 
@@ -138,6 +141,15 @@ for (const [ruta, componente] of LIMITES) {
     (onClick as () => void)();
     assert.equal(efectos.refrescos, 1, `el «Reintentar» de ${ruta} no volvió a pedir la página al servidor`);
     assert.deepEqual(efectos.estados, [{ error: null }], `el «Reintentar» de ${ruta} no quitó el error del límite`);
+  });
+}
+
+for (const [ruta, componente] of LIMITES.slice(0, 2)) {
+  test(`${ruta}: mientras vuelve a pedir la página dice «Reintentando…» y no se puede tocar otra vez`, () => {
+    const { props } = caerEnElLimite(componente);
+    const boton = (reintentando: boolean) => buscar(pintar(componente, props, reintentando), (elemento) => elemento.type === "button")!.props;
+    assert.deepEqual([texto(boton(true).children as ReactNode), boton(true).disabled], ["Reintentando…", true]);
+    assert.deepEqual([texto(boton(false).children as ReactNode), boton(false).disabled], ["Reintentar", false]);
   });
 }
 

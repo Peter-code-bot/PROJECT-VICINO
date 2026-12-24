@@ -38,6 +38,8 @@ interface GalleryTopBarProps {
   isOwner: boolean;
   estatus: string;
   tipo: string | null;
+  /** false mientras está en revisión: a quien recibiera el enlace le diría que no existe. */
+  sePuedeCompartir?: boolean;
 }
 
 /** Como lo buscan la app iOS (CromoNativo.swift) y este componente. */
@@ -63,6 +65,7 @@ export function GalleryTopBar({
   isOwner,
   estatus,
   tipo,
+  sePuedeCompartir = true,
 }: GalleryTopBarProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -186,17 +189,16 @@ export function GalleryTopBar({
           disabled: statusPending,
           onSelect: () => cambiarEstado("agotado"),
         }] : []),
-        {
+        ...(sePuedeCompartir ? [{
           label: "Compartir",
           icon: <Share2 aria-hidden="true" />,
           onSelect: () => void handleShare(),
-        },
-        {
+        }, {
           label: "Enlace y QR",
           icon: <QrCode aria-hidden="true" />,
           onSelect: () => void abrirEnlaceYQr(),
           afterClose: true,
-        },
+        }] : []),
         {
           label: "Eliminar publicación",
           icon: <Trash2 aria-hidden="true" />,
@@ -207,11 +209,11 @@ export function GalleryTopBar({
         },
       ]
     : [
-        {
+        ...(sePuedeCompartir ? [{
           label: "Compartir",
           icon: <Share2 aria-hidden="true" />,
           onSelect: () => void handleShare(),
-        },
+        }] : []),
         {
           label: "Reportar publicación",
           afterClose: true,
