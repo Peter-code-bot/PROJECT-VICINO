@@ -1,6 +1,7 @@
 import { filaDeChat, type FilaDeChat } from "./fila-de-chat";
 import { CANALES_EXTERNOS, type CanalExterno, type FilaExterna } from "./fila-externa";
-import type { ChatDeLista } from "./lista-core";
+import type { ChatDeLista, CorteDeChats } from "./lista-core";
+import { yaToca } from "./mezclar-whatsapp";
 
 export type { FilaDeChat } from "./fila-de-chat";
 
@@ -122,10 +123,36 @@ export function unirBandeja(
   return { filas, noLeidos, total };
 }
 
-/** Las filas que se ven con un filtro: todas, o solo las de una cuenta. */
-export function filasDe(bandeja: Bandeja, filtro: FiltroBandeja): FilaDeBandeja[] {
-  if (filtro === "todas") return [...bandeja.filas];
-  return bandeja.filas.filter((fila) => fila.cuenta.userId === filtro);
+/** La lista de una cuenta a la que le faltan chats por traer. */
+export interface ListaAMedias {
+  cuenta: string;
+  /** Desde donde sigue. */
+  siguiente: CorteDeChats;
+  cargando: boolean;
+  /** Por que no llego lo que sigue. */
+  error: string | null;
+  verMas(): void;
+}
+
+/**
+ * Las filas que se ven con un filtro: todas, o solo las de una cuenta. Mientras a
+ * alguna de `aMedias` le falten chats, lo leido mas viejo que el ultimo que trajo
+ * espera (yaToca). La que no pudo traer mas no detiene a las otras.
+ */
+export function filasDe(bandeja: Bandeja, filtro: FiltroBandeja, aMedias: readonly ListaAMedias[] = []): FilaDeBandeja[] {
+  const cortes = aMedias.flatMap(({ siguiente, error }) => (error === null ? [siguiente.fecha] : []));
+  return bandeja.filas.filter(({ cuenta, fila }) => (filtro === "todas" || cuenta.userId === filtro) && yaToca(fila, cortes));
+}
+
+/** «Ver más» de la bandeja: lo que sigue de cada lista, a la vez. Si alguna fallo, reintenta solo esa. */
+export function porTraerDe(aMedias: readonly ListaAMedias[]): Pick<ListaAMedias, "cargando" | "error" | "verMas"> | null {
+  if (aMedias.length === 0) return null;
+  const caidas = aMedias.filter(({ error }) => error !== null);
+  return {
+    cargando: aMedias.some(({ cargando }) => cargando),
+    error: caidas[0]?.error ?? null,
+    verMas: () => (caidas.length > 0 ? caidas : aMedias).forEach((lista) => lista.verMas()),
+  };
 }
 
 /** El filtro que de verdad se muestra: si su cuenta ya no esta, vuelve a «Todas». */

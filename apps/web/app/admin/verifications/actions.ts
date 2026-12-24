@@ -22,14 +22,15 @@ type ErrorDeRpc = { message?: string; code?: string; details?: string; hint?: st
 const CODIGO_REVISION_PROPIA = "VC403";
 
 /**
- * La decision lleva las fotos que el panel enseno y la base las compara antes de
- * decidir (20261226000200). Si algo ya no es igual no cambia nada y contesta este
- * codigo, con el motivo en HINT. Tampoco es un fallo del sistema.
+ * La decision lleva lo que el panel enseno (las fotos, el tipo de documento y la
+ * universidad) y la base lo compara antes de decidir (20261228000600). Si algo ya
+ * no es igual no cambia nada y contesta este codigo, con el motivo en HINT.
+ * Tampoco es un fallo del sistema.
  */
 const CODIGO_CONFLICTO = "PT409";
 
 const MENSAJE_DE_CONFLICTO: Record<string, string> = {
-  fotos_cambiaron: "Las fotos cambiaron. Recarga la página para verlas.",
+  fotos_cambiaron: "Los datos de esta solicitud cambiaron. Recarga la página para ver los nuevos.",
   foto_sin_mostrar:
     "No se pudo comprobar alguna de las fotos. Recarga la página y míralas antes de aprobar.",
   ya_decidida: "Esa verificación ya está decidida. Recarga la página.",
@@ -71,7 +72,7 @@ function mensajeDeVeredicto(error: ErrorDeRpc, verbo: "aprobar" | "rechazar"): s
   }
 }
 
-/** `fotos` son las que se ensenaron en la tarjeta: las arma page.tsx. */
+/** `fotos` es lo que se enseno en la tarjeta: lo arma page.tsx. */
 export async function approveVerification(
   verificationId: string,
   userId: string,
@@ -99,8 +100,8 @@ export async function approveVerification(
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   }
 
-  // Una sola transaccion: compara las fotos y escribe el veredicto, la insignia,
-  // los puntos y la fila de audit_log. Aqui no se escribe otra.
+  // Una sola transaccion: compara lo que se enseno y escribe el veredicto, la
+  // insignia, los puntos y la fila de audit_log. Aqui no se escribe otra.
   const { error: rpcError } = await supabase.rpc("aprobar_verificacion_con_fotos", {
     p_verification_id: parsed.data.verification_id,
     p_user_id: parsed.data.user_id,
@@ -158,7 +159,7 @@ export async function approveVerification(
   return { success: true };
 }
 
-/** `fotos` son las que se ensenaron en la tarjeta: las arma page.tsx. */
+/** `fotos` es lo que se enseno en la tarjeta: lo arma page.tsx. */
 export async function rejectVerification(
   verificationId: string,
   note: string,
@@ -199,8 +200,8 @@ export async function rejectVerification(
 
   // Va por la RPC y no con un UPDATE: reviewed_at y reviewer_note son el
   // veredicto y `authenticated`, que tambien es el rol de un admin ante Postgres,
-  // no los puede escribir (20260826301000). Compara las fotos, rechaza y escribe
-  // su fila de audit_log en una sola transaccion.
+  // no los puede escribir (20260826301000). Compara lo que se enseno, rechaza y
+  // escribe su fila de audit_log en una sola transaccion.
   // `p_note` viaja como cadena y no como null porque el codegen de Supabase
   // NO declara nulables los argumentos de una RPC: el tipo generado dice
   // `p_note: string`. No cambia el dato guardado — la funcion hace

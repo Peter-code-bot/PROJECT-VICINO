@@ -35,8 +35,11 @@ export interface ConexionDeRed {
 /** Lo que la pantalla le pide al servidor. */
 export type AccionDeRed = "conectar" | "comprobar" | "desconectar";
 
-/** Cómo quedó esa red, o por qué no se pudo. El motivo se lee tal cual debajo de la red. */
-export type RespuestaDeRed = { conexion: ConexionDeRed } | { error: string };
+/**
+ * Cómo quedó esa red, o por qué no se pudo: el motivo se lee tal cual debajo de ella.
+ * `abierta`: se abrió su página, y la red sigue como estaba hasta que la persona regrese.
+ */
+export type RespuestaDeRed = { conexion: ConexionDeRed } | { abierta: true } | { error: string };
 
 /**
  * `conectar` contesta en cuanto abre la página de la red, sin esperar a que la

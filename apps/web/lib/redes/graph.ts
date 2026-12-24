@@ -12,17 +12,21 @@
  *   - avisos: POST y DELETE /{pagina}/subscribed_apps. Los de Instagram se eligen en
  *     el panel de la app, no aqui.
  *
+ * En una cuenta que conecto el vendedor es igual, con su llave en lugar del token del
+ * usuario del sistema.
+ *
  * Solo servidor: recibe el token como parametro y nunca lo registra.
  */
 import "server-only";
 
 import { leerError, pedirAGraph, type ClienteGraph, type PeticionGraph } from "@/lib/whatsapp/graph";
 import { MENSAJE_SIN_CONFIRMAR } from "@/lib/whatsapp/presentacion";
+import { Llave } from "./cofre";
 import { mensajeParaUsuarioDeRed, motivoDeMeta, type Red } from "./presentacion";
 
 export interface FalloDeMeta {
   ok: false;
-  /** El de Meta que mejor explica el fallo (el subcodigo si se conoce); null si no contesto. */
+  /** El de Meta que mejor explica el fallo (el subcodigo si se conoce) o uno propio; null si no contesto. */
   codigo: number | null;
   detalle: string;
 }
@@ -64,13 +68,17 @@ async function pedir(cliente: ClienteGraph, peticion: PeticionGraph, contactoId?
   return {
     ok: false,
     status: r.status,
-    codigo: subcodigo !== null && motivoDeMeta(subcodigo) !== "otro" ? subcodigo : codigo,
+    codigo: r.conexion ?? (subcodigo !== null && motivoDeMeta(subcodigo) !== "otro" ? subcodigo : codigo),
     detalle: `HTTP ${r.status}: ${contactoId ? detalle.replaceAll(contactoId, "[persona]") : detalle}`,
   };
 }
 
 const invalido = (que: string): FalloDeMeta => ({ ok: false, codigo: null, detalle: `${que} invalido` });
 const texto = (valor: unknown): string | null => (typeof valor === "string" && valor.trim() ? valor.trim() : null);
+
+/** El de la pagina de una tienda va tan guardado como su llave. */
+const comoPagina = (cliente: ClienteGraph, token: string): ClienteGraph =>
+  cliente.tienda ? { ...cliente, token: new Llave(token) } : { ...cliente, token };
 
 /** Cambia el token del sistema por el de la pagina: con ese se escribe y se leen los nombres. */
 export async function clienteDePagina(cliente: ClienteGraph, paginaId: string): Promise<{ ok: true; cliente: ClienteGraph } | FalloDeMeta> {
@@ -79,7 +87,7 @@ export async function clienteDePagina(cliente: ClienteGraph, paginaId: string): 
   if (!r.ok) return r;
   const token = texto(r.json.access_token);
   if (!token) return { ok: false, codigo: 10, detalle: "Meta no dio el token de la pagina: falta asignarla al usuario del sistema" };
-  return { ok: true, cliente: { ...cliente, token } };
+  return { ok: true, cliente: comoPagina(cliente, token) };
 }
 
 export async function enviarTextoDeRed(
@@ -143,13 +151,13 @@ export async function leerPagina(
   const token = texto(r.json.access_token);
   if (!token) return { ok: false, codigo: 10, detalle: "Meta no dio el token de la pagina: falta asignarla al usuario del sistema" };
 
-  const comoPagina = { ...cliente, token };
+  const suCliente = comoPagina(cliente, token);
   const nombre = texto(r.json.name);
   const id = (r.json.instagram_business_account as { id?: unknown } | undefined)?.id;
-  if (typeof id !== "string" || !RE_ID.test(id)) return { ok: true, cliente: comoPagina, pagina: { nombre, instagram: null } };
+  if (typeof id !== "string" || !RE_ID.test(id)) return { ok: true, cliente: suCliente, pagina: { nombre, instagram: null } };
   // El usuario solo sirve para reconocer la cuenta en la lista del admin.
-  const cuenta = await pedir(comoPagina, { metodo: "GET", ruta: `${id}?fields=username` });
-  return { ok: true, cliente: comoPagina, pagina: { nombre, instagram: { id, usuario: cuenta.ok ? texto(cuenta.json.username) : null } } };
+  const cuenta = await pedir(suCliente, { metodo: "GET", ruta: `${id}?fields=username` });
+  return { ok: true, cliente: suCliente, pagina: { nombre, instagram: { id, usuario: cuenta.ok ? texto(cuenta.json.username) : null } } };
 }
 
 /** Un 200 con success:false no es un si. */

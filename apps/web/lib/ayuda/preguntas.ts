@@ -120,7 +120,7 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
         pregunta: "¿Cómo publico algo?",
         pasos: [
           "Toca «Vender». La primera vez te pide activar tu perfil de vendedor.",
-          "Elige «Producto físico» o «Servicio local».",
+          "Elige «Producto físico», «Servicio local» o «Renta o inmueble».",
           "Pon título, precio, de 1 a 3 categorías, tu zona en el mapa y cómo lo entregas.",
           "Agrega fotos o videos y toca «Publicar». Puedes publicar sin foto y agregarla después.",
         ],
@@ -134,7 +134,7 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
       {
         id: "tipos-de-precio",
         pregunta: "¿Qué diferencia hay entre precio fijo, cotización y reservación?",
-        texto: "Con «Precio fijo» tu publicación enseña el precio; si aceptas ofertas, marca «Precio negociable». Con «Cotización» no se ve precio y te preguntan por el chat. «Reservación» es para servicios: tampoco enseña precio y deja agendar citas.",
+        texto: "Con «Precio fijo» tu publicación enseña el precio, y puedes decir si es por hora, día, noche, mes, pieza o kilo; si aceptas ofertas, marca «Precio negociable». Con «Cotización» no se ve precio y te preguntan por el chat. «Reservación» es para servicios: tampoco enseña precio y deja agendar citas.",
       },
       {
         id: "editar-una-publicacion",

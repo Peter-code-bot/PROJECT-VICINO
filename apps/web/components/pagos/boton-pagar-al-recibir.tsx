@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CreditCard, Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { crearClientePagos } from "@/lib/pagos/cliente";
+import { ENTREGA_COMPRADOR } from "@/lib/pagos/entrega";
 import { mensajePagos, SIN_RESPUESTA } from "@/lib/pagos/errores";
 import { rutaDePago } from "@/lib/pagos/acciones";
 import { cn } from "@/lib/utils";
@@ -52,7 +53,7 @@ export function BotonPagarAlRecibir({ saleId, disabled, onCambio }: { saleId: st
         {creando ? <Loader2 size={16} aria-hidden className="animate-spin" /> : <CreditCard size={16} aria-hidden />}
         Pagar al recibir
       </button>
-      <p className="text-xs text-fg-muted">Tu banco aparta el monto; se cobra cuando das tu código.</p>
+      <p className="text-xs text-fg-muted">Tu banco aparta el monto. {ENTREGA_COMPRADOR}</p>
       <p className="text-xs text-fg-muted">Si usas tarjeta de débito, tu banco puede mostrarlo como cargo; se libera si no hay entrega.</p>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
     </div>

@@ -15,6 +15,7 @@ import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import { codigoYaUsado } from "@/lib/auth/codigos-usados";
 import { esRegresoDeAuth, FCM_TOKEN_DEEP_LINK_PREFIX } from "@/lib/auth/deep-link-constants";
+import { sinComprobante } from "@/lib/redes/comprobante";
 
 export interface EnlaceNativo {
   url: string;
@@ -35,9 +36,10 @@ let enEspera: readonly string[] = [];
 
 /**
  * Los dos nombres que usaba la web de antes, el de Auth y el de los enlaces a una
- * pagina: sin ellos, al publicar esto cada app abierta repetiria su enlace.
+ * pagina: sin ellos, al publicar esto cada app abierta repetiria su enlace. El
+ * comprobante de una conexion no se guarda.
  */
-const claveDeAtendido = (url: string) => `vicino:auth-regreso:${url}`;
+const claveDeAtendido = (url: string) => `vicino:auth-regreso:${sinComprobante(url)}`;
 const PAGINA_DE_ARRANQUE_DE_ANTES = "vicino:launch-url-consumida";
 
 /**

@@ -33,6 +33,8 @@ export interface ComunidadInvitada {
 export type AccesoInvitacion =
   | { tipo: "ninguno" }
   | { tipo: "unirme"; token: string; pideAprobacion: boolean }
+  /** Quien mira ya es parte: no hay nada que canjear. */
+  | { tipo: "entrar"; communityId: string }
   | {
       tipo: "cuenta";
       /** null: con el enlace ya cerrado, una cuenta nueva no podria pasar. */
@@ -58,7 +60,8 @@ const CTA_SECUNDARIO =
  * a proposito: canjear revalida y el servidor vuelve a pintar esta pagina en
  * la misma respuesta. Si el ultimo uso deja el enlace agotado, la cabecera
  * cambia, pero el boton sigue en su sitio y React conserva su estado (el
- * aviso de solicitud enviada no se pierde).
+ * aviso de solicitud enviada no se pierde). Si el toque dio la entrada, aqui
+ * ya sale "Entrar a la comunidad", que lleva al mismo sitio que ese toque.
  */
 export function VistaInvitacion({ aviso, comunidad, acceso }: VistaInvitacionProps) {
   return (
@@ -67,7 +70,11 @@ export function VistaInvitacion({ aviso, comunidad, acceso }: VistaInvitacionPro
         aria-labelledby={ID_TITULO}
         className="rounded-3xl bg-[color:var(--card)] p-5 shadow-[inset_0_0_0_1px_var(--border)]"
       >
-        {comunidad ? <CabeceraComunidad aviso={aviso} comunidad={comunidad} /> : <CabeceraAviso aviso={aviso} />}
+        {comunidad ? (
+          <CabeceraComunidad aviso={aviso} comunidad={comunidad} />
+        ) : (
+          <CabeceraAviso aviso={aviso} Icono={acceso.tipo === "entrar" ? Users : Link2Off} />
+        )}
         <div className="mt-6">
           <Acciones acceso={acceso} />
         </div>
@@ -146,11 +153,11 @@ function ProximoEvento({ evento }: { evento: EventoInvitacion }) {
   );
 }
 
-function CabeceraAviso({ aviso }: { aviso: CopyInvitacion }) {
+function CabeceraAviso({ aviso, Icono }: { aviso: CopyInvitacion; Icono: typeof Link2Off }) {
   return (
     <header className="text-center">
       <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-[color:var(--card-2)] text-[color:var(--fg-muted)] shadow-[inset_0_0_0_1px_var(--border)]">
-        <Link2Off className="h-8 w-8" aria-hidden="true" />
+        <Icono className="h-8 w-8" aria-hidden="true" />
       </div>
       <h1 id={ID_TITULO} className="font-heading text-xl font-bold text-[color:var(--fg)]">
         {aviso.titulo}
@@ -161,12 +168,19 @@ function CabeceraAviso({ aviso }: { aviso: CopyInvitacion }) {
 }
 
 /**
- * Con sesion, "Unirme" o "Pedir entrar" (la RPC decide). Sin sesion, crear cuenta o entrar:
- * los dos vuelven aqui por `next`. Sin enlace que canjear, a descubrir.
+ * Con sesion, "Unirme" o "Pedir entrar" (la RPC decide), o la entrada si ya es parte. Sin sesion, crear cuenta o
+ * entrar: los dos vuelven aqui por `next`. Sin enlace que canjear, a descubrir.
  * prefetch apagado: no hace falta pedir de antemano las paginas de acceso.
  */
 function Acciones({ acceso }: { acceso: AccesoInvitacion }) {
   if (acceso.tipo === "unirme") return <BotonUnirme token={acceso.token} pideAprobacion={acceso.pideAprobacion} />;
+  if (acceso.tipo === "entrar") {
+    return (
+      <Link href={`/comunidades/${acceso.communityId}`} className={CTA_PRIMARIO}>
+        Entrar a la comunidad
+      </Link>
+    );
+  }
   if (acceso.tipo === "cuenta") {
     return (
       <div className="flex flex-col gap-2.5">

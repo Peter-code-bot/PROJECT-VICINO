@@ -8,12 +8,16 @@ import { createClient } from "@/lib/supabase/client";
 import { avisarCitaEnChat } from "@/app/(marketplace)/chat/actions";
 import { X, ChevronLeft, ChevronRight, Check, User } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { diaAnterior, diaSiguiente, partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
+import { diaAnterior, partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import {
   atiendeEl, DIAS_DE_LA_SEMANA, diaDeLaSemana, diaDelTurno, enPlural, REGLA_DE_DIAS, type DiasDeAtencion,
 } from "@/lib/citas/dias-de-atencion";
 import { leerDiasDeAtencion } from "@/lib/citas/leer-dias-de-atencion";
+import { leerHorario } from "@/lib/citas/leer-horario";
 import { primerDiaConLugar } from "@/lib/citas/primer-dia-con-lugar";
+import {
+  ceroHoras, fmt12, REGLA_DE_HORARIO, turnosDeLaJornada, UN_DIA, type HorarioDeCitas, type Rato, type Turno,
+} from "@/lib/citas/turnos";
 
 interface AppointmentSchedulerProps {
   product: {
@@ -30,12 +34,6 @@ interface AppointmentSchedulerProps {
   onClose: () => void;
 }
 
-function fmt12(h: number, m: number) {
-  const p = h >= 12 ? "PM" : "AM";
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:${String(m).padStart(2, "0")} ${p}`;
-}
-
 /** «20:00» como lo dice su botón: «8:00 PM». */
 function hora12(hora: string) {
   const [h, m] = hora.split(":").map(Number);
@@ -47,24 +45,17 @@ const SIN_CONFIRMAR = "No pudimos confirmar tu cita. Revisa tu conexión y vuelv
 
 const siSigueValiendo = (aviso: string | null) => (aviso === SIN_CONFIRMAR ? aviso : null);
 
-const SIN_HORARIO = "Este servicio todavía no tiene horarios configurados. Escríbele al vendedor para acordar una hora.";
+const SIN_ESA_HORA = "El vendedor cambió su horario y ya no atiende a esa hora.";
 
-const UN_DIA = 24 * 60;
+const SIN_HORARIO = "Este servicio todavía no tiene horarios configurados. Escríbele al vendedor para acordar una hora.";
 
 /** Los mismos que acepta la base (20261223235000), que deja uno mas por la madrugada del ultimo. */
 const DIAS_PARA_AGENDAR = 180;
-
-/** En minutos desde 1970, para comparar horas de dias distintos. */
-interface Rato { desde: number; hasta: number }
-interface Turno extends Rato { fecha: string; start: string; end: string; label: string }
 
 /** Lo que distingue a un turno: puede haber dos a la 1:00, en dias seguidos. */
 const cuandoEmpieza = (turno: Turno) => `${turno.fecha} ${turno.start}`;
 
 const enMinutos = (hora: string) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3, 5));
-
-/** Las 0:00 de ese dia, en los minutos de un rato. */
-const ceroHoras = (fecha: string) => Date.parse(fecha) / 60_000;
 
 /** Tambien si solo comparten una parte: pasa cuando cambian la duracion. */
 const seEncima = (turno: Rato, citas: readonly Rato[]) => citas.some((cita) => cita.desde < turno.hasta && cita.hasta > turno.desde);
@@ -97,8 +88,9 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   const [lista, setLista] = useState<{ dia: string; ratos: Rato[] | null } | null>(null);
   // Si el dia mas proximo esta lleno, el siguiente con lugar: null si no hay ninguno, y sin `dia` si no se pudo buscar.
   const [busqueda, setBusqueda] = useState<{ dia?: string | null } | null>(null);
-  // Los dias que atiende, si se supo que cambiaron con la hoja abierta.
+  // Los dias que atiende y su horario, si se supo que cambiaron con la hoja abierta.
   const [diasNuevos, setDiasNuevos] = useState<DiasDeAtencion | undefined>(undefined);
+  const [horarioNuevo, setHorarioNuevo] = useState<HorarioDeCitas | undefined>(undefined);
   // Cambia con cada «Reintentar», para volver a pedirla.
   const [intento, setIntento] = useState(0);
   const [notes, setNotes] = useState("");
@@ -110,73 +102,11 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   const [mesElegido, setMonth] = useState<Date | null>(null);
   const supabase = createClient();
 
-  // Genera los horarios disponibles a partir de la ventana del vendedor.
-  //
-  // Dos trampas que este bucle tenia:
-  //
-  //   1. Duracion 0 congelaba la pestaña. `?? 60` solo cubre null y undefined,
-  //      no el cero, y la columna es un integer sin CHECK. Con dur = 0, `cur`
-  //      nunca avanza, la condicion sigue siendo cierta, y el while empuja al
-  //      array hasta agotar la memoria. La migracion 20260826210000 lo prohibe
-  //      en la base; esta guarda cubre los datos que ya existieran.
-  //
-  //   2. Una ventana que cruza medianoche daba CERO horarios. 20:00 -> 02:00
-  //      calcula end = 120 y cur = 1200, asi que el bucle no entra nunca. Es el
-  //      caso natural de un antro, y estaba en la lista de pendientes.
-  //
-  // El tercer caso es ambiguo y se trata aparte: inicio == fin. Puede querer
-  // decir "24 horas" o "sin configurar", y en produccion ya aparecio un
-  // servicio con 00:00 -> 00:00 (detalle en Notion), que casi seguro es un
-  // formulario enviado vacio. Generar 48 huecos ahi seria inventar
-  // disponibilidad que el vendedor nunca ofrecio, asi que se devuelve vacio y la
-  // interfaz lo dice.
-  function getSlots(dia: string) {
-    const result: Turno[] = [];
-    const [sh, sm] = (product.appointment_start_time ?? "09:00").split(":").map(Number);
-    const [eh, em] = (product.appointment_end_time ?? "18:00").split(":").map(Number);
-
-    const rawDur = product.appointment_duration_minutes;
-    const dur = Number.isFinite(rawDur) && (rawDur ?? 0) > 0 ? (rawDur as number) : 60;
-
-    const start = (sh ?? 9) * 60 + (sm ?? 0);
-    const rawEnd = (eh ?? 18) * 60 + (em ?? 0);
-
-    if (rawEnd === start) return result;
-
-    let cur = start;
-    const end = rawEnd < start ? rawEnd + UN_DIA : rawEnd;
-    const siguiente = diaSiguiente(dia);
-    const cero = ceroHoras(dia);
-
-    while (cur + dur <= end) {
-      // El %24 es lo que hace utilizable el cruce de medianoche: pasada la
-      // medianoche `cur` supera los 1440 minutos, y sin normalizar saldria una
-      // hora "25:00" —invalida para la columna `time` de appointment_start— y
-      // fmt12 la etiquetaria como PM cuando es la 1 de la mañana.
-      const h = Math.floor(cur / 60) % 24;
-      const m = cur % 60;
-      const endMin = cur + dur;
-      const eH = Math.floor(endMin / 60) % 24;
-      const eM = endMin % 60;
-      // Pasada la medianoche la cita ya es del dia siguiente: se guarda con esa fecha.
-      const deMadrugada = cur >= UN_DIA;
-      result.push({
-        fecha: deMadrugada ? siguiente : dia,
-        start: `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`,
-        end: `${String(eH).padStart(2, "0")}:${String(eM).padStart(2, "0")}`,
-        desde: cero + cur,
-        hasta: cero + endMin,
-        label: `${fmt12(h, m)} - ${fmt12(eH, eM)}`,
-      });
-      cur += dur;
-    }
-    return result;
-  }
-
   const dias = diasNuevos === undefined ? (product.appointment_days ?? null) : diasNuevos;
+  const horario: HorarioDeCitas = horarioNuevo ?? product;
 
   /** Los de la jornada que empieza ese dia; ninguno si no se atiende. */
-  const jornadaDe = (dia: string) => (atiendeEl(dias, dia) ? getSlots(dia) : []);
+  const jornadaDe = (dia: string) => (atiendeEl(dias, dia) ? turnosDeLaJornada(dia, horario) : []);
 
   // Los turnos que se ofrecen al elegir `dia`. Primero los de su madrugada: son
   // del horario de la noche anterior, que a esas horas ya no se puede elegir. Al
@@ -310,18 +240,39 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     if (!aLaVista.current) toast.error(mensaje);
   }
 
+  // Los dias y el horario se guardan juntos: si cambio uno, pudo cambiar el otro. Lo que no se pueda leer se queda como
+  // estaba. Dice si se pudo leer el horario.
+  async function releerLoQueAtiende(): Promise<boolean> {
+    const [suHorario, susDias] = await Promise.all([
+      aTiempo(leerHorario(supabase, product.id)).catch(() => undefined),
+      aTiempo(leerDiasDeAtencion(supabase, product.id)).catch(() => undefined),
+    ]);
+    if (suHorario) setHorarioNuevo(suHorario);
+    if (susDias !== undefined) setDiasNuevos(susDias);
+    return suHorario !== undefined;
+  }
+
+  // Quien vende cambio su horario con la hoja abierta. Se lee antes de decirlo: con el aviso salen ya sus horas de ahora.
+  async function yaNoAtiendeAEsaHora() {
+    if (await releerLoQueAtiende()) {
+      noSeAgendo(`${SIN_ESA_HORA} Elige otra.`);
+      setSelectedSlot(null);
+    } else {
+      // La hora se queda elegida: el mismo boton lo vuelve a intentar.
+      noSeAgendo(`${SIN_ESA_HORA} No pudimos leer el nuevo: revisa tu conexión y vuelve a intentarlo.`);
+    }
+  }
+
   // Quien vende dejo de atender ese dia con la hoja abierta: el calendario lo apaga desde ya.
   function yaNoAtiende(turno: Turno) {
     const quitado = diaDelTurno(turno.fecha, turno.start, {
-      empieza: product.appointment_start_time, termina: product.appointment_end_time,
+      empieza: horario.appointment_start_time, termina: horario.appointment_end_time,
     });
     noSeAgendo(`Ya no atiende los ${enPlural(quitado)}. Elige otro día.`);
     setSelectedSlot(null);
     setDiasNuevos((dias ?? DIAS_DE_LA_SEMANA.map((uno) => uno.dia)).filter((uno) => uno !== quitado));
     // Pudo quitar mas de uno. Si no se pueden leer, queda apagado al menos ese.
-    void leerDiasDeAtencion(supabase, product.id).then((leidos) => {
-      if (leidos !== undefined) setDiasNuevos(leidos);
-    });
+    void releerLoQueAtiende();
   }
 
   async function handleConfirm() {
@@ -384,6 +335,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
         setIntento((n) => n + 1);
       } else if ("message" in error && error.message.includes(REGLA_DE_DIAS)) {
         yaNoAtiende(elegido);
+      } else if ("message" in error && error.message.includes(REGLA_DE_HORARIO)) {
+        await yaNoAtiendeAEsaHora();
       } else if (error.code && error.code !== "23505") {
         noSeAgendo("No se pudo agendar la cita. Intenta de nuevo.");
       } else {
@@ -432,7 +385,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   }
 
   // Los horarios de quien vende, sin mirar los dias: ninguno si le falta llenarlos.
-  const sinHorario = getSlots(today).length === 0;
+  const sinHorario = turnosDeLaJornada(today, horario).length === 0;
   const month = mesElegido ?? new Date(`${dia ?? today}T12:00:00`);
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const firstDayOfWeek = new Date(month.getFullYear(), month.getMonth(), 1).getDay();

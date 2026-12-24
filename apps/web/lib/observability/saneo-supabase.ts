@@ -162,7 +162,7 @@ export const COLUMNAS_REDACTADAS = {
   iniciar_confirmacion_venta: ["p_notas"],
   responder_intencion_compra: ["p_notas"],
   solicitar_union_comunidad: ["p_mensaje"],
-  // p_fotos lleva las rutas de las fotos de un documento de identidad.
+  // p_fotos lleva las rutas de las fotos de un documento de identidad, su tipo y la universidad.
   aprobar_verificacion_con_fotos: ["p_fotos"],
   rechazar_verificacion_con_fotos: ["p_note", "p_fotos"],
   moderate_resolve_report_atomic: ["p_notes"],
@@ -200,6 +200,17 @@ export const COLUMNAS_REDACTADAS = {
   pagos_resolver_disputa: ["p_nota"],
   pagos_atender_alerta: ["p_nota"],
 
+  // Conectar una red desde «Mis redes». Los pases no llegan a la base, solo sus
+  // huellas; aun asi salen, porque con una se sigue un intento de punta a punta (y
+  // la del estado es la que va y vuelve de Meta). p_cuenta_id es la cuenta que la
+  // persona eligio, sin confirmar. Quedan la tienda, la red y donde empezo.
+  empezar_conexion_de_red: ["p_estado_hash", "p_inicio_hash"],
+  abrir_conexion_de_red: ["p_estado_hash", "p_navegador_hash", "p_inicio_hash"],
+  recibir_vuelta_de_red: ["p_estado_hash", "p_navegador_hash"],
+  cancelar_conexion_de_red: ["p_navegador_hash"],
+  ver_conexion_de_red: ["p_comprobante_hash"],
+  terminar_conexion_de_red: ["p_comprobante_hash", "p_cuenta_id"],
+
   // Bandeja de WhatsApp (PR #98). El cuerpo del webhook trae los mensajes, los
   // numeros y los nombres de perfil de los clientes del negocio; p_texto es lo
   // que el negocio les responde. El wamid de WhatsApp lleva codificado el numero
@@ -217,6 +228,10 @@ export const COLUMNAS_REDACTADAS = {
   cerrar_envio_meta: ["p_mid", "p_error_detalle"],
   guardar_perfil_conversacion_meta: ["p_nombre", "p_usuario"],
   conectar_canal_meta: ["p_nombre_mostrado"],
+  // La llave de una cuenta que conecto el vendedor. Viene cifrada en la respuesta,
+  // que la integracion no adjunta. Quedan la red, la cuenta y lo que se anoto.
+  leer_llave_de_red: ["p_negocio_id"],
+  anotar_conexion_de_red: ["p_llave_id"],
 } as const satisfies ReglasDeRedaccion;
 
 /**

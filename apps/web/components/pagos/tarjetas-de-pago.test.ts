@@ -37,7 +37,7 @@ function reclamo(extra: Partial<ReclamoVista> = {}): ReclamoVista {
 /** Las rutas de fotos que se pidieron para firmar en la ultima pintada. */
 let pedidas: string[] = [];
 
-async function pintar(i: { orden: OrdenPagoVista; reclamo?: ReclamoVista | null; rol?: "comprador" | "vendedor"; chatCerrado?: boolean; firmas?: Array<[string, string]> }) {
+async function pintar(i: { orden: OrdenPagoVista; reclamo?: ReclamoVista | null; disputaDelBanco?: boolean; rol?: "comprador" | "vendedor"; chatCerrado?: boolean; firmas?: Array<[string, string]> }) {
   pedidas = [];
   const { OrdenPagoCard } = await cargarReal<Modulo>("components/pagos/orden-pago-card.tsx", {
     stubs: {
@@ -53,7 +53,7 @@ async function pintar(i: { orden: OrdenPagoVista; reclamo?: ReclamoVista | null;
     },
   });
   const html = renderToStaticMarkup(createElement(OrdenPagoCard, {
-    orden: i.orden, reclamo: i.reclamo ?? null, rol: i.rol ?? "comprador", chatId: "c1", userId: COMPRADOR, chatCerrado: i.chatCerrado, onCambio: () => {},
+    orden: i.orden, reclamo: i.reclamo ?? null, disputaDelBanco: i.disputaDelBanco ?? false, rol: i.rol ?? "comprador", chatId: "c1", userId: COMPRADOR, chatCerrado: i.chatCerrado, onCambio: () => {},
   }));
   return { html, texto: html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ") };
 }
@@ -130,6 +130,28 @@ test("con el chat cerrado se puede cancelar un pago sin empezar, no empezarlo; l
       assert.equal(sinChat?.texto, abierto?.texto, `${estado} ${rol}`);
     }
   }
+});
+
+test("si la revision la abrio el banco, quien vende sabe que se contesta en Stripe y quien compra, que la lleva su banco", async () => {
+  const enDisputa = { orden: orden({ estado: "en_disputa" }), disputaDelBanco: true };
+  const vendedor = await pintar({ ...enDisputa, rol: "vendedor" });
+  assert.match(vendedor.texto, /El banco del comprador abrió una disputa.*panel de Stripe antes de la fecha límite que marca ahí.*Stripe cobra una tarifa por ella/);
+  const enlace = /<a [^>]*href="https:\/\/connect\.stripe\.com\/express_login"[^>]*>/.exec(vendedor.html)?.[0] ?? "";
+  assert.match(enlace, /target="_blank"/);
+  assert.match(enlace, /rel="noopener noreferrer"/);
+  assert.match(enlace, /min-h-12/, "se toca con el dedo");
+  const comprador = await pintar(enDisputa);
+  assert.match(comprador.texto, /Tu banco está revisando la disputa/);
+  assert.doesNotMatch(comprador.texto, /Stripe|tarifa/, "lo que contesta quien vende no le toca");
+  assert.doesNotMatch(comprador.html, /<a /);
+  for (const { html, texto } of [vendedor, comprador]) {
+    assert.doesNotMatch(texto, /Este pago está en revisión/);
+    assert.doesNotMatch(html, /<time/, "la fecha límite la tiene Stripe, no VICINO");
+    assert.deepEqual(texto.match(/\$[\d.,]+/g), ["$100.00"], "solo el monto del pago");
+  }
+  assert.match((await pintar({ ...enDisputa, orden: orden({ estado: "en_disputa", monto_reembolsado: 5_000 }) })).texto, /Se reembolsaron \$50\.00/);
+  // Ya cerrada, la disputa no se vuelve a contar.
+  assert.doesNotMatch((await pintar({ ...enDisputa, orden: orden({ estado: "cobrada" }), rol: "vendedor" })).texto, /disputa/);
 });
 
 test("en revision no dice quien revisa: puede ser un reclamo o el banco", async () => {

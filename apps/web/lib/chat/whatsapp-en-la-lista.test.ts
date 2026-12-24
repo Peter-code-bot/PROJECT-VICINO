@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
+import { sinFunciones } from "../pruebas/supabase-falso";
 
 type ModuloLista = typeof import("../chat-list-data");
 type Acciones = typeof import("../../app/(marketplace)/chat/actions");
@@ -67,6 +68,7 @@ function clienteFalso(respuestas: Respuestas) {
   const tablas: string[] = [];
   const supabase = {
     auth: { getUser: async () => ({ data: { user: { id: NEGOCIO } }, error: null }) },
+    rpc: sinFunciones,
     from(tabla: string) {
       tablas.push(tabla);
       let columnas = "";
@@ -81,7 +83,7 @@ function clienteFalso(respuestas: Respuestas) {
           return Promise.resolve(contesta(columnas)).then(alCumplir, alFallar);
         },
       };
-      for (const metodo of ["eq", "gt", "or", "order", "limit", "maybeSingle", "throwOnError"]) cadena[metodo] = () => cadena;
+      for (const metodo of ["eq", "gt", "not", "or", "order", "limit", "maybeSingle", "throwOnError"]) cadena[metodo] = () => cadena;
       return cadena;
     },
   };

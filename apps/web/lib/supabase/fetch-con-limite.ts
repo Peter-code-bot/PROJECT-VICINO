@@ -1,6 +1,8 @@
 export const LIMITE_LECTURA_MS = 15_000;
 /** La confirmacion legal se lee antes de responder cada pagina con sesion: mientras dura no se ve nada. */
 const LIMITE_CONFIRMACION_MS = 5_000;
+/** La pagina espera por que se cobra cada precio despues de tener la lista: si tarda, los precios salen solos. */
+const LIMITE_UNIDADES_MS = 3_000;
 /** El motivo del corte cuando el proceso estuvo suspendido con la lectura a medias. */
 export const LECTURA_SUSPENDIDA = "VICINO_READ_SUSPENDED";
 /** Un proceso ocupado retrasa un reloj milisegundos; uno suspendido, lo que tarde en despertar. */
@@ -27,9 +29,13 @@ function vigilarSuspension(): { huboSuspension: () => boolean; parar: () => void
 // Manifiesto de solo lectura: cuerpo efectivo STABLE de 20260826400000,
 // firma antigua retirada en 20260826410000. Solo SELECT, funciones integradas,
 // auth.uid y PostGIS; no mutaciones. Las demas RPC quedan excluidas.
-// La confirmacion legal es la de 20261011120000: solo SELECT y RAISE.
+// La confirmacion legal es la de 20261011120000: solo SELECT y RAISE. Las de la
+// lista de chats son las de 20261227000600: STABLE y solo SELECT.
+// unidades_de_precio es la de 20261228000200: un SELECT.
 const RPC_CONFIRMACION = "/rest/v1/rpc/estado_confirmacion_legal";
-const RPC_LECTURA = new Set([RPC_CONFIRMACION, "/rest/v1/rpc/search_nearby_products_v4", "/rest/v1/rpc/search_map_publications_v1", "/rest/v1/rpc/search_map_publications_v2", "/rest/v1/rpc/registration_email_exists", "/rest/v1/rpc/home_guest_requests_preview", "/rest/v1/rpc/home_guest_communities_preview", "/rest/v1/rpc/home_guest_posts_preview", "/rest/v1/rpc/mi_perfil"]);
+const RPC_UNIDADES = "/rest/v1/rpc/unidades_de_precio";
+const LIMITE_PROPIO_MS = new Map([[RPC_CONFIRMACION, LIMITE_CONFIRMACION_MS], [RPC_UNIDADES, LIMITE_UNIDADES_MS]]);
+const RPC_LECTURA = new Set([RPC_CONFIRMACION, RPC_UNIDADES, "/rest/v1/rpc/search_nearby_products_v4", "/rest/v1/rpc/search_map_publications_v1", "/rest/v1/rpc/search_map_publications_v2", "/rest/v1/rpc/registration_email_exists", "/rest/v1/rpc/home_guest_requests_preview", "/rest/v1/rpc/home_guest_communities_preview", "/rest/v1/rpc/home_guest_posts_preview", "/rest/v1/rpc/mi_perfil", "/rest/v1/rpc/mis_chats", "/rest/v1/rpc/mis_chats_sin_leer"]);
 
 /** Adaptador PostgREST: bufferiza JSON, no sirve para Storage ni streaming.
  * El presupuesto incluye cuerpo y cabeceras, pero no la obtencion previa del
@@ -60,7 +66,7 @@ export function fetchConLimite(original: typeof fetch, supabaseUrl: string): typ
     const vigia = vigilarSuspension();
     const timer = setTimeout(() => {
       controller.abort(new DOMException(vigia.huboSuspension() ? LECTURA_SUSPENDIDA : "VICINO_READ_TIMEOUT", "TimeoutError"));
-    }, url.pathname === RPC_CONFIRMACION ? LIMITE_CONFIRMACION_MS : LIMITE_LECTURA_MS);
+    }, LIMITE_PROPIO_MS.get(url.pathname) ?? LIMITE_LECTURA_MS);
     try {
       const response = await original(input, { ...init, signal: controller.signal });
       const bytes = await response.arrayBuffer();

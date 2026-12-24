@@ -97,3 +97,38 @@ export function pintorDeCliente(): PintorDeCliente {
     },
   };
 }
+
+/**
+ * Esos mismos ganchos mas useCallback y useEffect, para lo que pide datos al pintarse.
+ * Como en React, un efecto solo vuelve a correr si cambio algo de lo que mira; aqui,
+ * cuando la prueba llama a `correr`, despues de pintar.
+ */
+export function conEfectos(react: Record<string, unknown>) {
+  const pendientes: Array<() => void> = [];
+  type Puesto = { mira?: readonly unknown[]; valor?: unknown; quitar?: unknown };
+  const puesto = () => (react.useRef as (inicial: Puesto) => { current: Puesto })({}).current;
+  const cambio = (antes: Puesto, mira?: readonly unknown[]) => {
+    const igual = antes.mira !== undefined && mira?.every((valor, i) => Object.is(valor, antes.mira![i]));
+    antes.mira = mira;
+    return !igual;
+  };
+  return {
+    react: {
+      ...react,
+      useCallback: (funcion: unknown, mira?: readonly unknown[]) => {
+        const este = puesto();
+        if (cambio(este, mira)) este.valor = funcion;
+        return este.valor;
+      },
+      useEffect: (efecto: () => unknown, mira?: readonly unknown[]) => {
+        const este = puesto();
+        if (!cambio(este, mira)) return;
+        pendientes.push(() => {
+          if (typeof este.quitar === "function") este.quitar();
+          este.quitar = efecto();
+        });
+      },
+    },
+    correr: () => pendientes.splice(0).forEach((efecto) => efecto()),
+  };
+}

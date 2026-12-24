@@ -54,6 +54,10 @@ por email y flujo CSAM.
   La decisión sobre una verificación lleva las fotos que se enseñaron: la base las
   compara con las que hay en ese momento y la toma una sola vez. La segunda se
   aplica después de publicar la web que usa las funciones de la primera.
+- `supabase/migrations/20261228000600_verificacion_con_lo_que_se_enseno.sql`
+  También se comparan el tipo de documento y la universidad, si el panel los manda.
+  Una solicitud por decidir guarda hasta 2048 bytes en cada uno de esos textos y en
+  cada ruta. Su cabecera dice cómo se retira una insignia ya dada.
 - `supabase/migrations/20261222160000_reportes_comprobados.sql`
   Qué se puede reportar lo decide la base al guardar: lo que existe y no es
   propio, lo vea o no en ese momento quien reporta; un mensaje, solo quien está en

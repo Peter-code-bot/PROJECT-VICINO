@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { usuarioOInvitado } from "@/lib/session-auth";
 import type { ContextoChat } from "@/lib/chat/contexto";
 import { LIMITE_POR_RED } from "@/lib/chat/fila-externa";
-import { listaDeChats, type ChatDeLista } from "@/lib/chat/lista-core";
+import { listaDeChats, type PaginaDeChats } from "@/lib/chat/lista-core";
 import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
 import { completarNombres } from "@/lib/redes/nombres";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
@@ -21,7 +21,7 @@ export type ChatListContext = ContextoChat;
 /** Lo que /chat pinta de la cuenta con sesion: sus chats de VICINO y sus conversaciones de otras redes. */
 export interface ListaDeChatsDeSesion {
   userId: string;
-  value: { visibleChats: ChatDeLista[]; userId: string; whatsapp: EnLista<WhatsAppChatItem>; redes: EnLista<RedChatItem> };
+  value: PaginaDeChats & { userId: string; whatsapp: EnLista<WhatsAppChatItem>; redes: EnLista<RedChatItem> };
 }
 
 /**
@@ -29,14 +29,16 @@ export interface ListaDeChatsDeSesion {
  * navegador (la lista de cada cuenta guardada). Las conversaciones de WhatsApp,
  * Instagram y Messenger se leen solo aqui, con la sesion de la cookie: son del
  * negocio con sesion y salen en la misma lista, con su etiqueta.
+ *
+ * `leidos` es el de listaDeChats: con el, solo el principio de los chats de VICINO.
  */
-export async function getChatList(ctx?: ChatListContext): Promise<ListaDeChatsDeSesion | null> {
+export async function getChatList(ctx?: ChatListContext, leidos?: number): Promise<ListaDeChatsDeSesion | null> {
   // Sin contexto (la ruta /api/session/chats, que no tiene a nadie delante)
   // la sesion se resuelve aqui, como siempre.
   const session = ctx ?? (await resolverSesion());
   if (!session) return null;
   // En paralelo. Un fallo de otra red no tumba la lista de VICINO.
-  const [lista, whatsapp, redes] = await Promise.all([listaDeChats(session), getWhatsAppChats(session), getRedesChats(session)]);
+  const [lista, whatsapp, redes] = await Promise.all([listaDeChats(session, leidos), getWhatsAppChats(session), getRedesChats(session)]);
   return { userId: lista.userId, value: { ...lista.value, whatsapp, redes } };
 }
 

@@ -9,6 +9,8 @@ export interface ProductDetailProduct {
   descripcion: string | null;
   precio: number | string | null;
   modo_precio: string | null;
+  /** Por qué se cobra. Sin ella, o si no se pudo leer, el precio sale solo. */
+  unidad_precio?: string | null;
   precio_negociable: boolean | null;
   categoria: string;
   tipo: string | null;

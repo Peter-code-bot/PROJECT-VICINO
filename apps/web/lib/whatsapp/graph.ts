@@ -20,17 +20,35 @@
  */
 import "server-only";
 
-import { MENSAJE_SIN_CONFIRMAR, TEXTO_MAXIMO_WHATSAPP, mensajeParaUsuario } from "./presentacion";
+import type { Llave } from "@/lib/redes/cofre";
+import type { DireccionDeGraph } from "./config";
+import { CODIGO_LLAVE_EN_DUDA, MENSAJE_SIN_CONFIRMAR, TEXTO_MAXIMO_WHATSAPP, mensajeParaUsuario } from "./presentacion";
 
 export { TEXTO_MAXIMO_WHATSAPP, mensajeParaUsuario };
 
-export interface ClienteGraph {
-  token: string;
-  version: string;
-  baseUrl: string;
+interface OpcionesDeGraph extends DireccionDeGraph {
   fetch?: typeof fetch;
   timeoutMs?: number;
 }
+
+/** Con el token de VICINO: las cuentas que conecto el equipo. */
+interface ClienteDeVicino extends OpcionesDeGraph {
+  token: string;
+  tienda?: undefined;
+}
+
+/** Con la llave de una tienda, que no va nunca sin su prueba. Lo arma lib/redes/llave-de-canal.ts. */
+export interface ClienteDeTienda extends OpcionesDeGraph {
+  token: Llave;
+  tienda: {
+    /** El appsecret_proof de una llave. El token de su pagina es otra, y lleva el suyo. */
+    prueba: (llave: Llave) => string;
+    /** Meta la rechazo dos veces seguidas: lo anota y dice con que codigo propio contarlo. */
+    rechazada: () => Promise<number>;
+  };
+}
+
+export type ClienteGraph = ClienteDeVicino | ClienteDeTienda;
 
 export type ResultadoEnvioWhatsApp =
   | { ok: true; wamid: string }
@@ -88,13 +106,33 @@ interface ErrorGraph {
   fbtrace_id?: unknown;
 }
 
+/** Lo mas corto que se reconoce de una llave cortada. */
+const TROZO_DE_LLAVE = 10;
+
+/** El texto sin la llave de una tienda: ni entera ni cortada por donde sea. */
+function sinLaLlave(texto: string, llave: string): string {
+  let limpio = "";
+  for (let i = 0; i < texto.length; ) {
+    let fin = i;
+    while (fin < texto.length && llave.includes(texto.slice(i, fin + 1))) fin++;
+    const esTrozo = fin - i >= TROZO_DE_LLAVE;
+    limpio += esTrozo ? "[token]" : texto.charAt(i);
+    i = esTrozo ? fin : i + 1;
+  }
+  return limpio;
+}
+
 /**
  * El detalle va a Sentry y a la base. Meta puede repetir en su texto el token
  * («Malformed access token …», entero o cortado) y el wamid, que lleva codificado
  * el telefono del cliente: sale sin ninguno de los dos, y sin la `persona` a la
  * que se escribia.
  */
-export function leerError(json: unknown, token: string, persona?: string): { codigo: number | null; subcodigo: number | null; detalle: string } {
+export function leerError(
+  json: unknown,
+  token: string | Llave,
+  persona?: string,
+): { codigo: number | null; subcodigo: number | null; detalle: string } {
   const error = (json as { error?: ErrorGraph } | null)?.error;
   const entero = (valor: unknown) => (typeof valor === "number" && Number.isInteger(valor) ? valor : null);
   const partes = [
@@ -103,15 +141,18 @@ export function leerError(json: unknown, token: string, persona?: string): { cod
     typeof error?.fbtrace_id === "string" ? `fbtrace ${error.fbtrace_id}` : null,
   ].filter((p): p is string => Boolean(p));
   const crudo = partes.join(" | ") || "respuesta sin detalle";
-  const detalle = (persona ? crudo.replaceAll(persona, "[persona]") : crudo)
-    .replaceAll(token, "[token]")
+  const sinPersona = persona ? crudo.replaceAll(persona, "[persona]") : crudo;
+  const detalle = (typeof token === "string" ? sinPersona.replaceAll(token, "[token]") : sinLaLlave(sinPersona, token.revelar()))
     .replace(/wamid\.[A-Za-z0-9+/=_-]+/g, "[wamid]")
     .replace(/EAA[A-Za-z0-9]{20,}/g, "[token]");
   return { codigo: entero(error?.code), subcodigo: entero(error?.error_subcode), detalle: detalle.slice(0, 500) };
 }
 
-/** `red` = no hubo respuesta: la peticion pudo haber llegado o no. */
-export type RespuestaGraph = { status: number; json: unknown; red?: undefined } | { status: 0; json: null; red: string };
+/**
+ * `red` = no hubo respuesta: la peticion pudo haber llegado o no.
+ * `conexion` = Meta no acepto la llave de la tienda: el codigo propio que manda sobre el suyo.
+ */
+export type RespuestaGraph = { status: number; json: unknown; red?: undefined; conexion?: number } | { status: 0; json: null; red: string };
 
 export interface PeticionGraph {
   metodo: "GET" | "POST" | "DELETE";
@@ -121,14 +162,35 @@ export interface PeticionGraph {
 }
 
 /** Una llamada a Graph. La usan tambien Instagram y Messenger (lib/redes/graph.ts). */
-export async function pedirAGraph(cliente: ClienteGraph, { metodo, ruta, cuerpo }: PeticionGraph): Promise<RespuestaGraph> {
+export function pedirAGraph(cliente: ClienteGraph, peticion: PeticionGraph): Promise<RespuestaGraph> {
+  return cliente.tienda ? pedirConSuLlave(cliente, peticion) : llamar(cliente, peticion);
+}
+
+const llaveRechazada = (r: RespuestaGraph): boolean =>
+  r.red === undefined && r.status >= 400 && (r.json as { error?: ErrorGraph } | null)?.error?.code === 190;
+
+/**
+ * Una llave perdida obliga al vendedor a conectar otra vez: un 190 suelto se vuelve a
+ * preguntar y solo cuentan dos seguidos. Con un 4xx no salio nada y se puede repetir; con
+ * un 5xx o sin respuesta quiza si, asi que eso ni se repite ni dice nada de la llave.
+ */
+async function pedirConSuLlave(cliente: ClienteDeTienda, peticion: PeticionGraph): Promise<RespuestaGraph> {
+  const primera = await llamar(cliente, peticion);
+  const r = llaveRechazada(primera) && primera.status < 500 ? await llamar(cliente, peticion) : primera;
+  if (r.red !== undefined || !llaveRechazada(r)) return r;
+  return { ...r, conexion: r.status < 500 ? await cliente.tienda.rechazada() : CODIGO_LLAVE_EN_DUDA };
+}
+
+async function llamar(cliente: ClienteGraph, { metodo, ruta, cuerpo }: PeticionGraph): Promise<RespuestaGraph> {
   const hacerFetch = cliente.fetch ?? fetch;
-  const url = `${cliente.baseUrl}/${cliente.version}/${ruta}`;
+  // La llave va en la cabecera y nunca en la direccion, que se guarda en mas sitios. Su prueba si.
+  const prueba = cliente.tienda ? `${ruta.includes("?") ? "&" : "?"}appsecret_proof=${cliente.tienda.prueba(cliente.token)}` : "";
+  const url = `${cliente.baseUrl}/${cliente.version}/${ruta}${prueba}`;
   try {
     const respuesta = await hacerFetch(url, {
       method: metodo,
       headers: {
-        Authorization: `Bearer ${cliente.token}`,
+        Authorization: `Bearer ${cliente.tienda ? cliente.token.revelar() : cliente.token}`,
         Accept: "application/json",
         ...(cuerpo ? { "Content-Type": "application/json" } : {}),
       },
@@ -196,7 +258,8 @@ export async function enviarTextoWhatsApp(cliente: ClienteGraph, envio: EnvioTex
     return fallo(null, `HTTP ${r.status}: respuesta sin identificador de mensaje usable`, MENSAJE_SIN_CONFIRMAR, true);
   }
 
-  const { codigo, detalle } = leerError(r.json, cliente.token, persona);
+  const { codigo: deMeta, detalle } = leerError(r.json, cliente.token, persona);
+  const codigo = r.conexion ?? deMeta;
   // Un 5xx puede llegar cuando Meta ya acepto el mensaje.
   if (r.status >= 500 && (codigo === null || CODIGOS_DE_FALLO_INTERNO.has(codigo))) {
     return fallo(codigo, `HTTP ${r.status}: ${detalle}`, MENSAJE_SIN_CONFIRMAR, true);
@@ -220,5 +283,5 @@ export async function marcarLeidoWhatsApp(
   if (r.red !== undefined) return { ok: false, codigo: null, detalle: r.red };
   if (r.status >= 200 && r.status < 300) return { ok: true, codigo: null, detalle: null };
   const { codigo, detalle } = leerError(r.json, cliente.token);
-  return { ok: false, codigo, detalle: `HTTP ${r.status}: ${detalle}` };
+  return { ok: false, codigo: r.conexion ?? codigo, detalle: `HTTP ${r.status}: ${detalle}` };
 }

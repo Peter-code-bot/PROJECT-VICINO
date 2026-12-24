@@ -272,6 +272,18 @@ jobs:
       - name: Las categorias de una publicacion cambian de una vez
         run: pnpm exec tsx scripts/test-categorias-de-publicacion-sql.ts
 
+      # Cuatro categorias de servicio (20261228000100): la base y la lista de la web dicen lo
+      # mismo, se publica en ellas, las comunidades las eligen, nadie las escribe desde la web,
+      # lo ya publicado no se mueve, y la reversion las esconde sin quitar nada.
+      - name: Cuatro categorias de servicio
+        run: pnpm exec tsx scripts/test-cuatro-categorias-de-servicio-sql.ts
+
+      # El precio dice por que se cobra (20261228000200): las seis palabras y ninguna otra, quien
+      # la escribe y quien no, la web que no la conoce no la borra, una llamada lee las de toda la
+      # pagina sin enseñar mas que la lista, y la reversion no quita lo que cada quien eligio.
+      - name: Unidad del precio
+        run: pnpm exec tsx scripts/test-unidad-del-precio-sql.ts
+
       # products_services.updated_at (20261214130000): una vista, una venta o un
       # favorito ya no lo mueven; una edicion si, y un updated_at puesto a mano
       # nunca se queda. Tambien prueba su reversion de docs/rollback.
@@ -502,9 +514,9 @@ jobs:
 
       # Moderacion desde el panel (20261221201500, 20261221203500,
       # 20261221203600, 20261221220500, 20261222160000, 20261222170000,
-      # 20261223235930, 20261226000200 y 20261226000300): quien modera no decide
-      # sobre su propio contenido, los reportes cambian de estado solo por los
-      # RPC, una verificacion se decide una vez y con las fotos que se ensenaron,
+      # 20261223235930, 20261226000200, 20261226000300 y 20261228000600): quien
+      # modera no decide sobre su propio contenido, los reportes cambian de estado
+      # solo por los RPC, una verificacion se decide una vez y con lo que se enseno,
       # cada cambio de su estado y cada aviso a la autoridad deja una sola fila en
       # la bitacora, un evento de comunidad se reporta, se oculta y se
       # restaura por su id, se reporta lo que existe y es de otra persona, una
@@ -518,6 +530,7 @@ jobs:
           pnpm exec tsx scripts/test-reportes-ritmo-y-aviso-sql.ts
           pnpm exec tsx scripts/test-bitacora-de-verificaciones-sql.ts
           pnpm exec tsx scripts/test-decidir-verificacion-con-fotos-sql.ts
+          pnpm exec tsx scripts/test-verificacion-con-lo-que-se-enseno-sql.ts
           pnpm exec tsx scripts/test-reportes-comprobados-sql.ts
           pnpm exec tsx scripts/test-restaurar-y-resenas-sql.ts
           pnpm exec tsx scripts/test-seguridad-infantil-lo-decide-un-admin-sql.ts
@@ -660,6 +673,11 @@ jobs:
       - name: Dias de atencion de quien da citas
         run: pnpm exec tsx scripts/test-dias-de-atencion-sql.ts
 
+      # Una cita nueva cae dentro del horario de la publicacion, tambien si pasa de medianoche, y dura
+      # lo que su turno (20261228000900): la base acepta todos los turnos que arma la hoja de agendar.
+      - name: Una cita cae dentro del horario de la publicacion
+        run: pnpm exec tsx scripts/test-citas-dentro-del-horario-sql.ts
+
       # Los sistemas de coordenadas de PostGIS solo los escribe la base (20261227001200): quien entra
       # por la API los lee, y la reparacion de cada hora sigue funcionando.
       - name: Coordenadas de solo lectura
@@ -685,6 +703,13 @@ jobs:
       - name: Respuestas rapidas del chat
         run: pnpm exec tsx scripts/test-respuestas-rapidas-sql.ts
 
+      # La lista de chats por paginas (20261227000600): lo que esta sin leer va siempre en la primera, ningun chat
+      # se repite ni se salta entre dos paginas, la web ensena la misma lista con las funciones que sin ellas, y el
+      # globo y el icono del telefono dicen lo que suman sus renglones.
+      # Importa la lista de apps/web, que usa el alias @/: por eso --tsconfig.
+      - name: La lista de chats por paginas
+        run: pnpm exec tsx --tsconfig apps/web/tsconfig.json scripts/test-chats-por-paginas-sql.ts
+
       # Etiquetas y recordatorio por cliente (20261226000100): solo los ve quien vende, y el recordatorio avisa una vez.
       - name: Etiquetas y recordatorio por cliente
         run: pnpm exec tsx scripts/test-fichas-de-cliente-sql.ts
@@ -703,10 +728,20 @@ jobs:
       - name: WhatsApp desde el telefono, ediciones y mensajes eliminados
         run: pnpm exec tsx scripts/test-whatsapp-telefono-sql.ts
 
+      # Cuando un cliente escribe por WhatsApp, Instagram o Messenger suena el telefono de esa tienda (20261228000800):
+      # una vez por conversacion mientras no la lea, sin el texto ni quien escribio. Vault y pg_net son de mentira.
+      - name: Avisos de las redes al telefono
+        run: pnpm exec tsx scripts/test-avisos-de-las-redes-al-telefono-sql.ts
+
       # La base de Mis redes (20261228000000): cada paso lo da solo quien debe, una cuenta es de una sola tienda, la
       # llave entra cifrada y se tira en cuanto sobra, y lo que el equipo ya conecto sigue igual.
       - name: Conexiones de Mis redes
         run: pnpm exec tsx scripts/test-redes-del-vendedor-sql.ts
+
+      # El viaje para dar el permiso, de punta a punta con un Meta fingido: el dominio
+      # aparte, el boleto y la cookie de una sola vez, la vuelta, cancelar y confirmar.
+      - name: Viaje para conectar una red
+        run: pnpm exec tsx scripts/test-viaje-de-redes.ts
 
       # Las mismas conexiones cuando dos cosas pasan a la vez, que PGlite no puede ver. En el PostgreSQL que ya encendio
       # el paso de metricas con dos conexiones, en su propia base.
@@ -714,6 +749,11 @@ jobs:
         run: |
           createdb --template=template0 --encoding=UTF8 redes
           PGDATABASE=redes pnpm exec tsx scripts/test-redes-dos-conexiones.ts
+
+      # Contestar en esas conexiones: las acciones del chat sobre la misma base, con un Meta fingido. Cada mensaje sale con
+      # la llave de su tienda, la de una no sirve en la cuenta de otra, y lo que conecto el equipo se contesta igual.
+      - name: Contestar con la llave de cada tienda
+        run: pnpm exec tsx scripts/test-contestar-con-su-llave.ts
 
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos

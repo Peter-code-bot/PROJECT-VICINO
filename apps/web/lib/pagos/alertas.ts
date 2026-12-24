@@ -173,6 +173,7 @@ const DATOS: ReadonlyArray<{ clave: string; nombre: string; valores?: Record<str
       pago_cancelado_vendedor: "el vendedor canceló",
       pago_vencido: "se acabó el plazo de entrega",
       pago_reclamo: "se abrió un reclamo",
+      pago_reclamo_respondido: "el vendedor respondió al reclamo",
       pago_en_revision: "el pago está en revisión",
       pago_resuelto: "se resolvió la revisión",
       pago_contracargo_abierto: "el comprador reclamó a su banco",

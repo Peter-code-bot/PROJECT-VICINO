@@ -9,6 +9,7 @@ import path from "node:path";
 import test from "node:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { vistaDelUltimoMensaje } from "../chat/ultimo-mensaje";
 import { WEB, cargarReal } from "../pruebas/cargar-real";
 import { crearSupabaseFalso, type Fila } from "../pruebas/supabase-falso";
 import { etiquetaDeEstado } from "./acciones";
@@ -50,6 +51,18 @@ test("cada tipo de alerta que el codigo puede crear tiene su propio texto", () =
     }
   }
   assert.equal(new Set(textos.map(({ titulo }) => titulo)).size, tipos.length, "dos tipos con el mismo titulo");
+});
+
+test("cada aviso que la base escribe en el chat tiene su texto en la alerta de que falló y en la lista de chats", () => {
+  const avisos = new Set(leer("migrations", ".sql")
+    .flatMap((sql) => [...sql.matchAll(/FUNCTION public\.pagos_aviso_chat\([^]*?\$\$;/g)])
+    .flatMap(([cuerpo]) => [...cuerpo.matchAll(/'(pago_\w+)'/g)].map(([, tipo]) => tipo!)));
+  assert.ok(avisos.size > 10, "no se leyeron los avisos");
+  for (const message_type of avisos) {
+    assert.doesNotMatch(datosDeAlerta({ aviso: message_type }).join(), /pago_/, message_type);
+    const mensaje = { message_type, autor_id: VENDEDOR, texto: "el de la base", attachments: [], created_at: "2026-01-15T18:30:00+00:00" };
+    assert.notEqual(vistaDelUltimoMensaje(mensaje, VENDEDOR, null), "el de la base", message_type);
+  }
 });
 
 test("un tipo desconocido lleva un texto general y su nombre", () => {

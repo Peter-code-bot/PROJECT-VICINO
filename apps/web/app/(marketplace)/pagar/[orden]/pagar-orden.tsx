@@ -169,7 +169,8 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
             Listo: el monto quedó apartado.
           </p>
           <p className="text-sm text-[color:var(--fg-muted)]">
-            Cuando estés con el vendedor, toca &quot;Ya estoy con el vendedor&quot; en el chat para ver tu código.
+            Cuando estés con el vendedor, revisa el producto y toca &quot;Ya estoy con el vendedor&quot; en el chat para ver tu código.
+            Llévatelo cuando diga Cobrado.
           </p>
           <Link href={i.rutaChat} className={cn(boton, "bg-brand text-white")}>
             Volver al chat
@@ -283,7 +284,8 @@ function Formulario(p: FormularioProps) {
   return (
     <form onSubmit={(e) => void enviar(e)} className="space-y-4">
       <PaymentElement
-        options={{ layout: "tabs" }}
+        // Solo la tarjeta: sin el bloque de Link, el boton de pagar queda a la vista en un telefono.
+        options={{ layout: "tabs", wallets: { link: "never" } }}
         // Solo el tipo y el codigo: el error completo puede traer el PaymentIntent con su secreto.
         onLoadError={({ error: causa }) => void p.alNoCargar(new Error(`payment_element ${causa.type} ${causa.code ?? "sin_codigo"}`))}
       />

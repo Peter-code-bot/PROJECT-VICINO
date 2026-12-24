@@ -8,13 +8,16 @@
  * con su wamid o 'fallido' con el error). El token de Meta solo vive en el
  * servidor (lib/whatsapp/config.ts); el cliente nunca lo ve ni habla con Meta.
  *
+ * En una cuenta que conecto el vendedor se contesta con su llave
+ * (lib/redes/llave-de-canal.ts). Se pide lo primero: sin ella no se prepara nada.
+ *
  * Un envio que NO se pudo confirmar (sin respuesta, tiempo agotado, 2xx sin
  * identificador, 5xx por una falla de Meta) se deja 'pendiente' a proposito: Meta
  * pudo haberlo mandado y cerrarlo como 'fallido' invitaria a reenviar un mensaje
  * que ya llego. Si salio, el webhook lo confirma: Meta repite en cada estado el id
  * del mensaje, que va con el envio.
  *
- * marcarLeidaWhatsApp: pone a cero los no leidos y, si hay token, manda a Meta
+ * marcarLeidaWhatsApp: pone a cero los no leidos y, si hay con que, manda a Meta
  * la confirmacion de lectura del ultimo mensaje del cliente (mejor esfuerzo).
  */
 import { z } from "zod";
@@ -23,10 +26,13 @@ import { revalidatePath } from "next/cache";
 
 import { createClient } from "@/lib/supabase/server";
 import { enforce, readHeavyRateLimit, whatsappEnvioRateLimit } from "@/lib/rate-limit";
+import { llaveDeCanal } from "@/lib/redes/llave-de-canal";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 import { configuracionWhatsApp } from "@/lib/whatsapp/config";
-import { enviarTextoWhatsApp, marcarLeidoWhatsApp } from "@/lib/whatsapp/graph";
+import { enviarTextoWhatsApp, marcarLeidoWhatsApp, type ResultadoEnvioWhatsApp } from "@/lib/whatsapp/graph";
 import {
+  CODIGO_HAY_QUE_RECONECTAR,
+  CODIGO_LLAVE_EN_DUDA,
   CODIGO_RESPUESTA_INESPERADA,
   CODIGO_SIN_CONFIGURAR,
   TEXTO_MAXIMO_WHATSAPP,
@@ -63,8 +69,17 @@ const MENSAJE_GENERICO = "No se pudo enviar el mensaje. Intenta de nuevo en un m
 /** Codigos cuyos mensajes escribimos nosotros en SQL, pensados para la persona. */
 const CODIGOS_CON_MENSAJE_PROPIO = new Set(["22023", "55000", "P0002"]);
 
-/** Codigos de Meta que son del dia a dia (ventana, destinatario, ritmo): no son incidentes. */
-const CODIGOS_ESPERADOS_DE_META = new Set([131047, 131030, 131026, 131056, 131021, 131048, 131049]);
+/** Los del dia a dia (ventana, destinatario, ritmo) y el que arregla el vendedor (volver a conectar): no son incidentes. */
+const CODIGOS_ESPERADOS_DE_META = new Set([131047, 131030, 131026, 131056, 131021, 131048, 131049, CODIGO_HAY_QUE_RECONECTAR]);
+
+/** La llave es de la cuenta por la que se pregunto. Si al preparar el envio ya es otra, con esa no se manda. */
+const LA_CUENTA_CAMBIO: ResultadoEnvioWhatsApp = {
+  ok: false,
+  codigo: CODIGO_LLAVE_EN_DUDA,
+  detalle: "La cuenta cambio despues de pedir su llave",
+  mensajeUsuario: mensajeParaUsuario(CODIGO_LLAVE_EN_DUDA),
+  sinConfirmar: false,
+};
 
 /**
  * El token o sus permisos: los «Authorization errors» de la tabla de Meta (0, 3,
@@ -88,6 +103,13 @@ function revalidarBandeja(conversacionId: string) {
 }
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * La cuenta de WhatsApp de la tienda, que solo tiene una. Con todas sus columnas, porque
+ * `origen` no esta en la base de antes de 20261228000000.
+ */
+const leerCuenta = (supabase: Supabase, tienda: string) =>
+  supabase.from("canales_whatsapp").select("*").eq("negocio_id", tienda).maybeSingle();
 
 /**
  * Cierra el envio y deja rastro si la base no lo acepto. Devuelve si quedo cerrado.
@@ -134,6 +156,12 @@ export async function responderWhatsApp(input: unknown): Promise<ResultadoRespon
   const freno = await enforce(whatsappEnvioRateLimit, `wa-envio:${user.id}`);
   if (!freno.ok) return { ok: false, error: freno.error };
 
+  const { data: cuenta, error: errorCuenta } = await leerCuenta(supabase, user.id);
+  if (errorCuenta) return { ok: false, error: mensajeDeErrorRpc(errorCuenta, "cuenta") };
+  if (!cuenta) return { ok: false, error: "No se encontró la conversación." };
+  const llave = await llaveDeCanal(cuenta, "whatsapp", user.id);
+  if (!llave.ok) return { ok: false, error: llave.codigo === null ? MENSAJE_GENERICO : mensajeParaUsuario(llave.codigo) };
+
   const { data: preparadoCrudo, error: errorPreparar } = await supabase.rpc("preparar_envio_whatsapp", {
     p_conversacion_id: parsed.data.conversacionId,
     p_texto: parsed.data.texto,
@@ -161,7 +189,7 @@ export async function responderWhatsApp(input: unknown): Promise<ResultadoRespon
   const { mensaje_id: mensajeId, phone_number_id: phoneNumberId, texto } = preparado.data;
   const destinatario = preparado.data.wa_id === null ? { bsuid: preparado.data.bsuid } : { waId: preparado.data.wa_id };
 
-  const config = configuracionWhatsApp();
+  const config = llave.cliente ?? configuracionWhatsApp();
   if (!config) {
     // Se deja constancia del fallo en el mensaje (queda 'fallido', no 'pendiente').
     await cerrar(
@@ -177,7 +205,10 @@ export async function responderWhatsApp(input: unknown): Promise<ResultadoRespon
     return { ok: false, error: mensajeParaUsuario(CODIGO_SIN_CONFIGURAR) };
   }
 
-  const envio = await enviarTextoWhatsApp(config, { phoneNumberId, ...destinatario, texto, idPropio: mensajeId });
+  const esOtraCuenta = llave.cliente !== null && cuenta.phone_number_id !== phoneNumberId;
+  const envio = esOtraCuenta
+    ? LA_CUENTA_CAMBIO
+    : await enviarTextoWhatsApp(config, { phoneNumberId, ...destinatario, texto, idPropio: mensajeId });
 
   if (!envio.ok && envio.sinConfirmar) {
     // No se sabe si salio: queda 'pendiente' (la bandeja lo pinta como
@@ -252,16 +283,13 @@ export async function marcarLeidaWhatsApp(input: unknown): Promise<{ ok: boolean
   revalidatePath("/chat");
 
   // Palomitas azules para el cliente: mejor esfuerzo, sin bloquear la pantalla
-  // si Meta no responde. Hace falta el numero del negocio, que esta en su canal.
-  const config = configuracionWhatsApp();
-  if (wamid && config) {
-    const { data: canal } = await supabase
-      .from("canales_whatsapp")
-      .select("phone_number_id")
-      .eq("negocio_id", user.id)
-      .maybeSingle();
-    if (canal?.phone_number_id) {
-      const lectura = await marcarLeidoWhatsApp(config, { phoneNumberId: canal.phone_number_id, wamid });
+  // si Meta no responde. Hace falta el numero del negocio, que esta en su cuenta.
+  if (wamid) {
+    const { data: cuenta } = await leerCuenta(supabase, user.id);
+    const llave = cuenta && (await llaveDeCanal(cuenta, "whatsapp", user.id));
+    const config = llave?.ok ? (llave.cliente ?? configuracionWhatsApp()) : null;
+    if (cuenta && config) {
+      const lectura = await marcarLeidoWhatsApp(config, { phoneNumberId: cuenta.phone_number_id, wamid });
       if (!lectura.ok && lectura.codigo !== null && esRechazoDelToken(lectura.codigo)) {
         Sentry.captureMessage(`WhatsApp rechazo la confirmacion de lectura (${lectura.codigo})`, {
           level: "warning",

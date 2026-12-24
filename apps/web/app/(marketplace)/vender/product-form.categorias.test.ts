@@ -21,7 +21,7 @@ async function abrir(initialValues?: object, mode = "create") {
       "./actions": {},
     },
     aislarEntrada: {
-      reales: ["./use-respaldo", "@/lib/publicaciones/respaldo-de-publicar", "@vicino/shared", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
+      reales: ["./renta-o-inmueble", "./use-respaldo", "@/lib/publicaciones/respaldo-de-publicar", "@vicino/shared", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
     },
   });
   const pantalla = pintor.montar(ProductForm, { userId: "v1", mode, decimalesAproximada: 2, initialValues });
@@ -54,6 +54,10 @@ for (const [escrito, nombre, slug, tipo] of [
   ["renta", "Inmuebles", "inmuebles", "servicio"],
   ["departamento", "Inmuebles", "inmuebles", "servicio"],
   ["renta de departamento", "Inmuebles", "inmuebles", "servicio"],
+  ["barbero", "Belleza y Cuidado Personal", "servicios-belleza", "servicio"],
+  ["mecanico", "Servicio Automotriz", "servicios-automotriz", "servicio"],
+  ["paseo de perros", "Servicios para Mascotas", "servicios-mascotas", "servicio"],
+  ["contador", "Profesionistas", "profesionistas", "servicio"],
 ] as const) {
   test(`«${escrito}» lleva a ${nombre} y deja la publicación como ${tipo}`, async () => {
     const pantalla = await abrir();

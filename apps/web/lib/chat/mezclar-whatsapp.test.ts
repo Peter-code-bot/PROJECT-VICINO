@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { mezclarPorFecha } from "./mezclar-whatsapp";
+import { mezclarPorFecha, yaToca } from "./mezclar-whatsapp";
 
 const chat = (id: string, updated_at: string | null) => ({ id, updated_at });
 const wa = (id: string, updated_at: string | null) => ({ id, updated_at });
@@ -35,4 +35,14 @@ test("sin conversaciones de WhatsApp la lista queda igual que antes", () => {
   const filas = mezclarPorFecha([chat("a", "2026-12-18T05:00:00Z"), chat("b", null)], []);
   assert.deepEqual(ids(filas), ["v:a", "v:b"]);
   assert.deepEqual(mezclarPorFecha([], []), []);
+});
+
+test("mientras falten chats, lo leido mas viejo que el ultimo que llego espera; lo que esta sin leer, no", () => {
+  const corte = "2026-12-18T05:00:00.123456+00:00";
+  const fila = (updated_at: string | null, unread = 0) => ({ updated_at, unread });
+  const casos = [fila("2026-12-18T05:00:01Z"), fila(corte), fila("2026-12-18T04:59:59Z"), fila(null), fila("2026-12-01T00:00:00Z", 1), fila(null, 2)];
+  assert.deepEqual(casos.map((f) => yaToca(f, [corte])), [true, true, false, false, true, true]);
+  assert.ok(casos.every((f) => yaToca(f, [])), "con la lista entera salen todas");
+  // Con varias cuentas a medias manda la que llego menos lejos.
+  assert.equal(yaToca(fila("2026-12-18T04:00:00Z"), ["2026-12-18T03:00:00Z", corte]), false);
 });

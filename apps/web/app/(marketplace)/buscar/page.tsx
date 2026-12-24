@@ -20,6 +20,7 @@ import { UNIVERSITY_CATEGORY } from "@/lib/university";
 import { getViewerUniversity, getUniversitySellerIds } from "@/lib/university-data";
 import { usuarioOInvitado } from "@/lib/session-auth";
 import { conIdentidad, leerCuentas } from "@/lib/perfil/cuentas-de-publicaciones";
+import { leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
 
 const PAGE_SIZE = 20;
 /** Los vendedores que se enseñan arriba de los resultados. */
@@ -472,6 +473,8 @@ export default async function SearchPage({ searchParams }: Props) {
   // La búsqueda por zona no dice quién tiene la identidad aprobada.
   if (userLocation && products) products = conIdentidad(products, await leerCuentas(supabase, products.map(({ id }) => id)));
 
+  const unidades = await leerUnidadesDePrecio(supabase, (products ?? []).map(({ id }) => id));
+
   const totalPages = searchFailure ? 0 : Math.ceil((totalCount ?? 0) / PAGE_SIZE);
   const categoryName = universityOnly
     ? subcategoriaUniversidad
@@ -614,6 +617,7 @@ export default async function SearchPage({ searchParams }: Props) {
                 reviewsCount={Number(profile?.reviews_count ?? 0)}
                 precioNegociable={product.precio_negociable ?? false}
                 modoPrecio={product.modo_precio}
+                unidadPrecio={unidades.get(product.id)}
                 categories={normalizeCardCategories(
                   (product as { product_categories?: unknown }).product_categories,
                 )}

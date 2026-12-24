@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect } from "react";
+import { Browser } from "@capacitor/browser";
 import { esRegresoDeAuth } from "@/lib/auth/deep-link-constants";
 import { destinoDeEnlace } from "@/lib/navigation/destino-enlace";
 import { anotarAtendido, escucharEnlaces, type EnlaceNativo } from "@/lib/navigation/enlaces-nativos";
+import { REGRESO_A_LA_APP } from "@/lib/redes/comprobante";
 
 /**
  * A4 sub-fase 4.2: smart back button + cleanup de los 3 listeners de
@@ -46,6 +48,9 @@ function abrirPagina({ url, deArranque }: EnlaceNativo): void {
   if (esRegresoDeAuth(url)) return;
 
   anotarAtendido(url);
+  // El permiso para conectar una red se da en el navegador del telefono, que sigue
+  // encima de la app. En iPhone lanza si ya no esta.
+  if (url.startsWith(REGRESO_A_LA_APP)) void Browser.close().catch(() => {});
   // Ruta + query + hash completos: con la app en /perfil, un enlace a
   // /?feed=solicitudes lleva ahi y no a /perfil?feed=solicitudes. null = no
   // navegar (raiz sin query, URL ilegible o //otro-host).

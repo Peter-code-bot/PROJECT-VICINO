@@ -110,7 +110,7 @@ async function montarSinVentas(filas: Record<string, Respuesta>, userId = COMPRA
   };
 }
 const tarjetas = (arbol: unknown) =>
-  buscarElementos(arbol, Tarjeta).map((t) => t.props as unknown as { orden: OrdenPagoVista; reclamo: ReclamoVista | null; rol: string; chatCerrado?: boolean; onCambio: unknown });
+  buscarElementos(arbol, Tarjeta).map((t) => t.props as unknown as { orden: OrdenPagoVista; reclamo: ReclamoVista | null; disputaDelBanco: boolean; rol: string; chatCerrado?: boolean; onCambio: unknown });
 
 async function montarHook(filas: Record<string, Respuesta>, habilitado = true) {
   const { consultas, stubs, asentar } = banco(filas);
@@ -178,6 +178,50 @@ test("por venta: cada una con su orden y su reclamo abierto, y solo se pregunta 
   ]);
   assert.deepEqual(chat.preguntadas, [venta(2)]);
   assert.match(chat.consultas[0]?.pasos ?? "", new RegExp(`in \\["sale_confirmation_id",\\["${venta(1)}","${venta(2)}"\\]\\]`));
+});
+
+test("de un pago en revision se sabe si la abrio el banco: manda lo ultimo que lo puso ahi", async () => {
+  const paso = (n: number, evento: string, hora: string) => ({ orden_id: id(n), evento, creado_at: `2026-12-22T${hora}:00+00:00` });
+  const resuelto = (hora: string) => ({ ...reclamo(id(8), id(2), "resuelto"), resuelto_at: `2026-12-22T${hora}:00+00:00` });
+  const filas: Record<string, Respuesta> = {
+    ordenes_pago: { data: [orden(4, "cobrada"), orden(3, "en_disputa"), orden(2, "en_disputa"), orden(1, "en_disputa")], error: null },
+    ordenes_reclamos: { data: [reclamo(id(9), id(3), "abierto"), resuelto("16:00")], error: null },
+    // De la mas nueva a la mas vieja: la 2 tuvo antes un reclamo, y a la 1 el banco ya la habia soltado una vez.
+    ordenes_historial: {
+      data: [
+        paso(1, "pago.fuera_de_banda", "18:00"), paso(2, "contracargo.abierto", "17:00"),
+        paso(1, "contracargo.abierto", "16:30"), paso(2, "reclamo.abierto", "15:30"),
+      ],
+      error: null,
+    },
+  };
+  const chat = await montarSinVentas(filas);
+  const delBanco = async (vuelta: number) => tarjetas(await chat.pintar(vuelta)).filter((v) => v.disputaDelBanco).map((v) => v.orden.id);
+  assert.deepEqual(await delBanco(0), [id(2)]);
+  const pasos = chat.consultas.find((c) => c.tabla === "ordenes_historial")?.pasos ?? "";
+  assert.ok(pasos.includes(`in ["orden_id",["${id(2)}","${id(1)}"]]`), `solo las que estan en revision y sin reclamo abierto: ${pasos}`);
+  assert.match(pasos, /eq \["a","en_disputa"\] order \["id",\{"ascending":false\}\]/);
+
+  // El reclamo seguia abierto cuando se anoto ese paso: quien la tiene en revision pudo ser el reclamo.
+  filas.ordenes_reclamos = { data: [reclamo(id(9), id(3), "abierto"), resuelto("17:30")], error: null };
+  assert.deepEqual(await delBanco(1), []);
+
+  filas.ordenes_reclamos = { data: [], error: null };
+  filas.ordenes_historial = SIN_RED;
+  assert.equal(tarjetas(await chat.pintar(2)).length, 4, "si no se pudo saber, los pagos siguen a la vista");
+  assert.deepEqual(await delBanco(2), []);
+});
+
+test("por venta: tambien sabe si la revision la abrio el banco, y sin pagos en revision no lo pregunta", async () => {
+  const filas: Record<string, Respuesta> = {
+    ordenes_pago: { data: [orden(1, "en_disputa")], error: null },
+    ordenes_historial: { data: [{ orden_id: id(1), evento: "contracargo.abierto", creado_at: "2026-12-22T17:00:00+00:00" }], error: null },
+  };
+  const chat = await montarHook(filas);
+  assert.deepEqual([...(await chat.pintar()).porVenta.values()].map((p) => p.disputaDelBanco), [true, false]);
+  const cobrada = await montarHook({ ...filas, ordenes_pago: { data: [orden(1, "cobrada")], error: null } });
+  assert.equal((await cobrada.pintar()).porVenta.get(venta(1))?.disputaDelBanco, false);
+  assert.deepEqual(cobrada.consultas.map((c) => c.tabla), ["ordenes_pago", "ordenes_reclamos"]);
 });
 
 test("por venta: si falla la lectura de ordenes o la de reclamos, se queda lo que ya habia", async () => {

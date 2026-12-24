@@ -2,6 +2,8 @@ import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 import { paginaConLimite, type PrefijoDeLimite } from "@/lib/pagina-con-limite";
 import { paginaDeAviso } from "@/lib/pagina-de-aviso";
+import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
+import { escribeDesdeOtroSubdominio, lugarDeLaPeticion } from "@/lib/redes/dominio-del-viaje";
 import {
   oauthCallbackRateLimit,
   paginaRateLimit,
@@ -47,6 +49,33 @@ const LIMITE_DEL_CUBO = {
 
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
+  const host = request.headers.get("host");
+
+  // conectar.vicinomarket.com y sus direcciones ("Mis redes"). Va primero y con
+  // la bandera como este: en ese dominio no hay sesion ni sitio que servir, solo
+  // lo de su lista, y esa lista no existe en ningun otro.
+  const lugar = lugarDeLaPeticion({ host, ruta: path, activo: CONECTAR_REDES_ACTIVO });
+  if (lugar === "no_existe") return noExiste();
+  if (lugar === "viaje") return NextResponse.next();
+
+  // Desde que conectar. sirve paginas, nadie escribe en VICINO desde otro
+  // subdominio. Con la bandera apagada ese dominio solo contesta 404: no hay de
+  // donde venir, y la web de hoy queda igual.
+  if (
+    CONECTAR_REDES_ACTIVO &&
+    escribeDesdeOtroSubdominio({
+      metodo: request.method,
+      host,
+      origen: request.headers.get("origin"),
+      sitio: request.headers.get("sec-fetch-site"),
+    })
+  ) {
+    return deOtroSubdominio();
+  }
+
+  // De /api aqui solo llega lo que nombran las entradas con condicion del
+  // matcher, por las dos reglas de arriba. Cada ruta resuelve su propia sesion.
+  if (path === "/api" || path.startsWith("/api/")) return NextResponse.next();
 
   // OAuth and recovery callbacks get their own permissive tier (20/min IP)
   // so a legitimate Supabase OAuth retry storm doesn't lock the user out
@@ -152,6 +181,27 @@ function demasiadasPaginas(reintentar?: string): NextResponse {
   );
 }
 
+/** Una direccion que en este dominio no existe. */
+function noExiste(): NextResponse {
+  return new NextResponse(
+    paginaDeAviso({
+      titulo: "Esta página no existe",
+      texto: "Revisa la dirección, o vuelve a VICINO y empieza desde ahí.",
+    }),
+    {
+      status: 404,
+      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store" },
+    },
+  );
+}
+
+function deOtroSubdominio(): NextResponse {
+  return NextResponse.json(
+    { error: "No pudimos hacer lo que pediste. Vuelve a VICINO e inténtalo desde ahí." },
+    { status: 403, headers: { "Cache-Control": "private, no-store" } },
+  );
+}
+
 export const config = {
   matcher: [
     /*
@@ -205,5 +255,21 @@ export const config = {
      * compila este matcher con el codigo de Next.
      */
     "/((?!\\.well-known/(?:assetlinks\\.json|apple-app-site-association)$|api(?:/|$)|sentry-tunnel/?$|sw\\.js(?:\\.map)?$|workbox-[^/]*\\.js(?:\\.map)?$|theme-init\\.js$|manifest\\.json$|offline\\.html$|robots\\.txt$|sitemap\\.xml$|_next/static/|_next/image(?:/|$)|favicon\\.ico$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$).*)",
+    /*
+     * Lo que hace falta para las dos reglas de conectar.vicinomarket.com
+     * (lib/redes/dominio-del-viaje.ts). El resto de /api sigue fuera del proxy:
+     * aqui solo entran sus propias direcciones y lo que dice venir de otro
+     * subdominio.
+     *
+     * Next compara cada valor completo y como expresion regular. Los dominios van
+     * sin escapar, para que digan lo mismo leidos como texto.
+     */
+    "/api/redes/:path*",
+    { source: "/api/:path*", has: [{ type: "header", key: "sec-fetch-site", value: "same-site" }] },
+    { source: "/api/:path*", has: [{ type: "header", key: "origin", value: "https?://.+\\.vicinomarket\\.com" }] },
+    { source: "/api/:path*", has: [{ type: "header", key: "origin", value: "https?://.+\\.localhost(?::\\d+)?" }] },
+    // En su dominio pasa todo por aqui, tambien los archivos: lo que no es suyo da 404.
+    { source: "/:path*", has: [{ type: "host", value: "conectar.vicinomarket.com" }] },
+    { source: "/:path*", has: [{ type: "host", value: "conectar.localhost" }] },
   ],
 };

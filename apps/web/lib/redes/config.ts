@@ -5,7 +5,14 @@
  */
 import "server-only";
 
-import { configuracionWhatsApp, secretoAppWhatsApp, tokenVerificacionWebhook, type ConfiguracionWhatsApp } from "@/lib/whatsapp/config";
+import {
+  configuracionWhatsApp,
+  direccionDeGraph,
+  secretoAppWhatsApp,
+  tokenVerificacionWebhook,
+  type ConfiguracionWhatsApp,
+  type DireccionDeGraph,
+} from "@/lib/whatsapp/config";
 
 type Entorno = Record<string, string | undefined>;
 
@@ -19,6 +26,9 @@ const conLosPropios = (env: Entorno): Entorno => ({
 
 /** Lo que hace falta para hablar con Graph. `null` sin token: se recibe, pero no se contesta. */
 export const configuracionMeta = (env: Entorno = process.env): ConfiguracionWhatsApp | null => configuracionWhatsApp(conLosPropios(env));
+
+/** A donde se llama cuando la llave es la de una tienda. */
+export const direccionDeMeta = (env: Entorno = process.env): DireccionDeGraph => direccionDeGraph(conLosPropios(env));
 
 /** La cadena del GET de verificacion (hub.verify_token). */
 export const tokenVerificacionMeta = (env: Entorno = process.env): string | null => tokenVerificacionWebhook(conLosPropios(env));

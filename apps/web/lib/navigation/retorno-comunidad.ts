@@ -1,4 +1,5 @@
 import { destinoAutenticadoSeguro } from "../auth/destino-seguro";
+import { sinComprobante } from "../redes/comprobante";
 
 const KEY = "vicinoCommunityNavigation";
 export interface CommunityNavigation {
@@ -52,7 +53,7 @@ interface CommunityHistoryEntry extends CommunityNavigation {
 interface RestoredEntry { navigation: CommunityNavigation; entryId: string | null }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const COMMUNITY_NAVIGATION_UPDATED = "vicino:community-navigation-updated";
-const currentPath = () => location.pathname + location.search + location.hash;
+const currentPath = () => sinComprobante(location.pathname + location.search + location.hash);
 let replacement: { from: string; target: string; expires: number } | null = null;
 
 function safePath(value: unknown): value is string {

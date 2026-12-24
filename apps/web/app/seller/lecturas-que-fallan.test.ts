@@ -32,7 +32,7 @@ async function abrir(archivo: string, contenido: string, exporta: string, errore
       "@/components/shared/catalog-query-state": { CatalogQueryState },
       [contenido]: { [exporta]: Contenido },
     },
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/precio/leer-unidades"] },
   });
   const arbol = await Pagina();
   return {

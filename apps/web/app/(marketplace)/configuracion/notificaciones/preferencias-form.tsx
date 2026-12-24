@@ -22,6 +22,7 @@ import {
   type EstadoPermisoPush,
 } from "@/hooks/usePushNotifications";
 import type { ClaveNotificacion } from "@/lib/notificaciones/claves";
+import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
 import { conTope } from "@/lib/auth/con-tope";
 import { avisarError, pideActualizar } from "@/lib/avisar-error";
 import { sinLanzar } from "@/lib/sin-lanzar";
@@ -66,8 +67,9 @@ const TIPOS: readonly TipoNotificacion[] = [
   {
     clave: "chat",
     titulo: "Mensajes de chat",
-    descripcion:
-      "Cuando alguien te escribe por una publicación tuya o por una que te interesa.",
+    descripcion: CONECTAR_REDES_ACTIVO
+      ? "Cuando alguien te escribe por una publicación o por tus redes conectadas."
+      : "Cuando alguien te escribe por una publicación tuya o por una que te interesa.",
     Icono: MessageCircle,
   },
   {

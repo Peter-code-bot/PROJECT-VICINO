@@ -39,6 +39,7 @@ const STUBS: Record<string, string> = {
   "@capacitor/splash-screen": "export const SplashScreen={hide:async()=>{}};",
   "@capacitor/status-bar": "export const StatusBar={setStyle:async()=>{},setBackgroundColor:async()=>{}};export const Style={Dark:'DARK',Light:'LIGHT'};",
   "@capacitor/keyboard": "export const Keyboard={addListener:async()=>({remove:async()=>{}})};",
+  "@capacitor/browser": "export const Browser={close:async()=>{}};",
   "@capacitor/haptics": "export const ImpactStyle={Light:'LIGHT'};export const Haptics={impact:async()=>{}};",
   "@/lib/realtime/pausa-en-segundo-plano": "export const iniciarPausaNativa=()=>({remove:async()=>{}});",
   "@/lib/realtime/canales-gestionados": "export const canalesGestionados=()=>[];",

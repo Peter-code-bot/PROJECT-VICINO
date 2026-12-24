@@ -26,7 +26,7 @@ const asentar = async () => {
   for (let i = 0; i < 5; i += 1) await new Promise((resolver) => setImmediate(resolver));
 };
 
-async function montar(guardar: Guardar, iniciales: Record<string, boolean> = {}) {
+async function montar(guardar: Guardar, iniciales: Record<string, boolean> = {}, conectarRedes = false) {
   const pintor = pintorDeCliente();
   const avisos: Aviso[] = [];
   const guardados: Array<[string, boolean]> = [];
@@ -41,6 +41,7 @@ async function montar(guardar: Guardar, iniciales: Record<string, boolean> = {})
       stubs: {
         react: pintor.react,
         sonner: { toast: Object.assign(anotar, { error: anotar, success: () => 0, dismiss: () => undefined }) },
+        "@/lib/redes/bandera-conectar": { CONECTAR_REDES_ACTIVO: conectarRedes },
         "@/hooks/usePushNotifications": {
           leerPermisoPush: async () => "no-nativo",
           pedirPermisoPush: async () => "no-nativo",
@@ -60,6 +61,7 @@ async function montar(guardar: Guardar, iniciales: Record<string, boolean> = {})
     const props = buscarPorProp(pantalla.arbol(), "role", "switch").find((candidato) => textoDe(candidato.children).startsWith(titulo));
     assert.ok(props, `no hay interruptor «${titulo}»`);
     return {
+      texto: textoDe(props.children),
       encendido: props["aria-checked"] === true,
       guardando: props.disabled === true,
       tocar: async () => {
@@ -281,4 +283,11 @@ test("si el teléfono no deja escuchar, la pantalla se queda con la lectura de e
   const pantalla = await montarConPermiso(async () => "denegado", () => Promise.reject(new Error("sin plugin")));
   assert.equal(pantalla.permiso(), "denegado");
   assert.equal(await pantalla.salir(), 0);
+});
+
+test("«Mensajes de chat» habla de las redes conectadas solo cuando ya se pueden conectar", async () => {
+  const dice = async (conectarRedes: boolean) =>
+    (await montar(async () => ({ success: true }), {}, conectarRedes)).interruptor("Mensajes de chat").texto;
+  assert.doesNotMatch(await dice(false), /redes/);
+  assert.match(await dice(true), /tus redes conectadas/);
 });

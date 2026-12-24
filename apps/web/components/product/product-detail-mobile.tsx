@@ -104,6 +104,7 @@ export function ProductDetailMobile({
             <div className="flex flex-wrap items-center gap-2">
               <PriceDisplay
                 amount={product.precio}
+                unidad={product.unidad_precio}
                 fallback={priceFallbackLabel(product.modo_precio)}
                 size="lg"
                 className="text-3xl"

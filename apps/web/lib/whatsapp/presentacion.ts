@@ -41,6 +41,10 @@ export const TEXTO_MAXIMO_WHATSAPP = 4096;
 /** Codigos PROPIOS (no son de Meta) que se guardan en error_codigo de un envio fallido. */
 export const CODIGO_SIN_CONFIGURAR = -1;
 export const CODIGO_RESPUESTA_INESPERADA = -2;
+/** Una cuenta que conecto el vendedor se quedo sin llave: Meta la rechazo, o el la quito. */
+export const CODIGO_HAY_QUE_RECONECTAR = -3;
+/** Meta rechazo la llave de una tienda, pero no basta para darla por perdida. */
+export const CODIGO_LLAVE_EN_DUDA = -4;
 
 const ETIQUETA_TIPO: Record<string, string> = {
   image: "[Imagen]",
@@ -92,6 +96,10 @@ export function mensajeParaUsuario(codigo: number | null | undefined): string {
       return "El envío por WhatsApp aún no está configurado en el servidor. Avisa al equipo de VICINO.";
     case CODIGO_RESPUESTA_INESPERADA:
       return "No se pudo enviar por un error interno de VICINO. Avisa al equipo.";
+    case CODIGO_HAY_QUE_RECONECTAR:
+      return "Hay que volver a conectar tu WhatsApp. Hazlo en Mis redes.";
+    case CODIGO_LLAVE_EN_DUDA:
+      return "WhatsApp no reconoció tu conexión esta vez. Intenta de nuevo en un momento.";
     case 131047:
       return "Pasaron más de 24 horas desde el último mensaje del cliente; WhatsApp ya no permite responder con texto libre.";
     case 131030:

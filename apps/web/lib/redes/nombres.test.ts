@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
 
 type Nombres = typeof import("./nombres");
+type Cofre = typeof import("./cofre");
 
 const NEGOCIO = "00000000-0000-4000-8000-00000000000a";
 const PAGINA = "100200300400500";
@@ -16,11 +18,19 @@ const errorDeMeta = (code: number) => ({ status: 400, json: { error: { message: 
 
 type Respuesta = { status?: number; json?: unknown } | Error;
 
-async function montar(filas: unknown[], contesta: (url: string) => Respuesta, { sinToken = false } = {}) {
+type LeerLlave = (args: Record<string, unknown>) => unknown;
+
+async function montar(
+  filas: unknown[],
+  contesta: (url: string, bearer: string) => Respuesta,
+  { sinToken = false, llaves }: { sinToken?: boolean; llaves?: LeerLlave } = {},
+) {
   delete process.env.META_ACCESS_TOKEN;
   if (sinToken) delete process.env.WHATSAPP_ACCESS_TOKEN;
   else process.env.WHATSAPP_ACCESS_TOKEN = "TOKEN-DEL-SISTEMA";
   const urls: string[] = [];
+  const bearers: string[] = [];
+  const deServicio: unknown[][] = [];
   const guardados: unknown[] = [];
   const pasos: unknown[][] = [];
   const sentry = sentryEspia();
@@ -42,18 +52,33 @@ async function montar(filas: unknown[], contesta: (url: string) => Respuesta, { 
     },
   };
   const { completarNombres } = await cargarReal<Nombres>("lib/redes/nombres.ts", {
-    stubs: { "@sentry/nextjs": sentry },
+    stubs: {
+      "@sentry/nextjs": sentry,
+      "@/lib/supabase/admin": {
+        createAdminClient: () => {
+          assert.ok(llaves, "una cuenta del equipo no usa la credencial de servicio");
+          return {
+            rpc: async (nombre: string, args: Record<string, unknown>) => {
+              deServicio.push([nombre, args]);
+              return { data: nombre === "leer_llave_de_red" ? llaves(args) : true, error: null };
+            },
+          };
+        },
+      },
+    },
     globales: {
-      fetch: async (url: string) => {
+      fetch: async (url: string, init: RequestInit) => {
+        const bearer = new Headers(init.headers).get("authorization")?.replace("Bearer ", "") ?? "";
         urls.push(url.replace("https://graph.facebook.com/v27.0/", ""));
-        const r = url.includes("fields=access_token") ? { json: { access_token: "TOKEN-DE-LA-PAGINA" } } : contesta(url);
+        bearers.push(bearer);
+        const r = url.includes("fields=access_token") && !llaves ? { json: { access_token: "TOKEN-DE-LA-PAGINA" } } : contesta(url, bearer);
         if (r instanceof Error) throw r;
         return new Response(JSON.stringify(r.json), { status: r.status ?? 200 });
       },
     },
   });
   const pedir = () => completarNombres({ supabase: supabase as never, userId: NEGOCIO });
-  return { pedir, urls, guardados, pasos, sentry };
+  return { pedir, urls, bearers, guardados, pasos, sentry, deServicio };
 }
 
 test("pide los nombres que faltan y los guarda; el token de la pagina, una sola vez", async () => {
@@ -110,4 +135,61 @@ test("sin token en el servidor no se le pide nada a nadie", async () => {
   const m = await montar([fila(1)], () => errorDeMeta(190), { sinToken: true });
   await m.pedir();
   assert.deepEqual([m.urls, m.guardados], [[], []]);
+});
+
+/** Una cuenta que conecto el vendedor, con su llave cifrada por el cofre de verdad. Todo inventado al correr. */
+async function cuentaDelVendedor(plataforma: "instagram" | "messenger") {
+  const appSecret = randomBytes(16).toString("hex");
+  Object.assign(process.env, { REDES_LLAVE_MAESTRA_1: randomBytes(32).toString("base64"), REDES_LLAVE_MAESTRA_ACTIVA: "1", WHATSAPP_APP_SECRET: appSecret });
+  delete process.env.META_APP_SECRET;
+  const { Llave, cifrarLlave } = await cargarReal<Cofre>("lib/redes/cofre.ts");
+  const [canal, fila] = [randomUUID(), randomUUID()];
+  const [llave, dePagina] = [randomBytes(24).toString("hex"), randomBytes(24).toString("hex")];
+  const guardada = { llave_id: fila, llave_cifrada: cifrarLlave(new Llave(llave), { fila, tienda: NEGOCIO, red: plataforma }), vence_at: null };
+  return {
+    llave, dePagina, fila, guardada,
+    cuenta: { id: canal, plataforma, pagina_id: PAGINA, origen: "vendedor" },
+    pide: { p_red: plataforma, p_canal_id: canal, p_negocio_id: NEGOCIO },
+    prueba: (de: string) => createHmac("sha256", appSecret).update(de).digest("hex"),
+  };
+}
+
+test("en una cuenta que conecto el vendedor se piden con su llave, que se lee una vez; las del equipo siguen con la de VICINO", async () => {
+  const suya = await cuentaDelVendedor("instagram");
+  const delEquipo = (n: number, plataforma: string) => ({ ...fila(n, plataforma), canales_meta: { id: randomUUID(), plataforma, pagina_id: PAGINA, origen: "equipo" } });
+  const m = await montar(
+    [{ ...fila(1), canales_meta: suya.cuenta }, { ...fila(2), canales_meta: suya.cuenta }, delEquipo(3, "messenger"), delEquipo(4, "instagram")],
+    (url, bearer) =>
+      url.includes("fields=access_token")
+        ? { json: { access_token: bearer === suya.llave ? suya.dePagina : "TOKEN-DE-LA-PAGINA" } }
+        : { json: { name: "Ana López", username: "ana.lopez", first_name: "Beto", last_name: "Ruiz" } },
+    { llaves: () => suya.guardada },
+  );
+  await m.pedir();
+  assert.deepEqual(m.deServicio, [["leer_llave_de_red", suya.pide]]);
+  assert.deepEqual(
+    m.urls.map((url, i) => `${m.bearers[i]} ${url}`).toSorted(),
+    [
+      `${suya.llave} ${PAGINA}?fields=access_token&appsecret_proof=${suya.prueba(suya.llave)}`,
+      `${suya.dePagina} 8000000000000001?fields=name,username&appsecret_proof=${suya.prueba(suya.dePagina)}`,
+      `${suya.dePagina} 8000000000000002?fields=name,username&appsecret_proof=${suya.prueba(suya.dePagina)}`,
+      `TOKEN-DEL-SISTEMA ${PAGINA}?fields=access_token`,
+      "TOKEN-DE-LA-PAGINA 8000000000000003?fields=first_name,last_name",
+      "TOKEN-DE-LA-PAGINA 8000000000000004?fields=name,username",
+    ].toSorted(),
+  );
+  assert.equal(m.guardados.length, 4);
+});
+
+test("sin la llave del vendedor, o si Meta la rechaza, no se apunta: se piden cuando vuelva a conectar", async () => {
+  const suya = await cuentaDelVendedor("messenger");
+  const filas = [{ ...fila(1, "messenger"), canales_meta: suya.cuenta }];
+  const sinLlave = await montar(filas, () => errorDeMeta(190), { llaves: () => null });
+  await sinLlave.pedir();
+  assert.deepEqual([sinLlave.urls, sinLlave.guardados, sinLlave.sentry.captureMessage.llamadas], [[], [], []]);
+
+  const rechazada = await montar(filas, () => errorDeMeta(190), { llaves: () => suya.guardada });
+  await rechazada.pedir();
+  assert.deepEqual(rechazada.deServicio.at(-1), ["anotar_conexion_de_red", { p_llave_id: suya.fila, p_conexion: "reconectar" }]);
+  assert.deepEqual([rechazada.urls.length, rechazada.guardados, rechazada.sentry.captureMessage.llamadas], [2, [], []]);
 });

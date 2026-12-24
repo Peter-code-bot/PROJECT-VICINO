@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { cargarReal } from "../pruebas/cargar-real";
-import { MENSAJE_SIN_CONFIRMAR } from "../whatsapp/presentacion";
+import { CODIGO_HAY_QUE_RECONECTAR, CODIGO_LLAVE_EN_DUDA, MENSAJE_SIN_CONFIRMAR } from "../whatsapp/presentacion";
 
 type Graph = typeof import("./graph");
+type Cofre = typeof import("./cofre");
 
 const PAGINA = "100200300400500";
 const IG = "17841400000000001";
@@ -180,4 +182,89 @@ test("un identificador que no son digitos no llega a la direccion de Meta", asyn
   assert.equal((await g.enviarTextoDeRed(m.cliente, { ...envio, paginaId: "1/../2" })).ok, false);
   assert.equal((await g.leerPerfilDeRed(m.cliente, { ...envio, contactoId: "me" })).ok, false);
   assert.equal(m.llamadas.length, 0);
+});
+
+/** De mentira y hechas al correr la prueba, con la forma de las de Meta. */
+const nuevaLlave = () => `EAAfalsa${randomBytes(24).toString("hex")}`;
+const LLAVE = nuevaLlave();
+const TOKEN_DE_SU_PAGINA = nuevaLlave();
+const APP_SECRET = randomBytes(16).toString("hex");
+
+/** Meta, con el cliente de una tienda. */
+async function deUnaTienda(...respuestas: Parameters<typeof meta>) {
+  const { Llave, pruebaDelAppSecret } = await cargarReal<Cofre>("lib/redes/cofre.ts");
+  const m = meta(...respuestas);
+  const visto = { rechazos: 0 };
+  const prueba = (de: InstanceType<Cofre["Llave"]>) => pruebaDelAppSecret(de, APP_SECRET);
+  const cliente = {
+    ...m.cliente,
+    token: new Llave(LLAVE),
+    tienda: { prueba, rechazada: async () => (visto.rechazos++, CODIGO_HAY_QUE_RECONECTAR) },
+  };
+  return { cliente, llamadas: m.llamadas, visto, pruebaDe: (valor: string) => prueba(new Llave(valor)) };
+}
+
+const RECHAZADA = { status: 401, json: errorDeMeta(190, 463) };
+const DA_SU_TOKEN = { json: { access_token: TOKEN_DE_SU_PAGINA, id: PAGINA } };
+
+test("con la llave de una tienda se pide el token de su pagina, y cada uno va con su propia prueba", async () => {
+  const g = await cargar();
+  const t = await deUnaTienda(DA_SU_TOKEN, { json: { recipient_id: CONTACTO, message_id: MID } });
+  const pagina = await g.clienteDePagina(t.cliente, PAGINA);
+  assert.ok(pagina.ok);
+  assert.deepEqual(await g.enviarTextoDeRed(pagina.cliente, envio), { ok: true, mid: MID });
+  assert.deepEqual(t.llamadas.map(({ url, metodo, bearer }) => [metodo, url, bearer]), [
+    ["GET", `https://graph.test/v27.0/${PAGINA}?fields=access_token&appsecret_proof=${t.pruebaDe(LLAVE)}`, `Bearer ${LLAVE}`],
+    ["POST", `https://graph.test/v27.0/${PAGINA}/messages?appsecret_proof=${t.pruebaDe(TOKEN_DE_SU_PAGINA)}`, `Bearer ${TOKEN_DE_SU_PAGINA}`],
+  ]);
+  assert.notEqual(t.pruebaDe(LLAVE), t.pruebaDe(TOKEN_DE_SU_PAGINA));
+  assert.ok(!JSON.stringify(pagina).includes(TOKEN_DE_SU_PAGINA), "el token de la pagina tampoco se imprime");
+});
+
+test("si Meta rechaza dos veces la llave de la tienda, o el token de su pagina, hay que volver a conectar", async () => {
+  const g = await cargar();
+  const alPedirElToken = await deUnaTienda(RECHAZADA, RECHAZADA);
+  const sinPagina = await g.clienteDePagina(alPedirElToken.cliente, PAGINA);
+  assert.deepEqual([sinPagina.ok ? null : sinPagina.codigo, alPedirElToken.llamadas.length, alPedirElToken.visto.rechazos], [CODIGO_HAY_QUE_RECONECTAR, 2, 1]);
+
+  const alMandar = await deUnaTienda(DA_SU_TOKEN, RECHAZADA, RECHAZADA);
+  const pagina = await g.clienteDePagina(alMandar.cliente, PAGINA);
+  assert.ok(pagina.ok);
+  const r = await g.enviarTextoDeRed(pagina.cliente, envio);
+  assert.ok(!r.ok);
+  assert.deepEqual([r.codigo, r.sinConfirmar, alMandar.visto.rechazos], [CODIGO_HAY_QUE_RECONECTAR, false, 1]);
+  assert.equal(r.mensajeUsuario, "Hay que volver a conectar tu Instagram. Hazlo en Mis redes.");
+});
+
+test("un 190 suelto, un 5xx o quedarse sin respuesta no dan por perdida la llave de la tienda", async () => {
+  const g = await cargar();
+  const suelto = await deUnaTienda(RECHAZADA, DA_SU_TOKEN, RECHAZADA, { json: { message_id: MID } });
+  const pagina = await g.clienteDePagina(suelto.cliente, PAGINA);
+  assert.ok(pagina.ok);
+  assert.deepEqual(await g.enviarTextoDeRed(pagina.cliente, envio), { ok: true, mid: MID });
+  assert.deepEqual([suelto.llamadas.length, suelto.visto.rechazos], [4, 0]);
+
+  const casos = [
+    [{ status: 503, json: errorDeMeta(190) }, CODIGO_LLAVE_EN_DUDA, false],
+    [{ status: 500, json: errorDeMeta(2) }, 2, true],
+    [Object.assign(new Error("x"), { name: "TimeoutError" }), null, true],
+  ] as const;
+  for (const [respuesta, codigo, sinConfirmar] of casos) {
+    const t = await deUnaTienda(respuesta);
+    const r = await g.enviarTextoDeRed(t.cliente, envio);
+    assert.ok(!r.ok);
+    assert.deepEqual([t.llamadas.length, r.codigo, r.sinConfirmar, t.visto.rechazos], [1, codigo, sinConfirmar, 0]);
+  }
+});
+
+test("el detalle sale sin la llave de la tienda ni el token de su pagina, tambien cortados", async () => {
+  const g = await cargar();
+  for (const valor of [LLAVE, TOKEN_DE_SU_PAGINA]) {
+    const malo = { status: 400, json: errorDeMeta(100, undefined, `Invalid ${valor.slice(9, 33)} for ${CONTACTO}`) };
+    const t = valor === LLAVE ? await deUnaTienda(malo) : await deUnaTienda(DA_SU_TOKEN, malo);
+    const pagina = await g.clienteDePagina(t.cliente, PAGINA);
+    const r = pagina.ok ? await g.enviarTextoDeRed(pagina.cliente, envio) : pagina;
+    assert.ok(!r.ok);
+    assert.match(r.detalle, valor === LLAVE ? /^HTTP 400: Invalid \[token\] for \d+/ : /^HTTP 400: Invalid \[token\] for \[persona\]/);
+  }
 });

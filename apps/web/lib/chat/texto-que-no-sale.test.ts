@@ -53,7 +53,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
   /** Los pedazos de la pantalla que se miden o se mueven. */
   const caja = { style: { height: "" }, scrollHeight: 36 };
   /** La conversacion, abierta en lo ultimo. */
-  const lista = { scrollHeight: 1000, clientHeight: 500, scrollTop: 500, querySelectorAll: () => [] };
+  const lista = { style: {} as { scrollPaddingBottom?: string }, scrollHeight: 1000, clientHeight: 500, scrollTop: 500, querySelectorAll: () => [] };
   const compositor = { alto: 64, getBoundingClientRect: () => ({ height: compositor.alto }) };
   const hueco = { style: { height: "" }, scrollIntoView: () => { bajadas++; } };
   let bajadas = 0;
@@ -181,7 +181,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
       reales: [
         "@vicino/shared", "@/lib/navigation/ruta-de-ficha", "@/hooks/use-optimistic-mutation", "@/lib/auth/con-tope", "@/lib/chat/envio-sin-confirmar",
         "@/lib/chat/producto-activo", "@/lib/chat/sin-texto-del-fallo", "@/lib/sin-lanzar", "@/lib/utils",
-        "@/hooks/use-respuestas-rapidas", "@/lib/chat/respuestas-rapidas", "@/lib/chat/bandera-fichas", "@/lib/perfil/confianza",
+        "@/hooks/use-respuestas-rapidas", "@/lib/chat/respuestas-rapidas", "@/lib/chat/bandera-fichas", "@/lib/perfil/confianza", "@/hooks/use-seguir-lo-ultimo",
       ],
     },
   });
@@ -618,6 +618,15 @@ test("una lista pegada se manda y se ve con sus saltos de renglon", async () => 
   assert.match(String(parrafo?.props?.className), /\bwhitespace-pre-wrap\b/);
 });
 
+test("junto al precio del producto va por que se cobra; sin precio no hay nada que preguntar", async () => {
+  const conPorQue = async (product: typeof MESA) => {
+    const chat = await abrirChat(rechazado, [SALUDO], undefined, product);
+    return buscarElementos(chat.pintar(), "p").filter((p) => buscarPorProp(p, "productoId", "p1").some(({ supabase }) => supabase)).map((p) => textoDe(p));
+  };
+  assert.deepEqual(await conPorQue(MESA), ["$900 MXN"]);
+  assert.deepEqual(await conPorQue({ ...MESA, precio: null, modo_precio: "cotizacion" }), []);
+});
+
 test("la caja mide lo que su texto, y vuelve a un renglon al mandarlo", async () => {
   const chat = await abrirChat(async () => ({ data: { id: "m9" } }), [SALUDO]);
   chat.caja.scrollHeight = 99;
@@ -730,7 +739,7 @@ for (const [caso, desde, queda] of [
     chat.compositor.alto = 120;
     chat.escribir(LISTA);
     chat.pintar();
-    assert.deepEqual([chat.hueco.style.height, chat.lista.scrollTop], ["120px", queda]);
+    assert.deepEqual([chat.hueco.style.height, chat.lista.style.scrollPaddingBottom, chat.lista.scrollTop], ["120px", "120px", queda]);
   });
 }
 

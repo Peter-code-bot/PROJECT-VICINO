@@ -82,7 +82,7 @@ const LISTAS: Record<string, (b: ReturnType<typeof base>) => Promise<{ todas: nu
   },
   "Buscar": async ({ stubs }) => {
     const { default: Buscar } = await cargarReal<{ default: (p: object) => Promise<unknown> }>("app/(marketplace)/buscar/page.tsx", {
-      stubs, aislarEntrada: { reales: ["@vicino/shared", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/university", "@/lib/perfil/cuentas-de-publicaciones"] },
+      stubs, aislarEntrada: { reales: ["@vicino/shared", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/precio/leer-unidades", "@/lib/university", "@/lib/perfil/cuentas-de-publicaciones"] },
     });
     const tarjetas = buscarPorProp(await Buscar({ searchParams: Promise.resolve({}) }), "metricSurface", "buscar");
     return { todas: tarjetas.length, conSello: tarjetas.filter((t) => (t.vendedor as { is_verified?: boolean }).is_verified === true).map((t) => String(t.id)) };

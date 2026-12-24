@@ -75,6 +75,7 @@ async function main() {
       import {ChatWindow} from './app/(marketplace)/chat/[id]/chat-window';
       const fixture=window.s04b;fixture.serverActive={product:fixture.products[0],revision:4};
       const channels=[];fixture.client={
+        rpc:async()=>({error:null,data:[]}),
         from(table){
           const query=new Proxy({}, {get(_object,key){
             if(key==='maybeSingle'&&table==='fichas_de_cliente')return async()=>({error:null,data:null});

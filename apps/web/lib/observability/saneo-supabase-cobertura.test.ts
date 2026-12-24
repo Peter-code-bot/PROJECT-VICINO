@@ -58,6 +58,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "editar_identidad_comunidad",
   "editar_visibilidad_comunidad",
   "eliminar_publicacion_comunidad",
+  "es_miembro_de_comunidad",
   "establecer_publicacion_guardada",
   "estado_cuota_fundacion",
   "estado_directorio_comunidad",
@@ -105,13 +106,16 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "search_nearby_products_v4",
   "ubicacion_de_mi_publicacion",
   "ubicacion_publica_de_publicacion",
-  // Chat y ventas: ids, revisiones, claves de idempotencia y una intencion de una lista cerrada.
+  "unidades_de_precio",
+  // Chat y ventas: ids, cursores, revisiones, claves de idempotencia y una intencion de una lista cerrada.
   "confirmar_venta",
   "crear_contexto_consulta_metricas",
   "get_chat_operations",
   "get_or_create_chat",
   "iniciar_conversacion",
   "mark_messages_as_read",
+  "mis_chats",
+  "mis_chats_sin_leer",
   "seleccionar_producto_chat",
   // Lealtad y Wallet. El codigo de canje es de 6 digitos y de un solo uso. El
   // error de wallet_job_terminar lo arma lib/wallet: estado HTTP y motivo, hasta
@@ -191,6 +195,9 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "cambiar_estado_canal_meta",
   "eliminar_canal_meta",
   "marcar_leida_conversacion_meta",
+  // Conectar una red: el id del intento y un motivo de una lista cerrada. Las
+  // demas de «Mis redes» llevan huellas de pases y tienen su linea.
+  "fallar_conexion_de_red",
 ]);
 
 /**

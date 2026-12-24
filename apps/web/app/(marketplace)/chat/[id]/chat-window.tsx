@@ -28,6 +28,7 @@ import { sinLanzar } from "@/lib/sin-lanzar";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
 import { useDeferredSales, type SalesSeed } from "@/hooks/use-deferred-sales";
+import { enLoUltimo, useSeguirLoUltimo } from "@/hooks/use-seguir-lo-ultimo";
 import { useVisibleChatRead } from "@/hooks/use-visible-chat-read";
 import type { SaleConfirmation } from "./sale-confirmation-card";
 import { ChatOperationCard } from "./chat-operation-card";
@@ -40,6 +41,7 @@ import { ChatSalesHistoryDrawer } from "./chat-sales-history-drawer";
 import { SaleConfirmationForm } from "./sale-confirmation-form";
 import { ChatProductSelector } from "./chat-product-selector";
 import { AvisoDeVenta, BotonVolverAPedir } from "./venta-vencida";
+import { UnidadEnElChat } from "./unidad-en-el-chat";
 import { productoElegible, reconciliarProducto, type ProductoActivoChat, type ProductoChat } from "@/lib/chat/producto-activo";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
@@ -67,7 +69,7 @@ import { FICHAS_DE_CLIENTE_ACTIVAS } from "@/lib/chat/bandera-fichas";
 import { MAX_ADJUNTOS_POR_MENSAJE, type ChatAttachment } from "@vicino/shared";
 import { usePagosDeOperaciones } from "@/hooks/use-pagos-de-operaciones";
 import { pagosHabilitado } from "@/lib/pagos/flag";
-import { esAvisoDePago } from "@/lib/pagos/oferta";
+import { esAvisoDePago, ventaCandidata } from "@/lib/pagos/oferta";
 import { AvisoDePago } from "@/components/pagos/aviso-de-pago";
 import { BotonPagarAlRecibir } from "@/components/pagos/boton-pagar-al-recibir";
 import { OrdenPagoCard } from "@/components/pagos/orden-pago-card";
@@ -250,6 +252,9 @@ export function ChatWindow({
   const refrescarPagosRef = useRef<() => void>(() => {});
   const { refrescar: refrescarPagos } = pagos;
   useEffect(() => { refrescarPagosRef.current = refrescarPagos; }, [refrescarPagos]);
+  /** Si quien compra puede pagar la venta con tarjeta al recibir; null mientras se le pregunta a la base. */
+  const ofrecePago = (op: ChatOperation) => op.saleId && pagosHabilitado() && ventaCandidata(op, currentUserId)
+    ? pagos.porVenta.get(op.saleId)?.puedeOfrecer ?? null : false;
   const [expandedOperations, setExpandedOperations] = useState<Set<string>>(new Set());
   const historyTriggerRef = useRef<HTMLButtonElement>(null);
   const historyOpenerRef = useRef<HTMLButtonElement | null>(null);
@@ -292,7 +297,9 @@ export function ChatWindow({
 
   /** Lo que hace «Volver a pedir confirmacion» en esa venta, o undefined donde no se ofrece. */
   function alVolverAPedir(op: ChatOperation): (() => Promise<string | null>) | undefined {
-    if (otraCuenta || (op.saleId && pagos.porVenta.get(op.saleId)?.orden)) return undefined;
+    const pago = op.saleId ? pagos.porVenta.get(op.saleId) : undefined;
+    // Una venta con Pago al recibir no se vuelve a pedir. Mientras no se sepa si lo lleva, tampoco se ofrece.
+    if (otraCuenta || pago?.orden || (leerPagos && op.saleId && !pago)) return undefined;
     // Si el producto es otro, la base dice al elegirlo si sigue disponible.
     if (op.productId === product?.id && !eligibleProduct) return undefined;
     return sePuedeVolverAPedir(op, operations.operations) ? () => volverAPedir(op) : undefined;
@@ -323,12 +330,12 @@ export function ChatWindow({
     const lista = scrollContainerRef.current;
     const hueco = messagesEndRef.current;
     if (!composerRef.current || !lista || !hueco) return;
-    const abajo = lista.scrollHeight - lista.scrollTop - lista.clientHeight < 24;
-    hueco.style.height = `${Math.ceil(composerRef.current.getBoundingClientRect().height)}px`;
-    if (!abajo) return;
-    lista.scrollTop = lista.scrollHeight;
-    // Otra vez en el cuadro que sigue: al abrir, las tarjetas de venta crecen justo entonces.
-    requestAnimationFrame(() => { lista.scrollTop = lista.scrollHeight; });
+    const abajo = enLoUltimo(lista);
+    const alto = `${Math.ceil(composerRef.current.getBoundingClientRect().height)}px`;
+    hueco.style.height = alto;
+    // Lo que se trae a la vista (un error, el campo que recibe el cursor) queda encima de la caja, no debajo.
+    lista.style.scrollPaddingBottom = alto;
+    if (abajo) lista.scrollTop = lista.scrollHeight;
   }, []);
   useEffect(() => {
     // Al girar el telefono el mismo texto ocupa otros renglones.
@@ -350,6 +357,12 @@ export function ChatWindow({
   // En la limpieza de layout: corre antes del efecto de abajo, tambien si el chat que sigue es este mismo
   // que se rehace. Ahi el estado inicial llego antes de que esto se guardara, y lo repone ese efecto.
   useLayoutEffect(() => () => saveChatDraft(currentUserId, chatId, borradorRef.current), [currentUserId, chatId]);
+  // Las tarjetas de venta y de pago cargan despues que los mensajes: la lista sigue en lo ultimo mientras crecen.
+  const contenidoRef = useRef<HTMLDivElement>(null);
+  const { alMover, alTocar, sigue, seguir, quedarse } = useSeguirLoUltimo({
+    listaRef: scrollContainerRef, contenidoRef, mensajes: messages.length,
+    dondeSeQuedo: () => readChatViewState(currentUserId, chatId)?.view?.scrollTop,
+  });
   const restoredViewRef = useRef(false);
   const saveView = () => saveChatViewState(currentUserId, chatId, {
     draft: input,
@@ -372,7 +385,6 @@ export function ChatWindow({
       if (!view) return;
       setExpandedOperations(new Set(view.expanded)); setShowHistoryModal(view.historyOpen);
       setRestoredHistory(view.history);
-      requestAnimationFrame(() => { if (active && scrollContainerRef.current) scrollContainerRef.current.scrollTop = view.scrollTop; });
     });
     return () => { active = false; };
   }, [currentUserId, chatId]);
@@ -571,6 +583,7 @@ export function ChatWindow({
     // recuperacion solicitada mientras esa lectura estaba en vuelo.
     let needsRecovery = false;
     let recoveryRevision = 0;
+    let abriendo = true;
     const pending = () => {
       if (!disposed && authorized) {
         needsRecovery = true;
@@ -651,7 +664,9 @@ export function ChatWindow({
         // real del envio decide su UUID; otra vuelta recoge los otros dispositivos.
         const recovered = result.messages.filter((m) => !sending || m.autor_id !== currentUserId);
         const changed = new Map([...changedMessages].filter(([, m]) => !sending || m.autor_id !== currentUserId));
-        preserveRecoveryScrollRef.current = true;
+        // La primera lectura es parte de abrir: si trae algo nuevo, se baja a verlo.
+        preserveRecoveryScrollRef.current = !abriendo || !sigue();
+        abriendo = false;
         const container = scrollContainerRef.current;
         const anchor = container && [...container.querySelectorAll<HTMLElement>("[data-message-id]")]
           .find((node) => node.getBoundingClientRect().bottom >= container.getBoundingClientRect().top);
@@ -743,7 +758,19 @@ export function ChatWindow({
       refreshSales.cancelar();
       unregister();
     };
-  }, [chatId, currentUserId, deletedAt, supabase, router, setMessages, setSaleConfirmations, applySalesSnapshot, salesFailed, applyProduct]);
+  }, [chatId, currentUserId, deletedAt, supabase, router, setMessages, setSaleConfirmations, applySalesSnapshot, salesFailed, applyProduct, sigue]);
+
+  // Lo que la reconciliacion ponga arriba no mueve lo que se esta leyendo. Se gasta con esa misma lectura,
+  // traiga mensajes o no: guardado para la siguiente, mediria contra una pantalla que ya cambio.
+  useLayoutEffect(() => {
+    const anchor = recoveryAnchorRef.current;
+    recoveryAnchorRef.current = null;
+    const container = scrollContainerRef.current;
+    if (!anchor || !container) return;
+    const node = [...container.querySelectorAll<HTMLElement>("[data-message-id]")].find((item) => item.dataset.messageId === anchor.id);
+    const corrido = node ? node.getBoundingClientRect().top - anchor.top : 0;
+    if (corrido !== 0) container.scrollTop += corrido;
+  }, [messages]);
 
   // A5.1: scroll preservation on prepend. Runs synchronously BEFORE
   // paint (useLayoutEffect, NOT useEffect) so the user does NOT see a
@@ -756,13 +783,6 @@ export function ChatWindow({
   // commit. With the gate, the snapshot is consumed ONLY when the change
   // is a prepend, never when it is a bottom append.
   useLayoutEffect(() => {
-    const anchor = recoveryAnchorRef.current;
-    recoveryAnchorRef.current = null;
-    if (anchor) {
-      const container = scrollContainerRef.current;
-      const node = container && [...container.querySelectorAll<HTMLElement>("[data-message-id]")].find((item) => item.dataset.messageId === anchor.id);
-      if (node && container) container.scrollTop += node.getBoundingClientRect().top - anchor.top;
-    }
     if (!isPrependingRef.current) return;
     isPrependingRef.current = false;
     const snap = pendingScrollSnapshotRef.current;
@@ -791,10 +811,12 @@ export function ChatWindow({
     lastMessageIdRef.current = lastId;
     if (preserveRecoveryScrollRef.current) {
       preserveRecoveryScrollRef.current = false;
+      quedarse();
       return;
     }
+    seguir();
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages, quedarse, seguir]);
 
   // CODEX ts-M1 + H1 fix: ref-mirror of isLoadingOlder so the
   // IntersectionObserver callback can read the latest value without
@@ -1175,7 +1197,7 @@ export function ChatWindow({
               {(() => {
                 const precioFmt = formatPrice(product.precio);
                 return precioFmt
-                  ? `${precioFmt} MXN`
+                  ? <>{`${precioFmt} MXN`}<UnidadEnElChat key={product.id} supabase={supabase} productoId={product.id} /></>
                   : priceFallbackLabel(product.modo_precio);
               })()}
             </p>
@@ -1190,7 +1212,7 @@ export function ChatWindow({
           composer (vidrio que si desenfoca); el hueco final las deja asomar
           completas cuando se baja del todo. */}
       <div className="relative min-h-0 flex-1">
-      <div ref={scrollContainerRef} className="absolute inset-0 overflow-y-auto px-4 py-3 space-y-2">
+      <div ref={scrollContainerRef} onScroll={alMover} onClick={alTocar} className="absolute inset-0 overflow-y-auto px-4 py-3 space-y-2">
         {/* A5.1: top sentinel + load-older indicator. The sentinel is a
             1px target the IntersectionObserver watches; when the user
             scrolls up far enough, loadOlder fires and the spinner shows
@@ -1208,6 +1230,7 @@ export function ChatWindow({
           </p>
         )}
         {loadOlderError && <BotonActualizar mensaje={loadOlderError} />}
+        <div ref={contenidoRef} className="space-y-2">
         {messages.map((msg) => {
           // Avisos de Pago al recibir: centrados, sin responder ni reportar
           // (los escribe la base, no la otra persona).
@@ -1283,9 +1306,10 @@ export function ChatWindow({
                       return hecho;
                     }}
                     accionesDeVentaOcultas={!!pago?.orden}
+                    ofrecePago={ofrecePago(operation)}
                     onVolverAPedir={alVolverAPedir(operation)}
                     pago={pago?.orden && rolPago
-                      ? <OrdenPagoCard orden={pago.orden} reclamo={pago.reclamo} rol={rolPago} chatId={chatId} userId={currentUserId} onCambio={refrescarPagos} />
+                      ? <OrdenPagoCard orden={pago.orden} reclamo={pago.reclamo} disputaDelBanco={pago.disputaDelBanco} rol={rolPago} chatId={chatId} userId={currentUserId} onCambio={refrescarPagos} />
                       : pago?.puedeOfrecer && operation.saleId
                         ? <BotonPagarAlRecibir saleId={operation.saleId} disabled={operations.isPending(operation) || !operations.ready} onCambio={refrescarPagos} />
                         : undefined} />;
@@ -1372,6 +1396,7 @@ export function ChatWindow({
         {!otraCuenta && operations.error && operations.operations.length === 0 && (
           <PagosSinVentas chatId={chatId} userId={currentUserId} vuelta={pagos.vuelta} onCambio={refrescarPagos} />
         )}
+        </div>
         {(recovery !== "synced" || liveConnection === "pending") && (
           <div className="px-4 py-2 text-sm text-muted-foreground">
             <p role="status" aria-live="polite">{recovery === "denied" ? "Esta conversación ya no está disponible para tu cuenta." : recovery === "recovering" ? "Actualizando mensajes…" : recovery === "more" ? "Hay mensajes pendientes de recuperar." : recovery === "pending" ? "No se pudieron actualizar los mensajes. Reintenta." : "Conexión en vivo pendiente. Puedes enviar mensajes y reintentar."}</p>
@@ -1481,6 +1506,7 @@ export function ChatWindow({
             (historyOpenerRef.current ?? historyTriggerRef.current)?.focus();
           }}
           tienePago={(op) => !!op.saleId && !!pagos.porVenta.get(op.saleId)?.orden}
+          ofrecePago={ofrecePago}
           alVolverAPedir={alVolverAPedir}
         />
       )}

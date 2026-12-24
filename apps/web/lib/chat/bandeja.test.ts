@@ -9,9 +9,11 @@ import {
   filasDe,
   filtroVigente,
   pendienteDelFiltro,
+  porTraerDe,
   unirBandeja,
   type CuentaDeBandeja,
   type FilaDeBandeja,
+  type ListaAMedias,
 } from "./bandeja";
 import type { ChatDeLista } from "./lista-core";
 import type { FilaExterna } from "./fila-externa";
@@ -231,6 +233,49 @@ test("filasDe filtra por cuenta y «todas» devuelve todo", () => {
   assert.equal(filasDe(bandeja, "todas").length, 2);
   assert.deepEqual(filasDe(bandeja, B).map((f) => f.fila.id), ["c2"]);
   assert.deepEqual(filasDe(bandeja, C), []);
+});
+
+const aMedias = (cuenta: string, fecha: string, cambios: Partial<ListaAMedias> = {}): ListaAMedias => ({
+  cuenta,
+  siguiente: { fecha, id: "c", desde: fecha },
+  cargando: false,
+  error: null,
+  verMas: () => {},
+  ...cambios,
+});
+
+test("si a una cuenta le faltan chats, lo leído más viejo que su último espera; lo que está sin leer, no", () => {
+  const bandeja = unirBandeja(
+    lista(
+      [A, [chat("a1", "2026-12-05T10:00:00Z", A, X), chat("a2", "2026-12-02T10:00:00Z", A, X), chat("a3", "2026-12-01T10:00:00Z", A, X, { comprador: 3 })]],
+      [B, [chat("b1", "2026-12-04T10:00:00Z", B, X), chat("b2", "2026-12-03T10:00:00Z", B, X)]],
+    ),
+    A,
+    [cuenta(A, 1), cuenta(B, 2)],
+  );
+  const ids = (...listas: ListaAMedias[]) => filasDe(bandeja, "todas", listas).map(({ fila }) => fila.id);
+  assert.deepEqual(ids(aMedias(B, "2026-12-03T10:00:00Z")), ["a1", "b1", "b2", "a3"]);
+  // Manda la que llega menos lejos.
+  assert.deepEqual(ids(aMedias(A, "2026-12-01T10:00:00Z"), aMedias(B, "2026-12-03T10:00:00Z")), ["a1", "b1", "b2", "a3"]);
+  // La que no pudo traer mas no detiene a las otras.
+  assert.deepEqual(ids(aMedias(B, "2026-12-03T10:00:00Z", { error: "No se pudo." })), ["a1", "b1", "b2", "a2", "a3"]);
+  assert.deepEqual(ids(), ["a1", "b1", "b2", "a2", "a3"]);
+});
+
+test("«Ver más» trae a la vez lo que sigue de cada cuenta; si alguna falló, reintenta solo esa", () => {
+  const pedidas: string[] = [];
+  const de = (cuenta: string, cambios: Partial<ListaAMedias> = {}) => aMedias(cuenta, "2026-12-03T10:00:00Z", { verMas: () => pedidas.push(cuenta), ...cambios });
+
+  assert.equal(porTraerDe([]), null);
+  const todas = porTraerDe([de(A), de(B, { cargando: true })])!;
+  assert.deepEqual([todas.cargando, todas.error], [true, null]);
+  todas.verMas();
+  assert.deepEqual(pedidas.splice(0), [A, B]);
+
+  const conCaida = porTraerDe([de(A), de(B, { error: "No se pudo." })])!;
+  assert.deepEqual([conCaida.cargando, conCaida.error], [false, "No se pudo."]);
+  conCaida.verMas();
+  assert.deepEqual(pedidas, [B]);
 });
 
 test("bajo los filtros, sin filas y con una dormida sin contestar, va el esqueleto y no un hueco", () => {

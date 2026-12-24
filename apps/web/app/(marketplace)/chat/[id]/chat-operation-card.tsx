@@ -19,6 +19,8 @@ export interface ChatOperationCardProps {
   pago?: React.ReactNode;
   /** Con orden de Pago al recibir la venta se cierra con el codigo o cancelando la orden: sin confirmar ni rechazar. */
   accionesDeVentaOcultas?: boolean;
+  /** Si quien compra puede pagarla con tarjeta al recibir. null: todavia no se sabe. */
+  ofrecePago?: boolean | null;
   /** Abre el formulario con los datos de una venta vencida. Sin esto, la tarjeta no lo ofrece. */
   onVolverAPedir?: () => Promise<string | null>;
 }
@@ -57,14 +59,16 @@ function preguntaDeCierre(op: ChatOperation, currentUserId: string) {
   };
 }
 
-export function ChatOperationCard({ operation: op, currentUserId, expanded, onToggle, busy, disabled, error, onAction, onBeforeProduct, pago, accionesDeVentaOcultas = false, onVolverAPedir }: ChatOperationCardProps) {
+export function ChatOperationCard({ operation: op, currentUserId, expanded, onToggle, busy, disabled, error, onAction, onBeforeProduct, pago, accionesDeVentaOcultas = false, ofrecePago = false, onVolverAPedir }: ChatOperationCardProps) {
   const detailId = useId();
   const [proposing, setProposing] = useState(false);
   const [price, setPrice] = useState(op.price?.toString() ?? "");
   const [quantity, setQuantity] = useState(op.quantity.toString());
   const [notes, setNotes] = useState(op.notes ?? "");
   const [closing, setClosing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
   const detailsRef = useRef<HTMLButtonElement>(null);
   const isBuyer = currentUserId === op.buyerId;
   const terminal = operacionCerrada(op.status);
@@ -97,7 +101,8 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
       {!terminal && !accionesDeVentaOcultas && <p className="text-sm text-fg-muted">
         {op.canRespond ? "Acepta la compra; el comprador confirmará la recepción."
           : op.status === "requested" ? "Esperando respuesta del vendedor."
-            : op.canConfirm ? isBuyer ? "Confirma tras recibir y revisar lo acordado." : "Confirma tras entregar el producto o servicio."
+            : op.canConfirm ? !isBuyer ? "Confirma tras entregar el producto o servicio."
+              : ofrecePago ? "Si no pagas con tarjeta, confirma tras recibir y revisar lo acordado." : "Confirma tras recibir y revisar lo acordado."
             : isBuyer ? "Esperando al vendedor." : "Esperando al comprador."}
         {op.confirmBy && <PlazoParaConfirmar hasta={op.confirmBy} meToca={op.canConfirm} />}
       </p>}
@@ -140,9 +145,10 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
         <button disabled={busy || disabled} data-interaccion-control="aceptar_intencion_venta" className={cn(control, "w-full bg-brand text-white")}>Enviar propuesta</button>
       </form>}
       {(canConfirm || canReject) && <div className="flex flex-wrap gap-2">
-        {canConfirm && <button type="button" onClick={() => void onAction("confirm")} disabled={busy || disabled}
+        {canConfirm && <button ref={confirmRef} type="button" disabled={busy || disabled}
+          onClick={() => isBuyer && ofrecePago !== false ? setConfirming(true) : void onAction("confirm")}
           data-interaccion-control={isBuyer ? "confirmar_comprador" : "confirmar_vendedor"}
-          className={cn(control, "flex-1 bg-brand text-white")}>{confirmLabel}</button>}
+          className={cn(control, "flex-1", isBuyer && ofrecePago ? "border border-border bg-card-2" : "bg-brand text-white")}>{confirmLabel}</button>}
         {canReject && <button ref={closeRef} type="button" onClick={() => setClosing(true)} disabled={busy || disabled}
           data-interaccion-control={op.saleId ? "cancelar_operacion" : "rechazar_intencion_compra"}
           className={cn(control, "flex-1 border border-border bg-card-2")}>{cierre.boton}</button>}
@@ -151,6 +157,13 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
         titulo={cierre.titulo} descripcion={cierre.descripcion} confirmar={cierre.confirmar} cancelar="No, volver" botones="lg"
         onConfirmar={() => { setClosing(false); void onAction("reject"); }}
         restaurarFoco={() => { (closeRef.current?.disabled === false ? closeRef : detailsRef).current?.focus(); }} />
+      {/* Confirmar cierra la venta, y con ella el pago con tarjeta. */}
+      <ConfirmacionCuenta open={confirming && canConfirm} onClose={() => setConfirming(false)} pendiente={false}
+        titulo="¿Ya recibiste el producto?"
+        descripcion={ofrecePago ? "Al confirmar se cierra la venta y ya no podrás pagarla con tarjeta. Hazlo solo si ya lo tienes y lo pagaste de otra forma." : "Al confirmar se cierra la venta. Hazlo solo si ya lo tienes."}
+        confirmar="Sí, ya lo recibí" cancelar="No, volver" botones="lg"
+        onConfirmar={() => { setConfirming(false); void onAction("confirm"); }}
+        restaurarFoco={() => { (confirmRef.current?.disabled === false ? confirmRef : detailsRef).current?.focus(); }} />
       {pago}
       {onVolverAPedir && <BotonVolverAPedir alPedir={onVolverAPedir} disabled={busy || disabled} />}
       {op.status === "completed" && op.saleId && op.productId && <Link href={`/historial/review?sale=${op.saleId}&type=${isBuyer ? "buyer_to_seller" : "seller_to_buyer"}&product=${op.productId}`} onNavigate={onBeforeProduct} className={cn(control, "w-full text-brand-texto")}>Escribir reseña verificada</Link>}

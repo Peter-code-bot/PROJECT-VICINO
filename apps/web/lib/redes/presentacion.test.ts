@@ -9,7 +9,12 @@ import {
   nombreDeContacto,
   textoDeMensajeDeRed,
 } from "./presentacion";
-import { CODIGO_RESPUESTA_INESPERADA, CODIGO_SIN_CONFIGURAR } from "../whatsapp/presentacion";
+import {
+  CODIGO_HAY_QUE_RECONECTAR,
+  CODIGO_LLAVE_EN_DUDA,
+  CODIGO_RESPUESTA_INESPERADA,
+  CODIGO_SIN_CONFIGURAR,
+} from "../whatsapp/presentacion";
 
 test("el largo se cuenta como lo cuenta Meta: Instagram en bytes, Messenger en caracteres", () => {
   const conAcentos = "ñ".repeat(501);
@@ -65,8 +70,10 @@ test("la persona lee que paso y que hacer, sin nombres de variables ni ingles", 
   assert.match(mensajeParaUsuarioDeRed("instagram", 190), /Avisa al equipo de VICINO/);
   assert.match(mensajeParaUsuarioDeRed("instagram", CODIGO_SIN_CONFIGURAR), /no está configurado/);
   assert.match(mensajeParaUsuarioDeRed("instagram", CODIGO_RESPUESTA_INESPERADA), /error interno/);
+  assert.equal(mensajeParaUsuarioDeRed("instagram", CODIGO_HAY_QUE_RECONECTAR), "Hay que volver a conectar tu Instagram. Hazlo en Mis redes.");
+  assert.equal(mensajeParaUsuarioDeRed("messenger", CODIGO_LLAVE_EN_DUDA), "Messenger no reconoció tu conexión esta vez. Intenta de nuevo en un momento.");
   assert.match(mensajeParaUsuarioDeRed("messenger", 987654), /código 987654/);
   assert.match(mensajeParaUsuarioDeRed("messenger", null), /Intenta de nuevo/);
-  for (const codigo of [2534022, 551, 2018300, 190, 613, 2, 368, 100, null, -1, -2])
+  for (const codigo of [2534022, 551, 2018300, 190, 613, 2, 368, 100, null, -1, -2, -3, -4])
     assert.doesNotMatch(mensajeParaUsuarioDeRed("instagram", codigo), /META_|WHATSAPP_|token|error \d|recarga/i, String(codigo));
 });

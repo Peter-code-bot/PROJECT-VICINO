@@ -204,6 +204,12 @@ export const whatsappEnvioRateLimit = makeLimiter("1 m", 30, "rl:wa-envio", fals
 export const webhookMetaRateLimit = makeLimiter("1 m", 600, "rl:meta-webhook", false);
 export const metaEnvioRateLimit = makeLimiter("1 m", 30, "rl:meta-envio", false);
 
+// Los pasos de «Mis redes» en conectar.vicinomarket.com, que no tiene sesion: por
+// IP, en resumen y con fecha (lib/cubeta-ip.ts). Conectar una cuenta gasta dos o
+// tres; sesenta deja conectar a la vez a un mercado entero con la misma red. Un pase
+// no depende de esto: son 256 bits al azar.
+export const viajeDeRedRateLimit = makeLimiter("1 m", 60, "rl:viaje-redes", false);
+
 // Reportes de contenido, menos los de seguridad infantil.
 //
 // Por cuenta: tres reportes ocultan algo, y cada uno le da trabajo al equipo.

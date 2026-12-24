@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { cargarReal } from "../pruebas/cargar-real";
-import { MENSAJE_SIN_CONFIRMAR } from "./presentacion";
+import { CODIGO_HAY_QUE_RECONECTAR, CODIGO_LLAVE_EN_DUDA, MENSAJE_SIN_CONFIRMAR } from "./presentacion";
 
 type Graph = typeof import("./graph");
+type Cofre = typeof import("../redes/cofre");
 
 const PHONE = "123456789012345";
 const WA_ID = "5215512345678";
@@ -245,4 +247,123 @@ test("marcar como leido manda status read con el wamid, acepta el success de Met
   const sinRed = clienteFalso(new TypeError("fetch failed"));
   const r3 = await g.marcarLeidoWhatsApp(sinRed.cliente, { phoneNumberId: PHONE, wamid: WAMID });
   assert.deepEqual(r3, { ok: false, codigo: null, detalle: "sin respuesta de la red" });
+});
+
+/** De mentira y hecha al correr la prueba, con la forma de las de Meta. */
+const LLAVE = `EAAfalsa${randomBytes(24).toString("hex")}`;
+const APP_SECRET = randomBytes(16).toString("hex");
+const EN_LA_BASE = { messages: [{ id: WAMID }] };
+const error = (code: number, message = `(#${code}) sintetico`) => ({ error: { message, type: "OAuthException", code, fbtrace_id: "SINTETICO" } });
+const RECHAZADA = { status: 401, json: error(190) };
+
+/** Lo que se le pide a Meta con la llave de una tienda. Contesta lo que se le da, en orden; un Error es un corte. */
+async function deUnaTienda(...respuestas: Array<{ status?: number; json?: unknown; texto?: string } | Error>) {
+  const { Llave, pruebaDelAppSecret } = await cargarReal<Cofre>("lib/redes/cofre.ts");
+  const llave = new Llave(LLAVE);
+  const llamadas: Array<{ url: string; bearer: string | null; cuerpo: unknown }> = [];
+  const visto = { rechazos: 0 };
+  const cliente = {
+    token: llave,
+    version: "v27.0",
+    baseUrl: "https://graph.test",
+    fetch: (async (entrada, init) => {
+      llamadas.push({ url: String(entrada), bearer: new Headers(init?.headers).get("authorization"), cuerpo: init?.body });
+      const r = respuestas.shift();
+      if (!r) throw new Error("llamada de mas a Meta");
+      if (r instanceof Error) throw r;
+      return new Response(r.texto ?? JSON.stringify(r.json ?? {}), { status: r.status ?? 200 });
+    }) as typeof fetch,
+    tienda: {
+      prueba: (de: InstanceType<Cofre["Llave"]>) => pruebaDelAppSecret(de, APP_SECRET),
+      rechazada: async () => (visto.rechazos++, CODIGO_HAY_QUE_RECONECTAR),
+    },
+  };
+  return { cliente, llamadas, visto, prueba: pruebaDelAppSecret(llave, APP_SECRET) };
+}
+
+const corte = (nombre: "TimeoutError" | "TypeError") => Object.assign(new Error("x"), { name: nombre });
+
+test("la llave de una tienda va en la cabecera y con su prueba; en la direccion no va nunca", async () => {
+  const g = await cargar();
+  const t = await deUnaTienda({ json: EN_LA_BASE });
+  assert.deepEqual(await g.enviarTextoWhatsApp(t.cliente, ENVIO), { ok: true, wamid: WAMID });
+  assert.equal(t.llamadas.length, 1);
+  assert.equal(t.llamadas[0]?.url, `https://graph.test/v27.0/${PHONE}/messages?appsecret_proof=${t.prueba}`);
+  assert.equal(t.llamadas[0]?.bearer, `Bearer ${LLAVE}`);
+  assert.ok(!JSON.stringify([t.llamadas[0]?.url, t.llamadas[0]?.cuerpo]).includes(LLAVE));
+
+  const conCampos = await deUnaTienda({});
+  await g.pedirAGraph(conCampos.cliente, { metodo: "GET", ruta: "123456?fields=name" });
+  assert.equal(conCampos.llamadas[0]?.url, `https://graph.test/v27.0/123456?fields=name&appsecret_proof=${t.prueba}`);
+});
+
+test("la llave de VICINO va sin prueba, y si Meta la rechaza no se pregunta otra vez", async () => {
+  const g = await cargar();
+  const { cliente, llamadas } = clienteFalso(RECHAZADA);
+  const r = await g.enviarTextoWhatsApp(cliente, ENVIO);
+  assert.deepEqual(llamadas.map((l) => l.url), [`https://graph.test/v27.0/${PHONE}/messages`]);
+  assert.ok(!r.ok && r.codigo === 190 && !r.sinConfirmar);
+});
+
+test("un 190 suelto se pregunta otra vez, con la misma peticion, y el mensaje sale", async () => {
+  const g = await cargar();
+  const t = await deUnaTienda(RECHAZADA, { json: EN_LA_BASE });
+  assert.deepEqual(await g.enviarTextoWhatsApp(t.cliente, ENVIO), { ok: true, wamid: WAMID });
+  assert.equal(t.llamadas.length, 2);
+  assert.deepEqual(t.llamadas[1], t.llamadas[0]);
+  assert.equal(t.visto.rechazos, 0, "la llave sirve");
+});
+
+test("dos 190 seguidos: se avisa una vez a quien dio la llave y la persona lee que hacer", async () => {
+  const g = await cargar();
+  const t = await deUnaTienda(RECHAZADA, RECHAZADA);
+  const r = await g.enviarTextoWhatsApp(t.cliente, ENVIO);
+  assert.equal(t.llamadas.length, 2);
+  assert.equal(t.visto.rechazos, 1);
+  assert.ok(!r.ok);
+  assert.deepEqual([r.codigo, r.sinConfirmar], [CODIGO_HAY_QUE_RECONECTAR, false]);
+  assert.equal(r.mensajeUsuario, "Hay que volver a conectar tu WhatsApp. Hazlo en Mis redes.");
+  assert.match(r.detalle, /HTTP 401: \(#190\) sintetico/);
+
+  const lectura = await deUnaTienda(RECHAZADA, RECHAZADA);
+  const visto = await g.marcarLeidoWhatsApp(lectura.cliente, { phoneNumberId: PHONE, wamid: WAMID });
+  assert.deepEqual([visto.ok, visto.codigo, lectura.visto.rechazos], [false, CODIGO_HAY_QUE_RECONECTAR, 1]);
+});
+
+test("un 5xx o quedarse sin respuesta no dan la llave por perdida, y lo que quiza salio no se repite", async () => {
+  const g = await cargar();
+  const casos = [
+    ["Meta fallo por dentro", [{ status: 500, json: error(2) }], 1, 2, true],
+    ["un 502 sin explicar", [{ status: 502, texto: "<html>Bad Gateway</html>" }], 1, null, true],
+    ["un 190 con un 503", [{ status: 503, json: error(190) }], 1, CODIGO_LLAVE_EN_DUDA, false],
+    ["sin tiempo", [corte("TimeoutError")], 1, null, true],
+    ["sin red", [corte("TypeError")], 1, null, true],
+    ["un 2xx sin identificador", [{ json: {} }], 1, null, true],
+    ["un 2xx con un 190 dentro", [{ json: error(190) }], 1, null, true],
+    ["un 190 y luego sin tiempo", [RECHAZADA, corte("TimeoutError")], 2, null, true],
+    ["un 190 y luego un 500", [RECHAZADA, { status: 500, json: error(1) }], 2, 1, true],
+    ["un 190 y luego un 190 con un 503", [RECHAZADA, { status: 503, json: error(190) }], 2, CODIGO_LLAVE_EN_DUDA, false],
+    ["un 190 y luego otro motivo", [RECHAZADA, { status: 400, json: error(131047) }], 2, 131047, false],
+    ["otro motivo", [{ status: 403, json: error(10) }], 1, 10, false],
+  ] as const;
+  for (const [nombre, respuestas, llamadas, codigo, sinConfirmar] of casos) {
+    const t = await deUnaTienda(...respuestas);
+    const r = await g.enviarTextoWhatsApp(t.cliente, ENVIO);
+    assert.ok(!r.ok, nombre);
+    assert.deepEqual([t.llamadas.length, r.codigo, r.sinConfirmar, t.visto.rechazos], [llamadas, codigo, sinConfirmar, 0], nombre);
+    if (sinConfirmar) assert.equal(r.mensajeUsuario, MENSAJE_SIN_CONFIRMAR, nombre);
+  }
+});
+
+test("si Meta repite la llave de la tienda en su error, el detalle sale sin ella: ni entera ni cortada", async () => {
+  const g = await cargar();
+  const trozos = [LLAVE, LLAVE.slice(0, 25), LLAVE.slice(12, 40), LLAVE.slice(-14), `…${LLAVE.slice(20, 30)}…`];
+  for (const trozo of trozos) {
+    const malo = { status: 401, json: error(190, `Malformed access token ${trozo} for ${WA_ID}, code 7`) };
+    const t = await deUnaTienda(malo, malo);
+    const r = await g.enviarTextoWhatsApp(t.cliente, ENVIO);
+    assert.ok(!r.ok);
+    assert.match(r.detalle, /^HTTP 401: Malformed access token …?\[token\]…? for \[persona\], code 7 \| fbtrace SINTETICO$/);
+    for (let i = 0; i + 10 <= LLAVE.length; i++) assert.ok(!r.detalle.includes(LLAVE.slice(i, i + 10)), trozo);
+  }
 });

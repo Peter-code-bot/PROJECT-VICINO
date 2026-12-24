@@ -18,6 +18,7 @@ import { MuroSesionProvider } from "@/components/auth/muro-sesion";
 import { HojaDeZona } from "@/components/home/hoja-de-zona";
 import { RegistroCuentaActiva } from "@/components/cuentas/registro-cuenta-activa";
 import { createClient } from "@/lib/supabase/server";
+import { contarNoLeidos } from "@/lib/chat/nucleos/no-leidos";
 
 import { MainWrapper } from "@/components/layout/main-wrapper";
 import { exentaDeConfirmacionLegal, legalStateSchema, rutaConfirmacionCuenta } from "@/lib/auth/confirmacion-legal";
@@ -72,8 +73,7 @@ export default async function MarketplaceLayout({
       profileResult,
       rolesResult,
       notifResult,
-      buyerChatsResult,
-      sellerChatsResult,
+      chatsResult,
       favoritesResult,
     ] = await Promise.allSettled([
       // maybeSingle y no single: con single, 0 filas llega como error PGRST116
@@ -93,14 +93,7 @@ export default async function MarketplaceLayout({
         .eq("user_id", user.id)
         .eq("leida", false)
         .neq("tipo", "message"),
-      supabase
-        .from("chats")
-        .select("no_leidos_comprador")
-        .eq("comprador_id", user.id),
-      supabase
-        .from("chats")
-        .select("no_leidos_vendedor")
-        .eq("vendedor_id", user.id),
+      contarNoLeidos({ supabase, userId: user.id }),
       // Solo los ids: es lo unico que necesita el corazon de la tarjeta, y
       // mantiene la consulta barata aunque el usuario tenga muchos guardados.
       supabase.from("favorites").select("producto_id").eq("usuario_id", user.id),
@@ -124,21 +117,8 @@ export default async function MarketplaceLayout({
       (rolesResult.value.data?.length ?? 0) > 0;
     unreadNotifications =
       notifResult.status === "fulfilled" ? notifResult.value.count ?? 0 : 0;
-    const buyerCount =
-      buyerChatsResult.status === "fulfilled"
-        ? buyerChatsResult.value.data?.reduce(
-            (sum, c) => sum + (c.no_leidos_comprador ?? 0),
-            0,
-          ) ?? 0
-        : 0;
-    const sellerCount =
-      sellerChatsResult.status === "fulfilled"
-        ? sellerChatsResult.value.data?.reduce(
-            (sum, c) => sum + (c.no_leidos_vendedor ?? 0),
-            0,
-          ) ?? 0
-        : 0;
-    unreadChatMessages = buyerCount + sellerCount;
+    unreadChatMessages =
+      chatsResult.status === "fulfilled" ? chatsResult.value.count : 0;
     favoriteIds =
       favoritesResult.status === "fulfilled"
         ? (favoritesResult.value.data ?? []).map((f) => f.producto_id)

@@ -160,15 +160,16 @@ export function BottomSheet({
         )}
       >
         <div className="flex items-center gap-3 border-b border-border px-4 py-3">
-          <h2 className="flex-1 font-display text-base font-semibold text-fg">
+          <h2 className="min-w-0 flex-1 break-words font-display text-base font-semibold text-fg">
             {title ?? ""}
           </h2>
+          {/* Se ve de 32 px y se toca en 44: lo que crece no se pinta y cabe en el hueco de alrededor. */}
           <button
             ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-fg-muted hover:bg-card-2"
+            className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fg-muted after:absolute after:-inset-1.5 after:content-[''] hover:bg-card-2"
           >
             <X className="h-4 w-4" />
           </button>

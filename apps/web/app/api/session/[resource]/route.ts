@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import * as Sentry from "@sentry/nextjs";
 import { getChatList } from "@/lib/chat-list-data";
+import { MAX_CHATS_LEIDOS } from "@/lib/chat/lista-core";
 import { getHomeSession, homeSearchSchema } from "@/lib/home-session-data";
 import { getProfileSession } from "@/lib/profile-session-data";
 import { esAuthNoDisponible, usuarioOInvitado } from "@/lib/session-auth";
@@ -13,6 +14,8 @@ import { avisarSesionSinPerfil, esPerfilInexistente } from "@/lib/sesion-sin-per
 export const dynamic = "force-dynamic";
 
 const partSchema = z.enum(["core", "products", "reviews", "counts"]);
+/** Hasta donde se ve la lista de chats. Sin el va entera: asi la pide una pestaña abierta con la web anterior. */
+const leidosSchema = z.coerce.number().int().min(1).max(MAX_CHATS_LEIDOS).optional();
 
 /**
  * Lecturas en segundo plano de la memoria de sesion (SessionCache.load).
@@ -45,7 +48,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ reso
   const query = Object.fromEntries(new URL(request.url).searchParams);
   try {
     if (resource === "chats") {
-      const result = await getChatList();
+      const leidos = leidosSchema.safeParse(query.leidos);
+      if (!leidos.success) return new Response(null, { status: 400, headers });
+      const result = await getChatList(undefined, leidos.data);
       if (!result) return new Response(null, { status: 401, headers });
       return NextResponse.json(result, { headers });
     }

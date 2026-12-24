@@ -5,6 +5,9 @@
  * el de WhatsApp (../whatsapp/actions.ts): preparar en la base, mandar por Meta y
  * cerrar en la base. Dos diferencias: antes de mandar se pide el token de la pagina, y
  * lo que se queda «sin confirmar» se cierra solo si Meta manda su eco.
+ *
+ * En una cuenta que conecto el vendedor se contesta con su llave. Se pide lo primero: sin
+ * ella no se prepara nada.
  */
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
@@ -21,9 +24,16 @@ import {
   type DestinoDeRed,
   type ResultadoEnvioDeRed,
 } from "@/lib/redes/graph";
-import { LARGO_DE_RED, NOMBRE_DE_RED, mensajeParaUsuarioDeRed, motivoDeMeta } from "@/lib/redes/presentacion";
+import { llaveDeCanal } from "@/lib/redes/llave-de-canal";
+import { LARGO_DE_RED, NOMBRE_DE_RED, mensajeParaUsuarioDeRed, motivoDeMeta, redDe } from "@/lib/redes/presentacion";
 import { createClient } from "@/lib/supabase/server";
-import { CODIGO_SIN_CONFIGURAR, MENSAJE_DEMASIADO_LARGO } from "@/lib/whatsapp/presentacion";
+import type { ClienteDeTienda } from "@/lib/whatsapp/graph";
+import {
+  CODIGO_HAY_QUE_RECONECTAR,
+  CODIGO_LLAVE_EN_DUDA,
+  CODIGO_SIN_CONFIGURAR,
+  MENSAJE_DEMASIADO_LARGO,
+} from "@/lib/whatsapp/presentacion";
 import type { ResultadoResponder } from "../whatsapp/actions";
 
 const conversacionSchema = z.strictObject({ conversacionId: z.uuid() });
@@ -42,21 +52,54 @@ const preparadoSchema = z.looseObject({ mensaje_id: z.uuid(), texto: z.string() 
 const CON_MENSAJE_PROPIO = new Set(["22023", "55000", "P0002"]);
 /** Del dia a dia: no hay nada que arreglar. */
 const SIN_AVISO = new Set(["ventana", "persona", "ritmo"]);
+const MENSAJE_GENERICO = "No se pudo enviar el mensaje. Intenta de nuevo en un momento.";
 const TAGS = { action: "responderRedes" } as const;
 /** Lo que se espera a Meta en lo que no es mandar el mensaje. */
 const ESPERA_CORTA_MS = 5_000;
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
-async function comoPagina(paginaId: string): ReturnType<typeof clienteDePagina> {
-  const config = configuracionMeta();
+interface ConQueContestar {
+  cuenta: { plataforma: string; pagina_id: string };
+  /** null: la cuenta es del equipo y se contesta con el token de VICINO. */
+  cliente: ClienteDeTienda | null;
+}
+
+/**
+ * La cuenta sale de la conversacion, leida con la sesion: si es de otra tienda no se encuentra.
+ * Con todas sus columnas, porque `origen` no esta en la base de antes de 20261228000000.
+ */
+async function conQueContestar(
+  supabase: Supabase,
+  conversacionId: string,
+  tienda: string,
+): Promise<({ ok: true } & ConQueContestar) | { ok: false; error: string }> {
+  const { data, error } = await supabase.from("conversaciones_meta").select("canales_meta(*)").eq("id", conversacionId).maybeSingle();
+  if (error) {
+    Sentry.captureException(error, { tags: { action: "conQueContestar" } });
+    return { ok: false, error: MENSAJE_GENERICO };
+  }
+  const cuenta = data?.canales_meta;
+  if (!cuenta) return { ok: false, error: "No se encontró la conversación." };
+  const red = redDe(cuenta.plataforma);
+  const llave = await llaveDeCanal(cuenta, red, tienda);
+  if (llave.ok) return { ok: true, cuenta, cliente: llave.cliente };
+  return { ok: false, error: llave.codigo === null ? MENSAJE_GENERICO : mensajeParaUsuarioDeRed(red, llave.codigo) };
+}
+
+async function comoPagina({ red, paginaId }: DestinoDeRed, { cuenta, cliente }: ConQueContestar): ReturnType<typeof clienteDePagina> {
+  // La llave es de la cuenta por la que se pregunto. Si mientras tanto ya es otra, con esa no se le habla.
+  if (cliente && (cuenta.plataforma !== red || cuenta.pagina_id !== paginaId)) {
+    return { ok: false, codigo: CODIGO_LLAVE_EN_DUDA, detalle: "La cuenta cambio despues de pedir su llave" };
+  }
+  const config = cliente ?? configuracionMeta();
   if (!config) return { ok: false, codigo: CODIGO_SIN_CONFIGURAR, detalle: "Servidor sin META_ACCESS_TOKEN ni WHATSAPP_ACCESS_TOKEN" };
   return clienteDePagina({ ...config, timeoutMs: ESPERA_CORTA_MS }, paginaId);
 }
 
 /** Sin el token de la pagina no salio nada: es un fallo que se puede repetir, nunca una duda. */
-async function enviar(destino: DestinoDeRed, texto: string): Promise<ResultadoEnvioDeRed> {
-  const pagina = await comoPagina(destino.paginaId);
+async function enviar(destino: DestinoDeRed, texto: string, con: ConQueContestar): Promise<ResultadoEnvioDeRed> {
+  const pagina = await comoPagina(destino, con);
   if (!pagina.ok) return { ...pagina, mensajeUsuario: mensajeParaUsuarioDeRed(destino.red, pagina.codigo), sinConfirmar: false };
   return enviarTextoDeRed({ ...pagina.cliente, timeoutMs: undefined }, { ...destino, texto });
 }
@@ -85,17 +128,20 @@ export async function responderRedes(input: unknown): Promise<ResultadoResponder
   const freno = await enforce(metaEnvioRateLimit, `redes-envio:${user.id}`);
   if (!freno.ok) return { ok: false, error: freno.error };
 
+  const con = await conQueContestar(supabase, conversacionId, user.id);
+  if (!con.ok) return con;
+
   const { data, error } = await supabase.rpc("preparar_envio_meta", { p_conversacion_id: conversacionId, p_texto: parsed.data.texto });
   if (error) {
     if (error.code === "42501") return { ok: false, error: "Necesitas iniciar sesión." };
     if (CON_MENSAJE_PROPIO.has(error.code)) return { ok: false, error: error.message };
     Sentry.captureException(error, { tags: { ...TAGS, paso: "preparar" } });
-    return { ok: false, error: "No se pudo enviar el mensaje. Intenta de nuevo en un momento." };
+    return { ok: false, error: MENSAJE_GENERICO };
   }
   const destino = destinoSchema.parse(data);
   const { mensaje_id: mensajeId, texto } = preparadoSchema.parse(data);
 
-  const envio = await enviar(destino, texto);
+  const envio = await enviar(destino, texto, con);
   if (envio.ok) {
     await cerrar(supabase, { p_mensaje_id: mensajeId, p_mid: envio.mid });
   } else {
@@ -105,7 +151,9 @@ export async function responderRedes(input: unknown): Promise<ResultadoResponder
       Sentry.captureMessage("Instagram y Messenger: envio sin confirmar", { ...contexto, fingerprint: ["redes_envio_sin_confirmar", codigo] });
     } else {
       await cerrar(supabase, { p_mensaje_id: mensajeId, p_error_codigo: envio.codigo ?? undefined, p_error_detalle: envio.detalle });
-      if (!SIN_AVISO.has(motivoDeMeta(envio.codigo))) Sentry.captureMessage(`${NOMBRE_DE_RED[destino.red]} rechazo un envio (${codigo})`, contexto);
+      // Volver a conectar le toca al vendedor, que ya lo leyo.
+      const sinAviso = envio.codigo === CODIGO_HAY_QUE_RECONECTAR || SIN_AVISO.has(motivoDeMeta(envio.codigo));
+      if (!sinAviso) Sentry.captureMessage(`${NOMBRE_DE_RED[destino.red]} rechazo un envio (${codigo})`, contexto);
     }
   }
 
@@ -118,6 +166,7 @@ export async function marcarLeidaRedes(input: unknown): Promise<{ ok: boolean }>
   if (!BANDEJA_META_ACTIVA) return { ok: false };
   const parsed = conversacionSchema.safeParse(input);
   if (!parsed.success) return { ok: false };
+  const { conversacionId } = parsed.data;
 
   const supabase = await createClient();
   const {
@@ -127,7 +176,7 @@ export async function marcarLeidaRedes(input: unknown): Promise<{ ok: boolean }>
   const freno = await enforce(readHeavyRateLimit, `redes-leida:${user.id}`);
   if (!freno.ok) return { ok: false };
 
-  const { data, error } = await supabase.rpc("marcar_leida_conversacion_meta", { p_conversacion_id: parsed.data.conversacionId });
+  const { data, error } = await supabase.rpc("marcar_leida_conversacion_meta", { p_conversacion_id: conversacionId });
   if (error) {
     if (error.code !== "42501") Sentry.captureException(error, { tags: { action: "marcarLeidaRedes" } });
     return { ok: false };
@@ -137,13 +186,18 @@ export async function marcarLeidaRedes(input: unknown): Promise<{ ok: boolean }>
   // de contestar: mientras una accion corre, Next hace esperar a la siguiente, que puede
   // ser una respuesta.
   const destino = destinoSchema.safeParse(data);
-  if (destino.success) after(() => avisarVisto(destino.data));
+  if (destino.success) {
+    after(async () => {
+      const con = await conQueContestar(supabase, conversacionId, user.id);
+      if (con.ok) await avisarVisto(destino.data, con);
+    });
+  }
   return { ok: true };
 }
 
 /** Mejor esfuerzo: solo se avisa si falta un permiso, que tampoco dejaria contestar. */
-async function avisarVisto(destino: DestinoDeRed): Promise<void> {
-  const pagina = await comoPagina(destino.paginaId);
+async function avisarVisto(destino: DestinoDeRed, con: ConQueContestar): Promise<void> {
+  const pagina = await comoPagina(destino, con);
   const visto = pagina.ok ? await marcarVistoEnRed(pagina.cliente, destino) : pagina;
   if (visto.ok || motivoDeMeta(visto.codigo) !== "permiso") return;
   Sentry.captureMessage(`${NOMBRE_DE_RED[destino.red]} rechazo la confirmacion de lectura (${visto.codigo})`, {

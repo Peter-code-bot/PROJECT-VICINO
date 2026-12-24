@@ -45,7 +45,7 @@ async function abrir(opciones: { favoritos?: Fila[]; fallo?: RespuestaFalsa }) {
       "@/lib/supabase/server": { createClient: async () => cliente },
       "next/navigation": { redirect: (destino: string) => { throw new Error(`redirige a ${destino}`); } },
     },
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "./clasificar-favorito"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/precio/leer-unidades", "./clasificar-favorito"] },
   });
   return { arbol: await Favoritos(), sentry };
 }

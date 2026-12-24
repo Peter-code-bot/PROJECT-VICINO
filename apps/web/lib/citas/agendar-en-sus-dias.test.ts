@@ -1,6 +1,7 @@
 /**
- * La hoja de agendar con los dias que atiende quien vende: abre en el primero con lugar, los que no atiende salen
- * apagados y, si la base no acepta el dia, se dice con palabras. Corre en UTC con el reloj fijo en hora de Puebla.
+ * La hoja de agendar con los dias y el horario de quien vende: abre en el primer dia con lugar, los que no atiende salen
+ * apagados y, si la base no acepta el dia o la hora, se dice con palabras y se leen los de ahora. Corre en UTC con el
+ * reloj fijo en hora de Puebla.
  */
 import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
@@ -15,10 +16,12 @@ afterEach(() => mock.timers.reset());
 const COMPRA = "00000000-0000-4000-8000-00000000000a";
 const VENDE = "00000000-0000-4000-8000-00000000000b";
 const ENTRE_SEMANA = [1, 2, 3, 4, 5];
-/** Como contesta PostgREST si la regla de los dias no deja entrar la cita. */
-const NO_ATIENDE: RespuestaFalsa = { status: 403, body: {
-  code: "42501", details: null, hint: null, message: 'new row violates row-level security policy "Citas en dias de atencion" for table "appointments"',
-} };
+/** Como contesta PostgREST si una regla de la base no deja entrar la cita. */
+const noLaDeja = (regla: string): RespuestaFalsa => ({ status: 403, body: {
+  code: "42501", details: null, hint: null, message: `new row violates row-level security policy "${regla}" for table "appointments"`,
+} });
+const NO_ATIENDE = noLaDeja("Citas en dias de atencion");
+const NO_CABE = noLaDeja("Citas dentro del horario");
 const FALLO: RespuestaFalsa = { status: 500, body: { code: "XX000", message: "fallo de prueba" } };
 
 interface Escena extends Partial<OpcionesSupabaseFalso> {
@@ -34,7 +37,7 @@ interface Escena extends Partial<OpcionesSupabaseFalso> {
 
 async function hoja({ momento, dias, horario = ["09:00", "18:00", 60], lleno = () => false, abierta = true, ...base }: Escena) {
   mock.timers.reset();
-  mock.timers.enable({ apis: ["Date"], now: new Date(`${momento.replace(" ", "T")}:00-06:00`) });
+  mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date(`${momento.replace(" ", "T")}:00-06:00`) });
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: { id: COMPRA },
     rpc: { get_booked_ranges: (cuerpo) => {
@@ -48,6 +51,8 @@ async function hoja({ momento, dias, horario = ["09:00", "18:00", 60], lleno = (
   type Efecto = { hacer: () => unknown; deps: unknown[]; limpiar?: unknown };
   let efectos: Efecto[] = [];
   let vistos: Efecto[] = [];
+  const fuera: string[] = [];
+  const reportados: unknown[] = [];
   const { AppointmentScheduler } = await cargarReal<{ AppointmentScheduler: (props: object) => unknown }>("components/product/appointment-scheduler.tsx", {
     stubs: {
       react: { ...pintor.react, useEffect: (hacer: () => unknown, deps: unknown[]) => { vistos.push({ hacer, deps }); } },
@@ -55,8 +60,10 @@ async function hoja({ momento, dias, horario = ["09:00", "18:00", 60], lleno = (
       "@/hooks/use-cerrar-con-escape": { useCerrarConEscape: () => {} },
       "@/lib/supabase/client": { createClient: () => cliente },
       "@/app/(marketplace)/chat/actions": { avisarCitaEnChat: async () => ({}) },
-      "@/lib/observability/reportar": { reportarError: () => {} },
-      sonner: { toast: { success: () => {}, error: () => {} } },
+      "@/lib/observability/reportar": {
+        reportarError: (_error: unknown, { tags }: { tags: { query: string } }) => { reportados.push(tags.query); },
+      },
+      sonner: { toast: { success: () => {}, error: (aviso: string) => { fuera.push(aviso); } } },
     },
     globales: { console: { ...console, error: () => {}, warn: () => {} } },
   });
@@ -88,6 +95,12 @@ async function hoja({ momento, dias, horario = ["09:00", "18:00", 60], lleno = (
   };
   const botones = () => buscarElementos(pintado.arbol(), "button");
   const numeros = () => botones().filter((boton) => /^\d+$/.test(textoDe(boton)));
+  /** Con la X, el primer boton sin texto. */
+  const cerrar = async () => {
+    (botones().find((boton) => textoDe(boton) === "")?.props?.onClick as () => void)();
+    assert.equal(props.open, false);
+    await asentar();
+  };
   await asentar();
   return {
     pintar, asentar, props,
@@ -111,10 +124,17 @@ async function hoja({ momento, dias, horario = ["09:00", "18:00", 60], lleno = (
     tocar: async (nombre: string) => { await pintado.tocar(nombre); await asentar(); },
     /** Toca sin esperar a que conteste la base. */
     soloTocar: (nombre: string) => pintado.tocar(nombre),
+    /** Los avisos que salieron fuera de la hoja. */
+    fuera: () => fuera,
+    /** Las lecturas que fallaron y se reportaron. */
+    reportados: () => reportados,
+    /** De que publicaciones se leyo lo que atienden. */
+    leidas: () => peticiones.filter(({ recurso }) => recurso === "products_services").map(({ url }) => new URL(url).searchParams.get("id")),
+    /** Pasan los 10 segundos que se espera a la base. */
+    esperar: async () => { mock.timers.tick(10_000); await asentar(); },
+    cerrar,
     cerrarYAbrir: async () => {
-      (botones().find((boton) => textoDe(boton) === "")?.props?.onClick as () => void)();
-      assert.equal(props.open, false);
-      await asentar();
+      await cerrar();
       props.open = true;
       await asentar();
     },
@@ -267,6 +287,104 @@ test("si no se pueden volver a leer sus dias, al menos ese se apaga", async () =
   assert.equal(cal.alerta(), "Ya no atiende los domingos. Elige otro día.");
   assert.deepEqual(["27", "28"].map(cal.sePuedeTocar), [false, true]);
   assert.deepEqual(cal.sinAtender(), [22, 23, 24, 25, 26, 27, 29, 30, 31]);
+});
+
+const ELEGIDA = "4:00 PM - 5:00 PM";
+const CAMBIO = "El vendedor cambió su horario y ya no atiende a esa hora.";
+/** Lo que atiende ahora: de 9:00 a 14:00 en citas de hora y media, entre semana. */
+const DE_AHORA = { appointment_start_time: "09:00:00", appointment_end_time: "14:00:00", appointment_duration_minutes: 90, appointment_days: ENTRE_SEMANA };
+const TURNOS_DE_AHORA = ["9:00 AM - 10:30 AM", "10:30 AM - 12:00 PM", "12:00 PM - 1:30 PM"];
+
+/** El jueves 24 a las 4 de la tarde, cuando la base ya solo acepta citas antes de las 13:00: `temprano`, lo que contesta a esas. */
+async function tardeQueNoCabe(alLeer: () => RespuestaFalsa | Promise<RespuestaFalsa>, temprano?: RespuestaFalsa) {
+  const cal = await hoja({
+    momento: "2026-12-22 10:00", dias: null, tablas: { appointments: [{ id: "c1" }] },
+    alPedir: ({ metodo, recurso, cuerpo }) => {
+      if (recurso === "products_services") return alLeer();
+      if (recurso !== "appointments") return undefined;
+      if (metodo !== "POST") return { status: 200, body: [] };
+      return (cuerpo as { appointment_start: string }).appointment_start < "13:00" ? temprano : NO_CABE;
+    },
+  });
+  await cal.tocar("24");
+  await cal.tocar(ELEGIDA);
+  // Sin esperar al boton: puede que la base no conteste.
+  void cal.soloTocar("Confirmar y Agendar");
+  await cal.asentar();
+  return cal;
+}
+
+test("si cambio su horario con la hoja abierta, se dice por que y salen sus horas de ahora", async () => {
+  const cal = await tardeQueNoCabe(() => ({ status: 200, body: [DE_AHORA] }));
+  assert.deepEqual(cal.guardada(), ["2026-12-24", "16:00"]);
+  assert.equal(cal.alerta(), `${CAMBIO} Elige otra.`);
+  assert.equal(cal.dia(), "24 de diciembre de 2026", "en el mismo dia");
+  assert.deepEqual([cal.horarios(), cal.confirmar()], [TURNOS_DE_AHORA, false]);
+  assert.deepEqual(cal.sinAtender(), [26, 27], "y con sus dias de ahora");
+  assert.deepEqual([...new Set(cal.leidas())], ["eq.p1"]);
+  // Al elegir otra se quita el aviso y se puede agendar.
+  await cal.tocar("10:30 AM - 12:00 PM");
+  assert.deepEqual([cal.alerta(), cal.confirmar()], ["", true]);
+  await cal.tocar("Confirmar y Agendar");
+  assert.match(cal.texto(), /¡Cita agendada!jueves,? 24 a las 10:30 AM/);
+});
+
+test("si volvio a su horario de antes mientras se leia, esa hora se ofrece otra vez y hay que elegirla", async () => {
+  const cal = await tardeQueNoCabe(() => ({ status: 200, body: [{ ...DE_AHORA, appointment_end_time: "18:00:00", appointment_duration_minutes: 60 }] }));
+  assert.equal(cal.alerta(), `${CAMBIO} Elige otra.`);
+  assert.deepEqual([cal.horarios().includes(ELEGIDA), cal.confirmar()], [true, false]);
+});
+
+test("si con lo que atiende ahora ese dia ya no tiene horas, lo dice", async () => {
+  const sinJueves = await tardeQueNoCabe(() => ({ status: 200, body: [{ ...DE_AHORA, appointment_days: [1, 2, 3] }] }));
+  assert.match(sinJueves.texto(), /No atiende los jueves\. Elige otro día\./);
+  assert.deepEqual([sinJueves.horarios(), sinJueves.confirmar()], [[], false]);
+  const sinLlenar = await tardeQueNoCabe(() => ({ status: 200, body: [{ ...DE_AHORA, appointment_end_time: "09:00:00" }] }));
+  assert.match(sinLlenar.texto(), /todavía no tiene horarios configurados/);
+  assert.deepEqual([sinLlenar.horarios(), sinLlenar.confirmar()], [[], false]);
+});
+
+test("si no se pudo leer el horario nuevo, se dice y con el mismo boton se intenta otra vez", async () => {
+  const colgada = () => new Promise<never>(() => {});
+  for (const [sinRespuesta, reportado] of [[() => FALLO, true], [() => ({ status: 200, body: [] }), false], [colgada, false]] as const) {
+    let alLeer: () => RespuestaFalsa | Promise<RespuestaFalsa> = sinRespuesta;
+    const cal = await tardeQueNoCabe(() => alLeer());
+    if (sinRespuesta === colgada) await cal.esperar();
+    assert.equal(cal.alerta(), `${CAMBIO} No pudimos leer el nuevo: revisa tu conexión y vuelve a intentarlo.`);
+    assert.equal(cal.confirmar(), true, "la hora sigue elegida");
+    assert.equal(cal.reportados().includes("horario_de_citas"), reportado);
+    alLeer = () => ({ status: 200, body: [DE_AHORA] });
+    await cal.tocar("Confirmar y Agendar");
+    assert.equal(cal.alerta(), `${CAMBIO} Elige otra.`);
+    assert.deepEqual([cal.horarios(), cal.confirmar()], [TURNOS_DE_AHORA, false]);
+  }
+});
+
+test("mientras se lee el horario nuevo no se puede tocar nada; si la hoja ya se cerro, se dice fuera de ella", async () => {
+  let contestar = () => {};
+  const espera = new Promise<RespuestaFalsa>((listo) => { contestar = () => listo({ status: 200, body: [DE_AHORA] }); });
+  const cal = await tardeQueNoCabe(() => espera);
+  assert.match(cal.texto(), /Agendando\.\.\./);
+  assert.deepEqual([cal.alerta(), cal.confirmar(), cal.sePuedeTocar("23")], ["", false, false]);
+  await cal.cerrar();
+  contestar();
+  await cal.asentar();
+  assert.deepEqual(cal.fuera(), [`${CAMBIO} Elige otra.`]);
+});
+
+test("si dejo de atender ese dia y tambien cambio su horario, en otro dia salen sus horas de ahora", async () => {
+  const cal = await domingoRechazado(null, { status: 200, body: [DE_AHORA] });
+  assert.equal(cal.alerta(), "Ya no atiende los domingos. Elige otro día.");
+  await cal.tocar("28");
+  assert.deepEqual(cal.horarios(), TURNOS_DE_AHORA);
+});
+
+test("si ahora atiende de noche, la madrugada que ya no atiende es del dia en que empezo la jornada", async () => {
+  const deNoche = { ...DE_AHORA, appointment_start_time: "20:00:00", appointment_end_time: "02:00:00", appointment_days: null };
+  const cal = await tardeQueNoCabe(() => ({ status: 200, body: [deNoche] }), NO_ATIENDE);
+  await cal.tocar(cal.horarios().find((nombre) => /^12:30 AM.*\(viernes/.test(nombre)) ?? "la madrugada del viernes");
+  await cal.tocar("Confirmar y Agendar");
+  assert.equal(cal.alerta(), "Ya no atiende los jueves. Elige otro día.");
 });
 
 test("con la hora ya elegida, el dia no se mueve solo aunque esa hora pase", async () => {
