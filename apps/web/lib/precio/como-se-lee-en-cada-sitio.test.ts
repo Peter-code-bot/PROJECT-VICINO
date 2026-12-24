@@ -121,14 +121,15 @@ for (const [nombre, sitio] of Object.entries(SITIOS)) {
   });
 }
 
-test("en una tarjeta angosta la unidad baja de renglón antes de que la cinta de Negociable tape el precio", async () => {
+test("con la cinta de Negociable, un precio que no cabe junto a ella baja de renglón y no la toca", async () => {
   const tarjeta = SITIOS["la tarjeta"]!;
-  const negociable: Sitio = { ...tarjeta, props: (unidad) => ({ ...tarjeta.props(unidad), precioNegociable: true }) };
-  const html = await pintar(negociable, "noche");
-  assert.match(html, /<div class="pointer-events-none absolute top-2 right-2 max-w-\[calc\(100%-3\.25rem\)\] text-right">/);
-  assert.match(html, /<span class="[^"]*\binline-block\b[^"]*">\/noche<\/span>/);
-  for (const deSiempre of [await pintar(negociable), await pintar(tarjeta), await pintar(tarjeta, "noche")]) {
-    assert.match(deSiempre, /<div class="pointer-events-none absolute top-2 right-2">/, "sin unidad, o sin la cinta, es la de siempre");
+  const negociable: Sitio = { ...tarjeta, props: (unidad) => ({ ...tarjeta.props(unidad), precio: 3600000, precioNegociable: true }) };
+  // La fila dobla renglón; el hueco guarda el sitio de la cinta y la caja del precio nunca se hace más angosta que el número.
+  const conCinta = /<div class="pointer-events-none absolute top-2 inset-x-2 flex flex-wrap justify-end"><span aria-hidden="true" class="h-8 w-9"><\/span><div class="ml-auto min-w-min max-w-\[calc\(100%-2\.25rem\)\] text-right">/;
+  for (const unidad of [undefined, "noche"]) assert.match(await pintar(negociable, unidad), conCinta);
+  assert.match(await pintar(negociable, "noche"), /<span class="[^"]*\binline-block\b[^"]*">\/noche<\/span>/);
+  for (const sinCinta of [await pintar(tarjeta), await pintar(tarjeta, "noche")]) {
+    assert.match(sinCinta, /<div class="pointer-events-none absolute top-2 right-2">/, "sin la cinta, es la de siempre");
   }
 });
 

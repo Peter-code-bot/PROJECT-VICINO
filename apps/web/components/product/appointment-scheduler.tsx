@@ -420,8 +420,11 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
           <h2 className="font-heading font-bold text-xl text-foreground truncate pr-4">
             Agendar {product.titulo}
           </h2>
-          <button onClick={cerrar} className="w-8 h-8 rounded-full bg-muted flex items-center justify-center shrink-0">
-            <X className="w-4 h-4 text-muted-foreground" />
+          {/* Se toca en 44 px; el circulo que se ve sigue de 32. */}
+          <button aria-label="Cerrar" onClick={cerrar} className="-m-1.5 h-11 w-11 flex items-center justify-center shrink-0">
+            <span className="w-8 h-8 rounded-full bg-muted flex items-center justify-center">
+              <X className="w-4 h-4 text-muted-foreground" />
+            </span>
           </button>
         </div>
 
@@ -438,7 +441,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
               <div className="flex items-center justify-between mb-3">
                 <button aria-label="Mes anterior" disabled={mesALaVista <= today.slice(0, 7)}
                   onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1))}
-                  className="w-8 h-8 rounded-full hover:bg-muted flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed">
+                  className="-m-1.5 h-11 w-11 rounded-full hover:bg-muted flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed">
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <span className="text-sm font-semibold capitalize">
@@ -446,7 +449,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                 </span>
                 <button aria-label="Mes siguiente" disabled={mesALaVista >= ultimoDia.slice(0, 7)}
                   onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1))}
-                  className="w-8 h-8 rounded-full hover:bg-muted flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed">
+                  className="-m-1.5 h-11 w-11 rounded-full hover:bg-muted flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed">
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>

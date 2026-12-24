@@ -297,6 +297,7 @@ export default async function ProductDetailPage({ params }: Props) {
     isFavorite,
     user: user ? { id: user.id } : null,
     isOwner,
+    sePuedeCompartir: !enRevision,
     deliveryLabel,
     categoryName,
   };
@@ -305,9 +306,9 @@ export default async function ProductDetailPage({ params }: Props) {
     <div data-navigation-kind="product" data-navigation-ready={crypto.randomUUID()} className="max-w-4xl mx-auto md:py-8">
       <ProductView productId={product.id} />
       {isOwner && (
-        <AvisoRecienPublicada titulo={product.titulo} seVe={product.estatus === "disponible" && !enRevision} />
+        <AvisoRecienPublicada titulo={product.titulo} seVe={product.estatus === "disponible" && !enRevision} enRevision={enRevision} />
       )}
-      {enRevision && <AvisoEnRevision de={todaLaCuenta ? "cuenta" : undefined} className="m-4 md:mt-0" />}
+      {enRevision && <AvisoEnRevision dondeSeComparte de={todaLaCuenta ? "cuenta" : undefined} className="m-4 md:mt-0" />}
       <div className="hidden md:flex items-center gap-2 text-sm text-muted-foreground mb-6 px-4">
         <Link href="/" className="hover:text-brand-texto transition-colors">
           Inicio

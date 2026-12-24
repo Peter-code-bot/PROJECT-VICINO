@@ -104,6 +104,7 @@ async function hoja({ momento, dias, horario = ["09:00", "18:00", 60], lleno = (
   await asentar();
   return {
     pintar, asentar, props,
+    boton: (nombre: string) => botones().find((boton) => boton.props?.["aria-label"] === nombre),
     texto: () => textoDe(pintado.arbol()),
     /** El dia elegido en el calendario y su mes. */
     dia: () => {
@@ -419,4 +420,12 @@ test("despues de agendar abre otra vez en el primer dia con lugar", async () => 
   assert.deepEqual(cal.guardada(), ["2027-01-12", "09:00"]);
   await cal.cerrarYAbrir();
   assert.deepEqual([cal.dia(), cal.confirmar()], ["22 de diciembre de 2026", false]);
+});
+
+test("la X se llama «Cerrar», y ella y las flechas de mes se tocan en 44 px", async () => {
+  const cal = await hoja({ momento: "2026-12-22 10:00", dias: null });
+  for (const nombre of ["Cerrar", "Mes anterior", "Mes siguiente"]) {
+    const clases = String(cal.boton(nombre)?.props?.className).split(" ");
+    assert.ok(clases.includes("h-11") && clases.includes("w-11"), `«${nombre}» mide menos de 44 px`);
+  }
 });
