@@ -44,6 +44,8 @@ interface ProfileHeaderProps {
     reviews_count: number | null;
     is_verified: boolean | null;
     created_at: string | null;
+    /** En revisión: la tienda solo le abre a su dueño. */
+    is_hidden?: boolean | null;
     // Enlaces externos del negocio (migracion 20261108120000). Opcionales en
     // el tipo porque la cabecera no los pinta: los recibe ya armados en
     // `enlacesNegocio`, y las paginas que no los piden en su SELECT siguen
@@ -91,7 +93,7 @@ export function ProfileHeader({
   }
   const { verificada } = leerConfianza(profile);
   const puedeModerar = Boolean(currentUserId && currentUserId !== profile.id);
-  const compartirPerfil = profile.es_vendedor
+  const compartirPerfil = profile.es_vendedor && !profile.is_hidden
     ? { titulo: displayName, url: urlPerfilVendedor(profile.id) }
     : undefined;
 
