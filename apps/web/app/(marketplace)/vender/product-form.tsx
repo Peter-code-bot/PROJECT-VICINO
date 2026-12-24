@@ -48,7 +48,10 @@ import { prepareProductVideo } from "@/lib/media/prepare-product-video";
 import { readStoredMedia } from "@/lib/media/read-stored-media";
 import { MAX_PRODUCT_MEDIA, IMAGE_OUTPUT_MAX_BYTES, VIDEO_MAX_SECONDS, VIDEO_OUTPUT_MAX_BYTES } from "@/lib/media/product-media-policy";
 import { conTope, esTope } from "@/lib/auth/con-tope";
+import { irAEntrar, seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
+import { useSalirSinGuardar } from "@/hooks/use-salir-sin-guardar";
 import { Button } from "@/components/ui/button";
+import { ConfirmacionCuenta } from "@/components/cuentas/confirmacion-cuenta";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { reportarError } from "@/lib/observability/reportar";
 import { traducirError } from "@/lib/errores/traducir";
@@ -363,6 +366,14 @@ const OTRA_VERSION = {
   crearConDuda:
     "VICINO se actualizó y este formulario ya no se puede enviar. Copia lo que escribiste, actualiza la página y revisa en tu perfil si ya salió antes de volver a llenarlo.",
   editar: "VICINO se actualizó mientras editabas y estos cambios ya no se pueden guardar. Copia lo que escribiste, actualiza la página y vuelve a hacerlos.",
+} as const;
+
+const SE_PIERDEN_LOS_CAMBIOS = "Se perderán los cambios que hiciste en esta publicación.";
+
+/** Sin sesión el almacén no recibe las fotos, y volver a tocar el botón no sirve. */
+const SESION_CERRADA = {
+  create: "Tu sesión se cerró. Entra otra vez para publicar. Lo que escribiste se queda guardado; las fotos y la ubicación se vuelven a poner.",
+  edit: "Tu sesión se cerró. Entra otra vez para guardar y vuelve a hacer estos cambios.",
 } as const;
 
 const AVISO_DEL_RESPALDO = {
@@ -997,7 +1008,12 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           ? "No pudimos confirmar si se guardó. Vuelve a tocar «Guardar»."
           : "No pudimos confirmar si se publicó. Vuelve a tocar «Publicar»: no saldrá repetida.");
       } else {
-        setError(traducirError(err, "No se pudo guardar la publicación. Revisa tu conexión e intenta de nuevo.", (e) => reportarError(e, { tags: { action: "productForm", step: "submit" } })));
+        const aviso = traducirError(err, "No se pudo guardar la publicación. Revisa tu conexión e intenta de nuevo.", (e) => reportarError(e, { tags: { action: "productForm", step: "submit" } }));
+        setError(aviso);
+        liberarEnvio();
+        // Se pregunta después para no retrasar el aviso, y no pisa el de otro intento.
+        if (await seCerroLaSesion()) setError((actual) => (actual === aviso ? SESION_CERRADA[mode] : actual));
+        return;
       }
       liberarEnvio();
     }
@@ -1098,9 +1114,17 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     });
   }
 
+  // «Volver» pregunta aquí mismo; lo demás que saca de la pantalla, el «atrás» de Android incluido, con esto.
+  const preguntaAlSalir = useSalirSinGuardar(
+    () => isEdit && !submittingRef.current && hayCambios(),
+    SE_PIERDEN_LOS_CAMBIOS,
+  );
+
+  const focoAlVolver = useRef<Element | null>(null);
   function handleVolver() {
-    if (isEdit && hayCambios()) setPreguntaSalir(true);
-    else salir();
+    if (!isEdit || !hayCambios()) return salir();
+    focoAlVolver.current = document.activeElement;
+    setPreguntaSalir(true);
   }
 
   function salir() {
@@ -1198,13 +1222,13 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             <p className="flex items-center gap-2 font-semibold">
               <span aria-hidden="true" className="text-lg">⚠️</span> {error}
             </p>
-            {pideActualizar && (
+            {(pideActualizar || error === SESION_CERRADA[mode]) && (
               <button
                 type="button"
-                onClick={() => window.location.reload()}
+                onClick={() => (pideActualizar ? window.location.reload() : irAEntrar())}
                 className="mt-3 min-h-11 rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
-                Actualizar
+                {pideActualizar ? "Actualizar" : "Entrar"}
               </button>
             )}
           </div>
@@ -1265,7 +1289,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       {/* Tipo Toggle / Locked Display */}
       {tipoFijo ? (
         <div className="space-y-3 pb-4 border-b border-border/40">
-          <label className="text-sm font-semibold tracking-wide uppercase text-muted-foreground/80">Tipo de publicación</label>
+          <label className="text-sm font-semibold tracking-wide uppercase text-muted-foreground">Tipo de publicación</label>
           <div className="flex items-center gap-3 rounded-2xl product-card-custom p-4">
             {tipoSeleccionado === "producto" ? (
               <PackageOpen className="h-5 w-5 text-[color:var(--fg)]" />
@@ -1291,7 +1315,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         </div>
       ) : (
         <div className="space-y-3 pb-4 border-b border-border/40">
-          <label className="text-sm font-semibold tracking-wide uppercase text-muted-foreground/80">¿Qué tipo de publicación es?</label>
+          <label className="text-sm font-semibold tracking-wide uppercase text-muted-foreground">¿Qué tipo de publicación es?</label>
           <div className="grid grid-cols-2 gap-3">
             <label className="group relative cursor-pointer">
               <input
@@ -1532,7 +1556,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             <label className="text-sm font-medium text-foreground/80">
               Categorías
             </label>
-            <span className="text-xs text-muted-foreground/70">{categories.length}/3</span>
+            <span className="text-xs text-muted-foreground">{categories.length}/3</span>
           </div>
           <input
             type="hidden"
@@ -1597,7 +1621,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               className={cn(
                 "w-full flex items-center justify-between rounded-xl product-card-btn px-4 py-3 text-sm outline-none transition-all hover:opacity-90",
                 categoryOpen && "ring-2 ring-primary/20",
-                "text-muted-foreground/80"
+                "text-muted-foreground"
               )}
             >
               {categories.length === 0 ? "Selecciona una categoría" : "Agregar otra categoría"}
@@ -1742,8 +1766,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           Ubicación {!isEdit && <span className="text-brand-texto font-medium text-xs ml-1">* obligatorio</span>}
         </label>
         {isEdit && (
-          <p className="text-xs text-muted-foreground">
-            La ubicación guardada se conserva si no tocas el mapa. Mueve el marcador solo si quieres cambiarla.
+          <p className="text-xs text-muted-foreground" aria-live="polite">
+            {locationCleared
+              ? "Sin ubicación, esta publicación deja de salir en el mapa y entre lo que está cerca."
+              : "La ubicación guardada se conserva si no tocas el mapa. Mueve el marcador solo si quieres cambiarla."}
           </p>
         )}
         <input type="hidden" name="remove_location" value={String(locationCleared)} />
@@ -1912,18 +1938,22 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         </DialogContent>
       </Dialog>
 
-      <Dialog open={preguntaSalir} onOpenChange={setPreguntaSalir}>
-        <DialogContent className="w-[calc(100%-2rem)] max-w-sm" showClose={false}>
-          <DialogHeader>
-            <DialogTitle>¿Salir sin guardar?</DialogTitle>
-            <DialogDescription>Se perderán los cambios que hiciste en esta publicación.</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={() => { setPreguntaSalir(false); salir(); }}>Salir sin guardar</Button>
-            <Button type="button" size="lg" onClick={() => setPreguntaSalir(false)}>Seguir editando</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* La misma pregunta que hace el gancho por los demás caminos de salida. */}
+      <ConfirmacionCuenta
+        open={preguntaSalir}
+        onClose={() => setPreguntaSalir(false)}
+        titulo="¿Salir sin guardar?"
+        descripcion={SE_PIERDEN_LOS_CAMBIOS}
+        cancelar="Seguir editando"
+        confirmar="Salir sin guardar"
+        botones="lg"
+        pendiente={false}
+        onConfirmar={() => { setPreguntaSalir(false); salir(); }}
+        restaurarFoco={() => {
+          if (focoAlVolver.current instanceof HTMLElement) focoAlVolver.current.focus();
+        }}
+      />
+      {preguntaAlSalir}
     </>
   );
 }

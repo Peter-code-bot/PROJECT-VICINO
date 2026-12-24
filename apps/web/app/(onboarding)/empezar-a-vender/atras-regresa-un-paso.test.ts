@@ -127,6 +127,8 @@ async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/
     control,
     valor: (id: string) => buscarPorProp(arbol(), "id", id)[0]?.value,
     texto: () => textoDe(arbol()),
+    /** La foto con la que se enseña el perfil en el último paso. */
+    fotoAlFinal: () => buscarPorProp(arbol(), "activo", false)[0]?.foto,
   };
 }
 
@@ -438,7 +440,7 @@ test("foto del alta: si termina de subirse justo al tocar «Continuar», queda e
   assert.deepEqual([pantalla.mandado.map(({ foto }) => foto), pantalla.borradas], [[direccion("A")], []]);
 });
 
-test("foto del alta: tras omitir una, al regresar está la de antes y es la que se manda", async () => {
+test("foto del alta: tras omitir una, al regresar está la de antes y no se manda ninguna: la base conserva la suya", async () => {
   const pantalla = await enLaFoto();
   pantalla.subir("A");
   await pantalla.omitir();
@@ -446,7 +448,37 @@ test("foto del alta: tras omitir una, al regresar está la de antes y es la que 
   await pantalla.seguir();
   await pantalla.alFinal();
   await pantalla.seguir();
-  assert.deepEqual([pantalla.mandado.map(({ foto }) => foto), pantalla.borradas], [[DEL_PERFIL], ["A"]]);
+  assert.deepEqual([pantalla.mandado.map(({ foto }) => foto), pantalla.borradas], [[""], ["A"]]);
+});
+
+test("foto del alta: si cambió la de su perfil antes de regresar, sale la nueva y activar no le pone la de antes", async () => {
+  const telefono = crearAlmacenFalso();
+  const negocio = { tipoInicial: "business", categoriaInicial: "comida", nombreNegocioInicial: "Tacos Ana" };
+  const antes = await montar({ telefono, props: { ...negocio, fotoInicial: DEL_PERFIL } });
+  for (let i = 0; i < 3; i += 1) await antes.seguir();
+  await antes.omitir();
+  assert.equal(antes.titulo(), "Describe tu negocio");
+  assert.doesNotMatch(telefono.datos.get(CLAVE_DEL_ALTA)!, /la-del-perfil/);
+
+  const pantalla = await montar({ telefono, antes: [], props: { ...negocio, fotoInicial: direccion("nueva") } });
+  while (pantalla.titulo() !== "Tu perfil para vender") await pantalla.omitir();
+  assert.equal(pantalla.fotoAlFinal(), direccion("nueva"));
+  await pantalla.seguir();
+  assert.deepEqual(pantalla.mandado.map(({ foto }) => foto), [""]);
+});
+
+test("foto del alta: la que se subió aquí sigue elegida aunque el teléfono haya cerrado la app", async () => {
+  const telefono = crearAlmacenFalso();
+  const props = { tipoInicial: "business", categoriaInicial: "comida", nombreNegocioInicial: "Tacos Ana", fotoInicial: DEL_PERFIL };
+  const antes = await montar({ telefono, props });
+  for (let i = 0; i < 3; i += 1) await antes.seguir();
+  antes.control("onUploadSuccess")(direccion("A"), () => {});
+  await antes.seguir();
+  assert.equal(antes.titulo(), "Describe tu negocio");
+  const pantalla = await montar({ telefono, antes: [], props });
+  while (pantalla.titulo() !== "Tu perfil para vender") await pantalla.omitir();
+  await pantalla.seguir();
+  assert.deepEqual(pantalla.mandado.map(({ foto }) => foto), [direccion("A")]);
 });
 
 for (const [caso, contestar] of [

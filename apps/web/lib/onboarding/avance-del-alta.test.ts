@@ -51,10 +51,10 @@ test("al salir de la cuenta se borra junto con los respaldos de Publicar", async
 test("una foto que ya se borró del almacén no vuelve", async () => {
   const { guardarAvance, leerAvance, olvidarFotos } = await abrir();
   guardarAvance("ana", AVANCE);
-  olvidarFotos("ana", ["https://x.invalid/otra.jpg"], "");
+  olvidarFotos("ana", ["https://x.invalid/otra.jpg"]);
   assert.equal(leerAvance("ana")?.escrito.foto, ESCRITO.foto);
-  olvidarFotos("ana", [ESCRITO.foto], "https://x.invalid/perfil.jpg");
-  assert.deepEqual([leerAvance("ana")?.escrito.foto, leerAvance("ana")?.aceptado.foto], ["https://x.invalid/perfil.jpg", "https://x.invalid/perfil.jpg"]);
+  olvidarFotos("ana", [ESCRITO.foto]);
+  assert.deepEqual([leerAvance("ana")?.escrito.foto, leerAvance("ana")?.aceptado.foto], ["", ""]);
 });
 
 test("con algo raro guardado, o sin almacén, no truena", async () => {

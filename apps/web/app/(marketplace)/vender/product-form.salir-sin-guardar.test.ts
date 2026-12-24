@@ -14,6 +14,7 @@ const GUARDADA = {
 
 async function abrir(mode: "create" | "edit" = "edit", distinto: object = {}) {
   const pintor = pintorDeCliente();
+  let alSalirPorOtroLado: () => boolean = () => assert.fail("no pregunta al salir por otro lado");
   const push = espia<[string]>();
   const { ProductForm } = await cargarReal<{ ProductForm: (props: object) => unknown }>("app/(marketplace)/vender/product-form.tsx", {
     stubs: {
@@ -21,6 +22,7 @@ async function abrir(mode: "create" | "edit" = "edit", distinto: object = {}) {
       "next/dynamic": { default: () => () => null },
       "next/navigation": { useRouter: () => ({ push }) },
       "./actions": {},
+      "@/hooks/use-salir-sin-guardar": { useSalirSinGuardar: (hay: () => boolean) => { alSalirPorOtroLado = hay; return null; } },
       "@/lib/navigation/retorno-vender": { resolverDestinoRetornoVender: () => ({ destino: "/perfil" }), obtenerOrigenVender: () => null, limpiarOrigenVender: () => {}, esEntradaDirectaVender: () => false },
     },
     aislarEntrada: {
@@ -36,12 +38,20 @@ async function abrir(mode: "create" | "edit" = "edit", distinto: object = {}) {
     precio: { value: "45.5", defaultValue: "45.5" },
   };
   (buscarElementos(pantalla.arbol(), "form")[0]!.props!.ref as { current: unknown }).current = { elements: { namedItem: (nombre: string) => textos[nombre] } };
-  const tocarBoton = (nombre: string) => conClic(pantalla.arbol(), nombre)();
+  /** La pregunta, que es la misma ventana de los demás formularios. */
+  const pregunta = () => {
+    const [ventana] = conProp(pantalla.arbol(), "titulo").filter(({ titulo }) => titulo === "¿Salir sin guardar?");
+    assert.ok(ventana, "no hay pregunta que pintar");
+    return ventana;
+  };
   return {
     textos, push,
+    /** Lo que se consulta con el «atrás» de Android, un enlace o al cerrar la pestaña. */
+    preguntaria: () => { pantalla.arbol(); return alSalirPorOtroLado(); },
     volver: () => (buscarPorProp(pantalla.arbol(), "data-testid", "volver-vender-btn")[0]!.onClick as () => void)(),
-    pregunta: () => conProp(pantalla.arbol(), "onOpenChange").some(({ open }) => open === true),
-    responder: tocarBoton,
+    pregunta: () => pregunta().open,
+    seguirEditando: () => { assert.equal(pregunta().cancelar, "Seguir editando"); (pregunta().onClose as () => void)(); },
+    salirSinGuardar: () => { assert.equal(pregunta().confirmar, "Salir sin guardar"); (pregunta().onConfirmar as () => void)(); },
     elegir: (id: string, value: string) => (buscarElementos(pantalla.arbol(), "select").find(({ props }) => props?.id === id)!.props!.onChange as (evento: object) => void)({ target: { value } }),
     quitarFoto: () => (conProp(pantalla.arbol(), "onRemove")[0]!.onRemove as () => void)(),
   };
@@ -52,7 +62,6 @@ function conProp(nodo: unknown, prop: string): Array<Record<string, unknown>> {
   const props = (nodo as { props?: Record<string, unknown> } | null)?.props;
   return props ? [...(prop in props ? [props] : []), ...conProp(props.children, prop)] : [];
 }
-const conClic = (arbol: unknown, nombre: string) => conProp(arbol, "onClick").find(({ children }) => children === nombre)!.onClick as () => void;
 
 test("sin cambios, Volver sale sin preguntar", async () => {
   const pantalla = await abrir();
@@ -71,13 +80,15 @@ for (const [caso, cambiar, distinto] of [
 ] as Array<[string, (pantalla: Awaited<ReturnType<typeof abrir>>) => void, object?]>) {
   test(`si cambió ${caso}, Volver pregunta antes de salir`, async () => {
     const pantalla = await abrir("edit", distinto);
+    assert.equal(pantalla.preguntaria(), false);
     cambiar(pantalla);
+    assert.equal(pantalla.preguntaria(), true);
     pantalla.volver();
     assert.deepEqual([pantalla.pregunta(), pantalla.push.llamadas.length], [true, 0]);
-    pantalla.responder("Seguir editando");
+    pantalla.seguirEditando();
     assert.deepEqual([pantalla.pregunta(), pantalla.push.llamadas.length], [false, 0]);
     pantalla.volver();
-    pantalla.responder("Salir sin guardar");
+    pantalla.salirSinGuardar();
     assert.deepEqual([pantalla.pregunta(), pantalla.push.llamadas.length], [false, 1]);
   });
 }
@@ -93,6 +104,7 @@ test("si se dejó como estaba, ya no pregunta", async () => {
 test("al publicar no pregunta: lo escrito queda en su respaldo", async () => {
   const pantalla = await abrir("create");
   pantalla.elegir("estado", "nuevo");
+  assert.equal(pantalla.preguntaria(), false);
   pantalla.volver();
   assert.deepEqual([pantalla.pregunta(), pantalla.push.llamadas.length], [false, 1]);
 });

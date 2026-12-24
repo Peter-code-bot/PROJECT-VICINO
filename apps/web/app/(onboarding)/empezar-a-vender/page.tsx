@@ -70,7 +70,8 @@ export default async function AltaVendedorPage() {
       userId={user.id}
       nombre={perfil.nombre ?? null}
       categoriaInicial={perfil.categoria_negocio ?? null}
-      tipoInicial={perfil.seller_type === "business" ? "business" : "casual"}
+      // Al apagar el modo vendedor la base guarda «casual», pero conserva el nombre del negocio.
+      tipoInicial={perfil.seller_type === "business" || (!perfil.es_vendedor && perfil.nombre_negocio) ? "business" : "casual"}
       nombreNegocioInicial={perfil.nombre_negocio ?? ""}
       descripcionNegocioInicial={perfil.descripcion_negocio ?? ""}
       metodosPagoIniciales={(perfil.metodos_pago_aceptados ?? "").split(",").map((metodo) => metodo.trim()).filter(Boolean)}

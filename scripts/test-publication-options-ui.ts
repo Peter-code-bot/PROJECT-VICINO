@@ -17,6 +17,7 @@ async function main() {
     "next/link": "import React from 'react';export default function Link({href,prefetch,children,...props}){return <a {...props} href={href}>{children}</a>;}",
     "next/image": "import React from 'react';export default function Image({fill,sizes,priority,...props}){return <img {...props}/>;}",
     "@/lib/haptics": "export const hapticLight=async()=>{};",
+    "@/lib/citas/citas-por-venir": "export const citasPorVenir=async()=>[];",
     "@/lib/supabase/client": "export const createClient=()=>({});",
     "@/lib/comunidades/media": "export const FIRMA_TTL_SEGUNDOS=3600;export const firmarImagenesComunidad=async()=>new Map();export const leerImagenes=()=>[];",
     "@/components/shared/favorite-button": "export const FavoriteButton=()=>null;",
@@ -54,7 +55,7 @@ async function main() {
         await page.addStyleTag({content:css});
         for(const file of bundle.outputFiles.filter((f:any)=>f.path.endsWith('.css'))) await page.addStyleTag({content:file.text});
         await page.addScriptTag({content:bundle.outputFiles.find((f:any)=>f.path.endsWith('.js')).text});
-        const mount=(role:string)=>page.evaluate(r=>(window as any).mount(r),role);
+        const mount=(role:string)=>page.evaluate((r:string)=>(window as any).mount(r),role);
         const trigger=page.getByRole('button',{name:'Más opciones',exact:true});
         const sheet=page.getByRole('dialog',{name:'Opciones de publicación'});
         const action=(label:string)=>sheet.getByRole('button',{name:label,exact:true});

@@ -10,6 +10,7 @@ export interface DatosDelAlta {
   nombre: string;
   descripcion: string;
   pagos: string[];
+  /** La que se subió aquí. Vacía: la del perfil. */
   foto: string;
 }
 
@@ -62,10 +63,10 @@ export function guardarAvance(userId: string, avance: AvanceDelAlta): void {
 }
 
 /** Esas fotos ya no están en el almacén: en su lugar queda la del perfil. */
-export function olvidarFotos(userId: string, borradas: string[], delPerfil: string): void {
+export function olvidarFotos(userId: string, borradas: string[]): void {
   const avance = borradas.length > 0 ? leerAvance(userId) : null;
   if (!avance) return;
-  const sinEllas = (datos: DatosDelAlta) => (borradas.includes(datos.foto) ? { ...datos, foto: delPerfil } : datos);
+  const sinEllas = (datos: DatosDelAlta) => (borradas.includes(datos.foto) ? { ...datos, foto: "" } : datos);
   guardarAvance(userId, { ...avance, escrito: sinEllas(avance.escrito), aceptado: sinEllas(avance.aceptado) });
 }
 

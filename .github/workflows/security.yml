@@ -891,6 +891,7 @@ jobs:
         run: |
           node scripts/test-listing-actions.cjs
           pnpm exec tsx --test scripts/test-navigation-critical.ts
+          pnpm exec tsx --test scripts/test-onboarding-draft.ts
 
       # Registro, sesion y vista de invitado: modulos de la app sin red ni cuentas.
       - name: Registro, sesion y vista de invitado

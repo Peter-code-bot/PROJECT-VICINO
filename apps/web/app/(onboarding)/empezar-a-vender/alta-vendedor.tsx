@@ -111,9 +111,13 @@ export function AltaVendedor({
     return () => window.removeEventListener("popstate", alMoverse);
   }, []);
 
+  // La foto del perfil no es de este avance: puede cambiarla antes de regresar.
+  const sinLaDelPerfil = (datos: DatosDelAlta): DatosDelAlta => (datos.foto === fotoInicial ? { ...datos, foto: "" } : datos);
+  const conLaDelPerfil = (datos: DatosDelAlta): DatosDelAlta => (datos.foto ? datos : { ...datos, foto: fotoInicial });
+
   // En el teléfono, abrir la cámara o cambiar de app puede cerrar la página: lo que se lleva se guarda en cada cambio.
   const escrito: DatosDelAlta = { categoria, tipo, nombre: nombreNegocio, descripcion: descripcionNegocio, pagos: metodosPago, foto: fotoUrl };
-  const avance = JSON.stringify({ paso: pedido, escrito, aceptado: accepted } satisfies AvanceDelAlta);
+  const avance = JSON.stringify({ paso: pedido, escrito: sinLaDelPerfil(escrito), aceptado: sinLaDelPerfil(accepted) } satisfies AvanceDelAlta);
   const guardado = useRef(avance);
   useEffect(() => {
     if (yaEsVendedor || avance === guardado.current) return;
@@ -122,7 +126,8 @@ export function AltaVendedor({
   }, [userId, yaEsVendedor, avance]);
 
   function retomar(anterior: AvanceDelAlta) {
-    const { escrito: campos, aceptado } = anterior;
+    const campos = conLaDelPerfil(anterior.escrito);
+    const aceptado = conLaDelPerfil(anterior.aceptado);
     // Al recargar sigue la dirección con sus pasos detrás. Si se abrió de nuevo, se ponen: Atrás regresa uno por uno.
     const siguePuesto = new URLSearchParams(window.location.search).has("paso");
     const suyos = pasosDe(aceptado.tipo);
@@ -131,7 +136,7 @@ export function AltaVendedor({
       suyos.slice(1, suyos.indexOf(hasta) + 1).forEach((uno, i) => window.history.pushState({ pasosDelAlta: i + 1 }, "", `?paso=${uno}`));
     }
     // Abrir no es cambiar nada: volver a guardarlo alargaría las 24 horas.
-    guardado.current = JSON.stringify({ paso: hasta, escrito: campos, aceptado } satisfies AvanceDelAlta);
+    guardado.current = JSON.stringify({ paso: hasta, escrito: sinLaDelPerfil(campos), aceptado: sinLaDelPerfil(aceptado) } satisfies AvanceDelAlta);
     setAccepted(aceptado);
     setCategoria(campos.categoria);
     setTipo(campos.tipo);
@@ -164,7 +169,7 @@ export function AltaVendedor({
     seFue.current = false;
     return () => {
       seFue.current = true;
-      olvidarFotos(userId, subidas.current.map(({ url }) => url), fotoInicial);
+      olvidarFotos(userId, subidas.current.map(({ url }) => url));
       soltarFotos(subidas);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al salir
@@ -224,7 +229,8 @@ export function AltaVendedor({
           nombreNegocio: accepted.tipo === "business" ? accepted.nombre : undefined,
           descripcionNegocio: accepted.tipo === "business" ? accepted.descripcion : undefined,
           metodosPago: accepted.tipo === "business" ? accepted.pagos.join(", ") : undefined,
-          foto: accepted.foto,
+          // Sin otra, la base deja la que tenga el perfil ahora.
+          foto: sinLaDelPerfil(accepted).foto,
         }));
         if (result.error) {
           setError(result.error);
