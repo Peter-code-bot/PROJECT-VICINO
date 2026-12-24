@@ -128,7 +128,8 @@ async function revisarUna(llave: LlaveDeMeta, admin: Admin, app: string, tope: A
   }
   if (!canal || canal.conexion === "desconectada") return null;
   const clave = llave.conLaAnterior() ? await recifrar(llave) : {};
-  return { ...COMO_ESTABA, ...clave, ...(await preguntar(llave, canal, app, tope)) };
+  const como = await preguntar(llave, canal, app, tope);
+  return como && { ...COMO_ESTABA, ...clave, ...como };
 }
 
 /** Va antes de hablar con Meta y no depende de lo que conteste. */
@@ -140,11 +141,15 @@ async function recifrar(llave: LlaveDeMeta): Promise<Partial<Hecha>> {
   }
 }
 
-async function preguntar(llave: LlaveDeMeta, { conexion: antes, pagina_id: pagina }: CanalDeMeta, app: string, tope: AbortSignal): Promise<Partial<Hecha>> {
+/** Null, como en revisarUna: pasó mientras se le preguntaba a Meta. */
+async function preguntar(llave: LlaveDeMeta, canal: CanalDeMeta, app: string, tope: AbortSignal): Promise<Partial<Hecha> | null> {
   try {
     const { cliente, anotar } = llave.abrir();
     const conTope = { ...cliente, fetch: fetchHasta(tope, fetch) };
-    const { quedo, sePrendieron, raro } = await revisarAvisos({ cliente: conTope, anotar }, { pagina, conexion: antes }, llave.red, app);
+    const revisada = await revisarAvisos({ cliente: conTope, anotar }, canal, llave.red, app);
+    if (!revisada) return null;
+    const { quedo, sePrendieron, raro } = revisada;
+    const antes = canal.conexion;
     return { quedo, seCayo: quedo !== null && quedo !== "bien" && quedo !== antes, sePrendio: sePrendieron && antes === "bien", sinRevisar: raro };
   } catch (error) {
     return { sinRevisar: motivo(error) };

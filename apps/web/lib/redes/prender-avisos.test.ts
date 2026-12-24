@@ -9,6 +9,7 @@ import { inspect } from "node:util";
 import { TOPE_ACCION_MS } from "../auth/con-tope";
 import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
 import { TAREAS, conMensajesApagados, deCuentaPersonal, errorDeMeta, metaFalso, type EnSuLugar, type PeticionAMeta } from "../pruebas/meta-falso";
+import { crearSupabaseFalso } from "../pruebas/supabase-falso";
 
 type Cofre = typeof import("./cofre");
 type Modulo = typeof import("./prender-avisos");
@@ -40,8 +41,10 @@ const poner = (env: Record<string, string | undefined>) => {
 };
 afterEach(() => poner(antes));
 
-async function preparar({ red = "messenger", enSuLugar, leer, anotar = { data: true, error: null }, env = {} }: {
+async function preparar({ red = "messenger", enSuLugar, leer, anotar = { data: true, error: null }, conexion = "bien", env = {} }: {
   red?: "instagram" | "messenger"; enSuLugar?: EnSuLugar; leer?: DeLaBase; anotar?: DeLaBase; env?: Record<string, string | undefined>;
+  /** Cómo está la cuenta en la base cuando ya se le pidió todo a Meta. Null: se borró. */
+  conexion?: string | null;
 } = {}) {
   poner({ ...ENTORNO, ...env });
   const cuenta = red === "instagram" ? DE_INSTAGRAM : CUENTA;
@@ -54,7 +57,12 @@ async function preparar({ red = "messenger", enSuLugar, leer, anotar = { data: t
   const guardada = { llave_id: fila, llave_cifrada: cofre.cifrarLlave(new cofre.Llave(meta.llave), { fila, tienda: TIENDA, red }, ENTORNO) };
   const anotadas: unknown[] = [];
   const sentry = sentryEspia();
+  const { cliente: tablas } = crearSupabaseFalso({ usuario: null, tablas: { canales_meta: ({ searchParams }) => {
+    assert.equal(searchParams.get("pagina_id"), `eq.${cuenta.pagina}`);
+    return conexion ? [{ id: cuenta.id, conexion }] : [];
+  } } });
   const createAdminClient = () => ({
+    from: tablas.from.bind(tablas),
     rpc: async (funcion: string, argumentos: Record<string, unknown>) => {
       if (funcion === "leer_llave_de_red") {
         assert.deepEqual(argumentos, { p_red: red, p_canal_id: cuenta.id, p_negocio_id: TIENDA });
@@ -301,6 +309,30 @@ test("sin llave guardada hay que conectar otra vez; si lo que falla es nuestro, 
   // La llave dejó de ser la de esa cuenta mientras se comprobaba, o no se pudo anotar.
   for (const anotar of [{ data: false, error: null }, { data: null, error: { code: "57P01", message: "sin base" } }]) {
     assert.equal(await (await preparar({ anotar })).prender(), "fallo");
+  }
+});
+
+test("si mientras tanto su tienda la soltó o se dio de baja, los avisos se vuelven a apagar", async () => {
+  const YA_NO = { data: false, error: null };
+  for (const [red, donde] of [["messenger", PAGINA], ["instagram", INSTAGRAM]] as const) {
+    const seQuita = `DELETE /${donde}/subscribed_apps`;
+    for (const conexion of ["desconectada", null]) {
+      const { prender, meta, sentry } = await preparar({ red, anotar: YA_NO, conexion });
+      assert.equal(await prender(), "fallo");
+      assert.deepEqual([meta.pedidas().at(-1), meta.avisos.size, sentry.captureException.llamadas.length], [seQuita, 0, 0]);
+
+      // Meta los prendió y ya no contestó cómo quedaron: no hay nada que anotar, y se mira igual.
+      const aMedias = await preparar({ red, conexion, enSuLugar: ({ metodo, url }) =>
+        metodo === "GET" && url.searchParams.get("fields") !== "access_token" ? new TypeError("fetch failed") : undefined });
+      assert.equal(await aMedias.prender(), "sin_respuesta");
+      assert.deepEqual([aMedias.meta.pedidas().at(-1), aMedias.meta.avisos.size, aMedias.anotadas], [seQuita, 0, []]);
+    }
+    // La volvió a conectar, o le tiró la llave otra revisión: sigue siendo suya.
+    for (const conexion of ["conectando", "reconectar"]) {
+      const { prender, meta } = await preparar({ red, anotar: YA_NO, conexion });
+      assert.equal(await prender(), "fallo");
+      assert.deepEqual([meta.avisos.has(donde), meta.pedidas().includes(seQuita)], [true, false], conexion);
+    }
   }
 });
 
