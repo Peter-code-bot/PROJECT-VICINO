@@ -2,7 +2,7 @@
 --
 -- Devuelve ingerir_webhook_whatsapp y preparar_envio_whatsapp a como los dejaron
 -- 20261223235500 y 20261222003000, y quita la version del ledger para poder
--- aplicarla de nuevo.
+-- aplicarla de nuevo. Antes va el regreso de 20261227000800, que cambio las mismas dos.
 --
 -- No borra nada: las columnas nuevas, los ayudantes (que solo llama el webhook) y
 -- las conversaciones de quien escribio sin numero se quedan. Esas se siguen

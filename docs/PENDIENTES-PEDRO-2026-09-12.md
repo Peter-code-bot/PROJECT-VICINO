@@ -64,6 +64,10 @@ Lo que queda es tuyo, en [Play Console](https://play.google.com/console) → `co
 
 ## 4. Decisión: el secreto JWT del proyecto salió en una transcripción
 
+> **Cerrado el 22-nov-2026.** Las claves legacy están apagadas y el secreto HS256,
+> revocado: ni ese secreto ni la clave de `8416eee` abren ya nada. Lo de abajo queda
+> como registro.
+
 Al leer la configuración de PostgREST por la Management API (`GET /v1/projects/<ref>/postgrest`) la respuesta incluye `jwt_secret` y se imprimió en la sesión de Claude del 12-sep. No se usó para nada. Con ese secreto se pueden firmar JWT válidos para cualquier usuario mientras esté vigente.
 
 > **CORREGIDO EL 13-SEP: este apartado decía algo falso y caro.**

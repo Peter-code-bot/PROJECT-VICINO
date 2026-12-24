@@ -2,7 +2,9 @@
 --
 -- BORRA todas las conversaciones y mensajes de Instagram y Messenger. No toca
 -- WhatsApp ni el chat de VICINO. Antes: apagar NEXT_PUBLIC_VICINO_BANDEJA_META y
--- publicar, para que la app deje de consultar estas tablas.
+-- publicar, para que la app deje de consultar estas tablas; y deshacer lo que se
+-- construyo encima, de lo mas nuevo a lo mas viejo: 20261229000300, 20261228001000,
+-- 20261228000800, 20261228000000 y 20261223235800.
 --
 -- Para solo detener una cuenta no hace falta nada de esto: se pausa o se
 -- desconecta desde /admin/redes.

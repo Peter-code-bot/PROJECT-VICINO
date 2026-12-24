@@ -74,14 +74,14 @@ test("el paso del alta explica el valor antes de pedir nada y deja seguir", asyn
   // exista, en vez de pedir el permiso a bocajarro al abrir la app. En iOS
   // negarlo es definitivo, asi que pedirlo sin explicar no gana permisos, los
   // quema.
-  await expect(page.getByText(/quiere comprarte/i)).toBeVisible();
+  await expect(page.getByText(/quieren comprarte/i)).toBeVisible();
 
   // En un navegador no hay tuberia de push, asi que la pantalla se asienta
   // diciendo "Continuar" en vez de prometer un dialogo que no va a salir. Es
   // tambien la senal de que ya leyo el permiso: ver la trampa 2 de arriba.
   const continuar = page.getByRole("button", { name: /^continuar$/i });
   await expect(continuar).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText(/llegan en la app/i)).toBeVisible();
+  await expect(page.getByText(/en la campana de la app/i)).toBeVisible();
 
   await continuar.click();
 
