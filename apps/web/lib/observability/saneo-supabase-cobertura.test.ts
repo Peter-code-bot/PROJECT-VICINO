@@ -179,6 +179,8 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "cancel_product_video_job",
   "mark_product_video_uploaded",
   "reserve_product_video_job",
+  // Limpieza diaria de las fotos de comunidades: solo un tope.
+  "fotos_de_comunidad_sin_uso",
   // Resenas: solo se leen (las que se escriben tienen su linea).
   "leer_resenas_local",
   // Pago al recibir: solo ids. El codigo de entrega viaja en la RESPUESTA de

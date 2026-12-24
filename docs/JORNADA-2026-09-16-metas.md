@@ -100,8 +100,9 @@ be decoded»). Ahora dice qué hacer.
 
 - **Huérfano en `community-media`**: borrar una publicación no borra sus
   imágenes del bucket (`eliminar_publicacion_comunidad` hace DELETE de la fila
-  y nada toca Storage). Queda un objeto de la prueba de hoy. El patrón del repo
-  para cerrarlo es `storage_cleanup_pending`; es trabajo aparte.
+  y nada toca Storage). Queda un objeto de la prueba de hoy. **Resuelto el
+  22-dic-2026**: lo que nadie usa lo quita una limpieza diaria,
+  `apps/web/app/api/cron/limpiar-fotos-comunidad`.
 - **`delete-account` no limpia `community-media`**: la Edge Function recorre
   una lista fija de buckets y el nuevo no está.
 - **Moderación no ve las imágenes**: quien modera una publicación reportada no

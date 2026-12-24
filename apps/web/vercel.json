@@ -18,6 +18,7 @@
   "crons": [
     { "path": "/api/cron/recompute-rankings", "schedule": "0 9 * * *" },
     { "path": "/api/cron/wallet-sync", "schedule": "15 9 * * *" },
+    { "path": "/api/cron/limpiar-fotos-comunidad", "schedule": "30 10 * * *" },
     { "path": "/api/cron/whatsapp-latido", "schedule": "30 15 * * *" }
   ]
 }
