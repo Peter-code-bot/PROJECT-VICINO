@@ -44,6 +44,7 @@ const dobles = {
     auth:{getUser:async()=>({data:{user:window.__f.usuario}})},
     from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:window.__f.perfil,error:null})})})}),
   });`,
+  'server-only': `export {};`,
   '@/lib/supabase/client': `export const createClient=()=>({auth:{}});`,
   '@/lib/pagos/flag': `export const pagosHabilitado=()=>false;`,
   '@/hooks/use-logout': `export const useLogout=()=>async()=>({});`,

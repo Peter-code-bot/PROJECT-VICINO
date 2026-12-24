@@ -77,6 +77,10 @@ export function etiquetaVentanaDeRed(red: Red, ventana: EstadoVentana): string {
     : `La ventana de 24 horas cerró. ${nombre} solo permite responder dentro de las 24 horas siguientes al último mensaje del cliente; cuando te vuelva a escribir podrás contestar.`;
 }
 
+/** La que su tienda soltó desde «Mis redes». No es un fallo: lo que ya estaba escrito se queda. */
+export const yaNoEstaConectada = (red: Red): string =>
+  `Tu ${NOMBRE_DE_RED[red]} ya no está conectado a VICINO. Puedes leer esta conversación, pero no contestarla aquí.`;
+
 export type MotivoDeMeta = "ventana" | "persona" | "otra_app" | "permiso" | "ritmo" | "temporal" | "sancion" | "otro";
 
 /** Codigos y subcodigos de Meta. El subcodigo importa: 10 y 100 solos juntan causas distintas. */

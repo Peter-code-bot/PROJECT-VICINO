@@ -7,9 +7,13 @@ import "server-only";
 import { after } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 
+import { prepararApagado } from "@/lib/redes/apagar-avisos";
 import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
+import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
 import { configuracionMeta } from "@/lib/redes/config";
+import { esDelEquipo, type CanalDeMeta } from "@/lib/redes/conexiones";
 import { clienteDePagina, quitarSuscripcion, type FalloDeMeta } from "@/lib/redes/graph";
+import { redDe } from "@/lib/redes/presentacion";
 import type { createClient } from "@/lib/supabase/server";
 
 type Cliente = Awaited<ReturnType<typeof createClient>>;
@@ -24,18 +28,26 @@ export async function quitarAvisos(paginaId: string): Promise<FalloDeMeta | null
 }
 
 /**
- * Las paginas de quien se da de baja. Se leen antes de borrar: con su perfil se va
- * tambien esa lista. Si no se puede leer, la baja sigue.
+ * Las cuentas de quien se da de baja. Se leen antes de borrar: con su perfil se va
+ * tambien esa lista. Si no se puede leer, la baja sigue. Apagadas las dos banderas no se
+ * consulta: la tabla puede no existir todavia.
  */
-export async function paginasDe(supabase: Cliente, negocioId: string): Promise<string[]> {
-  if (!BANDEJA_META_ACTIVA) return [];
-  const { data, error } = await supabase.from("canales_meta").select("pagina_id").eq("negocio_id", negocioId);
+export async function cuentasDe(supabase: Cliente, negocioId: string): Promise<CanalDeMeta[]> {
+  if (!BANDEJA_META_ACTIVA && !CONECTAR_REDES_ACTIVO) return [];
+  // Con «*»: `origen` y `conexion` llegan con la migracion 20261228000000.
+  const { data, error } = await supabase.from("canales_meta").select("*").eq("negocio_id", negocioId);
   if (error) {
     Sentry.captureException(error, { tags: { action: "account/delete", step: "paginas_meta" } });
     return [];
   }
+  return data;
+}
+
+/** Las paginas que conecto el equipo: sus avisos se quitan con el token de VICINO. */
+export function paginasDelEquipo(cuentas: readonly CanalDeMeta[]): string[] {
+  if (!BANDEJA_META_ACTIVA) return [];
   // Messenger e Instagram de un negocio comparten pagina.
-  return [...new Set(data.map((canal) => canal.pagina_id))];
+  return [...new Set(cuentas.filter(esDelEquipo).map((canal) => canal.pagina_id))];
 }
 
 /** Ya con la baja contestada. Si Meta no quiere, queda anotado de que pagina hay que quitarlos a mano. */
@@ -54,4 +66,33 @@ export function quitarAvisosTrasLaBaja(paginas: string[]): void {
       await Sentry.flush(2000);
     }
   });
+}
+
+/** Las que conecto su tienda, listas para pedirle a Meta que deje de avisar de ellas. */
+export interface CuentasDeLaTienda {
+  /** Su id en Meta, por si no se supo si la cuenta se borro. */
+  enMeta: string[];
+  /** Ya con la baja contestada. */
+  quitarAvisosTrasLaBaja: () => void;
+}
+
+/**
+ * Sus llaves se van con su perfil: se abren antes de borrar y se quedan en memoria hasta
+ * usarse. Si una no abre, la baja sigue y al final queda anotado cual es. No van las que ya
+ * solto, ni las de una pagina que ya se pide con el token de VICINO.
+ */
+export async function prepararLasDeLaTienda(cuentas: readonly CanalDeMeta[], tienda: string, yaPedidas: readonly string[]): Promise<CuentasDeLaTienda> {
+  const suyas = cuentas.filter((cuenta) => !esDelEquipo(cuenta) && cuenta.conexion !== "desconectada" && !yaPedidas.includes(cuenta.pagina_id));
+  const listas = await Promise.all(suyas.map((cuenta) => prepararApagado(cuenta, redDe(cuenta.plataforma), tienda)));
+  return {
+    enMeta: suyas.map((cuenta) => cuenta.cuenta_id),
+    quitarAvisosTrasLaBaja: () => {
+      if (listas.length === 0) return;
+      after(async () => {
+        await Promise.all(listas.map((apagar) => apagar()));
+        // Igual que arriba.
+        await Sentry.flush(2000);
+      });
+    },
+  };
 }

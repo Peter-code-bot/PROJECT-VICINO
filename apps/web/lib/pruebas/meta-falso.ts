@@ -102,6 +102,8 @@ export function metaFalso({
   const dePagina = new Map(paginas.map(({ id }) => [id, nuevaLlaveDeMeta()]));
   const peticiones: PeticionAMeta[] = [];
   const codigos = new Map<string, "sin_usar" | "usado">();
+  /** El de la app. Aquí solo vale para el lote y para quitar los avisos de una página, que es donde la documentación lo pide. */
+  const deLaApp = `${app}|${secreto}`;
   /** Las cuentas de Instagram que cambiaron en su app después de compartirse. */
   const [mensajesApagados, personales] = [new Set<string>(), new Set<string>()];
   /** Por cuenta: qué avisos recibe la app. */
@@ -124,7 +126,7 @@ export function metaFalso({
 
   /** Un lote contesta 200 y, dentro, lo de cada petición como texto. */
   function lote(cuerpo: URLSearchParams): Response {
-    if (cuerpo.get("access_token") !== `${app}|${secreto}`) return errorDeMeta(190);
+    if (cuerpo.get("access_token") !== deLaApp) return errorDeMeta(190);
     const pedidas = JSON.parse(cuerpo.get("batch") ?? "[]") as Array<{ method: string; relative_url: string }>;
     return Response.json(pedidas.map(({ relative_url }) => {
       const suya = new URLSearchParams(relative_url.split("?")[1]).get("input_token");
@@ -167,10 +169,16 @@ export function metaFalso({
     ] });
   }
 
+  /** Dejar de recibir los avisos de una página. Si no se recibían, la documentación no dice qué contesta. */
+  function quitarAvisosDe(pagina: string): Response {
+    avisos.delete(pagina);
+    return Response.json({ success: true, messaging_success: true });
+  }
+
   /**
    * Escribir y leer conversaciones con el id de la cuenta en la ruta es lo que se deduce de la
-   * documentación, que no da esas dos direcciones escritas. Lo que tampoco dice (ver qué avisos
-   * recibe la app, o apagarlos) aquí se rechaza: nada puede depender de eso.
+   * documentación, que no da esas dos direcciones escritas. Quitar los avisos tampoco lo dice: se
+   * finge como en una página. Ver cuáles recibe la app se rechaza: nada puede depender de eso.
    */
   function deUnInstagram(id: string, resto: string | undefined, { metodo, url, bearer, cuerpo }: PeticionAMeta): Response {
     if (bearer !== llave) return errorDeMeta(200, { mensaje: "(#200) Hace falta la llave de la tienda" });
@@ -180,6 +188,10 @@ export function metaFalso({
       const pedidos = String(mandado.subscribed_fields).split(",");
       if (!pedidos.every((aviso) => AVISOS_DE_INSTAGRAM.includes(aviso))) return errorDeMeta(100, { mensaje: "(#100) Param subscribed_fields no vale" });
       avisos.set(id, pedidos);
+      return Response.json({ success: true });
+    }
+    if (metodo === "DELETE" && resto === "subscribed_apps") {
+      avisos.delete(id);
       return Response.json({ success: true });
     }
     if (mensajesApagados.has(id)) return conMensajesApagados();
@@ -199,10 +211,13 @@ export function metaFalso({
     if (!/^v\d+\.\d+$/.test(version)) return errorDeMeta(2500);
     if (ruta.join("/") === "oauth/access_token") return canjear(url);
     if (metodo === "POST" && ruta.length === 0) return lote(new URLSearchParams(cuerpo ?? ""));
-    // Lo demás se pide con la llave de la tienda o con la de su página, y con su prueba.
-    if (bearer === null || (bearer !== llave && ![...dePagina.values()].includes(bearer))) return errorDeMeta(190, { mensaje: `Malformed access token ${bearer}` });
-    if (url.searchParams.get("appsecret_proof") !== prueba(bearer)) return errorDeMeta(100, { mensaje: "Invalid appsecret_proof provided in the API argument" });
     const [de = "", resto] = ruta;
+    const quitaLosDeUnaPagina = metodo === "DELETE" && resto === "subscribed_apps" && dePagina.has(de);
+    // Lo demás se pide con la llave de la tienda o con la de su página, y con su prueba.
+    const suyas = quitaLosDeUnaPagina ? [deLaApp] : [llave, ...dePagina.values()];
+    if (bearer === null || !suyas.includes(bearer)) return errorDeMeta(190, { mensaje: `Malformed access token ${bearer}` });
+    if (url.searchParams.get("appsecret_proof") !== prueba(bearer)) return errorDeMeta(100, { mensaje: "Invalid appsecret_proof provided in the API argument" });
+    if (quitaLosDeUnaPagina) return quitarAvisosDe(de);
     if (de === "me" && resto === "assigned_pages") return listar(paginas, url);
     if (de === "me" && resto === "assigned_instagram_accounts") return listar(instagram ?? [], url);
     if (de === "me") return Response.json({ id: "122000000000001", ...(portafolio ? { client_business_id: portafolio } : {}) });

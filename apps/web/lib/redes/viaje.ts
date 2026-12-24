@@ -43,7 +43,7 @@ export const NO_LA_ENCONTRAMOS = "No encontramos esta conexión. Empieza de nuev
 
 export type Paso =
   | "empezar" | "abrir" | "volver" | "canjear" | "permisos" | "cuentas" | "portafolio" | "fallar" | "cancelar" | "ver" | "terminar"
-  | "comprobar";
+  | "comprobar" | "desconectar";
 
 /**
  * A Sentry va qué paso falló y un código, en un error hecho aquí. El de Postgres no:
@@ -205,4 +205,16 @@ export async function terminarViaje(
       p_cuenta_id: cuenta,
     }));
   return respuesta === "sin_base" || "rechazo" in respuesta ? respuesta : null;
+}
+
+/**
+ * La tienda suelta, con su sesión, una cuenta que ella conectó. False: ya no la tiene. Con
+ * "sin_base" no se sabe: pudo quedar suelta y perderse la respuesta.
+ */
+export async function soltarCuenta(
+  conSuSesion: SupabaseClient<Database>,
+  { red, canal }: { red: RedConectable; canal: string },
+): Promise<boolean | "sin_base"> {
+  const respuesta = await dar("desconectar", () => conSuSesion.rpc("desconectar_mi_red", { p_red: red, p_canal_id: canal }));
+  return respuesta === "sin_base" || "rechazo" in respuesta ? "sin_base" : respuesta.dijo;
 }

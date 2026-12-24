@@ -753,6 +753,14 @@ jobs:
       - name: Conectar una cuenta con Meta
         run: pnpm exec tsx scripts/test-conectar-con-meta.ts
 
+      # Soltar una cuenta desde Mis redes: primero se le pide a Meta que deje de avisar y despues se suelta en la base,
+      # aunque Meta falle. Nadie suelta la de otra tienda, y no se apaga una pagina que otra cuenta conectada siga usando.
+      - name: Soltar una cuenta desde Mis redes
+        run: pnpm exec tsx scripts/test-soltar-mis-redes.ts
+
+      - name: El panel del equipo con las cuentas que conecto cada tienda
+        run: pnpm exec tsx scripts/test-panel-de-redes.ts
+
       # Las mismas conexiones cuando dos cosas pasan a la vez, que PGlite no puede ver. En el PostgreSQL que ya encendio
       # el paso de metricas con dos conexiones, en su propia base.
       - name: Conexiones de Mis redes con dos conexiones a la vez

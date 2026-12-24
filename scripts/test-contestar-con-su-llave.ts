@@ -205,3 +205,15 @@ test("si el vendedor vuelve a conectar mientras Meta rechaza la llave de antes, 
     assert.ok((await contestar(ana.tienda, ana)).resultado.ok);
   }
 });
+
+test("en la que su tienda solto no se contesta, y al volver a conectarla si", async () => {
+  for (const red of ["instagram", "messenger"] as const) {
+    const ana = await conectadaPorSuTienda(red);
+    assert.equal(await llamar(db, "authenticated", ana.tienda, "desconectar_mi_red", { p_red: red, p_canal_id: ana.canal }), true);
+    const error = `Tu ${NOMBRE[red]} ya no está conectado a VICINO. Puedes leer esta conversación, pero no contestarla aquí.`;
+    assert.deepEqual(await contestar(ana.tienda, ana), { resultado: { ok: false, error }, pedidas: [], avisos: [] });
+    assert.deepEqual(await mensajesDe(ana), []);
+    await r.conectar(ana.tienda, red, ana.cuenta);
+    assert.ok((await contestar(ana.tienda, ana)).resultado.ok);
+  }
+});

@@ -15,7 +15,9 @@
  *     cada una es el de la app (docs/graph-api/reference/application, 23-dic-2026).
  *
  * En el Messenger que conecto el vendedor es igual, con su llave en lugar del token del
- * usuario del sistema. A su Instagram se le habla directo, con esa llave y el id de la
+ * usuario del sistema, menos al quitar los avisos: ahi Meta pide el token de la app, y
+ * contesta aparte por los de mensajes, messaging_success (docs/graph-api/reference/page/
+ * subscribed_apps, 23-dic-2026). A su Instagram se le habla directo, con esa llave y el id de la
  * cuenta donde iria el de la pagina (documentation/instagram-platform/
  * instagram-api-with-unified-login/{authentication,migration}, 23-dic-2026):
  *   - avisos: POST /{cuenta}/subscribed_apps, y ahi si se eligen los de Instagram
@@ -212,19 +214,24 @@ async function cambiarSuscripcion(
   if (!RE_ID.test(paginaId)) return invalido("id de pagina");
   const r = await pedir(pagina, { ...peticion, ruta: `${paginaId}/subscribed_apps` }, { red });
   if (!r.ok) return r;
-  return r.json.success === true ? { ok: true } : { ok: false, codigo: null, detalle: "Meta no confirmo el cambio de avisos de la pagina" };
+  const losDeMensajes = !pagina.tienda || r.json.messaging_success !== false;
+  if (r.json.success === true && losDeMensajes) return { ok: true };
+  return { ok: false, codigo: null, detalle: "Meta no confirmo el cambio de avisos de la pagina" };
 }
 
 export const suscribirPagina = (pagina: ClienteGraph, paginaId: string): Promise<{ ok: true } | FalloDeMeta> =>
   cambiarSuscripcion(pagina, paginaId, { metodo: "POST", cuerpo: { subscribed_fields: AVISOS_DE_PAGINA } });
 
-/** En un Instagram sin pagina seria igual, con la llave de la tienda y el id de la cuenta. SIN COMPROBAR: Meta no dice como se quitan ahi. */
 export const quitarSuscripcion = (pagina: ClienteGraph, paginaId: string): Promise<{ ok: true } | FalloDeMeta> =>
   cambiarSuscripcion(pagina, paginaId, { metodo: "DELETE" });
 
 /** Los avisos de un Instagram sin pagina, con la llave de la tienda. */
 export const suscribirInstagram = (cliente: ClienteDeTienda, cuentaId: string): Promise<{ ok: true } | FalloDeMeta> =>
   cambiarSuscripcion(cliente, cuentaId, { metodo: "POST", cuerpo: { subscribed_fields: AVISOS_DE_INSTAGRAM } }, "instagram");
+
+/** Quitarlos. SIN COMPROBAR: Meta dice como se prenden ahi y no como se quitan; se pide igual que en una pagina. */
+export const quitarAvisosDeInstagram = (cliente: ClienteDeTienda, cuentaId: string): Promise<{ ok: true } | FalloDeMeta> =>
+  cambiarSuscripcion(sinPerderla(cliente), cuentaId, { metodo: "DELETE" }, "instagram");
 
 /**
  * Si ese Instagram deja leer sus mensajes: se le pide una conversacion, y lo que conteste se tira.

@@ -21,6 +21,7 @@ import {
   CODIGO_SIN_CONFIGURAR,
 } from "@/lib/whatsapp/presentacion";
 import { CofreSinConfigurar, abrirLlave, pruebaDelAppSecret, type LugarDeLlave, type RedConLlave } from "./cofre";
+import { esDelEquipo } from "./conexiones";
 import { direccionDeMeta, secretoAppMeta } from "./config";
 
 interface CuentaConectada {
@@ -43,8 +44,6 @@ export type LlaveDeCanal =
 const guardadaSchema = z.looseObject({ llave_id: z.uuid(), llave_cifrada: z.string() });
 
 type Admin = ReturnType<typeof createAdminClient>;
-
-export const esDelEquipo = ({ origen }: Pick<CuentaConectada, "origen">): boolean => (origen ?? "equipo") === "equipo";
 
 export async function llaveDeCanal({ id, origen }: CuentaConectada, red: RedConLlave, tienda: string): Promise<LlaveDeCanal> {
   if (esDelEquipo({ origen })) return { ok: true, cliente: null };

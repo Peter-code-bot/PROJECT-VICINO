@@ -407,3 +407,17 @@ test("la llave no aparece en lo que recibe el navegador, ni en la base, en Sentr
     }
   }
 });
+
+test("en una que su tienda solto no se contesta, y no se confunde con un fallo de la conexion", async () => {
+  for (const red of ["instagram", "messenger"] as const) {
+    const suelta = await deAna(red, { cuenta: { conexion: "desconectada" }, sinLlave: true });
+    assert.deepEqual(await suelta.responder(), { ok: false, error: `Tu ${NOMBRE[red]} ya no está conectado a VICINO. Puedes leer esta conversación, pero no contestarla aquí.` });
+    assert.deepEqual([suelta.pasos, suelta.avisos()], [["lee la cuenta"], []], "ni se pide la llave ni se prepara nada");
+
+    const conFallo = await deAna(red, { cuenta: { conexion: "reconectar" }, sinLlave: true });
+    assert.deepEqual(await conFallo.responder(), { ok: false, error: `Hay que volver a conectar tu ${NOMBRE[red]}. Hazlo en Mis redes.` });
+
+    const leida = await deAna(red, { cuenta: { conexion: "desconectada" }, sinLlave: true });
+    assert.deepEqual([await leida.marcarLeida(), leida.meta, leida.avisos()], [{ ok: true }, [], []], "leerla si se puede");
+  }
+});

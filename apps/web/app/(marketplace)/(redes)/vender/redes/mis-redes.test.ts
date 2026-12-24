@@ -32,7 +32,7 @@ function enEspera() {
   };
 }
 
-async function pintarFila(conexion: ConexionDeRed, acciones: Partial<AccionesDeRedes> = {}) {
+async function pintarFila(conexion: ConexionDeRed, acciones: Partial<AccionesDeRedes> = {}, sePuedeConectar = true) {
   const pintor = pintorDeCliente();
   const PreguntaDesconectar = () => null;
   const { FilaDeRed, AvisoDeRed } = await cargarReal<typeof import("./fila-de-red")>("app/(marketplace)/(redes)/vender/redes/fila-de-red.tsx", {
@@ -43,7 +43,7 @@ async function pintarFila(conexion: ConexionDeRed, acciones: Partial<AccionesDeR
   });
   const sobra = (nombre: string) => async () => assert.fail(`no tocaba ${nombre}`);
   let props = {
-    conexion,
+    conexion, sePuedeConectar,
     acciones: { conectar: sobra("conectar"), comprobar: sobra("comprobar"), desconectar: sobra("desconectar"), ...acciones },
   };
   const fila = pintor.montar(() => FilaDeRed(props), null);
@@ -66,7 +66,7 @@ async function pintarFila(conexion: ConexionDeRed, acciones: Partial<AccionesDeR
     },
     pregunta: () => {
       const [dialogo] = buscarElementos(fila.arbol(), PreguntaDesconectar);
-      return dialogo?.props as undefined | { red: string; abierta: boolean; onCerrar: () => void; onConfirmar: () => void };
+      return dialogo?.props as undefined | { red: string; abierta: boolean; sePuedeConectar: boolean; onCerrar: () => void; onConfirmar: () => void };
     },
   };
 }
@@ -178,6 +178,25 @@ test("Desconectar pregunta antes, y solo desconecta quien confirma", async () =>
   await contestar({ conexion: { ...CONECTADA, estado: "desconectado", permisos: [] } });
   assert.match(fila.texto(), /Instagram: Desconectado/);
   assert.deepEqual(fila.botones(), ["Volver a conectar Instagram"]);
+});
+
+test("si ya no se puede conectar, lo suyo se ve, se comprueba y se suelta, y al soltarlo no se ofrece volver", async () => {
+  const fila = await pintarFila(CONECTADA, {
+    comprobar: async () => ({ conexion: { ...CONECTADA, estado: "reconectar", permisos: [] } }),
+    desconectar: async () => ({ conexion: { ...CONECTADA, estado: "desconectado", permisos: [] } }),
+  }, false);
+  const escribir = () => buscarPorProp(fila.arbol(), "href", "/centro-de-ayuda").map(({ children }) => textoDe(children));
+  await fila.tocar("Opciones de Instagram");
+  assert.deepEqual(fila.botones(), ["Opciones de Instagram", "Comprobar de nuevo Instagram", "Desconectar Instagram"]);
+  await fila.tocar("Comprobar de nuevo Instagram");
+  assert.deepEqual([fila.botones().filter((boton) => /onectar/.test(boton)), escribir()], [["Desconectar Instagram"], ["Escríbenos sobre Instagram"]]);
+
+  await fila.tocar("Desconectar Instagram");
+  assert.equal(fila.pregunta()?.sePuedeConectar, false, "la pregunta también lo dice");
+  fila.pregunta()?.onConfirmar();
+  await turno();
+  assert.match(fila.texto(), /Instagram: Desconectado/);
+  assert.deepEqual([fila.botones(), escribir()], [[], ["Escríbenos sobre Instagram"]]);
 });
 
 test("si no se pudo desconectar, se cierra la pregunta y el motivo queda en la fila", async () => {

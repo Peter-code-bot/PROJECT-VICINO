@@ -18,9 +18,14 @@ import {
   type EstadoDeConexion,
 } from "./estados-de-conexion";
 
-const TODAS = REDES_CONECTABLES.flatMap((red) =>
-  ESTADOS_DE_CONEXION.map((estado) => ({ red, estado, caso: `${red}, ${estado}`, vista: vistaDeConexion(red, estado) })),
+const conConectar = (sePuedeConectar: boolean) => REDES_CONECTABLES.flatMap((red) =>
+  ESTADOS_DE_CONEXION.map((estado) => ({
+    red, estado, caso: `${red}, ${estado}${sePuedeConectar ? "" : ", sin poder conectar"}`, vista: vistaDeConexion(red, estado, sePuedeConectar),
+  })),
 );
+/** Cuando ya no se puede conectar sigue entrando quien ya conectó alguna: lo que lee también tiene que servirle. */
+const SIN_PODER_CONECTAR = conConectar(false);
+const TODAS = [...conConectar(true), ...SIN_PODER_CONECTAR];
 
 /** Cómo se ve cada estado en Instagram: nombre, tono, lo que hace el botón, lo que dice y si hay «Opciones». */
 const ESPERADO: Record<EstadoDeConexion, readonly [string, string, string, string, boolean]> = {
@@ -42,7 +47,7 @@ for (const estado of ESTADOS_DE_CONEXION) {
 }
 
 test("cada estado de cada red dice qué pasa, qué significa y qué hacer", () => {
-  assert.equal(TODAS.length, 24);
+  assert.equal(TODAS.length, 48);
   for (const { caso, vista } of TODAS) {
     for (const texto of [vista.etiqueta, vista.explicacion, vista.principal.texto]) assert.ok(texto.trim(), caso);
     // Una frase, no un párrafo: se lee de pie, en el teléfono.
@@ -54,6 +59,22 @@ test("dos estados distintos no se llaman igual", () => {
   for (const red of REDES_CONECTABLES) {
     const etiquetas = ESTADOS_DE_CONEXION.map((estado) => vistaDeConexion(red, estado).etiqueta);
     assert.equal(new Set(etiquetas).size, ESTADOS_DE_CONEXION.length, red);
+  }
+});
+
+test("si ya no se puede conectar no se ofrece ni se pide, y cada estado se sigue llamando igual", () => {
+  for (const { red, estado, caso, vista } of SIN_PODER_CONECTAR) {
+    const conPoder = vistaDeConexion(red, estado);
+    assert.equal(vista.etiqueta, conPoder.etiqueta, caso);
+    if (conPoder.principal.hace !== "conectar") {
+      assert.deepEqual(vista, conPoder, caso);
+      continue;
+    }
+    assert.deepEqual([vista.principal.hace, vista.principal.texto], ["escribir", "Escríbenos"], caso);
+    assert.match(vista.explicacion, /por ahora no se puede (volver a )?conectar/i, caso);
+    assert.doesNotMatch(vista.explicacion, /Vuelve a conectar|Conecta /, caso);
+    // Lo demás no cambia: lo que ya está conectado se puede ver y soltar.
+    assert.deepEqual([vista.tono, vista.conOpciones, vista.pasos], [conPoder.tono, conPoder.conOpciones, conPoder.pasos], caso);
   }
 });
 
@@ -70,7 +91,7 @@ test("ninguna red habla de otra", () => {
 
 test("el camino para prender los mensajes sale solo en Instagram con los mensajes apagados", () => {
   const conPasos = TODAS.filter(({ vista }) => vista.pasos.length > 0).map(({ caso }) => caso);
-  assert.deepEqual(conPasos, ["instagram, mensajes_apagados"]);
+  assert.deepEqual(conPasos, ["instagram, mensajes_apagados", "instagram, mensajes_apagados, sin poder conectar"]);
 });
 
 test("el camino empieza por la app de la red: en esta pantalla «Configuración» es la de VICINO", () => {
@@ -87,12 +108,16 @@ test("conectando no hace esperar a que cambie solo: la pantalla no vuelve a preg
 
 test("cuando se corta la conexión se dice qué pasa con las conversaciones", () => {
   for (const red of REDES_CONECTABLES) {
-    for (const estado of ["reconectar", "desconectado"] as const) {
-      assert.match(vistaDeConexion(red, estado).explicacion, /conversaciones siguen en Mensajes/, `${red}, ${estado}`);
+    for (const sePuedeConectar of [true, false]) {
+      for (const estado of ["reconectar", "desconectado"] as const) {
+        assert.match(vistaDeConexion(red, estado, sePuedeConectar).explicacion, /conversaciones siguen en Mensajes/, `${red}, ${estado}`);
+      }
+      const { titulo, descripcion } = confirmacionDeDesconectar(red, sePuedeConectar);
+      assert.equal(titulo, `¿Desconectar ${NOMBRE_DE_RED[red]}?`);
+      assert.match(descripcion, /conversaciones se quedan en Mensajes/, red);
+      // Antes de soltarla se sabe que no hay vuelta atrás, no después.
+      assert.equal(/por ahora no podrás volver a conectarl[oa]/i.test(descripcion), !sePuedeConectar, descripcion);
     }
-    const { titulo, descripcion } = confirmacionDeDesconectar(red);
-    assert.equal(titulo, `¿Desconectar ${NOMBRE_DE_RED[red]}?`);
-    assert.match(descripcion, /conversaciones se quedan en Mensajes/, red);
   }
 });
 

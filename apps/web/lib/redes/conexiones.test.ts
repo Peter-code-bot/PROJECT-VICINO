@@ -53,6 +53,39 @@ test("una cuenta que conectó el equipo, en una base sin esas columnas, sale con
   assert.equal(conexionesDe([deAntes as unknown as CanalDeMeta])[1]!.estado, "conectado");
 });
 
+test("el código de un error es el de la base, y no el número de un corte por tiempo", async () => {
+  const { codigoDeLaBase } = await cargar();
+  assert.equal(codigoDeLaBase(Object.assign(new Error("sin base"), { code: "57P01" })), "57P01");
+  for (const error of [new DOMException("se acabó la espera", "TimeoutError"), new TypeError("fetch failed"), { code: "" }, null, undefined]) {
+    assert.equal(codigoDeLaBase(error), null);
+  }
+});
+
+test("sigue entrando a «Mis redes» quien conectó alguna por su cuenta, aunque ya la haya soltado; con las del equipo no", async () => {
+  const { conectoAlguna, esDelEquipo } = await cargar();
+  const deAntes = { id: "canal", negocio_id: ANA, plataforma: "messenger" };
+  for (const [caso, filas, si] of [
+    ["ninguna", [], false],
+    ["una del equipo", [canal({ origen: "equipo" })], false],
+    ["una de antes de que se supiera quién", [deAntes], false],
+    ["una suya", [canal({ origen: "equipo", plataforma: "instagram" }), canal()], true],
+    ["una suya, ya soltada", [canal({ conexion: "desconectada" })], true],
+  ] as const) {
+    const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: ANA }, tablas: { canales_meta: filas as unknown as Fila[] } });
+    assert.equal(await conectoAlguna(cliente as never, ANA), si, caso);
+    assert.equal(new URL(peticiones[0]!.url).searchParams.get("negocio_id"), `eq.${ANA}`);
+  }
+  assert.deepEqual([{}, { origen: null }, { origen: "equipo" }, { origen: "vendedor" }].map(esDelEquipo), [true, true, true, false]);
+});
+
+test("en una base que todavía no tiene esa tabla nadie ha conectado nada; otro fallo no se calla", async () => {
+  const { conectoAlguna } = await cargar();
+  const falla = (status: number, code: string) =>
+    crearSupabaseFalso({ usuario: { id: ANA }, errores: { canales_meta: { status, body: { code, message: "", details: null, hint: null } } } }).cliente as never;
+  assert.equal(await conectoAlguna(falla(404, "PGRST205"), ANA), false);
+  await assert.rejects(conectoAlguna(falla(503, "PGRST000"), ANA), { code: "PGRST000" });
+});
+
 test("se leen solo las de esa tienda, y un fallo no se ve como «sin conectar»", async () => {
   const { leerCanales } = await cargar();
   const filas = [canal() as unknown as Fila];
