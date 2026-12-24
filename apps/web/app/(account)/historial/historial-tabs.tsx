@@ -19,7 +19,7 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   pending_confirmation: {
     label: "Pendiente",
     color:
-      "bg-amber-400/10 text-amber-400 border border-amber-400/30 rounded-[var(--r-pill)] text-xs px-2 py-0.5 font-medium",
+      "bg-warning/10 text-foreground border border-warning/30 rounded-[var(--r-pill)] text-xs px-2 py-0.5 font-medium",
   },
   completed: {
     label: "Completada",

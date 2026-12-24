@@ -303,7 +303,7 @@ export function CreateRequestDrawer({
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-foreground/80">
               Descripción{" "}
-              <span className="text-muted-foreground/70 font-normal">
+              <span className="text-muted-foreground font-normal">
                 (opcional)
               </span>
             </label>
@@ -323,7 +323,7 @@ export function CreateRequestDrawer({
               <label className="text-sm font-medium text-foreground/80">
                 Categorías
               </label>
-              <span className="text-xs text-muted-foreground/70">
+              <span className="text-xs text-muted-foreground">
                 {categories.length}/3
               </span>
             </div>
@@ -362,7 +362,7 @@ export function CreateRequestDrawer({
                 className={cn(
                   "w-full flex items-center justify-between rounded-xl bg-background border border-input px-4 py-3 text-sm outline-none transition-all hover:border-foreground/30",
                   categoryOpen && "ring-2 ring-primary/20",
-                  "text-muted-foreground/80"
+                  "text-muted-foreground"
                 )}
               >
                 {categories.length === 0
@@ -407,7 +407,7 @@ export function CreateRequestDrawer({
                     if (cats.length === 0) return null;
                     return (
                       <div key={type}>
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/50 px-3 py-1.5">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-3 py-1.5">
                           {label}
                         </p>
                         {cats.map((cat) => (
@@ -442,7 +442,7 @@ export function CreateRequestDrawer({
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-foreground/80">
               Presupuesto estimado{" "}
-              <span className="text-muted-foreground/70 font-normal">
+              <span className="text-muted-foreground font-normal">
                 (opcional)
               </span>
             </label>
@@ -493,7 +493,7 @@ export function CreateRequestDrawer({
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-foreground/80">
               Foto de referencia{" "}
-              <span className="text-muted-foreground/70 font-normal">
+              <span className="text-muted-foreground font-normal">
                 (opcional)
               </span>
             </label>

@@ -1,5 +1,5 @@
 /**
- * El verde de la marca, el gris tenue y el rojo, cuando son texto o icono, se leen en los dos temas.
+ * El verde de la marca, el gris, el rojo y el ámbar, cuando son texto, se leen en los dos temas.
  *
  * --brand y --brand-hi son para rellenos, bordes y anillos: como texto no llegan a 4.5 de contraste
  * (WCAG 1.4.3) en alguno de los dos temas. Para texto está --brand-texto.
@@ -102,8 +102,29 @@ test("ningún texto vuelve a llevar el verde de los rellenos", () => {
   assert.deepEqual(sueltos, [], "Para texto e iconos se usa text-brand-texto");
 });
 
+/** Lo que no se lee, y por eso puede ir más claro: iconos, estrellas, separadores y los días que no se ofrecen. */
+const NO_SON_TEXTO: Record<string, string[]> = {
+  "components/shared/aviso-en-revision.tsx": ["text-[color:var(--warning)]"],
+  "components/comunidades/eventos/evento-form-sheet.tsx": ["text-[color:var(--warning)]"],
+  "components/solicitudes/offers-list.tsx": ["text-amber-400"],
+  "app/(account)/historial/review/review-form.tsx": ["text-amber-400"],
+  "app/(auth)/register/verificar-codigo.tsx": ["text-muted-foreground/40"],
+  "app/(marketplace)/notificaciones/notification-list.tsx": ["text-muted-foreground/40"],
+  "app/seller/layout.tsx": ["text-muted-foreground/40"],
+  "components/product/appointment-scheduler.tsx": ["text-muted-foreground/30"],
+};
+const AMBAR = "warning|\\[color:var\\(--warning\\)\\]|amber-[1-6]00";
+const GRIS_ACLARADO = "(?:muted-foreground|fg-muted|fg-dim|\\[color:var\\(--fg-(?:muted|dim)\\)\\])/\\d+";
+const NO_SE_LEE = new RegExp(`(?<![\\w-])(?<!(?:dark|hover|placeholder):)text-(?:${AMBAR}|${GRIS_ACLARADO})(?![\\w-])`, "g");
+
+test("ningún texto lleva el ámbar de los avisos ni un gris aclarado: en claro no se leen", () => {
+  const sueltos = archivos.flatMap((ruta) => [...readFileSync(ruta, "utf8").matchAll(NO_SE_LEE)].map(([hallado]) => hallado)
+    .filter((hallado) => !NO_SON_TEXTO[ruta]?.includes(hallado)).map((hallado) => `${ruta}: ${hallado}`));
+  assert.deepEqual(sueltos, [], "El ámbar va en el fondo o en el borde, y el texto en text-foreground o text-muted-foreground");
+});
+
 test("las excepciones siguen haciendo falta", () => {
-  for (const [ruta, clases] of Object.entries(EXCEPCIONES)) {
+  for (const [ruta, clases] of [...Object.entries(EXCEPCIONES), ...Object.entries(NO_SON_TEXTO)]) {
     const codigo = readFileSync(ruta, "utf8");
     for (const clase of clases) assert.ok(codigo.includes(clase), `${ruta} ya no usa ${clase}`);
   }

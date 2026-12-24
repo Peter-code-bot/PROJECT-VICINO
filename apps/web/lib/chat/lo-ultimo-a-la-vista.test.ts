@@ -163,7 +163,7 @@ async function abrirChat({ iniciales = PROPS.initialMessages, operaciones = [], 
       "@/lib/chat/attachments": { CHAT_BUCKET: "chat", leerAdjuntos: () => [], subirAdjuntos: nada },
       "./venta-vencida": { AvisoDeVenta: () => null, BotonVolverAPedir },
     },
-    aislarEntrada: { reales: ["@/hooks/use-seguir-lo-ultimo", "@/lib/chat/envio-sin-confirmar", "@/lib/chat/operations", "@/lib/chat/producto-activo", "@/lib/chat/venta-vencida", "@/lib/perfil/confianza", "@/lib/utils"] },
+    aislarEntrada: { reales: ["@/hooks/use-seguir-lo-ultimo", "@/lib/chat/borrador-guardado", "@/lib/chat/envio-sin-confirmar", "@/lib/chat/operations", "@/lib/chat/producto-activo", "@/lib/chat/venta-vencida", "@/lib/perfil/confianza", "@/lib/utils"] },
   });
 
   const correr = (cola: Efecto[]) => {

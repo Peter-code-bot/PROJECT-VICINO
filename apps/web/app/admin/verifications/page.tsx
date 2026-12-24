@@ -347,7 +347,7 @@ export default async function VerificationsPage() {
                     </div>
                     <p className="text-xs text-muted-foreground truncate">{profile?.email}</p>
                   </div>
-                  <span className="text-xs bg-amber-50 text-amber-600 dark:bg-amber-950/50 px-2 py-0.5 rounded-full shrink-0">
+                  <span className="text-xs bg-warning/10 text-foreground px-2 py-0.5 rounded-full shrink-0">
                     Pendiente
                   </span>
                 </div>

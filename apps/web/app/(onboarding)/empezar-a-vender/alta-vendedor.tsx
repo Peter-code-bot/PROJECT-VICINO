@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, useTransition, type FormEvent, type RefObj
 import { useRouter } from "next/navigation";
 import { NEGOCIO_CON_CORREO, nombreSinCorreo } from "@vicino/shared";
 import { conTope } from "@/lib/auth/con-tope";
+import { seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
+import { avisarSesionCerrada } from "@/lib/avisar-error";
 import { borrarAvance, guardarAvance, leerAvance, olvidarFotos, type AvanceDelAlta, type DatosDelAlta } from "@/lib/onboarding/avance-del-alta";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { activarModoVendedor } from "./actions";
@@ -232,14 +234,17 @@ export function AltaVendedor({
           // Sin otra, la base deja la que tenga el perfil ahora.
           foto: sinLaDelPerfil(accepted).foto,
         }));
-        if (result.error) {
-          setError(result.error);
-          return;
-        }
+        if (result.error === "No autenticado") return avisarSesionCerrada();
+        if (result.error) return setError(result.error);
         borrarAvance(userId);
         await irA("/vender");
       } catch {
         setError("No pudimos activar el Modo Vendedor. Tus datos siguen aquí; intenta de nuevo.");
+        // Sin sesión, repetir no sirve. Al entrar se regresa a este paso, con lo escrito.
+        if (await seCerroLaSesion()) {
+          setError("");
+          avisarSesionCerrada();
+        }
       } finally { activating.current = false; }
     });
   }
