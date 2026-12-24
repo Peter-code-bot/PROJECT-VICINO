@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useVolverOSalir } from "@/lib/navigation/volver-o-salir";
 import { toast } from "sonner";
 import { Flag, Loader2, Lock, Trash2 } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
@@ -75,6 +76,7 @@ export function HiloPublicacion({
   encabezado,
 }: HiloPublicacionProps) {
   const router = useRouter();
+  const volver = useVolverOSalir();
   const [cabecera, setCabecera] = useState<PostComunidad>(post);
   const [aBorrar, setABorrar] = useState<ComentarioComunidad | null>(null);
   const [borrando, setBorrando] = useState(false);
@@ -124,7 +126,10 @@ export function HiloPublicacion({
     };
     // Al repetir un envio que si se habia guardado, «Cargar mas» pudo traerlo ya.
     setAlFinal((prev) => (prev.some((c) => c.id === propio.id) ? prev : [...prev, propio]));
-    setCabecera((prev) => ({ ...prev, comentarios_count: prev.comentarios_count + 1 }));
+    // Si ya venia con la pagina, la cuenta de la pagina ya lo trae.
+    if (![...iniciales, ...(recientes ?? [])].some((c) => c.id === propio.id)) {
+      setCabecera((prev) => ({ ...prev, comentarios_count: prev.comentarios_count + 1 }));
+    }
     return null;
   }
 
@@ -199,7 +204,7 @@ export function HiloPublicacion({
       {encabezado ?? (
         <>
           <div className="flex items-center gap-3 px-4 pt-3 pb-2">
-            <BotonRegresar onClick={() => router.back()} aria-label="Volver" />
+            <BotonRegresar onClick={volver} aria-label="Volver" />
             <div className="min-w-0">
               <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brand-texto">Publicación</p>
               <Link href={`/comunidades/${post.community_id}`} className="flex items-center gap-1 font-heading text-[15px] font-bold text-[color:var(--fg)] hover:underline">

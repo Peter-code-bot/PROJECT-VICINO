@@ -469,7 +469,7 @@ export function PostCard({
             !puedeReaccionar && "opacity-60",
           )}
         >
-          <Heart className={cn("size-[22px]", local.le_di_like && "fill-current text-danger")} aria-hidden="true" />
+          <Heart className={cn("size-[22px]", local.le_di_like && "fill-current text-corazon")} aria-hidden="true" />
           {local.likes_count > 0 ? local.likes_count : ""}
         </button>
         {esCabeceraDeHilo ? (

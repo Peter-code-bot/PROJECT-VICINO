@@ -56,6 +56,12 @@ interface PostComposerProps {
 
 type Fase = "libre" | "subiendo" | "enviando";
 
+/** Como termino un envio: por que no salio, o lo que se publico. */
+type Final = { fallo: string } | { publicado: EnvioDeMuro };
+
+/** Lo que se mando desde esta pagina y sigue en camino, por muro o hilo: salir de la pantalla no lo detiene. */
+const enCamino = new Map<string, Promise<Final>>();
+
 const SI_NO_SUBEN: TextosDeSubida = {
   noAbre: "Una de las imágenes no se pudo abrir. Puede estar dañada o no ser una imagen; elige otra.",
   sinRed: "No se pudieron subir las imágenes: revisa tu conexión e inténtalo de nuevo.",
@@ -97,7 +103,7 @@ export function PostComposer({
   const [previews, setPreviews] = useState<string[]>([]);
   const [fase, setFase] = useState<Fase>("libre");
   const [error, setError] = useState<string | null>(null);
-  /** El aviso de que se recupero un borrador, hasta que se sigue escribiendo. */
+  /** El aviso de lo que paso con un borrador o un envio de antes, hasta que se sigue escribiendo. */
   const [recuperado, setRecuperado] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // Lo que se subio en un intento que luego fallo al publicar. Sin esto, cada
@@ -106,15 +112,48 @@ export function PostComposer({
   // El ultimo envio sin confirmar. Repetir el mismo contenido lleva la misma clave.
   const intentoRef = useRef<{ contenido: string; clave: string } | null>(null);
   const enviandoRef = useRef(false);
+  const lugar = JSON.stringify([communityId, autorId, hiloId ?? null]);
+  const onEnviarRef = useRef(onEnviar);
+  useEffect(() => { onEnviarRef.current = onEnviar; });
 
+  /* eslint-disable react-hooks/set-state-in-effect -- sessionStorage solo existe en el navegador: leerlo al pintar descuadraria la hidratacion */
   useEffect(() => {
-    const previo = leerBorradorMuro({ communityId, userId: autorId, hiloId: hiloId ?? null });
-    if (!previo) return;
-    intentoRef.current = previo.intento;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage solo existe en el navegador: leerlo al pintar descuadraria la hidratacion
-    setTexto(previo.texto);
-    setRecuperado(`Recuperamos lo que estabas escribiendo.${previo.fotos ? " Vuelve a elegir las fotos." : ""}`);
-  }, [communityId, autorId, hiloId]);
+    /** Pone en el cuadro lo que quedo guardado. */
+    const poner = () => {
+      const previo = leerBorradorMuro({ communityId, userId: autorId, hiloId: hiloId ?? null });
+      if (previo) {
+        intentoRef.current = previo.intento;
+        setTexto(previo.texto);
+      }
+      return previo;
+    };
+    const ofrecer = () => {
+      const previo = poner();
+      if (previo) setRecuperado(`Recuperamos lo que estabas escribiendo.${previo.fotos ? " Vuelve a elegir las fotos." : ""}`);
+    };
+    const envio = enCamino.get(lugar);
+    if (!envio) return ofrecer();
+    // Se mando, se salio de aqui y se regreso antes de que terminara: ofrecerlo ya seria publicarlo dos veces.
+    let sigueAqui = true;
+    poner();
+    setFase("enviando");
+    void envio.then(async (final) => {
+      if (!sigueAqui) return;
+      if ("fallo" in final) {
+        ofrecer();
+        setError(final.fallo);
+      } else {
+        intentoRef.current = null;
+        setTexto("");
+        // Con la misma clave la base contesta con lo que ya guardo: es para que se vea en esta pantalla.
+        const seVe = await onEnviarRef.current(final.publicado).then((fallo) => fallo === null, () => false);
+        if (!seVe) setRecuperado("Ya se publicó. Actualiza la página para verlo.");
+      }
+      setFase("libre");
+    });
+    return () => { sigueAqui = false; };
+  }, [communityId, autorId, hiloId, lugar]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   function recordar(siguiente: string | null, fotos: boolean) {
     recordarBorradorMuro(
@@ -184,8 +223,17 @@ export function PostComposer({
     enviandoRef.current = true;
     setError(null);
     setRecuperado(null);
-    const elegidas = imagenes;
+    const envio = mandar(imagenes);
+    enCamino.set(lugar, envio);
+    const final = await envio;
+    enCamino.delete(lugar);
+    if ("fallo" in final) setError(final.fallo);
+    setFase("libre");
+    enviandoRef.current = false;
+  }
 
+  /** Sube las fotos y publica. Nunca lanza. */
+  async function mandar(elegidas: File[]): Promise<Final> {
     try {
       let rutas: string[] = [];
       if (elegidas.length > 0) {
@@ -199,8 +247,7 @@ export function PostComposer({
             rutas = await subirImagenesComunidad(createClient(), communityId, autorId, elegidas);
             subidaRef.current = { files: elegidas, rutas };
           } catch (fallo) {
-            setError(mensajeDeSubida(fallo, SI_NO_SUBEN, { action: "subirFotosDelMuro" }));
-            return;
+            return { fallo: mensajeDeSubida(fallo, SI_NO_SUBEN, { action: "subirFotosDelMuro" }) };
           }
         }
       }
@@ -209,26 +256,24 @@ export function PostComposer({
       const contenido = JSON.stringify([recortado, rutas]);
       if (intentoRef.current?.contenido !== contenido) intentoRef.current = { contenido, clave: nuevoUuid() };
       recordar(texto, elegidas.length > 0);
-      const fallo = await onEnviar({ texto: recortado, imagenes: rutas, clave: intentoRef.current.clave });
+      const publicado: EnvioDeMuro = { texto: recortado, imagenes: rutas, clave: intentoRef.current.clave };
+      const fallo = await onEnviar(publicado);
       if (fallo) {
         // Ni el texto ni las imagenes se pierden: el siguiente toque reintenta
         // con las mismas rutas, sin volver a subir nada.
         // El generico es lo que contesta la accion cuando ella tampoco lo sabe.
         if (fallo === MENSAJE_GENERICO) conservarSubida();
-        setError(fallo);
-        return;
+        return { fallo };
       }
       intentoRef.current = null;
       subidaRef.current = null;
       recordar(null, false);
       setTexto("");
       setImagenes([]);
+      return { publicado };
     } catch (error) {
       conservarSubida();
-      setError(avisoDeCorte(error, SIN_CONFIRMAR));
-    } finally {
-      setFase("libre");
-      enviandoRef.current = false;
+      return { fallo: avisoDeCorte(error, SIN_CONFIRMAR) };
     }
   }
 
