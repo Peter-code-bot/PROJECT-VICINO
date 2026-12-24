@@ -466,6 +466,12 @@ const nextConfig: NextConfig = {
         destination: "https://vicinomarket.com/:path",
         permanent: true,
       },
+      // El enlace corto para invitar a quien vende. Con sesión, el registro lo manda a su alta.
+      {
+        source: "/vende",
+        destination: "/register?next=/empezar-a-vender",
+        permanent: false,
+      },
     ];
   },
   async headers() {
