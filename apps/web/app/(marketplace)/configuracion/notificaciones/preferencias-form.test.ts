@@ -70,7 +70,7 @@ async function montar(guardar: Guardar, iniciales: Record<string, boolean> = {},
       },
     };
   };
-  return { interruptor, avisos, guardados, recargas: () => recargas };
+  return { interruptor, avisos, guardados, recargas: () => recargas, texto: () => textoDe(pantalla.arbol()) };
 }
 
 test("si la petición se corta al guardar, el interruptor vuelve a su sitio, deja de girar y ofrece reintentar", async () => {
@@ -304,6 +304,17 @@ test("si el teléfono no deja escuchar, la pantalla se queda con la lectura de e
   const pantalla = await montarConPermiso(async () => "denegado", () => Promise.reject(new Error("sin plugin")));
   assert.equal(pantalla.permiso(), "denegado");
   assert.equal(await pantalla.salir(), 0);
+});
+
+test("«Comunidades» dice qué suena en el teléfono y qué se queda en la campana; «Novedades» sigue sin sonar", async () => {
+  const pantalla = await montar(async () => ({ success: true }));
+  const comunidades = pantalla.interruptor("Comunidades").texto;
+  assert.match(comunidades, /Recordatorios de los eventos a los que vas/);
+  assert.match(comunidades, /solo aparecen en la campana/);
+  assert.doesNotMatch(comunidades, /no suena/);
+  assert.match(pantalla.interruptor("Novedades de VICINO").texto, /no suena en el teléfono/);
+  // Al final se dice lo mismo: a quien organiza y no marcó «Asistiré» no le suena nada de su evento.
+  assert.match(pantalla.texto(), /En tu teléfono suenan [^.]*recordatorios de los eventos a los que vas\./);
 });
 
 test("«Mensajes de chat» habla de las redes conectadas solo cuando ya se pueden conectar", async () => {

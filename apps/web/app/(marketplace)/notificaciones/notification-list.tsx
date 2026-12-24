@@ -143,8 +143,9 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     tag: null,
     accent: false,
   },
-  // Comunidades (20260912200000 y 20260912230000). Sin push en v1: basta el
-  // badge de la campana (decision 11). Cada una abre el hilo o la comunidad.
+  // Comunidades (20260912200000 y 20260912230000). Basta el badge de la campana
+  // (decision 11), y al telefono solo llegan los recordatorios de los eventos
+  // (20261229000200). Cada una abre el hilo, la comunidad o el evento.
   comunidad_comentario: {
     icon: MessageSquareText,
     iconBg: "bg-[color:var(--fg)]",
@@ -182,6 +183,15 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     accent: false,
   },
   comunidad_evento: {
+    icon: CalendarDays,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: "Evento",
+    tagBg: "bg-[color:var(--brand-tint)]",
+    tagColor: "text-brand-texto",
+    accent: false,
+  },
+  comunidad_evento_recordatorio: {
     icon: CalendarDays,
     iconBg: "bg-[color:var(--fg)]",
     iconColor: "text-[color:var(--bg)]",

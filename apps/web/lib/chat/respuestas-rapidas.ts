@@ -63,7 +63,7 @@ export function enOrden(respuestas: readonly RespuestaRapida[]): RespuestaRapida
   return [...respuestas].sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
 }
 
-type Resultado<T> = { ok: true; datos: T } | { ok: false; error: string };
+type Resultado<T> = { ok: true; datos: T } | { ok: false; error: string; yaNoExiste?: true };
 
 const COLUMNAS = "id, nombre, texto";
 
@@ -89,7 +89,7 @@ export async function guardarRespuesta(
   if (error?.code === "23505") return { ok: false, error: "Ya tienes una respuesta con ese nombre." };
   if (error) return fallo(error, "No pudimos guardar tu respuesta. Inténtalo de nuevo.", "guardar_respuesta_rapida");
   // Se borro en otro telefono mientras se editaba aqui.
-  if (!data) return { ok: false, error: "Esa respuesta ya no existe. Guárdala como nueva." };
+  if (!data) return { ok: false, error: "Esa respuesta ya no existe. Toca Guardar otra vez para crearla.", yaNoExiste: true };
   return { ok: true, datos: data };
 }
 

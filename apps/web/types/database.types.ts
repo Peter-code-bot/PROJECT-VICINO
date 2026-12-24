@@ -781,6 +781,9 @@ export type Database = {
           lugar_nombre: string
           oculto_por_moderacion: boolean
           post_id: string | null
+          recordatorio_1d_de: string | null
+          recordatorio_2h_de: string | null
+          recordatorio_repetido_at: string | null
           termina_at: string | null
           titulo: string
           ultimo_aviso_cambio_at: string | null
@@ -804,6 +807,9 @@ export type Database = {
           lugar_nombre: string
           oculto_por_moderacion?: boolean
           post_id?: string | null
+          recordatorio_1d_de?: string | null
+          recordatorio_2h_de?: string | null
+          recordatorio_repetido_at?: string | null
           termina_at?: string | null
           titulo: string
           ultimo_aviso_cambio_at?: string | null
@@ -826,6 +832,9 @@ export type Database = {
           lugar_nombre?: string
           oculto_por_moderacion?: boolean
           post_id?: string | null
+          recordatorio_1d_de?: string | null
+          recordatorio_2h_de?: string | null
+          recordatorio_repetido_at?: string | null
           termina_at?: string | null
           titulo?: string
           ultimo_aviso_cambio_at?: string | null
@@ -7288,6 +7297,10 @@ export type Database = {
       recompute_seller_rankings_for_category: {
         Args: { p_category_id: string; p_period: string }
         Returns: undefined
+      }
+      recordar_eventos_de_comunidad: {
+        Args: Record<PropertyKey, never>
+        Returns: number
       }
       registrar_aceptacion_legal: {
         Args: { p_ip?: string; p_modo?: string; p_user_agent?: string }

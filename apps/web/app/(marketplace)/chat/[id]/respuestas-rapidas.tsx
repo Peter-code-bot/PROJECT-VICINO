@@ -30,7 +30,8 @@ export function BotonDeRespuestas({ respuestas, disabled }: { respuestas: Respue
       disabled={disabled}
       aria-label="Respuestas rápidas"
       aria-haspopup="dialog"
-      className="inline-flex h-9 w-9 shrink-0 items-center justify-center self-end rounded-full text-[color:var(--fg-muted)] transition-opacity active:opacity-80 disabled:opacity-40"
+      // Se toca en 44 px. A la derecha no crece: ese espacio ya es del boton de enviar.
+      className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center self-end rounded-full text-[color:var(--fg-muted)] transition-opacity after:absolute after:-inset-y-1 after:-left-2 after:right-0 after:content-[''] active:opacity-80 disabled:opacity-40"
     >
       <Zap className="h-[18px] w-[18px]" aria-hidden="true" />
     </button>
@@ -47,6 +48,13 @@ function traerALaVista(opcion: HTMLLIElement | null) {
 
 /** Las que salen encima de la caja al escribir «/». El foco se queda en la caja: Enter pone la marcada. */
 export function SugerenciasDeRespuestas({ respuestas, id }: { respuestas: RespuestasDelChat; id: string }) {
+  if (respuestas.noCargaron) return (
+    <div role="alert" className="pointer-events-auto mx-3 flex items-center justify-between gap-2 rounded-xl border border-border bg-card pl-3 text-xs text-fg">
+      <p className="min-w-0 py-2">{respuestas.error}</p>
+      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => void respuestas.cargar()}
+        className="min-h-12 shrink-0 rounded-xl px-3 text-sm text-brand-texto focus-visible:outline-2 focus-visible:outline-primary">Reintentar</button>
+    </div>
+  );
   if (respuestas.sugeridas.length === 0) return null;
   return (
     <ul
@@ -80,6 +88,8 @@ export function HojaDeRespuestas({ respuestas }: { respuestas: RespuestasDelChat
   const [editando, setEditando] = useState<{ id: string | null; borrador: BorradorDeRespuesta } | null>(null);
   const { lista, error } = respuestas;
   const lleno = (lista?.length ?? 0) >= MAX_RESPUESTAS;
+  // Si ya no esta en la lista, se borro en otro telefono: lo escrito se guarda como nueva.
+  const id = lista?.some((r) => r.id === editando?.id) ? editando?.id ?? null : null;
 
   function volver() {
     respuestas.limpiarError();
@@ -91,14 +101,14 @@ export function HojaDeRespuestas({ respuestas }: { respuestas: RespuestasDelChat
       key={respuestas.puestas}
       open={respuestas.abierta}
       onClose={respuestas.cerrar}
-      title={!editando ? "Respuestas rápidas" : editando.id ? "Cambiar respuesta" : "Nueva respuesta"}
+      title={!editando ? "Respuestas rápidas" : id ? "Cambiar respuesta" : "Nueva respuesta"}
       className="md:mx-auto md:max-w-lg"
     >
       {editando ? (
         <Formulario
           key={editando.id ?? "nueva"}
           respuestas={respuestas}
-          id={editando.id}
+          id={id}
           borrador={editando.borrador}
           onCambio={(borrador) => setEditando({ id: editando.id, borrador })}
           onListo={volver}

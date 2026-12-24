@@ -80,6 +80,17 @@ async function chat({ caja = "", tabla = [HORARIO, DIRECCION], alPedir }: {
   return { estado, ver, tecla, reposo, reportes, pedidas, enfocada: () => enfocada, stubs };
 }
 
+/** Lo que se ve, con la hoja y los botones sin su propio dibujo. */
+const pantallas = (react: object = pintorDeCliente().react) =>
+  cargarReal<Record<string, (p: unknown) => unknown>>("app/(marketplace)/chat/[id]/respuestas-rapidas.tsx", {
+    stubs: {
+      react: { ...react, useId: () => "x" },
+      "@/components/product/bottom-sheet": { BottomSheet: "BottomSheet" },
+      "@/components/ui/button": { Button: "boton" },
+      "@/components/ui/boton-de-confirmar": { BotonDeConfirmar: "confirmar" },
+    },
+  });
+
 test("un chat donde no se usan no las pide; al escribir «/» se piden una vez", async () => {
   const c = await chat();
   c.ver().alEscribir("hola");
@@ -183,11 +194,36 @@ test("guardar: una nueva, una cambiada, un nombre repetido y el tope", async () 
   assert.equal(c.ver().lista?.length, 3);
 });
 
-test("cambiar una que ya se borro en otro telefono lo dice", async () => {
-  // Lo que contesta PostgREST cuando el UPDATE no toco ninguna fila.
-  const c = await chat({ alPedir: (p) => (p.metodo === "PATCH" ? { status: 406, body: { code: "PGRST116", message: "x", details: "The result contains 0 rows", hint: null } } : undefined) });
-  assert.equal(await c.ver().guardar({ nombre: "Horario", texto: "x" }, "1"), false);
-  assert.equal(c.ver().error, "Esa respuesta ya no existe. Guárdala como nueva.");
+/** Lo que contesta PostgREST cuando el UPDATE no toco ninguna fila. */
+const YA_NO_ESTA: RespuestaFalsa = { status: 406, body: { code: "PGRST116", message: "x", details: "The result contains 0 rows", hint: null } };
+
+test("si la que se cambia ya se borro en otro telefono lo dice, y al guardar otra vez se crea", async () => {
+  const c = await chat({ alPedir: (p) => (p.metodo === "PATCH" ? YA_NO_ESTA : p.metodo === "POST" ? { status: 201, body: { ...HORARIO, id: "9" } } : undefined) });
+  c.ver().abrir();
+  await c.reposo();
+  const pintor = pintorDeCliente();
+  const { HojaDeRespuestas } = await pantallas(pintor.react);
+  const hoja = pintor.montar(() => HojaDeRespuestas!({ respuestas: c.ver() }), undefined);
+  const titulo = () => buscarElementos(hoja.arbol(), "BottomSheet")[0]?.props?.title;
+  const [lapiz] = buscarElementos(hoja.arbol(), "ul").flatMap((ul) => ul.props?.children as Array<{ key: string; props: { onCambiar: () => void } }>).filter(({ key }) => key === "1");
+  lapiz!.props.onCambiar();
+  assert.equal(titulo(), "Cambiar respuesta");
+  /** Lo que recibe el formulario, y lo que hace al tocar «Guardar». */
+  const formulario = () => (buscarElementos(hoja.arbol(), "BottomSheet")[0]!.props!.children as { props: unknown }).props as
+    { id: string | null; borrador: { nombre: string; texto: string }; onListo: () => void };
+  const guardar = async () => {
+    const { id, borrador, onListo } = formulario();
+    const ok = await c.ver().guardar(borrador, id);
+    if (ok) onListo();
+    return ok;
+  };
+  assert.equal(await guardar(), false);
+  assert.equal(c.ver().error, "Esa respuesta ya no existe. Toca Guardar otra vez para crearla.");
+  assert.deepEqual([titulo(), formulario().id], ["Nueva respuesta", null]);
+  assert.equal(await guardar(), true);
+  assert.deepEqual(c.pedidas.filter((p) => p.metodo !== "GET").map((p) => p.metodo), ["PATCH", "POST"]);
+  assert.equal(titulo(), "Respuestas rápidas");
+  assert.deepEqual(c.ver().lista?.map((r) => r.id), ["2", "9"]);
 });
 
 test("dos toques seguidos en «Guardar» guardan una vez", async () => {
@@ -224,6 +260,45 @@ test("si fallan, no se vuelven a pedir con cada letra: solo al empezar otra busq
   assert.equal(c.pedidas.length, 2);
 });
 
+test("si no cargaron, Enter no le manda «/hor» al cliente: las pide otra vez; con Escape sale como mensaje", async () => {
+  let falla = true;
+  const c = await chat({ alPedir: () => (falla ? { status: 500, body: { code: "XX000", message: "x", details: null, hint: null } } : undefined) });
+  const { SugerenciasDeRespuestas, BotonDeRespuestas } = await pantallas();
+  const encima = () => SugerenciasDeRespuestas!({ respuestas: c.ver(), id: "s" });
+  c.ver().alEscribir("/hor");
+  assert.equal(encima(), null, "mientras cargan no se dice nada");
+  await c.reposo();
+  const [aviso] = buscarElementos(encima(), "div");
+  assert.equal(aviso?.props?.role, "alert");
+  assert.match(textoDe(aviso), /No pudimos cargar tus respuestas\. Inténtalo de nuevo\.Reintentar/);
+
+  assert.equal(c.tecla("Enter"), false);
+  await c.reposo();
+  assert.equal(c.pedidas.length, 2);
+  assert.equal(c.tecla("Escape"), false);
+  assert.equal(encima(), null);
+  assert.equal(c.tecla("Enter"), true, "quien si quiere mandar «/hor» puede");
+
+  falla = false;
+  c.ver().alEscribir("/ho");
+  (buscarElementos(encima(), "button")[0]?.props?.onClick as () => void)();
+  await c.reposo();
+  assert.deepEqual(c.ver().sugeridas.map((r) => r.nombre), ["Horario"]);
+  assert.equal(c.tecla("Enter"), false);
+  assert.equal(c.estado.caja, HORARIO.texto);
+
+  // El rayo mide 36 px y se toca en 44, sin quitarle nada al de enviar, que esta a su derecha.
+  const clases = String(buscarElementos(BotonDeRespuestas!({ respuestas: c.ver() }), "button")[0]?.props?.className).split(" ");
+  for (const clase of ["relative", "after:absolute", "after:-inset-y-1", "after:-left-2", "after:right-0"]) assert.ok(clases.includes(clase), clase);
+});
+
+test("con «/hor» recuperado de antes, el primer Enter las pide en vez de mandarlo", async () => {
+  const c = await chat({ caja: "/hor" });
+  assert.equal(c.tecla("Enter"), false);
+  await c.reposo();
+  assert.deepEqual(c.ver().sugeridas.map((r) => r.nombre), ["Horario"]);
+});
+
 test("si no cargan, la hoja lo dice y deja reintentar", async () => {
   let falla = true;
   const c = await chat({ alPedir: () => (falla ? { status: 500, body: { code: "XX000", message: "x", details: null, hint: null } } : undefined) });
@@ -238,21 +313,14 @@ test("si no cargan, la hoja lo dice y deja reintentar", async () => {
 });
 
 test("la hoja pone la que se toca, y al llegar a 20 no deja agregar", async () => {
-  const pantallas = await cargarReal<Record<string, (p: unknown) => unknown>>("app/(marketplace)/chat/[id]/respuestas-rapidas.tsx", {
-    stubs: {
-      react: { ...pintorDeCliente().react, useId: () => "x" },
-      "@/components/product/bottom-sheet": { BottomSheet: "BottomSheet" },
-      "@/components/ui/button": { Button: "boton" },
-      "@/components/ui/boton-de-confirmar": { BotonDeConfirmar: "confirmar" },
-    },
-  });
+  const { HojaDeRespuestas, SugerenciasDeRespuestas } = await pantallas();
   const puestas: string[] = [];
   const respuestas = (cuantas: number) => ({
     lista: Array.from({ length: cuantas }, (_, i) => ({ id: `${i}`, nombre: `R${i}`, texto: "x" })),
     error: "", cargando: false, abierta: true, limpiarError: () => {}, insertar: (r: { nombre: string }) => puestas.push(r.nombre),
   });
   const agregar = (cuantas: number) => {
-    const arbol = pantallas.HojaDeRespuestas!({ respuestas: respuestas(cuantas) });
+    const arbol = HojaDeRespuestas!({ respuestas: respuestas(cuantas) });
     return { arbol, boton: buscarElementos(arbol, "boton").find((b) => textoDe(b).includes("Nueva respuesta")) };
   };
   assert.equal(agregar(19).boton?.props?.disabled, false);
@@ -260,7 +328,7 @@ test("la hoja pone la que se toca, y al llegar a 20 no deja agregar", async () =
   assert.equal(llena.boton?.props?.disabled, true);
   assert.match(textoDe(llena.arbol), /Llegaste a 20/);
 
-  const lista = pantallas.SugerenciasDeRespuestas!({ respuestas: { ...respuestas(0), sugeridas: [HORARIO], indice: 0 }, id: "s" });
+  const lista = SugerenciasDeRespuestas!({ respuestas: { ...respuestas(0), sugeridas: [HORARIO], indice: 0 }, id: "s" });
   const [opcion] = buscarElementos(lista, "li");
   assert.equal(opcion?.props?.["aria-selected"], true);
   (opcion?.props?.onClick as () => void)();

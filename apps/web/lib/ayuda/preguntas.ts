@@ -269,7 +269,7 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
       {
         id: "ir-a-un-evento",
         pregunta: "¿Cómo aviso que voy a un evento?",
-        texto: "Únete a la comunidad, abre el evento y toca «Asistiré». Si cambias de opinión, tócalo otra vez. Algunos eventos tienen cupo.",
+        texto: "Únete a la comunidad, abre el evento y toca «Asistiré». Te lo recordamos un día antes y dos horas antes. Si cambias de opinión, tócalo otra vez. Algunos eventos tienen cupo.",
       },
       {
         id: "salir-de-una-comunidad",
@@ -321,9 +321,9 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
         pasos: [
           "Usa la app instalada: desde el navegador los avisos no suenan.",
           "En los ajustes de tu teléfono, busca VICINO y permite las notificaciones.",
-          "En Configuración, «Notificaciones», enciende «Mensajes de chat» y «Ventas y citas».",
+          "En Configuración, «Notificaciones», enciende «Mensajes de chat», «Ventas y citas» y «Comunidades».",
         ],
-        texto: "Los avisos de comunidades todavía no suenan; los ves en la campana.",
+        texto: "De tus comunidades solo suenan los recordatorios de los eventos a los que vas; lo demás lo ves en la campana.",
         enlace: { href: "/configuracion/notificaciones", texto: "Revisar mis avisos" },
         tiendas: true,
       },
