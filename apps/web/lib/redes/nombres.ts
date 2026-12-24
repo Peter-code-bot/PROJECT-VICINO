@@ -2,6 +2,8 @@
  * Los avisos de Meta no dicen el nombre de quien escribe: se pide aparte. Lo hace el
  * servidor despues de entregar la lista de chats, con la sesion del negocio. Al
  * guardarlo, el aviso en vivo de su conversacion repinta la lista y el hilo.
+ *
+ * Se piden con lo mismo que se contesta: en una cuenta que conecto el vendedor, con su llave.
  */
 import "server-only";
 
@@ -10,6 +12,7 @@ import * as Sentry from "@sentry/nextjs";
 import type { ContextoChat } from "@/lib/chat/contexto";
 import { configuracionMeta } from "./config";
 import { clienteDePagina, leerPerfilDeRed } from "./graph";
+import { esDelEquipo, llaveDeCanal } from "./llave-de-canal";
 import { motivoDeMeta, redDe } from "./presentacion";
 
 /** Los que se piden cada vez. Al guardarse, la lista se vuelve a pedir y siguen los demas. */
@@ -19,12 +22,24 @@ const ESPERA_MS = 5_000;
 /** Sin el permiso fallan todos: se avisa una vez por codigo en cada servidor. */
 const avisados = new Set<number>();
 
+interface Cuenta {
+  id: string;
+  plataforma: string;
+  pagina_id: string;
+  origen?: string | null;
+}
+
+/** null: no hay con que pedirlos. */
+async function comoPagina(cuenta: Cuenta, tienda: string) {
+  const llave = await llaveDeCanal(cuenta, redDe(cuenta.plataforma), tienda);
+  const config = llave.ok ? (llave.cliente ?? configuracionMeta()) : null;
+  return config && clienteDePagina({ ...config, timeoutMs: ESPERA_MS }, cuenta.pagina_id);
+}
+
 export async function completarNombres({ supabase, userId }: ContextoChat): Promise<void> {
-  const config = configuracionMeta();
-  if (!config) return;
   const { data: sinNombre, error } = await supabase
     .from("conversaciones_meta")
-    .select("id, plataforma, contacto_id, canales_meta(pagina_id)")
+    .select("id, plataforma, contacto_id, canales_meta(*)")
     .eq("negocio_id", userId)
     .is("perfil_consultado_at", null)
     .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
@@ -34,23 +49,27 @@ export async function completarNombres({ supabase, userId }: ContextoChat): Prom
     return;
   }
 
-  const paginas = new Map<string, ReturnType<typeof clienteDePagina>>();
-  const comoPagina = (paginaId: string) => {
-    const pagina = paginas.get(paginaId) ?? clienteDePagina({ ...config, timeoutMs: ESPERA_MS }, paginaId);
-    paginas.set(paginaId, pagina);
+  const paginas = new Map<string, ReturnType<typeof comoPagina>>();
+  const paginaDe = (cuenta: Cuenta) => {
+    // El token de VICINO vale para las dos redes de una pagina; la llave de un vendedor, solo para su cuenta.
+    const clave = esDelEquipo(cuenta) ? cuenta.pagina_id : cuenta.id;
+    const pagina = paginas.get(clave) ?? comoPagina(cuenta, userId);
+    paginas.set(clave, pagina);
     return pagina;
   };
 
   await Promise.all(
-    sinNombre.map(async ({ id, plataforma, contacto_id, canales_meta: { pagina_id } }) => {
-      const pagina = await comoPagina(pagina_id);
+    sinNombre.map(async ({ id, plataforma, contacto_id, canales_meta: cuenta }) => {
+      const pagina = await paginaDe(cuenta);
+      if (!pagina) return;
       const perfil = pagina.ok
-        ? await leerPerfilDeRed(pagina.cliente, { red: redDe(plataforma), paginaId: pagina_id, contactoId: contacto_id })
+        ? await leerPerfilDeRed(pagina.cliente, { red: redDe(plataforma), paginaId: cuenta.pagina_id, contactoId: contacto_id })
         : pagina;
       if (!perfil.ok) {
         const motivo = motivoDeMeta(perfil.codigo);
-        // Pasajero: no se apunta, y la siguiente visita lo vuelve a pedir.
-        if (perfil.codigo === null || motivo === "ritmo" || motivo === "temporal") return;
+        // Pasajero, o la llave de la tienda no sirvio (los codigos propios son negativos):
+        // no se apunta, y la siguiente visita lo vuelve a pedir.
+        if (perfil.codigo === null || perfil.codigo < 0 || motivo === "ritmo" || motivo === "temporal") return;
         if (motivo === "permiso" && !avisados.has(perfil.codigo)) {
           avisados.add(perfil.codigo);
           Sentry.captureMessage(`Meta no deja leer los nombres (${perfil.codigo})`, {

@@ -22,6 +22,14 @@ test("sin token no hay configuracion de envio; con token, version por defecto o 
   assert.match(c.VERSION_GRAPH_POR_DEFECTO, /^v\d{2}\.\d$/);
 });
 
+test("a donde se llama no depende del token: con la llave de una tienda es el mismo sitio", async () => {
+  const c = await cargar();
+  assert.deepEqual(c.direccionDeGraph({}), { version: c.VERSION_GRAPH_POR_DEFECTO, baseUrl: "https://graph.facebook.com" });
+  const env = { WHATSAPP_ACCESS_TOKEN: "tok", WHATSAPP_GRAPH_VERSION: "v28.0" };
+  assert.equal(c.direccionDeGraph(env).version, "v28.0");
+  assert.deepEqual(c.configuracionWhatsApp(env), { token: "tok", ...c.direccionDeGraph(env) });
+});
+
 test("el verify token y el app secret exigen al menos 16 caracteres", async () => {
   const c = await cargar();
   assert.equal(c.tokenVerificacionWebhook({}), null);

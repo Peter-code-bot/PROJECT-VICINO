@@ -715,6 +715,11 @@ jobs:
           createdb --template=template0 --encoding=UTF8 redes
           PGDATABASE=redes pnpm exec tsx scripts/test-redes-dos-conexiones.ts
 
+      # Contestar en esas conexiones: las acciones del chat sobre la misma base, con un Meta fingido. Cada mensaje sale con
+      # la llave de su tienda, la de una no sirve en la cuenta de otra, y lo que conecto el equipo se contesta igual.
+      - name: Contestar con la llave de cada tienda
+        run: pnpm exec tsx scripts/test-contestar-con-su-llave.ts
+
       # Las pruebas de lealtad existen desde el PR #76 y ningun job las corria:
       # una regresion del motor no le habria avisado a nadie. Ninguno de los dos
       # scripts es node:test; cada uno sale distinto de 0 al primer fallo. Las

@@ -217,6 +217,10 @@ export const COLUMNAS_REDACTADAS = {
   cerrar_envio_meta: ["p_mid", "p_error_detalle"],
   guardar_perfil_conversacion_meta: ["p_nombre", "p_usuario"],
   conectar_canal_meta: ["p_nombre_mostrado"],
+  // La llave de una cuenta que conecto el vendedor. Viene cifrada en la respuesta,
+  // que la integracion no adjunta. Quedan la red, la cuenta y lo que se anoto.
+  leer_llave_de_red: ["p_negocio_id"],
+  anotar_conexion_de_red: ["p_llave_id"],
 } as const satisfies ReglasDeRedaccion;
 
 /**

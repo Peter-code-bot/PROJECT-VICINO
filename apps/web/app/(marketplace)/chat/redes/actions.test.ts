@@ -13,6 +13,8 @@ const CONTACTO = "8000000000000001";
 const MID = "aWdfZAG1faXRlbToxOklHTWVzc2FnZAUlE";
 const DESTINO = { plataforma: "instagram", pagina_id: PAGINA, contacto_id: CONTACTO };
 const PREPARADO = { ...DESTINO, mensaje_id: MENSAJE, texto: "Hola" };
+/** La conecto el equipo. Las que conecta el vendedor se prueban en ../con-la-llave-de-la-tienda.test.ts. */
+const CUENTA = { id: "33333333-3333-4333-8333-333333333333", plataforma: "instagram", pagina_id: PAGINA, origen: "equipo" };
 
 type RespuestaRpc = { data?: unknown; error?: { code?: string; message?: string } };
 type RespuestaMeta = { status?: number; json?: unknown } | Error;
@@ -58,7 +60,13 @@ async function cargar(o: Opciones = {}) {
             const una = Array.isArray(r) ? r.shift() : r;
             return { data: una?.data ?? null, error: una?.error ?? null };
           },
+          from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { canales_meta: CUENTA }, error: null }) }) }) }),
         }),
+      },
+      "@/lib/supabase/admin": {
+        createAdminClient: () => {
+          throw new Error("una cuenta del equipo no usa la credencial de servicio");
+        },
       },
       "@/lib/rate-limit": {
         metaEnvioRateLimit: null,
