@@ -12,7 +12,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { contestarEnElChat } from "./lib/contestar-en-el-chat";
 import { aplicar } from "./lib/pglite-moderacion";
 import {
-  ADMIN, MIGRACION, cargarCofre, crearBaseDeRedes, entorno, idDeMeta, llamar, nuevaLlave, nuevaTienda, pagina, pasosEn, telefono,
+  ADMIN, MIGRACION, SOLTAR, cargarCofre, crearBaseDeRedes, entorno, idDeMeta, llamar, nuevaLlave, nuevaTienda, pagina, pasosEn, telefono,
   type Cuenta, type Fila, type Red,
 } from "./lib/pglite-redes";
 
@@ -113,7 +113,7 @@ before(async () => {
     assert.ok(resultado.ok, `${red}: se contesta sin la migracion`);
     equipo.push({ donde, antes });
   }
-  await aplicar(db, MIGRACION);
+  for (const migracion of [MIGRACION, SOLTAR]) await aplicar(db, migracion);
 });
 after(() => db?.close());
 

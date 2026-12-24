@@ -1,4 +1,4 @@
-// Las conexiones de «Mis redes» (20261228000000) cuando dos cosas pasan a la vez: abrir, confirmar, cancelar, desconectar,
+// Las conexiones de «Mis redes» (20261228000000 y 20261228001000) cuando dos cosas pasan a la vez: abrir, confirmar, cancelar, desconectar,
 // revisar y vencer. La primera hace lo suyo y todavia no guarda; la segunda tiene que esperarla y decidir con lo que quedo.
 //
 // Corre en un PostgreSQL de verdad. Con un servidor encendido, una base vacia y las variables PG* puestas:
@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { Conexion, correrGuion } from "./lib/conexion-psql";
 import {
-  MIGRACION, TEXTOS, cargarCofre, leerMigracion, nuevaTienda, pagina, pasosDeLaBase, pasosEn, rechaza, telefono,
+  MIGRACION, SOLTAR, TEXTOS, cargarCofre, leerMigracion, nuevaTienda, pagina, pasosDeLaBase, pasosEn, rechaza, telefono,
   type Cofre, type Cuenta, type Red,
 } from "./lib/pglite-redes";
 
@@ -20,7 +20,7 @@ let otra: Conexion;
 let r: Pasos;
 
 before(async () => {
-  correrGuion([...(await pasosDeLaBase()), await leerMigracion(MIGRACION)].join("\n"));
+  correrGuion([...(await pasosDeLaBase()), await leerMigracion(MIGRACION), await leerMigracion(SOLTAR)].join("\n"));
   cofre = await cargarCofre();
   [vigia, una, otra] = [new Conexion("vigia"), new Conexion("una"), new Conexion("otra")];
   r = pasosEn(vigia, cofre);

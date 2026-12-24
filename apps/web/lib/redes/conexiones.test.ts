@@ -10,7 +10,7 @@ const ANA = "30000000-0000-4000-8000-000000000001";
 
 const canal = (cambios: Partial<CanalDeMeta> = {}): CanalDeMeta => ({
   id: "canal", negocio_id: ANA, plataforma: "messenger", cuenta_id: "500000000000005", pagina_id: "500000000000005",
-  nombre_mostrado: "Panadería Ana", estado: "activo", origen: "vendedor", conexion: "bien", conexion_at: null, conectado_por: ANA, created_at: "", updated_at: "",
+  nombre_mostrado: "Panadería Ana", estado: "activo", origen: "vendedor", conexion: "bien", conexion_at: null, conectada_at: null, conectado_por: ANA, created_at: "", updated_at: "",
   ...cambios,
 });
 
@@ -48,7 +48,7 @@ test("salen las tres redes: con su cuenta la que la tiene, y sin conectar las de
 
 test("una cuenta que conectó el equipo, en una base sin esas columnas, sale conectada", async () => {
   const { conexionesDe } = await cargar();
-  const NUEVAS = new Set(["origen", "conexion", "conexion_at"]);
+  const NUEVAS = new Set(["origen", "conexion", "conexion_at", "conectada_at"]);
   const deAntes = Object.fromEntries(Object.entries(canal()).filter(([columna]) => !NUEVAS.has(columna)));
   assert.equal(conexionesDe([deAntes as unknown as CanalDeMeta])[1]!.estado, "conectado");
 });

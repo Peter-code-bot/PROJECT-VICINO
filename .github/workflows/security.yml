@@ -738,6 +738,11 @@ jobs:
       - name: Conexiones de Mis redes
         run: pnpm exec tsx scripts/test-redes-del-vendedor-sql.ts
 
+      # Lo que llega de una cuenta que su tienda ya solto no se guarda (20261228001000), ni lo de antes de que la
+      # conectara. Lo que borra el cliente si se borra, y las cuentas del equipo reciben igual que antes.
+      - name: Lo que llega de una cuenta soltada
+        run: pnpm exec tsx scripts/test-soltar-una-red-sql.ts
+
       # El viaje para dar el permiso, de punta a punta con un Meta fingido: el dominio
       # aparte, el boleto y la cookie de una sola vez, la vuelta, cancelar y confirmar.
       - name: Viaje para conectar una red

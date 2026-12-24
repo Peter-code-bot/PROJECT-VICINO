@@ -1,6 +1,7 @@
 -- Reversión de 20261228000000_redes_del_vendedor.sql.
 --
--- Antes hay que publicar una web que no conecte redes ni use la llave de cada tienda.
+-- Antes hay que publicar una web que no conecte redes ni use la llave de cada tienda, y revertir 20261228001000 si está
+-- aplicada: lo que recibe los avisos de Meta lee columnas que aquí se quitan. Si falta, esto se detiene sin quitar nada.
 --
 -- Recién aplicada no se pierde nada: las tres tablas nacen vacías. Con tiendas ya conectadas se pierden, y no se recuperan:
 --   - la llave de cada una. Hay que volver a conectarla, y el permiso que dio en Meta sigue vivo hasta que lo quite allá;
@@ -14,6 +15,15 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';
+
+DO $antes$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc p
+              WHERE p.oid = to_regprocedure('public.meta_ingerir_evento(text,text,jsonb)') AND p.prosrc LIKE '%conectada_at%') THEN
+    RAISE EXCEPTION 'Antes va la reversión de 20261228001000_redes_soltar_una_cuenta.';
+  END IF;
+END
+$antes$;
 
 DO $cron$
 BEGIN
@@ -60,7 +70,8 @@ ALTER TABLE public.canales_whatsapp
 ALTER TABLE public.canales_meta
   DROP COLUMN IF EXISTS origen,
   DROP COLUMN IF EXISTS conexion,
-  DROP COLUMN IF EXISTS conexion_at;
+  DROP COLUMN IF EXISTS conexion_at,
+  DROP COLUMN IF EXISTS conectada_at;
 
 DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261228000000';
 

@@ -16,7 +16,7 @@ import {
 import { contestarEnElChat } from "./lib/contestar-en-el-chat";
 import { aplicar } from "./lib/pglite-moderacion";
 import {
-  ADMIN, MIGRACION, TEXTOS, avisoDeInstagram, cargarCofre, como, crearBaseDeRedes, entorno, idDeMeta, llamar, nuevaTienda, type Cofre, type Fila,
+  ADMIN, MIGRACION, SOLTAR, TEXTOS, avisoDeInstagram, cargarCofre, como, crearBaseDeRedes, entorno, idDeMeta, llamar, nuevaTienda, type Cofre, type Fila,
 } from "./lib/pglite-redes";
 import { CONECTAR, CONFIGURADO, Navegador, boletoDe, comprobanteDe, conEntorno, encender, regresoDe, textoDe, type OpcionesDelServidor } from "./lib/viaje-de-redes";
 
@@ -30,7 +30,7 @@ const escribir = (algo: unknown): string => JSON.stringify(algo, (_clave, valor:
 before(async () => {
   for (const nivel of ["log", "info", "warn", "error", "debug"] as const) mock.method(console, nivel, (...que: unknown[]) => { consola.push(que); });
   db = await crearBaseDeRedes();
-  await aplicar(db, MIGRACION);
+  for (const migracion of [MIGRACION, SOLTAR]) await aplicar(db, migracion);
   cofre = await cargarCofre();
 });
 after(async () => {

@@ -17,6 +17,9 @@ import { estado, leerDelRepo } from "./pglite-moderacion";
 
 export const MIGRACION = "supabase/migrations/20261228000000_redes_del_vendedor.sql";
 export const REVERSION = "docs/rollback/20261228000000_redes_del_vendedor_rollback.sql";
+/** La siguiente: lo que llega de una cuenta que su tienda ya solto. */
+export const SOLTAR = "supabase/migrations/20261228001000_redes_soltar_una_cuenta.sql";
+export const REVERSION_DE_SOLTAR = "docs/rollback/20261228001000_redes_soltar_una_cuenta_rollback.sql";
 
 export const PAPELES = ["anon", "authenticated", "service_role"] as const;
 export type Papel = (typeof PAPELES)[number];
@@ -309,13 +312,14 @@ export function pasosEn(db: Base, cofre: Cofre) {
 
 // --- Los avisos de Meta ---
 
-/** Un mensaje de Instagram como lo manda Meta, con su firma. */
-export function avisoDeInstagram(secreto: string, cuenta: string, mid: string, cuando = Date.now()) {
-  const cuerpo = JSON.stringify({
-    object: "instagram",
-    entry: [{ id: cuenta, time: cuando, messaging: [{
-      sender: { id: "900000000000001" }, recipient: { id: cuenta }, timestamp: cuando, message: { mid, text: "Hola" },
-    }] }],
-  });
+/** Un aviso como lo manda Meta, con su firma. */
+export function avisoDeMeta(secreto: string, red: Exclude<Red, "whatsapp">, cuenta: string, eventos: Fila[], cuando = Date.now()) {
+  const cuerpo = JSON.stringify({ object: red === "instagram" ? "instagram" : "page", entry: [{ id: cuenta, time: cuando, messaging: eventos }] });
   return { firma: `sha256=${createHmac("sha256", secreto).update(cuerpo).digest("hex")}`, cuerpo };
 }
+
+/** Un mensaje de Instagram. */
+export const avisoDeInstagram = (secreto: string, cuenta: string, mid: string, cuando = Date.now()) =>
+  avisoDeMeta(secreto, "instagram", cuenta, [
+    { sender: { id: "900000000000001" }, recipient: { id: cuenta }, timestamp: cuando, message: { mid, text: "Hola" } },
+  ], cuando);
