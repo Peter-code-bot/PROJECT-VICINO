@@ -2,15 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, CreditCard, Loader2 } from "lucide-react";
+import { CheckCircle2, CreditCard, ExternalLink, Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { accionesDeOrden, etiquetaDeEstado, rutaDePago } from "@/lib/pagos/acciones";
 import { crearClientePagos } from "@/lib/pagos/cliente";
+import { ENTREGA_COMPRADOR, ENTREGA_VENDEDOR } from "@/lib/pagos/entrega";
 import { mensajePagos } from "@/lib/pagos/errores";
 import { fechaAlFinal } from "@/lib/pagos/fechas";
 import { pagosHabilitado } from "@/lib/pagos/flag";
 import { formatearCentavos } from "@/lib/pagos/montos";
-import { MOTIVOS_CANCELACION, type MotivoCancelacion, type OrdenPagoVista, type ReclamoVista } from "@/lib/pagos/tipos";
+import { MOTIVOS_CANCELACION, type EstadoOrden, type MotivoCancelacion, type OrdenPagoVista, type ReclamoVista } from "@/lib/pagos/tipos";
 import { cn } from "@/lib/utils";
 import { CodigoEntrega } from "./codigo-entrega";
 import { ReclamoOrden } from "./reclamo-orden";
@@ -22,6 +23,12 @@ const control =
 
 /** Cada cuanto se vuelve a leer una orden que espera al proveedor (no hay aviso si la captura falla). */
 const SONDEO_CAPTURA_MS = 15_000;
+
+/**
+ * Entrada publica de Stripe a la cuenta de quien vende (docs.stripe.com/connect/express-dashboard, «Direct access»).
+ * Pide un navegador: en la app lo abre el sistema, porque ese host no esta en allowNavigation.
+ */
+const PANEL_DE_STRIPE = "https://connect.stripe.com/express_login";
 
 const MOTIVOS_CANCELAR: Readonly<Record<MotivoCancelacion, string>> = {
   cambio_de_planes: "Cambio de planes",
@@ -38,8 +45,24 @@ function Plazo({ texto, valor }: { texto: string; valor: string | null }) {
   );
 }
 
+/** La disputa la abrio el banco de quien compro y se contesta en Stripe: la fecha limite y la tarifa estan alli. */
+function DisputaDelBanco({ comprador }: { comprador: boolean }) {
+  if (comprador) return <p className="text-sm text-fg-muted">Tu banco está revisando la disputa de este pago.</p>;
+  return (
+    <>
+      <p className="text-sm text-fg-muted">
+        El banco del comprador abrió una disputa por este pago. Contéstala en tu panel de Stripe antes de la fecha límite que marca ahí. Stripe cobra una tarifa por ella.
+      </p>
+      <a href={PANEL_DE_STRIPE} target="_blank" rel="noopener noreferrer" className={cn(control, "w-full border border-border bg-card-2")}>
+        <ExternalLink size={16} aria-hidden />
+        Abrir mi panel de Stripe
+      </a>
+    </>
+  );
+}
+
 /** Lo que dice la tarjeta en cada estado, segun quien la mira. */
-function Explicacion({ orden, rol }: { orden: OrdenPagoVista; rol: "comprador" | "vendedor" }) {
+function Explicacion({ orden, rol, disputaDelBanco }: { orden: OrdenPagoVista; rol: "comprador" | "vendedor"; disputaDelBanco: boolean }) {
   const comprador = rol === "comprador";
   const reembolsado = <p className="text-sm text-fg-muted">Se reembolsaron {formatearCentavos(orden.monto_reembolsado)}.</p>;
   switch (orden.estado) {
@@ -47,7 +70,7 @@ function Explicacion({ orden, rol }: { orden: OrdenPagoVista; rol: "comprador" |
       return (
         <>
           <p className="text-sm text-fg-muted">
-            {comprador ? "Tu banco aparta el monto; se cobra cuando das tu código." : "El comprador aún no termina el pago. No entregues hasta ver Cobrado."}
+            {comprador ? `Tu banco aparta el monto. ${ENTREGA_COMPRADOR}` : "El comprador aún no termina el pago. No entregues hasta ver Cobrado."}
           </p>
           {comprador && <p className="text-xs text-fg-muted">Si usas tarjeta de débito, tu banco puede mostrarlo como cargo; se libera si no hay entrega.</p>}
           <Plazo texto="Se cancela si no se paga antes del" valor={orden.pagar_antes_de} />
@@ -57,7 +80,7 @@ function Explicacion({ orden, rol }: { orden: OrdenPagoVista; rol: "comprador" |
       return (
         <>
           <p className="text-sm text-fg-muted">
-            {comprador ? "El banco apartó el monto. Se cobra cuando das tu código al recibir." : "El banco apartó el monto. Pide el código al comprador al entregar."}
+            El banco apartó el monto. {comprador ? ENTREGA_COMPRADOR : ENTREGA_VENDEDOR}
           </p>
           <Plazo texto="Si no hay entrega, se libera el" valor={orden.entregar_antes_de} />
         </>
@@ -65,7 +88,7 @@ function Explicacion({ orden, rol }: { orden: OrdenPagoVista; rol: "comprador" |
     case "captura_pendiente":
       return (
         <p className="text-sm text-fg-muted">
-          {comprador ? "Estamos cobrando el pago." : "Cobrando… No entregues hasta ver Cobrado."}
+          {comprador ? "Estamos cobrando el pago. Llévate el producto cuando diga Cobrado." : "Cobrando… No entregues hasta ver Cobrado."}
         </p>
       );
     case "captura_fallida":
@@ -91,7 +114,7 @@ function Explicacion({ orden, rol }: { orden: OrdenPagoVista; rol: "comprador" |
     case "en_disputa":
       return (
         <>
-          <p className="text-sm text-fg-muted">Este pago está en revisión.</p>
+          {disputaDelBanco ? <DisputaDelBanco comprador={comprador} /> : <p className="text-sm text-fg-muted">Este pago está en revisión.</p>}
           {orden.monto_reembolsado > 0 && reembolsado}
         </>
       );
@@ -177,6 +200,8 @@ function CancelarOrden({ ordenId, estado, onCambio }: { ordenId: string; estado:
 export function OrdenPagoCard(i: {
   orden: OrdenPagoVista;
   reclamo: ReclamoVista | null;
+  /** La revision la abrio el banco de quien compro, no un reclamo. */
+  disputaDelBanco: boolean;
   rol: "comprador" | "vendedor";
   chatId: string;
   userId: string;
@@ -184,8 +209,12 @@ export function OrdenPagoCard(i: {
   chatCerrado?: boolean;
   onCambio: () => void;
 }) {
-  const { orden, reclamo, rol, onCambio } = i;
+  const { reclamo, rol, onCambio } = i;
   const [ahora, setAhora] = useState(() => Date.now());
+  // Lo que respondio el cobro vale desde ya, sin esperar a leer otra vez la orden. Una lectura que salio antes
+  // la trae todavia autorizada, y a ese estado nunca se regresa: cualquier otro que se lea es mas nuevo.
+  const [cobro, setCobro] = useState<EstadoOrden | null>(null);
+  const orden = cobro && i.orden.estado === "autorizada" ? { ...i.orden, estado: cobro } : i.orden;
 
   // Los plazos (reclamar, responder) cambian lo que se ofrece sin que cambie la orden.
   useEffect(() => {
@@ -220,14 +249,16 @@ export function OrdenPagoCard(i: {
         </span>
       </div>
       <p className="font-display font-semibold text-brand-texto">{formatearCentavos(orden.monto_autorizado)} MXN</p>
-      <Explicacion orden={orden} rol={rol} />
+      <div aria-live="polite" className="space-y-2">
+        <Explicacion orden={orden} rol={rol} disputaDelBanco={i.disputaDelBanco} />
+      </div>
       {tiene("pagar") && (
         <Link href={rutaDePago(orden.id)} className={cn(control, "w-full bg-brand text-white")}>
           Pagar ahora
         </Link>
       )}
       {tiene("revelar_codigo") && <CodigoEntrega ordenId={orden.id} onCambio={onCambio} />}
-      {tiene("teclear_codigo") && <TeclearCodigo ordenId={orden.id} onCambio={onCambio} />}
+      {tiene("teclear_codigo") && <TeclearCodigo ordenId={orden.id} alContestar={setCobro} onCambio={onCambio} />}
       {(reclamo || tiene("abrir_reclamo") || tiene("responder_reclamo")) && (
         <ReclamoOrden
           ordenId={orden.id}

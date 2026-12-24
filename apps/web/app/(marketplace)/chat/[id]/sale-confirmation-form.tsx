@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Package, Send, X } from "lucide-react";
 import { createSaleConfirmation } from "../actions";
+import { useCobroConTarjeta } from "@/hooks/use-cobro-con-tarjeta";
 import type { ProductoChat } from "@/lib/chat/producto-activo";
 import { importeVenta, precioFijo, totalPrecioFijo } from "@/lib/chat/precio-confirmacion";
 import type { VentaAnterior } from "@/lib/chat/venta-vencida";
@@ -81,6 +82,8 @@ export function SaleConfirmationForm({
   const eligible = !!product && product.estatus === "disponible" && !product.is_hidden;
   const fixedTotal = totalPrecioFijo(quote.unitPrice, cantidad);
   const invalidTotal = quote.fixed && fixedTotal === null;
+  const vende = product?.creador_id === currentUserId;
+  const cobraConTarjeta = useCobroConTarjeta(vende ? currentUserId : null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -236,9 +239,10 @@ export function SaleConfirmationForm({
           Revisa la cantidad y el precio del producto. El total debe ser mayor a cero y no superar $99,999,999 MXN.
         </p>}
         <p id="sale-form-guidance" className={styles.guidance}>
-          {product?.creador_id === currentUserId
-            ? "Tras entregar. El comprador confirmará la recepción."
-            : "Tras recibir. El vendedor confirmará la entrega."}
+          {!vende ? "Tras recibir. El vendedor confirmará la entrega."
+            // Con la venta ya cerrada no hay como pagarla con tarjeta: va antes de entregar.
+            : cobraConTarjeta ? "Antes de entregar, por si el comprador paga con tarjeta. Si no, confirmará la recepción."
+              : "Tras entregar. El comprador confirmará la recepción."}
         </p>
         <button
           type="submit"

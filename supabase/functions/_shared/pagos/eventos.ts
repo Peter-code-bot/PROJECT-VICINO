@@ -188,13 +188,16 @@ export function normalizarContracargoStripe(d: unknown): ContracargoNormalizado 
   };
 }
 
-/** Account -> CuentaNormalizada: `charges_enabled` manda; si no, `disabled_reason` la restringe. */
+/**
+ * Account -> CuentaNormalizada: `charges_enabled` manda; si no, `disabled_reason` la restringe. Quien todavia no
+ * termina su alta (`details_submitted`) esta pendiente aunque traiga un motivo: Stripe lo pone desde que crea la
+ * cuenta, porque le faltan todos los datos. Un rechazo si la restringe: terminar el alta no lo quita.
+ */
 export function normalizarCuentaStripe(a: unknown): CuentaNormalizada {
   if (!esObjeto(a)) throw ilegible();
   if (a.charges_enabled === true) return { estado: "activa", puedeCobrar: true };
   const req = esObjeto(a.requirements) ? a.requirements : null;
-  if (req && typeof req.disabled_reason === "string" && req.disabled_reason !== "") {
-    return { estado: "restringida", puedeCobrar: false };
-  }
-  return { estado: "pendiente", puedeCobrar: false };
+  const motivo = typeof req?.disabled_reason === "string" ? req.disabled_reason : "";
+  const altaSinTerminar = a.details_submitted === false && !motivo.startsWith("rejected.");
+  return { estado: motivo === "" || altaSinTerminar ? "pendiente" : "restringida", puedeCobrar: false };
 }

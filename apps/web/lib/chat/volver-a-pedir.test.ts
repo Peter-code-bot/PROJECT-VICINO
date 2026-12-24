@@ -228,11 +228,13 @@ interface Escena {
   /** Falso mientras se comprueban las operaciones del chat. */
   listas?: boolean;
   conPago?: boolean;
+  /** Con los pagos encendidos: si ya se leyó cuáles ventas llevan uno. Sin decirlo, están apagados. */
+  pagos?: "sin leer" | "leídos";
   deOtraCuenta?: boolean;
 }
 
 /** La pantalla real del chat, vista por quien compra, con el producto en su revisión 4. */
-async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, elegir, ventas = "ready", listas = true, conPago = false, deOtraCuenta = false }: Escena = {}) {
+async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, elegir, ventas = "ready", listas = true, conPago = false, pagos, deOtraCuenta = false }: Escena = {}) {
   const [EnTarjeta, EnAviso, Boton, ElFormulario, ElHistorial, Selector] = [() => null, () => null, () => null, () => null, () => null, () => null];
   const elegidas: object[] = [];
   /** Lo que hay guardado: es lo que trae una relectura del chat. */
@@ -275,7 +277,8 @@ async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, ele
           return { operations: operaciones, history: operaciones, ready: listas, nextCursor: null, error: null, refresh: nada, isPending: () => false, errorFor: () => undefined };
         },
       },
-      "@/hooks/use-pagos-de-operaciones": { usePagosDeOperaciones: () => ({ porVenta: new Map(conPago ? [[VENTA, { orden: {} }]] : []), refrescar: nada }) },
+      "@/hooks/use-pagos-de-operaciones": { usePagosDeOperaciones: () => ({ porVenta: new Map(conPago || pagos === "leídos" ? [[VENTA, { orden: conPago ? {} : null }]] : []), refrescar: nada }) },
+      "@/lib/pagos/flag": { pagosHabilitado: () => !!pagos },
       "@/lib/supabase/client": { createClient: () => cliente },
       "@/lib/chat/attachments": { CHAT_BUCKET: "chat", leerAdjuntos: (adjuntos: unknown) => adjuntos, subirAdjuntos: nada },
       "@/lib/realtime/canales-gestionados": {
@@ -291,7 +294,7 @@ async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, ele
       },
     },
     aislarEntrada: {
-      reales: ["@/lib/auth/con-tope", "@/lib/chat/operations", "@/lib/chat/producto-activo", "@/lib/chat/venta-vencida", "@/lib/pagos/oferta", "@/lib/perfil/confianza", "@/lib/sin-lanzar", "@/lib/utils"],
+      reales: ["@/lib/auth/con-tope", "@/lib/chat/operations", "@/lib/chat/producto-activo", "@/lib/chat/venta-vencida", "@/lib/pagos/oferta", "@/lib/perfil/confianza", "@/lib/sin-lanzar", "@/lib/utils", "@/hooks/use-seguir-lo-ultimo"],
     },
   });
   const props: PropsDelChat = {
@@ -424,6 +427,16 @@ test("no se ofrece donde no se puede: otra venta por confirmar, un pago con tarj
     for (const sitio of SITIOS) assert.equal(chat.volver[sitio](), undefined, `${caso}, en ${sitio}`);
     assert.ok(chat.aviso(VENCIDA), `${caso}: el aviso sigue`);
   }
+});
+
+test("con los pagos encendidos, el botón sale cuando ya se sabe que la venta no lleva uno", async () => {
+  const seOfrece = async (escena: Escena) => {
+    const chat = await abrirChat(escena);
+    return SITIOS.map((sitio) => !!chat.volver[sitio]());
+  };
+  assert.deepEqual(await seOfrece({ pagos: "sin leer" }), [false, false, false], "todavía no se sabe");
+  assert.deepEqual(await seOfrece({ pagos: "leídos", conPago: true }), [false, false, false]);
+  assert.deepEqual(await seOfrece({ pagos: "leídos" }), [true, true, true]);
 });
 
 test("en el chat de otra cuenta los avisos se leen y no llevan botón", async () => {

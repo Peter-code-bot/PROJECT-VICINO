@@ -78,7 +78,7 @@ export function CodigoEntrega({ ordenId, onCambio }: { ordenId: string; onCambio
     <div className="space-y-2">
       {vigente ? (
         <div className="space-y-2 rounded-xl border border-border bg-card p-3 text-center">
-          <p className="text-sm text-fg-muted">Dale este código al vendedor cuando tengas el producto en la mano.</p>
+          <p className="text-sm text-fg-muted">Revisa el producto y, si está bien, dale este código al vendedor. Llévatelo cuando diga Cobrado.</p>
           <p
             data-sentry-block
             aria-label={`Código de entrega: ${codigo.datos.codigo.split("").join(" ")}`}

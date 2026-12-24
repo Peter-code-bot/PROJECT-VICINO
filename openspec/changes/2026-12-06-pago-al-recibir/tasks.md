@@ -64,7 +64,8 @@ Cada una ya esta resuelta aqui y, cuando cambia el design, tambien en `design.md
   bloqueadas no hay aviso, y un aviso que falla no frena el pago: abre la alerta `aviso_fallido`
   (21-dic). No hay CHECK de `message_type` (20260501000001:14) y las metricas solo cuentan
   `user_text`/`purchase_intent`. Desde 20261223220000 hay nueve avisos mas, para lo que pasa con
-  el monto ya apartado; esos pueden repetirse (22-dic).
+  el monto ya apartado; esos pueden repetirse (22-dic). Desde 20261227000900, tambien
+  `pago_reclamo_respondido` (autor: el vendedor), al responder un reclamo (23-dic).
   design sec. 3 y sec. 5; T-01, T-02, T-22.
 - **B7. Categorias** (decidido por recomendacion). Tabla `pagos_categorias(slug, permitida,
   clase_plazo)` que Pedro edita en el SQL Editor; semilla con los 30 slugs de producto de
@@ -391,7 +392,8 @@ Codigo: `lpad(((('x' || encode(extensions.gen_random_bytes(4), 'hex'))::bit(32):
   `codigo_en_chat` = hay `codigo_en_chat` en la bitacora de la orden, alerta `reclamo_abierto`.
 - `responder_reclamo_orden(p_reclamo_id uuid, p_respuesta text) RETURNS void`. Solo el vendedor
   (`PT404 reclamo_no_disponible`); `PT409 reclamo_cerrado`, `reclamo_ya_respondido`,
-  `respuesta_fuera_de_plazo`; `PT422 respuesta_invalida`.
+  `respuesta_fuera_de_plazo`; `PT422 respuesta_invalida`. Al guardarla escribe el aviso
+  `pago_reclamo_respondido` en el chat (`20261227000900`); si el aviso falla, la respuesta queda.
 
 Las operaciones que crea un RPC de cliente nacen con `siguiente_intento_at = now() + interval '2
 minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
@@ -1378,7 +1380,8 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   cancellation_reason === 'automatic'`. Contracargo: `warning_needs_response`,
   `warning_under_review`, `needs_response`, `under_review` -> `abierto`; `won`, `warning_closed` ->
   `ganado`; `lost` -> `perdido`. Cuenta: `charges_enabled` -> `activa`;
-  `requirements.disabled_reason` -> `restringida`; si no `pendiente`. Errores:
+  `requirements.disabled_reason` -> `restringida`, salvo que falte terminar el alta
+  (`details_submitted` en `false`) y no sea un rechazo (`rejected.*`); si no `pendiente`. Errores:
   `StripeCardError`, `StripeInvalidRequestError` -> `rechazo`; idempotencia o 409 ->
   `desconocido`/`clave_en_uso`; 401/403 -> `desconocido`/`llave_sin_permiso`; red, 429, 5xx y lo
   demas -> `desconocido`.

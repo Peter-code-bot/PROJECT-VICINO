@@ -12,6 +12,7 @@ import type { OrdenPagoVista, ReclamoVista } from "@/lib/pagos/tipos";
 export interface PagoDeVenta {
   orden: OrdenPagoVista | null;
   reclamo: ReclamoVista | null;
+  disputaDelBanco: boolean;
   puedeOfrecer: boolean;
 }
 
@@ -93,6 +94,7 @@ export function usePagosDeOperaciones(i: {
           siguiente.set(venta, {
             orden: leida?.orden ?? null,
             reclamo: leida?.reclamo ?? null,
+            disputaDelBanco: leida?.disputaDelBanco ?? false,
             puedeOfrecer: !leida && sePuede === true,
           });
         }
