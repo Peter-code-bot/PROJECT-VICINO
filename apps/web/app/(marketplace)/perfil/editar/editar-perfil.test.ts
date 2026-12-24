@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buscarElementos, buscarPorProp, cargarReal, espia, sentryEspia } from "../../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../../lib/pruebas/pintar-cliente";
-import { SIN_SESION } from "../../../../lib/perfil/sin-sesion";
+import { SIN_SESION, SIN_SESION_Y_LO_ESCRITO } from "../../../../lib/perfil/sin-sesion";
 
 const COMPRADOR = {
   nombre: "Ana", email: "ana@example.invalid", foto: null, bio: "La bio guardada", ubicacion: null,
@@ -100,6 +100,23 @@ test("a quien ya comprobó su identidad no se le vuelve a pedir", async () => {
   assert.match(await enlace(false), /Verifica tu identidad/);
 });
 
+test("de Negocio a Casual avisa qué se borra, y al regresar a Negocio lo escrito sigue ahí", async () => {
+  const { arbol, leer, tocar } = await montarFormulario({ ...VENDEDOR, seller_type: "business", nombre_negocio: "Tacos Ana" });
+  const nombres = () => buscarPorProp(arbol(), "name", "nombre_negocio");
+  const escondido = () => buscarElementos(arbol(), "div").some(({ props }) => props?.className === "hidden");
+  const avisa = () => /se borran el nombre y la descripción de tu negocio/.test(leer());
+  assert.deepEqual([nombres().length, escondido(), avisa()], [1, false, false]);
+  await tocar("CasualVende artículos personales");
+  assert.deepEqual([nombres().length, escondido(), avisa()], [1, true, true], "el campo no se quita: ahí está lo escrito");
+  await tocar("NegocioRegistra tu tienda");
+  assert.deepEqual([nombres().length, escondido(), avisa()], [1, false, false]);
+});
+
+test("a quien vende como Casual no se le avisa de un negocio que no tiene", async () => {
+  const { leer } = await montarFormulario(VENDEDOR);
+  assert.doesNotMatch(leer(), /se borran/);
+});
+
 test("si guardar falla, sale el motivo y el formulario no se vacía", async () => {
   const formulario = await montarFormulario(COMPRADOR, { error: "Ese nombre no se puede usar" });
   await formulario.enviar({ username: "ana", nombre: "Ana", bio: "La bio nueva" });
@@ -126,7 +143,9 @@ for (const [caso, respuesta, opciones] of [
   test(`si la sesión se cerró, lo dice y deja entrar (${caso})`, async () => {
     const { enviar, entrar, leer, tocar } = await montarFormulario(COMPRADOR, respuesta, opciones);
     await enviar({ username: caso.includes("@") ? "ana_nueva" : "ana", nombre: "Ana" });
-    assert.ok(leer().includes(SIN_SESION), leer());
+    // Al irse a entrar se pierde lo escrito, así que lo dice antes.
+    assert.ok(leer().includes(SIN_SESION_Y_LO_ESCRITO), leer());
+    assert.match(SIN_SESION_Y_LO_ESCRITO, /Copia lo que escribiste/);
     assert.doesNotMatch(leer(), /conexión|No autenticado|3 a 30 caracteres/);
     await tocar("Entrar");
     assert.equal(entrar.llamadas.length, 1);
@@ -273,6 +292,14 @@ test("tocar la foto no quita el aviso de que el perfil no se guardó", async () 
   avisoDeLaFoto("No se pudo subir la foto.");
   assert.match(leer(), /Ese nombre no se puede usar/);
   assert.match(leer(), /No se pudo subir la foto\./);
+});
+
+test("si la sesión se cerró al subir la foto, también dice que copie lo escrito, y deja entrar", async () => {
+  const { arbol, entrar, leer, tocar } = await montarFormulario(COMPRADOR);
+  (buscarPorProp(arbol(), "conRecorte", true)[0]?.onError as (texto: string) => void)(SIN_SESION);
+  assert.ok(leer().includes(SIN_SESION_Y_LO_ESCRITO), leer());
+  await tocar("Entrar");
+  assert.equal(entrar.llamadas.length, 1);
 });
 
 test("cancelar el aviso de desactivar tampoco vacía el formulario ni guarda", async () => {

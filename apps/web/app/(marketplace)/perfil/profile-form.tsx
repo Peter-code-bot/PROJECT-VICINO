@@ -7,7 +7,7 @@ import { BotonRegresar } from "@/components/ui/boton-regresar";
 import { useRouter } from "next/navigation";
 import { useSalirSinGuardar } from "@/hooks/use-salir-sin-guardar";
 import { irAEntrar, seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
-import { SIN_SESION } from "@/lib/perfil/sin-sesion";
+import { SIN_SESION, SIN_SESION_Y_LO_ESCRITO } from "@/lib/perfil/sin-sesion";
 import Link from "next/link";
 import { updateProfile, setUsername } from "./actions";
 import { invalidateSessionData } from "@/lib/session-events";
@@ -155,7 +155,7 @@ export function ProfileForm({
     const describeFailure = (message: string) => usernameUpdated
       ? `Tu nombre de usuario se guardó, pero faltan los demás cambios. ${message}`
       : message;
-    const motivo = (contestado: string) => (contestado === "No autenticado" ? SIN_SESION : contestado);
+    const motivo = (contestado: string) => (contestado === "No autenticado" ? SIN_SESION_Y_LO_ESCRITO : contestado);
     try {
       if (requestedUsername !== usernameGuardado) {
         const usernameData = new FormData();
@@ -163,7 +163,7 @@ export function ProfileForm({
         const result = await setUsername(usernameData);
         if (result.error) {
           setError(motivo(result.error));
-          setUsernameError(motivo(result.error) !== SIN_SESION);
+          setUsernameError(motivo(result.error) !== SIN_SESION_Y_LO_ESCRITO);
           return;
         }
         if (result.username) {
@@ -184,7 +184,7 @@ export function ProfileForm({
       navigating = true;
     } catch {
       setError(describeFailure(
-        await seCerroLaSesion() ? SIN_SESION : "No pudimos confirmar el guardado. Revisa tu conexión e inténtalo de nuevo.",
+        await seCerroLaSesion() ? SIN_SESION_Y_LO_ESCRITO : "No pudimos confirmar el guardado. Revisa tu conexión e inténtalo de nuevo.",
       ));
     } finally {
       // Keep duplicate submission blocked until navigation after success;
@@ -281,7 +281,7 @@ export function ProfileForm({
           <div className="space-y-1">
             {error && <p>{error}</p>}
             {errorFoto && <p>{errorFoto}</p>}
-            {(error.includes(SIN_SESION) || errorFoto === SIN_SESION) && (
+            {(error.includes(SIN_SESION_Y_LO_ESCRITO) || errorFoto === SIN_SESION_Y_LO_ESCRITO) && (
               <button type="button" onClick={irAEntrar} className="min-h-11 pr-4 font-semibold underline underline-offset-4">
                 Entrar
               </button>
@@ -301,7 +301,7 @@ export function ProfileForm({
         initial={inicialDeNombre(publicProfileName(profile))}
         avatarUrl={avatarUrl}
         onUploadSuccess={(url) => setAvatarUrl(url)}
-        onError={setErrorFoto}
+        onError={(aviso) => setErrorFoto(aviso === SIN_SESION ? SIN_SESION_Y_LO_ESCRITO : aviso)}
       />
       <input type="hidden" name="foto" value={avatarUrl} />
       {/* updateProfile lo compara con la casilla: quien no la tocó aquí no cambia el modo vendedor. */}
@@ -382,39 +382,43 @@ export function ProfileForm({
 
             <hr className="border-border/10" />
 
-            {/* Business fields — only if type is business */}
-            {sellerType === "business" && (
-              <>
-                <div>
-                  <FieldRow label="Tienda" htmlFor="nombre_negocio">
-                    <input
-                      id="nombre_negocio"
-                      name="nombre_negocio"
-                      type="text"
-                      maxLength={100}
-                      defaultValue={profile?.nombre_negocio ?? ""}
-                      placeholder="Mi Tienda Local"
-                      className="w-full bg-transparent border-0 p-0 text-base text-foreground outline-none focus:outline-none focus:ring-0 placeholder:text-muted-foreground"
-                    />
-                  </FieldRow>
-
-                  <FieldRow label="Descripción" htmlFor="descripcion_negocio" hint="Opcional" last>
-                    <textarea
-                      id="descripcion_negocio"
-                      name="descripcion_negocio"
-                      ref={negocioRef}
-                      rows={2}
-                      maxLength={1000}
-                      defaultValue={profile?.descripcion_negocio ?? ""}
-                      onInput={(e) => autoGrow(e.currentTarget)}
-                      placeholder="¿Qué tipo de productos ofreces?"
-                      className="w-full bg-transparent border-0 p-0 text-base text-foreground outline-none focus:outline-none focus:ring-0 placeholder:text-muted-foreground resize-none overflow-hidden"
-                    />
-                  </FieldRow>
-                </div>
-                <hr className="border-border/10" />
-              </>
+            {profile?.seller_type === "business" && sellerType !== "business" && (
+              <p role="status" className="text-[13px] text-muted-foreground">
+                Al guardar como Casual se borran el nombre y la descripción de tu negocio.
+              </p>
             )}
+
+            {/* Se esconden en vez de quitarse: al volver a «Negocio», lo escrito sigue ahí. */}
+            <div className={sellerType === "business" ? "space-y-4" : "hidden"}>
+              <div>
+                <FieldRow label="Tienda" htmlFor="nombre_negocio">
+                  <input
+                    id="nombre_negocio"
+                    name="nombre_negocio"
+                    type="text"
+                    maxLength={100}
+                    defaultValue={profile?.nombre_negocio ?? ""}
+                    placeholder="Mi Tienda Local"
+                    className="w-full bg-transparent border-0 p-0 text-base text-foreground outline-none focus:outline-none focus:ring-0 placeholder:text-muted-foreground"
+                  />
+                </FieldRow>
+
+                <FieldRow label="Descripción" htmlFor="descripcion_negocio" hint="Opcional" last>
+                  <textarea
+                    id="descripcion_negocio"
+                    name="descripcion_negocio"
+                    ref={negocioRef}
+                    rows={2}
+                    maxLength={1000}
+                    defaultValue={profile?.descripcion_negocio ?? ""}
+                    onInput={(e) => autoGrow(e.currentTarget)}
+                    placeholder="¿Qué tipo de productos ofreces?"
+                    className="w-full bg-transparent border-0 p-0 text-base text-foreground outline-none focus:outline-none focus:ring-0 placeholder:text-muted-foreground resize-none overflow-hidden"
+                  />
+                </FieldRow>
+              </div>
+              <hr className="border-border/10" />
+            </div>
 
             <div className="space-y-3">
               <span className="block text-[13px] text-muted-foreground">
