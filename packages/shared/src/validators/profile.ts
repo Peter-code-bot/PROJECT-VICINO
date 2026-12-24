@@ -71,7 +71,7 @@ export const usernameSchema = z
 
 /** Nuevas elecciones del onboarding; los IDs históricos se conservan al omitir. */
 export const onboardingUsernameSchema = z.string().superRefine((value, ctx) => {
-  const message = !value ? "Escribe un ID o elige Omitir."
+  const message = !value ? "Escribe un ID, toca una de las opciones o elige Omitir."
     : /\s/u.test(value) ? "El ID no puede tener espacios. Usa guion bajo (_) para separar palabras."
       : /[A-Z]/.test(value) ? "Usa solo letras minúsculas (a–z)."
         : /\./.test(value) ? "El ID no admite puntos (.). Usa guion bajo (_), por ejemplo: ana_lopez."

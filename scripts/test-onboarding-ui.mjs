@@ -294,7 +294,7 @@ try{
   const requests=[];
   page.on('request',request=>{if(request.url().includes('/api/onboarding/usuario'))requests.push(request.url());});
   for(const [value,message]of [
-   ['', 'Escribe un ID o elige Omitir.'],
+   ['', 'Escribe un ID, toca una de las opciones o elige Omitir.'],
    ['a', 'Usa al menos 3 caracteres.'],
    ['ab', 'Usa al menos 3 caracteres.'],
    ['a'.repeat(31), 'Usa como máximo 30 caracteres.'],

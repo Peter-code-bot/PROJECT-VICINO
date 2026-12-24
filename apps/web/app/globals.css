@@ -89,7 +89,7 @@
   --trust-gold:      #D4A853;
   --trust-silver:    #A8B0AD;
   --trust-bronze:    #C48A5A;
-  --danger:          #FF3B30;
+  --danger:          #B42318;
   --warning:         #B8862A;
 
   /* Aliases used inline in the V2 reference */
@@ -118,7 +118,7 @@
   --card-2:        #F4EFE4;
   --fg:            #1A1A2E;
   --fg-muted:      #5C6360;
-  --fg-dim:        #8B8F8C;
+  --fg-dim:        #666C69;
   --border:        #1A1A2E;
   --border-strong: #1A1A2E;
 
@@ -179,7 +179,7 @@
   --card-2:        #152521;
   --fg:            #F4F1EB;
   --fg-muted:      #A8B0AD;
-  --fg-dim:        #5C6360;
+  --fg-dim:        #858D8A;
   --brand-texto:   #4AB59F;
   --border:        #FFF8F0;
   --border-strong: #FFF8F0;
@@ -188,6 +188,7 @@
   --auth-input: #000000;
   --auth-text: #F5F2EB;
   --warning:       #E5BD68;
+  --danger:        #FF3B30;
 
   /* shadcn aliases — dark variants */
   --background:           var(--bg);

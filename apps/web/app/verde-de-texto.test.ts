@@ -1,5 +1,5 @@
 /**
- * El verde de la marca, cuando es texto o icono, se lee en los dos temas.
+ * El verde de la marca, el gris tenue y el rojo, cuando son texto o icono, se leen en los dos temas.
  *
  * --brand y --brand-hi son para rellenos, bordes y anillos: como texto no llegan a 4.5 de contraste
  * (WCAG 1.4.3) en alguno de los dos temas. Para texto está --brand-texto.
@@ -22,6 +22,28 @@ for (const oscuro of [false, true]) {
       }
     });
   }
+}
+
+// El gris de «Publicado», «Entrega», las fechas y los contadores: dice cosas, así que se tiene que leer.
+for (const oscuro of [false, true]) {
+  test(`--fg-dim se lee sobre los fondos de la app y sigue más apagado que --fg-muted (${oscuro ? "oscuro" : "claro"})`, () => {
+    for (const fondo of FONDOS.filter((uno) => uno !== "sidebar-bg" || oscuro)) {
+      const debajo = color(fondo, oscuro);
+      const medida = contraste(color("fg-dim", oscuro), debajo);
+      assert.ok(medida >= 4.5, `sobre --${fondo}: ${medida.toFixed(2)}`);
+      assert.ok(medida < contraste(color("fg-muted", oscuro), debajo), `sobre --${fondo} ya no se distingue de --fg-muted`);
+    }
+  });
+}
+
+// El rojo dice lo que falló y lo que se va a borrar. También es el fondo de los botones con letra blanca.
+for (const oscuro of [false, true]) {
+  test(`--danger se lee sobre los fondos de la app (${oscuro ? "oscuro" : "claro"})`, () => {
+    for (const fondo of FONDOS) {
+      const medida = contraste(color("danger", oscuro), color(fondo, oscuro));
+      assert.ok(medida >= 4.4, `sobre --${fondo}: ${medida.toFixed(2)}`);
+    }
+  });
 }
 
 /** Clases que sí llevan el verde de siempre. Cada una dice por qué; si ya no está en su archivo, se quita de aquí. */

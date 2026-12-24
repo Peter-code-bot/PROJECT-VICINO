@@ -118,7 +118,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
 
         {/* Bottom bar */}
         <div className="border-t border-white/8 pt-5 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <p className="text-[11px] text-white/25">
+          <p className="text-[11px] text-white/60">
             © 2026 VICINO. Todos los derechos reservados.
           </p>
         </div>
