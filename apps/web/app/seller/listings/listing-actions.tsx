@@ -104,10 +104,13 @@ export function ListingActions({ id, estatus: initialEstatus, enRevision, tipo, 
         <DeleteListingDialog productId={id} open={deleteOpen} onOpenChange={setDeleteOpen} triggerRef={deleteTriggerRef} />
       </div>
       <div className="flex items-center gap-3">
-        {/* En el teléfono está en el menú de la ficha; la ficha de computadora no tiene ese menú. */}
-        <button type="button" onClick={() => setEnlaceAbierto(true)} className={`hidden sm:block ${CLASE_DE_TEXTO}`}>
-          Enlace y QR
-        </button>
+        {/* En el teléfono está en el menú de la ficha; la ficha de computadora no tiene ese menú. En revisión no sale en
+            ninguno de los dos: a quien recibiera el enlace le diría que no existe. */}
+        {!enRevision && (
+          <button type="button" onClick={() => setEnlaceAbierto(true)} className={`hidden sm:block ${CLASE_DE_TEXTO}`}>
+            Enlace y QR
+          </button>
+        )}
         {tipo === "producto" && (seVe || agotada) && (
           <button
             type="button"
