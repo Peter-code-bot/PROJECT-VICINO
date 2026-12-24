@@ -29,9 +29,14 @@ interface CuentaConectada {
   origen?: string | null;
 }
 
+/** Lo que se anota de una cuenta al revisar su llave. Lo de volver a conectarla se anota solo. */
+type Revisada = "bien" | "falta_permiso" | "mensajes_apagados";
+
 export type LlaveDeCanal =
   /** `cliente` null: es del equipo y se contesta con el token de VICINO. */
-  | { ok: true; cliente: ClienteDeTienda | null }
+  | { ok: true; cliente: null }
+  /** `anotar` contesta si quedo: no, si esa llave ya no es la de la cuenta o si fallo la base. */
+  | { ok: true; cliente: ClienteDeTienda; anotar: (como: Revisada) => Promise<boolean> }
   /** Un codigo propio, o null si fallo la base y se puede intentar otra vez. */
   | { ok: false; codigo: number | null };
 
@@ -54,7 +59,8 @@ export async function llaveDeCanal({ id, origen }: CuentaConectada, red: RedConL
     const guardada = guardadaSchema.safeParse(data);
     if (!guardada.success) throw new Error("leer_llave_de_red devolvio una forma inesperada");
     const { llave_id: fila, llave_cifrada: cifrada } = guardada.data;
-    return { ok: true, cliente: armarCliente(admin, id, cifrada, { fila, tienda, red }) };
+    const lugar = { fila, tienda, red };
+    return { ok: true, cliente: armarCliente(admin, id, cifrada, lugar), anotar: (como) => anotar(admin, id, lugar, como) };
   } catch (error) {
     // Falta algo nuestro, o la llave no abre. No es motivo para tirarla ni para pedir que conecten otra vez.
     avisar(error, "abrir", red, id);
@@ -82,11 +88,14 @@ function armarCliente(admin: Admin, cuenta: string, cifrada: string, lugar: Luga
  * Se anota en esa llave y no en la cuenta: si el vendedor acaba de conectar otra vez, la base
  * dice que no, y la nueva se queda como esta.
  */
-async function darPorPerdida(admin: Admin, cuenta: string, { fila, red }: LugarDeLlave): Promise<number> {
-  const { data, error } = await admin.rpc("anotar_conexion_de_red", { p_llave_id: fila, p_conexion: "reconectar" });
+async function anotar(admin: Admin, cuenta: string, { fila, red }: LugarDeLlave, como: Revisada | "reconectar"): Promise<boolean> {
+  const { data, error } = await admin.rpc("anotar_conexion_de_red", { p_llave_id: fila, p_conexion: como });
   if (error) avisar(error, "anotar", red, cuenta);
-  return data === true ? CODIGO_HAY_QUE_RECONECTAR : CODIGO_LLAVE_EN_DUDA;
+  return data === true;
 }
+
+const darPorPerdida = async (admin: Admin, cuenta: string, lugar: LugarDeLlave): Promise<number> =>
+  (await anotar(admin, cuenta, lugar, "reconectar")) ? CODIGO_HAY_QUE_RECONECTAR : CODIGO_LLAVE_EN_DUDA;
 
 function avisar(error: unknown, paso: string, red: RedConLlave, cuenta: string): void {
   Sentry.captureException(error, { tags: { action: "llaveDeCanal", red, paso }, extra: { cuenta } });

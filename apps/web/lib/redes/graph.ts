@@ -10,7 +10,8 @@
  *   - nombre: GET /{persona}?fields=…; en Messenger pide un permiso aparte y puede
  *     venir vacio.
  *   - avisos: POST y DELETE /{pagina}/subscribed_apps. Los de Instagram se eligen en
- *     el panel de la app, no aqui.
+ *     el panel de la app, no aqui. Con GET dice que apps los reciben, y cuales; el id de
+ *     cada una es el de la app (docs/graph-api/reference/application, 23-dic-2026).
  *
  * En una cuenta que conecto el vendedor es igual, con su llave en lugar del token del
  * usuario del sistema.
@@ -173,3 +174,13 @@ export const suscribirPagina = (pagina: ClienteGraph, paginaId: string): Promise
 
 export const quitarSuscripcion = (pagina: ClienteGraph, paginaId: string): Promise<{ ok: true } | FalloDeMeta> =>
   cambiarSuscripcion(pagina, paginaId, { metodo: "DELETE" });
+
+/** Si `app` recibe de esa pagina todos los avisos que usa la bandeja. La pagina puede tener otras apps. */
+export async function estanSusAvisos(pagina: ClienteGraph, paginaId: string, app: string): Promise<{ ok: true; todos: boolean } | FalloDeMeta> {
+  if (!RE_ID.test(paginaId)) return invalido("id de pagina");
+  const r = await pedir(pagina, { metodo: "GET", ruta: `${paginaId}/subscribed_apps?limit=100` });
+  if (!r.ok) return r;
+  const apps = Array.isArray(r.json.data) ? (r.json.data as Array<{ id?: unknown; subscribed_fields?: unknown } | null>) : [];
+  const suyos = apps.find((una) => una?.id === app)?.subscribed_fields;
+  return { ok: true, todos: Array.isArray(suyos) && AVISOS_DE_PAGINA.split(",").every((aviso) => suyos.includes(aviso)) };
+}

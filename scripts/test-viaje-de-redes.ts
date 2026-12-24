@@ -417,8 +417,8 @@ test("cada final malo se guarda con su motivo, se explica y no deja llave", asyn
   }
 });
 
-test("hoy, sin hablar con Meta: enseña la tienda sin a dónde ir, y la vuelta dice que Meta no contestó", async () => {
-  const servidor = await encender(db, cofre, { sinMeta: true });
+test("una red que todavía no se conecta con Meta: enseña la tienda sin a dónde ir, y la vuelta dice que Meta no contestó", async () => {
+  const servidor = await encender(db, cofre, { meta: { fetch: () => assert.fail("no hay nada que preguntarle a Meta") } });
   const ana = await tiendaEnSuNavegador();
   const { boleto, estado } = await empezar(ana, "instagram", servidor);
   const cambio = await (await cambiarBoleto(ana.navegador, boleto, servidor)).json() as Fila;

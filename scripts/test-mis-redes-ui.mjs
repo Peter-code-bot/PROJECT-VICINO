@@ -39,15 +39,18 @@ const dobles = {
   '@/lib/supabase/server': `
     const perfil={data:{es_vendedor:true,nombre:'Ana',seller_type:'business',nombre_negocio:'Panadería de Ejemplo de San Andrés Cholula'},error:null};
     const leer=()=>Object.assign(Promise.resolve(perfil),{throwOnError:()=>Promise.resolve(perfil)});
+    const sinCuentas=()=>Promise.resolve({data:[],error:null});
     export const createClient=async()=>({
       auth:{getUser:async()=>({data:{user:{id:'ana',email:'ana@correo-de-prueba.example'}}})},
-      from:()=>({select:()=>({eq:()=>({maybeSingle:leer})})}),
+      from:()=>({select:()=>({eq:()=>({maybeSingle:leer,throwOnError:sinCuentas})})}),
     });`,
+  'server-only': `export {};`,
   './actions': `
     const pedir=accion=>(...datos)=>new Promise(contestar=>{window.pedidos.push([accion,...datos]);window.contestar=contestar;});
     export const empezarConexion=pedir('empezar');
     export const verConexion=pedir('ver');
-    export const confirmarConexion=pedir('confirmar');`,
+    export const confirmarConexion=pedir('confirmar');
+    export const comprobarConexion=pedir('comprobar');`,
   '@/lib/supabase/client': `export const createClient=()=>({auth:{}});`,
   '@/lib/pagos/flag': `export const pagosHabilitado=()=>true;`,
   '@/hooks/use-logout': `export const useLogout=()=>async()=>({});`,

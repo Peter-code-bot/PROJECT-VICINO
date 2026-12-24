@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { escucharComprobantes } from "@/lib/redes/comprobante";
-import { todaviaNoSePuede, type AccionesDeRedes, type ConexionDeRed, type RedConectable, type RespuestaDeRed } from "@/lib/redes/estados-de-conexion";
+import { todaviaNoSeDesconecta, type AccionesDeRedes, type ConexionDeRed, type RedConectable, type RespuestaDeRed } from "@/lib/redes/estados-de-conexion";
 import { alCerrarElNavegador, irAlViaje } from "@/lib/redes/ir-al-viaje";
-import { empezarConexion } from "./actions";
+import { comprobarConexion, empezarConexion } from "./actions";
 import { ConfirmarConexion } from "./confirmar-conexion";
 import { FilaDeRed } from "./fila-de-red";
 
@@ -17,10 +17,12 @@ async function conectar(red: RedConectable): Promise<RespuestaDeRed> {
   return { abierta: true };
 }
 
-const todaviaNo = async (red: RedConectable) => ({ error: todaviaNoSePuede(red) });
-
-/** Comprobar y desconectar aún no tienen servidor detrás, y se dice debajo de la red que se tocó. */
-const ACCIONES_DE_HOY: AccionesDeRedes = { conectar, comprobar: todaviaNo, desconectar: todaviaNo };
+/** Desconectar aún no tiene servidor detrás, y se dice debajo de la red que se tocó. */
+const ACCIONES_DE_HOY: AccionesDeRedes = {
+  conectar,
+  comprobar: comprobarConexion,
+  desconectar: async (red) => ({ error: todaviaNoSeDesconecta(red) }),
+};
 
 export function MisRedes({ redes, tienda, acciones = ACCIONES_DE_HOY }: {
   redes: readonly ConexionDeRed[];

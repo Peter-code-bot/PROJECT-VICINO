@@ -42,7 +42,8 @@ const PARA_LA_PERSONA: ReadonlyMap<string, string> = new Map([
 export const NO_LA_ENCONTRAMOS = "No encontramos esta conexión. Empieza de nuevo.";
 
 export type Paso =
-  | "empezar" | "abrir" | "volver" | "canjear" | "permisos" | "cuentas" | "portafolio" | "fallar" | "cancelar" | "ver" | "terminar";
+  | "empezar" | "abrir" | "volver" | "canjear" | "permisos" | "cuentas" | "portafolio" | "fallar" | "cancelar" | "ver" | "terminar"
+  | "comprobar";
 
 /**
  * A Sentry va qué paso falló y un código, en un error hecho aquí. El de Postgres no:

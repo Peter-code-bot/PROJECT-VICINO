@@ -180,3 +180,20 @@ test("si Meta la da por mala se anota en esa llave; si ya no era la de la cuenta
     assert.equal(f.avisos().length, avisos);
   }
 });
+
+test("como quedo al revisarla tambien se anota en esa llave, y dice si se pudo", async () => {
+  for (const como of ["bien", "falta_permiso", "mensajes_apagados"] as const) {
+    for (const [anotar, quedo, avisos] of [
+      [{ data: true, error: null }, true, 0],
+      [{ data: false, error: null }, false, 0],
+      [{ data: null, error: { code: "57P01", message: "caida" } }, false, 1],
+    ] as const) {
+      const f = await cargar({ anotar });
+      const r = await f.pedir();
+      assert.ok(r.ok && r.cliente);
+      assert.equal(await r.anotar(como), quedo);
+      assert.deepEqual(f.rpc.slice(1), [["anotar_conexion_de_red", { p_llave_id: FILA, p_conexion: como }]]);
+      assert.equal(f.avisos().length, avisos);
+    }
+  }
+});

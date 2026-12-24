@@ -175,12 +175,36 @@ test("suscribir la pagina pide los avisos que usa la bandeja; quitarla los corta
   assert.equal((await g.suscribirPagina(m.cliente, PAGINA)).ok, false, "un 200 que dice success:false no es un si");
 });
 
+test("los avisos estan si nuestra app los recibe todos, sin contar las otras de la pagina", async () => {
+  const g = await cargar();
+  const APP = "100000000000001";
+  const TODOS = ["messages", "message_echoes", "message_deliveries", "message_reads", "message_edits", "messaging_postbacks"];
+  const otra = { id: "900000000000009", subscribed_fields: TODOS };
+  for (const [caso, data, todos] of [
+    ["todos, y otra app", [otra, { id: APP, subscribed_fields: ["feed", ...TODOS] }], true],
+    ["solo otra app", [otra], false],
+    ["falta uno", [{ id: APP, subscribed_fields: TODOS.slice(1) }], false],
+    ["no dice cuales", [{ id: APP }], false],
+    ["ninguna", [], false],
+    ["otra forma", { id: APP }, false],
+    ["nada", undefined, false],
+    ["una vacia", [null], false],
+  ] as const) {
+    const m = meta({ json: { data } });
+    assert.deepEqual(await g.estanSusAvisos(m.cliente, PAGINA, APP), { ok: true, todos }, caso);
+    assert.deepEqual([m.llamadas[0]?.metodo, m.llamadas[0]?.url], ["GET", `https://graph.test/v27.0/${PAGINA}/subscribed_apps?limit=100`]);
+  }
+  const fallo = await g.estanSusAvisos(meta({ status: 403, json: errorDeMeta(200) }).cliente, PAGINA, APP);
+  assert.equal(fallo.ok ? null : fallo.codigo, 200);
+});
+
 test("un identificador que no son digitos no llega a la direccion de Meta", async () => {
   const g = await cargar();
   const m = meta();
   assert.equal((await g.clienteDePagina(m.cliente, "../me")).ok, false);
   assert.equal((await g.enviarTextoDeRed(m.cliente, { ...envio, paginaId: "1/../2" })).ok, false);
   assert.equal((await g.leerPerfilDeRed(m.cliente, { ...envio, contactoId: "me" })).ok, false);
+  assert.equal((await g.estanSusAvisos(m.cliente, "me", "100000000000001")).ok, false);
   assert.equal(m.llamadas.length, 0);
 });
 

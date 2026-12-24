@@ -107,7 +107,7 @@ export function metaFalso({
     });
   }
 
-  function dePaginaConcreta(id: string, resto: string | undefined, { metodo, bearer, url, cuerpo }: PeticionAMeta): Response {
+  function dePaginaConcreta(id: string, resto: string | undefined, { metodo, bearer, cuerpo }: PeticionAMeta): Response {
     if (resto === undefined) return bearer === llave ? Response.json({ id, access_token: dePagina.get(id) }) : errorDeMeta(200);
     if (bearer !== dePagina.get(id)) return errorDeMeta(200, { mensaje: "(#200) Hace falta la llave de la página" });
     const mandado = JSON.parse(cuerpo ?? "{}") as Record<string, unknown>;
@@ -120,7 +120,6 @@ export function metaFalso({
       return Response.json({ success: true });
     }
     const suscritos = avisos.get(id);
-    void url;
     return Response.json({ data: [
       { id: "900000000000009", name: "Otra app", subscribed_fields: ["feed"] },
       ...(suscritos ? [{ id: app, name: "VICINO", subscribed_fields: suscritos }] : []),
