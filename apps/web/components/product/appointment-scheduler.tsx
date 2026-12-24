@@ -335,6 +335,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
         // Sale ocupado desde ya, y se vuelve a pedir la lista: pudo ocuparse mas de uno.
         setLista((actual) => (actual?.ratos ? { ...actual, ratos: [...actual.ratos, elegido] } : actual));
         setIntento((n) => n + 1);
+        // O es que ahora dura más y ya no cabe antes de la cita que sigue: con sus horas de ahora, esa sale ocupada.
+        void releerLoQueAtiende();
       } else if ("message" in error && error.message.includes(REGLA_DE_DIAS)) {
         yaNoAtiende(elegido);
       } else if ("message" in error && error.message.includes(REGLA_DE_HORARIO)) {
@@ -369,7 +371,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     } else {
       // Ya se dice aqui: al volver a abrirla, la hoja no lo repite ni se cierra sola.
       vaciar();
-      toast.success("¡Cita agendada!", { description: cambio ? `${cuando}. ${cambio}` : cuando });
+      toast.success("¡Cita agendada!", cambio ? { description: `${cuando}. ${cambio}`, duration: 10_000 } : { description: cuando });
     }
 
     // Item 99: dejar constancia en el chat. Va DESPUES y aparte a proposito.
@@ -437,8 +439,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
         </div>
 
         {success ? (
-          <div className="p-8 text-center space-y-3">
-            <span className="text-4xl">✅</span>
+          <div role="status" className="p-8 text-center space-y-3">
+            <span className="text-4xl" aria-hidden>✅</span>
             <h3 className="font-heading font-bold text-lg">¡Cita agendada!</h3>
             <p className="text-sm text-muted-foreground">{success.cuando}</p>
             {success.cambio && <p className="text-sm text-foreground">{success.cambio}</p>}
