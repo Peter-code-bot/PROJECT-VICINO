@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { signInWithApple, signInWithGoogle } from "@/lib/auth/native-oauth";
+import { navegadorDeOtraApp } from "@/lib/auth/navegador-de-otra-app";
 
 export type ProveedorDeEntrada = "google" | "apple";
 
@@ -46,6 +47,16 @@ export function useEntrarConProveedor(
 
   async function entrar(proveedor: ProveedorDeEntrada): Promise<void> {
     if (enCurso.current) return;
+    // Dentro de otra app Google solo enseña un error, sin manera de seguir: se dice antes de ir.
+    // La de VICINO lo abre por fuera.
+    const otraApp = proveedor === "google" && !Capacitor.isNativePlatform() ? navegadorDeOtraApp(navigator.userAgent) : null;
+    if (otraApp) {
+      // En este mismo toque la pantalla quitó el aviso anterior. Si React junta los dos cambios, el
+      // recuadro es el mismo: no se trae a la vista ni lo vuelve a leer un lector de pantalla.
+      await null;
+      alFallar(`Google no deja entrar desde ${otraApp.nombre ?? "el navegador de otra app"}. Abre VICINO en tu navegador para seguir.`);
+      return;
+    }
     const intento = {};
     enCurso.current = intento;
     setOcupado(true);
