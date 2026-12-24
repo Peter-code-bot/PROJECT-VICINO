@@ -5439,6 +5439,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      contar_ofertas: { Args: { p_solicitud: string }; Returns: number }
       contar_seguidores: {
         Args: { p_cuenta: string }
         Returns: {

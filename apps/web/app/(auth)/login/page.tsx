@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import type { Metadata } from "next";
 import { LoginForm } from "./login-form";
 import { AuthHomeLink } from "@/components/auth/auth-home-link";
 import Image from "next/image";
@@ -8,17 +9,21 @@ import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { usuarioOInvitado } from "@/lib/session-auth";
 import { cookies } from "next/headers";
 import { COOKIE_AGREGANDO_CUENTA, estaAgregandoCuenta } from "@/lib/cuentas/agregando-cuenta";
+import { tarjetaDelDestino } from "@/lib/seo/tarjeta-del-destino";
 
-export const metadata = {
-  title: "Iniciar sesión",
-  description: "Inicia sesión en VICINO para comprar y vender con confianza",
-};
-
-export default async function LoginPage({
-  searchParams,
-}: {
+interface LoginPageProps {
   searchParams?: Promise<{ next?: string | string[] }>;
-}) {
+}
+
+export async function generateMetadata({ searchParams }: LoginPageProps): Promise<Metadata> {
+  return {
+    title: "Iniciar sesión",
+    description: "Inicia sesión en VICINO para comprar y vender con confianza",
+    ...await tarjetaDelDestino((await searchParams)?.next),
+  };
+}
+
+export default async function LoginPage({ searchParams }: LoginPageProps) {
   const supabase = await createClient();
   const user = await usuarioOInvitado(supabase);
 
