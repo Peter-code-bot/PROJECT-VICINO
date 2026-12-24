@@ -81,6 +81,9 @@ const BUSQUEDAS: readonly (readonly [texto: string, sale: string, noSale: string
   ["jia", "Jiā 360", "Joyería"],
   ["sao", "São Paulo", "Sal de grano"],
   ["mesa, silla", "Mesa, silla y banco", "Mesa sin silla"],
+  ["maria perez", "María José Pérez", "Mariana Peralta"],
+  // El teclado del teléfono deja un espacio al final.
+  ["zafiro ", "Joyería Zafiro", "Zafir"],
   ["sillón (usado)", "Sillon (usado)", "Sillón usado"],
   ['monitor 24"', 'Monitor 24" LG', "Monitor 24 LG"],
   ["100% algodón", "Playera 100% algodon", "100 piezas de algodón"],
