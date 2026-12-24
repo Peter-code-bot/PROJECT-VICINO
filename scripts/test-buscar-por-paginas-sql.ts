@@ -254,6 +254,18 @@ test("en una zona salen las mismas que daba la función de siempre, y por cercan
   }
 });
 
+test("con un origen de muchas cifras redondea y da margen igual que la función de siempre", async () => {
+  await surtido();
+  for (let n = 0; n < 40; n += 1) {
+    const [p_lat, p_lng] = [CENTRO.p_lat + 0.0137 * (n % 7 - 3) + 0.00043 * n, CENTRO.p_lng + 0.0119 * (n % 5 - 2) + 0.00037 * n];
+    for (const p_radio of [1450, 3120, 6000]) {
+      const { rows } = await db.query<{ n: number }>(
+        "SELECT count(*)::integer AS n FROM public.search_nearby_products_v4($1, $2, $3, result_limit => 300)", [p_lat, p_lng, p_radio]);
+      assert.equal((await buscar({ p_lat, p_lng, p_radio })).total, rows[0]!.n, `${p_lat}, ${p_lng} a ${p_radio} m`);
+    }
+  }
+});
+
 test("sin zona salen las mismas que la tabla le deja leer a cada quien", async () => {
   await surtido();
   await db.exec(`INSERT INTO public.user_blocks VALUES ('${TIENDA}', '${ANA}');`);

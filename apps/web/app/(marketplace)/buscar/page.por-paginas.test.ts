@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../lib/pruebas/cargar-real";
 import { crearSupabaseFalso, type Fila, type OpcionesSupabaseFalso, type RespuestaFalsa } from "../../../lib/pruebas/supabase-falso";
+import { fetchConLimite } from "../../../lib/supabase/fetch-con-limite";
 
 type Pagina = { default: (props: { searchParams: Promise<Record<string, string>> }) => Promise<unknown> };
 type Resultados = { total: number; ids: string[] };
@@ -144,4 +145,11 @@ test("si la base falla se dice, y no se intenta por el camino de antes", async (
   assert.deepEqual([alBuscar.fallos, alBuscar.avisos, alBuscar.recursos.includes("products_services")], [1, 1, false]);
   const alLeer = await buscar({}, { resultados: { total: 1, ids: ["pan"] }, errores: { products_services: caida } });
   assert.deepEqual([alLeer.fallos, alLeer.avisos], [1, 1]);
+});
+
+test("si la base no contesta, la búsqueda se corta como las demás lecturas", async () => {
+  let corte: AbortSignal | null | undefined;
+  const red = fetchConLimite(async (_url, init) => { corte = init?.signal; return new Response("{}"); }, "https://proyecto.invalid");
+  await red("https://proyecto.invalid/rest/v1/rpc/buscar_publicaciones", { method: "POST" });
+  assert.ok(corte, "sin su lugar en RPC_LECTURA esperaría sin límite");
 });
