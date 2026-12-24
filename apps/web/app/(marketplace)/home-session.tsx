@@ -490,6 +490,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                       title={post.titulo}
                       price={post.precio}
                       modoPrecio={post.modo_precio}
+                      unidadPrecio={post.unidad_precio}
                       rating={post.profiles.average_rating ?? 0}
                       count={post.profiles.reviews_count ?? 0}
                       imgUrl={

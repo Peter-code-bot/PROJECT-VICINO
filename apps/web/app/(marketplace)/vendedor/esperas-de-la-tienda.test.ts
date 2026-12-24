@@ -63,7 +63,7 @@ async function abrir({ sesionRota = false, ...opciones }: Partial<OpcionesSupaba
       "../../perfil/profile-header": { ProfileHeader },
     },
     aislarEntrada: {
-      reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/perfil/resenas", "@/lib/lealtad/datos"],
+      reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/perfil/resenas", "@/lib/lealtad/datos", "@/lib/precio/leer-unidades"],
     },
   });
   const pagina = correr(Tienda({ params: Promise.resolve({ id: TIENDA }) }));
@@ -93,7 +93,7 @@ test("la tienda completa abre con tres esperas seguidas, no una por lectura", as
   assert.deepEqual(esperas, [
     ["auth", "profiles"],
     ["loyalty_programs", "products_services", "reviews", "reviews", "sale_confirmations", "store_follows", "store_follows", "store_follows"],
-    ["loyalty_memberships"],
+    ["loyalty_memberships", "rpc/unidades_de_precio"],
   ]);
   const [cabecera] = buscarElementos(arbol, ProfileHeader);
   assert.equal(cabecera?.props?.isFollowing, true);

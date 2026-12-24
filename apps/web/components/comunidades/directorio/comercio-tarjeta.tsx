@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { CATEGORIES, formatPrice } from "@vicino/shared";
+import { CATEGORIES } from "@vicino/shared";
 import { ChevronRight, ImageOff } from "lucide-react";
 import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { priceFallbackLabel } from "@/lib/price-mode";
+import { precioConUnidad } from "@/lib/precio/unidad-del-precio";
 import { posterUrl } from "@/lib/video-thumbnail";
 import type { ComercioDelDirectorio, ProductoVistaPrevia } from "@/lib/comunidades/directorio";
 
@@ -54,7 +55,7 @@ export function ComercioTarjeta({ comercio }: { comercio: ComercioDelDirectorio 
 }
 
 function ProductoMiniatura({ producto }: { producto: ProductoVistaPrevia }) {
-  const precio = formatPrice(producto.precio) ?? priceFallbackLabel(producto.modoPrecio);
+  const precio = precioConUnidad(producto.precio, producto.unidadPrecio, "corta") ?? priceFallbackLabel(producto.modoPrecio);
   const contenido = (
     <span className="relative block aspect-square overflow-hidden rounded-lg bg-muted">
       <FotoPublicacion

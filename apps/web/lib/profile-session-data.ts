@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { usuarioOInvitado } from "@/lib/session-auth";
 import { PerfilInexistenteError } from "@/lib/sesion-sin-perfil";
 import { leerResenasDelPerfil } from "@/lib/perfil/resenas";
+import { conUnidadDePrecio, leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
 
 export type ProfileSessionPart = "core" | "products" | "reviews" | "counts";
 
@@ -75,12 +76,17 @@ async function cargarCore(supabase: Client, user: Usuario) {
   };
 }
 
+async function cargarProducts(supabase: Client, user: Usuario) {
+  const products = await leerPublicaciones(supabase, user);
+  return conUnidadDePrecio(products, await leerUnidadesDePrecio(supabase, products.map(({ id }) => id)));
+}
+
 // MP#08 #5c-4: SELECT expandido con product_categories embed para que la
 // data fluya al tipo ProfileTabsProps.products. Render visual de badges en
 // SortableProductCard esta DIFERIDO a 5c-4-bis: ese componente es
 // image-only (overlay con precio hover + badge PAUSADO existente) y
 // requiere diseno de overlay propio para no colisionar.
-async function cargarProducts(supabase: Client, user: Usuario) {
+async function leerPublicaciones(supabase: Client, user: Usuario) {
   const result = await supabase
     .from("products_services")
     .select("id, titulo, precio, modo_precio, imagen_principal, categoria, slug, estatus, is_hidden, ventas_count, sort_order, product_categories(is_primary, categories(slug, nombre))")

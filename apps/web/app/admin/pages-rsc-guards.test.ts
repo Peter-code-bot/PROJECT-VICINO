@@ -134,6 +134,7 @@ async function cargarPagina(
         "@/lib/auth/require-admin-or-moderator-page",
         "@/lib/admin/publicaciones-conservadas",
         "@/lib/admin/seguridad-infantil",
+        "@/lib/precio/leer-unidades",
       ],
     },
     stubs,

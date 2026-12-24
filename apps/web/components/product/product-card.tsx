@@ -45,6 +45,8 @@ interface ProductCardProps {
   // 4c-2: sin este prop la card cae al default "Consultar" de
   // priceFallbackLabel, que es exactamente lo que estaba hardcodeado antes.
   modoPrecio?: string | null;
+  /** Por qué se cobra: la tarjeta dice «$6,000/mes». Sin ella, el precio solo. */
+  unidadPrecio?: string | null;
   // MP#08 #5c-4: array opcional normalizado primary-first via
   // normalizeCardCategories(product.product_categories) en el caller.
   // Default [] mantiene la card identica para callers no migrados.
@@ -68,6 +70,7 @@ export function ProductCard({
   isFavorite: initialFavorite = false,
   precioNegociable,
   modoPrecio,
+  unidadPrecio,
   categories = [],
   priority = false,
   metricSurface,
@@ -128,6 +131,7 @@ export function ProductCard({
       titulo,
       precio,
       modoPrecio: modoPrecio ?? null,
+      unidadPrecio: unidadPrecio ?? null,
       imagen,
       fotoVista: foto?.complete && foto.naturalWidth > 0 ? foto.currentSrc : null,
     });
@@ -234,8 +238,9 @@ export function ProductCard({
           }
         />
 
-        {/* Price chip — refinada variant, top-right */}
-        <div className="pointer-events-none absolute top-2 right-2">
+        {/* Price chip — refinada variant, top-right. La cinta de Negociable llega a 3.25rem de la orilla: si el
+            precio con su unidad no cabe después de ella (tarjetas de un teléfono angosto), la unidad baja de renglón. */}
+        <div className={cn("pointer-events-none absolute top-2 right-2", unidadPrecio && precioNegociable && "max-w-[calc(100%-3.25rem)] text-right")}>
           <div
             className={cn(
               "inline-flex items-center rounded-md px-2 py-1",
@@ -245,6 +250,8 @@ export function ProductCard({
           >
             <PriceDisplay
               amount={precio}
+              unidad={unidadPrecio}
+              corta
               size="sm"
               fallback={priceFallbackLabel(modoPrecio)}
               className="font-heading font-bold text-brand-dark"

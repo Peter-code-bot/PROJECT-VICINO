@@ -46,11 +46,16 @@ export const PRODUCT_CONDITION_VALUES = [
   "para_piezas",
 ] as const;
 
+/** Por qué se cobra el precio. Las mismas que acepta la base (20261228000200). */
+export const UNIDADES_PRECIO = ["hora", "dia", "noche", "mes", "pieza", "kilo"] as const;
+export type UnidadPrecio = (typeof UNIDADES_PRECIO)[number];
+
 const baseProductSchema = z.object({
   titulo: z.string().trim().min(3, "Mínimo 3 caracteres").max(120),
   descripcion: z.string().overwrite(unificarSaltosDeLinea).trim().max(5000).default(""),
   precio: z.number().positive("El precio debe ser mayor a 0").max(99999999).nullable().optional(),
   modo_precio: z.enum(["precio", "cotizacion", "reservacion"]).default("precio"),
+  unidad_precio: z.enum(UNIDADES_PRECIO, { error: "Elige de la lista por qué se cobra" }).nullish(),
   tipo: z.enum(["producto", "servicio"]),
   categories: z
     .array(

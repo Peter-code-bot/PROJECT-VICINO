@@ -42,6 +42,7 @@ export interface StorePostProps {
   title: string;
   price: number | string | null;
   modoPrecio?: string | null;
+  unidadPrecio?: string | null;
   rating: number;
   count: number;
   imgUrl?: string;
@@ -92,6 +93,7 @@ export function StorePost({
   title,
   price,
   modoPrecio,
+  unidadPrecio,
   rating,
   count,
   imgUrl,
@@ -168,7 +170,7 @@ export function StorePost({
           <FavoriteButton productId={id} initialFavorite={heart} size="md" variant="overlay" />
         </div>
         <div className="absolute bottom-3 left-3 bg-black/60 backdrop-blur-md text-white px-3 py-1.5 rounded-[12px] font-bold text-[15px] tracking-tight shadow-[0_4px_12px_rgba(0,0,0,0.2)]">
-          <PriceDisplay amount={price} fallback={priceFallbackLabel(modoPrecio)} className="text-white" />
+          <PriceDisplay amount={price} unidad={unidadPrecio} fallback={priceFallbackLabel(modoPrecio)} className="text-white" />
         </div>
       </ConEnlace>
 

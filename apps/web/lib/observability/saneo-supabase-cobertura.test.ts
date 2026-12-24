@@ -106,6 +106,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "search_nearby_products_v4",
   "ubicacion_de_mi_publicacion",
   "ubicacion_publica_de_publicacion",
+  "unidades_de_precio",
   // Chat y ventas: ids, cursores, revisiones, claves de idempotencia y una intencion de una lista cerrada.
   "confirmar_venta",
   "crear_contexto_consulta_metricas",

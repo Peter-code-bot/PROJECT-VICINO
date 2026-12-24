@@ -10,6 +10,7 @@ import { traducirError } from "@/lib/errores/traducir";
 import { apartarCuentas, conIdentidad, leerCuentas } from "@/lib/perfil/cuentas-de-publicaciones";
 import { headers, cookies } from "next/headers";
 import { parseRadiusCookie } from "@/lib/geo/radius";
+import { conUnidadDePrecio, leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
 
 /**
  * A5.2: cursor-based load-more for the home "Mas productos" flat section.
@@ -184,5 +185,6 @@ export async function getMoreFeedProducts(
     porFecha.length === safeLimit
       ? makeFeedCursor(porFecha[porFecha.length - 1]!.created_at, porFecha[porFecha.length - 1]!.id, racha)
       : null;
-  return { items, nextCursor };
+  const unidades = await leerUnidadesDePrecio(supabase, items.map(({ id }) => id));
+  return { items: conUnidadDePrecio(items, unidades), nextCursor };
 }

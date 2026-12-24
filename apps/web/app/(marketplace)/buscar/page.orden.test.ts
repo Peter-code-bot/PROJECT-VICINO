@@ -12,7 +12,7 @@ import { crearSupabaseFalso, type Fila, type OpcionesSupabaseFalso } from "../..
 
 type Pagina = { default: (props: { searchParams: Promise<Record<string, string>> }) => Promise<unknown> };
 
-const REALES = ["@vicino/shared", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/university", "@/lib/perfil/cuentas-de-publicaciones"];
+const REALES = ["@vicino/shared", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/university", "@/lib/perfil/cuentas-de-publicaciones", "@/lib/precio/leer-unidades"];
 const CENTRO = "19.0437,-98.1987";
 
 const fila = (id: string, dia: number): Fila => ({

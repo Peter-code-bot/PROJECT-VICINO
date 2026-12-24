@@ -8,6 +8,7 @@ import { esCategoriaDeFicha, rutaDeFicha } from "@/lib/navigation/ruta-de-ficha"
 import { loginPara, requiereSesion } from "@/lib/auth/acceso-invitado";
 import { ogImageUrl } from "@/lib/og-image";
 import { cortarTexto } from "@/lib/cortar-texto";
+import { leerUnidadDePrecio } from "@/lib/precio/leer-unidades";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { ChevronRight } from "lucide-react";
@@ -211,6 +212,8 @@ export default async function ProductDetailPage({ params }: Props) {
 
   // Los días de quien da citas, también en paralelo y aparte: si no se pueden leer, la ficha sale sin ellos.
   const diasPromise = product.allow_appointments ? leerDiasDeAtencion(supabase, product.id) : undefined;
+  // También en paralelo. Nunca falla: si no se pudo leer, el precio sale solo.
+  const unidadPromise = leerUnidadDePrecio(supabase, product.id);
 
   // Start both queries now; only their local Suspense boundaries wait for them.
   const extras: Promise<ProductDetailExtras> = Promise.allSettled([reviewsQuery, couponsQuery])
@@ -280,6 +283,7 @@ export default async function ProductDetailPage({ params }: Props) {
     purchaseIntentKey: crypto.randomUUID(),
     product: {
       ...publicProduct(product),
+      unidad_precio: await unidadPromise,
       location_map_available: location.available,
       location_precision: location.precision,
       location_revision: location.revision,

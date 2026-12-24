@@ -30,3 +30,10 @@ for (const modo of ["cotizacion", "reservacion"]) {
     assert.ok(html.includes(`>${priceFallbackLabel(modo)}<`), `la tarjeta no dice «${priceFallbackLabel(modo)}»`);
   });
 }
+
+test("«Cerca de ti»: una publicación que se cobra por mes lo dice en su tarjeta", () => {
+  const html = renderToStaticMarkup(createElement(LocationBar, {
+    managed: true, hayUbicacionEnServidor: true, productosIniciales: [{ ...SIN_PRECIO, precio: 6000, modo_precio: "precio", unidad_precio: "mes" }],
+  }));
+  assert.match(html, />\$6,000<span[^>]*>\/mes</);
+});

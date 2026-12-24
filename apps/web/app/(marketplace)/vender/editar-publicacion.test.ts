@@ -38,10 +38,11 @@ interface Escena {
   errores?: Record<string, RespuestaFalsa>;
   ubicacion?: RespuestaFalsa;
   ubicacionAnterior?: RespuestaFalsa;
+  unidad?: RespuestaFalsa;
 }
 
 /** Lo que recibe el formulario al abrirse. */
-async function abrir({ producto = [PRODUCTO], errores, ubicacion, ubicacionAnterior }: Escena = {}) {
+async function abrir({ producto = [PRODUCTO], errores, ubicacion, ubicacionAnterior, unidad }: Escena = {}) {
   const { cliente } = crearSupabaseFalso({
     usuario: VENDEDOR,
     tablas: { products_services: producto, product_categories: CATEGORIAS },
@@ -49,6 +50,7 @@ async function abrir({ producto = [PRODUCTO], errores, ubicacion, ubicacionAnter
     rpc: {
       ubicacion_de_mi_publicacion: () => ubicacion ?? { status: 200, body: { lat: 19.04, lng: -98.2, precision: "exacta", revision: 2 } },
       get_product_location: () => ubicacionAnterior ?? { status: 200, body: [{ lat: 19.05, lng: -98.21 }] },
+      unidades_de_precio: () => unidad ?? { status: 200, body: [{ id: PUBLICACION, unidad_precio: "kilo" }] },
     },
   });
   const ProductForm = () => null;
@@ -92,6 +94,13 @@ test("si no se puede leer la ubicacion, no abre con el mapa vacio", async () => 
   await assert.rejects(abrir({ ubicacion: SIN_FUNCION, ubicacionAnterior: FALLO }), FALLO_DE_LECTURA);
   // Sin la funcion nueva en la base, se lee con la anterior.
   assert.equal((await abrir({ ubicacion: SIN_FUNCION }))?.ubicacion_lat, 19.05);
+});
+
+test("abre con la unidad del precio; si no se pudo saber, abre igual sin decir que no tiene", async () => {
+  assert.equal((await abrir())?.unidad_precio, "kilo");
+  assert.equal((await abrir({ unidad: { status: 200, body: [] } }))?.unidad_precio, null);
+  // Con null el formulario la quitaria al guardar.
+  for (const unidad of [SIN_FUNCION, FALLO]) assert.equal((await abrir({ unidad }))?.unidad_precio, undefined);
 });
 
 test("si no se puede leer la publicacion, no dice que no existe", async () => {

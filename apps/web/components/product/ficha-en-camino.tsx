@@ -21,7 +21,7 @@ export function FichaEnCamino({ children }: { children: ReactNode }): ReactNode 
   const tarjeta = tarjetaTocada(usePathname());
   const { haySesion } = useMuroSesion();
   if (!tarjeta?.imagen) return children;
-  const { imagen, titulo, precio, modoPrecio } = tarjeta;
+  const { imagen, titulo, precio, modoPrecio, unidadPrecio } = tarjeta;
 
   return (
     <div className="mx-auto max-w-4xl md:min-h-dvh md:py-8">
@@ -48,7 +48,7 @@ export function FichaEnCamino({ children }: { children: ReactNode }): ReactNode 
             <h1 className={cn("font-display text-[26px] font-semibold leading-tight text-fg md:text-3xl", haySesion && "md:mr-[38px]")}>
               {titulo}
             </h1>
-            <PriceDisplay amount={precio} fallback={priceFallbackLabel(modoPrecio)} size="lg" className="text-3xl md:text-4xl" />
+            <PriceDisplay amount={precio} unidad={unidadPrecio} fallback={priceFallbackLabel(modoPrecio)} size="lg" className="text-3xl md:text-4xl" />
           </div>
           <div aria-hidden="true" className="esqueleto-demorado space-y-5">
             <div className="h-16 w-full skeleton rounded-2xl" />

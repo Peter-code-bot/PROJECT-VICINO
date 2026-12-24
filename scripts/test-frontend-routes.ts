@@ -28,6 +28,8 @@ const REALES: Record<string, string> = {
   '@/lib/publicaciones/repartir-por-cuenta': path.join(web, 'lib/publicaciones/repartir-por-cuenta.ts'),
   // Lee las resenas del perfil y lanza si la lectura falla: un stub diria que no hay.
   '@/lib/perfil/resenas': path.join(web, 'lib/perfil/resenas.ts'),
+  // Pone en cada fila por que se cobra su precio: un stub las dejaria sin publicaciones.
+  '@/lib/precio/leer-unidades': path.join(web, 'lib/precio/leer-unidades.ts'),
 };
 
 export async function load(file: string, client: object, overrides: Record<string, string> = {}) {
@@ -63,6 +65,7 @@ export async function load(file: string, client: object, overrides: Record<strin
         if (name === 'headers') value = 'async()=>new Headers()';
         if (name === 'CABECERA_RUTA') value = '"x-vicino-ruta"';
         if (name === 'filasCampus') value = '()=>({filas:[],truncado:false})';
+        if (name === 'marcarVerificadas') value = 'async(_client,products)=>products';
         if (name === 'redirect' || name === 'notFound') value = `()=>{throw new Error("UNEXPECTED_${name}")}`;
         if (name === 'catalogFailure') value = '()=>({kind:"network",message:"unavailable"})';
         if (name === 'legalStateSchema') value = '{safeParse:(v)=>({success:true,data:v&&typeof v==="object"&&"confirmed" in v?v:{confirmed:true,documents:[]}})}';

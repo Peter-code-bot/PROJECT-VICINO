@@ -16,6 +16,7 @@ import type { MediaAssetInsert } from "@vicino/shared";
 import { parseProductGallery, validateProductGallery } from "@/lib/media/validate-product-gallery";
 import { cambiosAlEditar, leerEntradaUbicacion, ubicacionAlCrear, type UbicacionGuardada } from "@/lib/geo/escritura-ubicacion";
 import { uuidDeInteraccion } from "@/lib/metricas/interacciones-controles";
+import { guardarConUnidad, publicadaSinUnidad } from "@/lib/precio/guardar-con-unidad";
 import { diasPorGuardar, guardarConDias, publicadaSinDias } from "./dias-al-guardar";
 
 const RETORNO_PUBLICACION = "/perfil?tab=products";
@@ -301,6 +302,7 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
       ? Number(precioRaw)
       : null,
     modo_precio: modoPrecioRaw,
+    unidad_precio: formData.get("unidad_precio") || null,
     tipo: formData.get("tipo") as string,
     categories: categoriesParsed,
     ubicacion: (formData.get("ubicacion") as string) || undefined,
@@ -359,9 +361,12 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
   const imagenPrincipal = galeriaImagenes[0] ?? null;
   const publicacionId = z.uuid().safeParse(formData.get("publicacion_id")).data;
 
-  const { data, error, faltanDias } = await guardarConDias(dias.columna, (columna) => supabase
+  const unidadElegida = result.data.modo_precio === "precio" ? result.data.unidad_precio : null;
+  const { data, error, faltanDias, faltaUnidad } = await guardarConDias(dias.columna, (columna) =>
+    guardarConUnidad(unidadElegida ? { unidad_precio: unidadElegida } : {}, (unidad) => supabase
     .from("products_services")
     .insert({
+      ...unidad,
       ...(publicacionId ? { id: publicacionId } : {}),
       creador_id: user.id,
       titulo: result.data.titulo,
@@ -396,7 +401,7 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
       ubicacion_precision: ubicacionNueva.valor.ubicacion_precision,
     })
     .select("id, slug, categoria")
-    .single());
+    .single()));
 
   if (error) {
     // El formulario repite el id en cada intento: si ya existe, el anterior se
@@ -424,7 +429,7 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
         }
         // Si volvio a poner fotos, quedan esas: las mismas suben con otra direccion y sumarlas las repetiria.
         if (galeriaImagenes.length === 0) formData.set("galeria_imagenes", JSON.stringify(guardada.galeria_imagenes ?? []));
-        for (const campo of ["estado", "color"]) if (!formData.get(campo)) formData.delete(campo);
+        for (const campo of ["estado", "color", "unidad_precio"]) if (!formData.get(campo)) formData.delete(campo);
         if (formData.get("precio_negociable") !== "true") formData.delete("precio_negociable");
         // Nace con los siete dias encendidos: eso no dice que los haya elegido.
         if (dias.columna.appointment_days === null) formData.delete("appointment_days");
@@ -518,7 +523,9 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
     });
   }
 
-  const sinTerminar = publicadaSinCategorias(faltanCategorias, formData) ?? publicadaSinDias(faltanDias, formData);
+  const sinTerminar = publicadaSinCategorias(faltanCategorias, formData)
+    ?? publicadaSinDias(faltanDias, formData)
+    ?? publicadaSinUnidad(faltaUnidad, formData);
   if (sinTerminar) return sinTerminar;
 
   // Sustituye el formulario completado; la ficha conserva un regreso explícito al perfil.
@@ -579,6 +586,8 @@ export async function updateProductFull(
   } else {
     raw.precio = null;
   }
+  // Vacía, o sin precio, se quita. Un formulario que no la trae no la conoce: se queda la que haya.
+  if (formData.has("unidad_precio")) raw.unidad_precio = (modoPrecio === "precio" && formData.get("unidad_precio")) || null;
   // MP#08 #5c-2: categories llega como JSON string. Solo se valida cuando
   // viene presente (tri-state coherente con el resto de updateProductFull:
   // ausente == no tocar, presente == reemplazar). El zod .partial() hereda
@@ -740,14 +749,16 @@ export async function updateProductFull(
   // las viejas URLs siguen vivas. Si confirma, recien ahi cleanup best-effort.
   // .eq creador_id es defense-in-depth con RLS. .neq estatus impide editar
   // soft-deleted. .select detecta el 0-row case (race con delete).
-  const { data: updated, error: updateErr, faltanDias } = await guardarConDias(dias.columna, (columna) => supabase
+  const unidadElegida = parsed.data.unidad_precio;
+  const { data: updated, error: updateErr, faltanDias, faltaUnidad } = await guardarConDias(dias.columna, (columna) =>
+    guardarConUnidad(unidadElegida === undefined ? {} : { unidad_precio: unidadElegida }, (unidad) => supabase
     .from("products_services")
-    .update({ ...updateObj, ...columna })
+    .update({ ...updateObj, ...columna, ...unidad })
     .eq("id", id)
     .eq("creador_id", user.id)
     .neq("estatus", "eliminado")
     .select("id, tipo, categoria, slug")
-    .maybeSingle());
+    .maybeSingle()));
 
   if (updateErr) {
     // Sentry SIEMPRE primero: el 42501 solia salir por un return anterior y
@@ -806,7 +817,9 @@ export async function updateProductFull(
   await revalidatePath("/perfil");
   await revalidatePath("/");
   await revalidatePath("/seller/listings");
-  const sinTerminar = publicadaSinCategorias(faltanCategorias, formData) ?? publicadaSinDias(faltanDias, formData);
+  const sinTerminar = publicadaSinCategorias(faltanCategorias, formData)
+    ?? publicadaSinDias(faltanDias, formData)
+    ?? publicadaSinUnidad(faltaUnidad, formData);
   if (sinTerminar) return sinTerminar;
   const categoria = primarySlug(parsed.data.categories ?? []) ?? updated.categoria;
   // Solo el alta manda `publicacion_id`: es el reintento de una publicación que sí se había guardado.

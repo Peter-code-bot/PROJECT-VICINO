@@ -52,7 +52,7 @@ test("la cola de reportes se sigue abriendo, con «?» y sus botones", async () 
     }],
   });
   const { default: Pagina } = await cargarReal<{ default: () => Promise<ReactNode> }>("app/admin/moderation/listings/page.tsx", {
-    aislarEntrada: { reales: ["@vicino/shared", "@/components/admin/aviso-de-fallo", "@/lib/admin/reporteros", "@/lib/admin/seguridad-infantil"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/components/admin/aviso-de-fallo", "@/lib/admin/reporteros", "@/lib/admin/seguridad-infantil", "@/lib/precio/leer-unidades"] },
     stubs: {
       "@sentry/nextjs": sentry,
       "@/lib/auth/require-admin-or-moderator-page": { requireAdminOrModeratorPage: async () => ({ supabase: cliente, isAdmin: true }) },

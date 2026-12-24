@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
+import { leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { clasificarFavorito } from "./clasificar-favorito";
 import { ProductCard } from "@/components/product/product-card";
@@ -46,6 +47,7 @@ export default async function FavoritosPage() {
     Sentry.captureException(favoritesError, { tags: { surface: "favoritos" } });
   }
   const favoritesFailure = favoritesError ? catalogFailure(favoritesError) : null;
+  const unidades = await leerUnidadesDePrecio(supabase, (favorites ?? []).map((fav) => fav.producto_id));
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 py-6">
@@ -104,6 +106,7 @@ export default async function FavoritosPage() {
                 isFavorite={true}
                 precioNegociable={product.precio_negociable ?? false}
                 modoPrecio={product.modo_precio}
+                unidadPrecio={unidades.get(product.id)}
                 categories={normalizeCardCategories(
                   (product as { product_categories?: unknown }).product_categories,
                 )}

@@ -18,6 +18,7 @@ import { primaryCategorySlug } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { citaPasada } from "@/lib/citas/pasada";
 import { publicacionesDeCitas } from "@/lib/citas/publicaciones";
+import { leerUnidadDePrecio } from "@/lib/precio/leer-unidades";
 import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { UserAvatar } from "@/components/ui/user-avatar";
@@ -87,9 +88,11 @@ export default async function CitaDetailPage({ params }: PageProps) {
 
   const otherUser = unwrap(isBuyer ? cita.seller : cita.buyer);
   const product = unwrap(cita.products_services);
+  const unidadPromise = product ? leerUnidadDePrecio(supabase, product.id) : null;
   // Si ya no se puede leer, lo que la cita todavia puede decir de ella.
   const oculta = (await publicacionesDeCitas(supabase, [cita])).get(cita.id);
   const ubicacion = product?.ubicacion ?? oculta?.ubicacion;
+  const unidad = await unidadPromise;
 
   const d = new Date(cita.appointment_date + "T12:00:00");
   const fechaCompleta = `${DIAS[d.getDay()]}, ${d.getDate()} de ${MESES[d.getMonth()]} de ${d.getFullYear()}`;
@@ -188,6 +191,7 @@ export default async function CitaDetailPage({ params }: PageProps) {
                   El formateo manual tampoco manejaba un importe invalido. */}
               <PriceDisplay
                 amount={product.precio}
+                unidad={unidad}
                 size="sm"
                 className="text-sm font-normal text-muted-foreground"
                 fallback={priceFallbackLabel(product.modo_precio)}

@@ -14,6 +14,7 @@ import type { FollowedStore } from "@/components/home/following-rail";
 import { makeFeedCursor } from "@/lib/feed-cursor";
 import { consultarProductosCercanos, marcarVerificadas, type ConsultaCercanosResult } from "@/lib/geo/consulta-cercanos";
 import { ordenarPorCercania } from "@/lib/geo/orden-por-cercania";
+import { conUnidadDePrecio, leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
 import { catalogFailure, type CatalogFailure } from "@/lib/catalogo/estado-consulta";
 import { parseRadiusCookie } from "@/lib/geo/radius";
 import { cursorDeUltimo, leerEstadoCuota } from "@/lib/comunidades/tipos";
@@ -217,13 +218,12 @@ export async function getHomeSession(
       cercaDeTiPromise,
     ]);
 
-  const { cuentas: cuentasDelFeed, ...feedResultado } = feedSettled.status === "fulfilled"
+  const { cuentas: cuentasDelFeed, ...feedLeido } = feedSettled.status === "fulfilled"
     ? feedSettled.value : { products: null, failure: catalogFailure(feedSettled.reason), cuentas: undefined };
   const perfilResultado = perfilSettled.status === "fulfilled" ? perfilSettled.value : null;
   const verificacionResultado = verificacionSettled.status === "fulfilled" ? verificacionSettled.value : null;
   const cercanas: ConsultaCercanosResult = cercanasSettled.status === "fulfilled"
     ? cercanasSettled.value : { products: [], error: "No se pudo consultar cercanía" };
-  const cercaDeTiResultado: ConsultaCercanosResult = { ...cercanas, products: cercaDeTiSettled.status === "fulfilled" ? cercaDeTiSettled.value : [] };
 
   const viewerIsVendedor = perfilResultado?.data?.es_vendedor ?? false;
   const viewerUniversity: string | null =
@@ -234,7 +234,7 @@ export async function getHomeSession(
   // changes the consumers fail to compile.
   // Un fallo NO se convierte en "sin publicaciones": el modo campus tiene que
   // poder decir que no cargo, sin caer al catalogo general (contrato S09-A).
-  const universityResult = await (async () => {
+  const campusLeido = await (async () => {
     if (!viewerUniversity) return [];
     const sellerIds = await getUniversitySellerIds(viewerUniversity);
     if (sellerIds.length === 0) return [];
@@ -292,6 +292,16 @@ export async function getHomeSession(
       return { products: [] as FeedProduct[], failure: catalogFailure(error) as CatalogFailure | null };
     },
   );
+
+  // Por qué se cobra cada precio, en una sola petición para las tres listas: todas las filas de abajo salen de ellas.
+  const cercaDeTi = cercaDeTiSettled.status === "fulfilled" ? cercaDeTiSettled.value : [];
+  const unidades = await leerUnidadesDePrecio(
+    supabase, [...(feedLeido.products ?? []), ...cercaDeTi, ...campusLeido.products].map(({ id }) => id),
+  );
+  const feedResultado = { ...feedLeido, products: feedLeido.products && conUnidadDePrecio(feedLeido.products, unidades) };
+  const cercaDeTiResultado: ConsultaCercanosResult = { ...cercanas, products: conUnidadDePrecio(cercaDeTi, unidades) };
+  const universityResult = { ...campusLeido, products: conUnidadDePrecio(campusLeido.products, unidades) };
+
   // El carrusel "Lo mejor en tu universidad" sigue mostrando 20.
   const universityProducts = universityResult.products.slice(0, UNIVERSITY_ROW_SIZE);
   const universityFailure = universityResult.failure;
@@ -444,8 +454,9 @@ export async function getHomeSession(
         }];
       });
 
+      const unidadesDeSiguiendo = await leerUnidadesDePrecio(supabase, followingPosts.map(({ id }) => id));
       return {
-        followingPosts,
+        followingPosts: conUnidadDePrecio(followingPosts, unidadesDeSiguiendo),
         followingTruncated: posts?.length === FOLLOWING_LIMIT,
         followedStoresData,
         noFollows: false,
