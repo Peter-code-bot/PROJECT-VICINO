@@ -116,8 +116,8 @@ test("en la web: Conectar, Meta, «Listo» y confirmar en VICINO", async () => {
   const comprobante = comprobanteDe(listo.html);
   assert.deepEqual(await s.enMisRedes(ana.navegador, (a) => a.verConexion(comprobante)), { red: "instagram", cuentas: [{ id: cuenta.cuenta_id, nombre: "@panaderia.ana" }] });
   assert.deepEqual(await s.enMisRedes(ana.navegador, (a) => a.confirmarConexion(comprobante, cuenta.cuenta_id)),
-    { conexion: { red: "instagram", estado: "conectando", cuenta: "@panaderia.ana", permisos: ["ver_cuenta", "mensajes"] } });
-  assert.deepEqual(await canalesDe(ana.tienda), [{ plataforma: "instagram", cuenta_id: cuenta.cuenta_id, conexion: "conectando" }]);
+    { conexion: { red: "instagram", estado: "conectado", cuenta: "@panaderia.ana", permisos: ["ver_cuenta", "mensajes"] } });
+  assert.deepEqual(await canalesDe(ana.tienda), [{ plataforma: "instagram", cuenta_id: cuenta.cuenta_id, conexion: "bien" }]);
   assert.deepEqual((await intentosDe(ana.tienda)).map(({ paso, superficie }) => [paso, superficie]), [["terminado", "web"]]);
   sinPases(s, [ana.navegador], [boleto, comprobante]);
 });
@@ -417,10 +417,10 @@ test("cada final malo se guarda con su motivo, se explica y no deja llave", asyn
   }
 });
 
-test("hoy, sin hablar con Meta: enseña la tienda sin a dónde ir, y la vuelta dice que Meta no contestó", async () => {
-  const servidor = await encender(db, cofre, { sinMeta: true });
+test("una red que todavía no se conecta con Meta: enseña la tienda sin a dónde ir, y la vuelta dice que Meta no contestó", async () => {
+  const servidor = await encender(db, cofre, { meta: { fetch: () => assert.fail("no hay nada que preguntarle a Meta") } });
   const ana = await tiendaEnSuNavegador();
-  const { boleto, estado } = await empezar(ana, "instagram", servidor);
+  const { boleto, estado } = await empezar(ana, "whatsapp", servidor);
   const cambio = await (await cambiarBoleto(ana.navegador, boleto, servidor)).json() as Fila;
   assert.deepEqual([cambio.tienda, cambio.destino], ["Panadería Ana", null]);
   const { html } = await volverDeMeta(ana.navegador, estado, "code=cualquiera", servidor);

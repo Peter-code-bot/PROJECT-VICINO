@@ -8,7 +8,13 @@ import test from "node:test";
 import { inspect } from "node:util";
 import { cargarReal, espia, sentryEspia } from "../../../lib/pruebas/cargar-real";
 import type { RedConLlave } from "../../../lib/redes/cofre";
-import { CODIGO_HAY_QUE_RECONECTAR, CODIGO_LLAVE_EN_DUDA, MENSAJE_SIN_CONFIRMAR } from "../../../lib/whatsapp/presentacion";
+import {
+  CODIGO_CUENTA_PERSONAL,
+  CODIGO_HAY_QUE_RECONECTAR,
+  CODIGO_LLAVE_EN_DUDA,
+  CODIGO_MENSAJES_APAGADOS,
+  MENSAJE_SIN_CONFIRMAR,
+} from "../../../lib/whatsapp/presentacion";
 
 type Cofre = typeof import("../../../lib/redes/cofre");
 type Redes = typeof import("./redes/actions");
@@ -191,7 +197,8 @@ async function deAna(red: RedConLlave, o: Opciones = {}) {
 const PREPARAR = { instagram: "preparar_envio_meta", messenger: "preparar_envio_meta", whatsapp: "preparar_envio_whatsapp" };
 const CERRAR = { instagram: "cerrar_envio_meta", messenger: "cerrar_envio_meta", whatsapp: "cerrar_envio_whatsapp" };
 const prueba = (valor: string) => createHmac("sha256", APP_SECRET).update(valor).digest("hex");
-const PRIMERO_EL_TOKEN = { instagram: ["Meta: token de la pagina"], messenger: ["Meta: token de la pagina"], whatsapp: [] };
+/** Solo Messenger tiene pagina: al Instagram y al WhatsApp de una tienda se les habla con su llave. */
+const PRIMERO_EL_TOKEN = { instagram: [], messenger: ["Meta: token de la pagina"], whatsapp: [] };
 
 /** Cada peticion lleva una llave de la tienda, con su prueba, y nunca la de VICINO. */
 function comprobarLlaves(meta: PeticionAMeta[]): void {
@@ -208,8 +215,35 @@ test("su llave se pide antes de preparar el envio, y con ella se contesta", asyn
     assert.deepEqual(f.pasos, ["lee la cuenta", "leer_llave_de_red", PREPARAR[red], ...PRIMERO_EL_TOKEN[red], "Meta: mensaje", CERRAR[red]]);
     assert.deepEqual(f.deServicio, [["leer_llave_de_red", { p_red: red, p_canal_id: CUENTA, p_negocio_id: ANA }]]);
     comprobarLlaves(f.meta);
-    assert.equal(f.meta.at(-1)?.bearer, red === "whatsapp" ? LLAVE : TOKEN_DE_SU_PAGINA);
+    assert.equal(f.meta.at(-1)?.bearer, red === "messenger" ? TOKEN_DE_SU_PAGINA : LLAVE);
     assert.deepEqual(f.avisos(), []);
+  }
+});
+
+test("en su Instagram el mensaje sale por la cuenta, sin pasar por ninguna pagina", async () => {
+  const f = await deAna("instagram");
+  assert.deepEqual(await f.responder(), { ok: true, mensajeId: MENSAJE });
+  const [{ metodo, url, cuerpo }] = f.meta as [PeticionAMeta];
+  assert.deepEqual([metodo, new URL(url).pathname, cuerpo], ["POST", `/v27.0/${PAGINA}/messages`, { recipient: { id: CONTACTO }, message: { text: "Hola" } }]);
+  assert.equal(f.meta.length, 1);
+});
+
+test("si su Instagram tiene los mensajes apagados o ya es personal, lee que hacer y queda anotado para Mis redes, sin avisar al equipo", async () => {
+  for (const [queja, codigo, dice, anotado] of [
+    [errorDeMeta(403, 200, "(#200) The account owner has disabled access to Instagram Direct Messaging Outside of Instagram App."), CODIGO_MENSAJES_APAGADOS,
+      "Instagram tiene apagado el acceso a mensajes de tu cuenta. En Mis redes te decimos cómo prenderlo.", "mensajes_apagados"],
+    [errorDeMeta(403, 10, "(#10) Access is denied because the instagram account type is not business or creator."), CODIGO_CUENTA_PERSONAL,
+      "Tu Instagram es personal. Cámbialo a cuenta profesional en su app y vuelve a conectarlo en Mis redes.", "reconectar"],
+  ] as const) {
+    const f = await deAna("instagram", { meta: [queja] });
+    assert.deepEqual(await f.responder(), { ok: false, error: dice });
+    assert.deepEqual([f.cierre()?.p_error_codigo, f.meta.length, f.avisos()], [codigo, 1, []]);
+    assert.deepEqual(f.rechazos(), [{ p_llave_id: FILA, p_conexion: anotado }]);
+
+    // En una del equipo es como siempre: el codigo de Meta, y el equipo se entera.
+    const delEquipo = await deAna("instagram", { cuenta: { origen: "equipo" }, meta: [{}, queja] });
+    assert.deepEqual(await delEquipo.responder(), { ok: false, error: "VICINO no tiene permiso para contestar en tu cuenta de Instagram. Avisa al equipo de VICINO." });
+    assert.deepEqual([[10, 200].includes(Number(delEquipo.cierre()?.p_error_codigo)), delEquipo.avisos().length, delEquipo.deServicio], [true, 1, []]);
   }
 });
 
@@ -314,7 +348,7 @@ test("si mientras tanto el vendedor ya volvio a conectar, la llave nueva se qued
 
 test("un rechazo suelto no la da por perdida, y lo que quiza salio no se repite", async () => {
   for (const red of REDES) {
-    const elToken: RespuestaDeMeta[] = red === "whatsapp" ? [] : [{}];
+    const elToken: RespuestaDeMeta[] = red === "messenger" ? [{}] : [];
     const suelto = await deAna(red, { meta: [...elToken, RECHAZADA()] });
     assert.deepEqual(await suelto.responder(), { ok: true, mensajeId: MENSAJE });
     assert.equal(suelto.meta.length, elToken.length + 2);
@@ -353,7 +387,7 @@ test("la llave no aparece en lo que recibe el navegador, ni en la base, en Sentr
     const casos: RespuestaDeMeta[][] = [
       [],
       ...quejas(LLAVE).map((queja) => [queja, queja]),
-      ...(red === "whatsapp" ? [] : quejas(TOKEN_DE_SU_PAGINA).map((queja) => [{}, queja, queja])),
+      ...(red === "messenger" ? quejas(TOKEN_DE_SU_PAGINA).map((queja) => [{}, queja, queja]) : []),
       [new TypeError(`fetch failed ${LLAVE}`)],
     ];
     for (const meta of casos) {

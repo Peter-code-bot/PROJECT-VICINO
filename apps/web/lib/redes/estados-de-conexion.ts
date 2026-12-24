@@ -98,7 +98,7 @@ const TEXTO_DE_PERMISO: Record<PermisoDeRed, string> = {
   mensajes: "Leer y contestar tus mensajes",
 };
 
-/** Hoy no hay de dónde leer conexiones: la página enseña las tres sin conectar. */
+/** Las tres sin conectar: lo que ve quien todavía no conecta ninguna. */
 export const SIN_CONEXIONES: readonly ConexionDeRed[] = REDES_CONECTABLES.map((red) => ({
   red,
   estado: "no_conectado",
@@ -222,4 +222,8 @@ export function textoDeFallo(accion: AccionDeRed, red: RedConectable): string {
 export function todaviaNoSePuede(red: RedConectable): string {
   const nombre = NOMBRE_DE_RED[red];
   return `Todavía no se puede conectar ${nombre}. Por ahora, contesta a tus clientes en la app de ${nombre}.`;
+}
+
+export function todaviaNoSeDesconecta(red: RedConectable): string {
+  return `Todavía no se puede desconectar ${NOMBRE_DE_RED[red]} desde aquí. Si lo necesitas, escríbenos.`;
 }

@@ -1,22 +1,49 @@
 /**
  * Arnes del viaje de «Mis redes»: el proxy, las rutas y las acciones de verdad sobre la base de PGlite, con un navegador y
- * un Meta fingidos.
+ * un Meta fingidos. El canje con Meta tambien es fingido, salvo que se le de un Meta (lib/pruebas/meta-falso.ts): entonces
+ * corre el modulo de verdad contra el.
  *
  * El navegador fingido guarda y manda cookies con las reglas de uno de verdad (Domain, Path, __Host-, Max-Age), dice de
  * donde viene cada peticion y sigue las redirecciones. Nada de esto paso por un navegador, un telefono ni Meta.
  */
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "../../apps/web/node_modules/next/server";
 import { cargarReal, sentryEspia } from "../../apps/web/lib/pruebas/cargar-real";
 import { correElProxy } from "../../apps/web/lib/pruebas/matcher-de-proxy";
-import { entorno, llamar, nuevaLlave, type Base, type Cofre, type Cuenta, type ErrorDeLaBase, type Fila, type Papel, type Red } from "./pglite-redes";
+import { crearSupabaseFalso } from "../../apps/web/lib/pruebas/supabase-falso";
+import type { ConexionDeRed } from "../../apps/web/lib/redes/estados-de-conexion";
+import { como, entorno, idDeMeta, llamar, nuevaLlave, type Base, type Cofre, type Cuenta, type ErrorDeLaBase, type Fila, type Papel, type Red } from "./pglite-redes";
 
 export const VICINO = "https://vicinomarket.com";
 export const CONECTAR = "https://conectar.vicinomarket.com";
 const BANDERA = "NEXT_PUBLIC_VICINO_CONECTAR_REDES";
 const DE_LA_APP = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36 VICINO-Android";
 const DE_LA_WEB = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1";
+
+type Entorno = Record<string, string | undefined>;
+/** Lo que el servidor tiene configurado para hablar con Meta, inventado en cada corrida. */
+export const CONFIGURADO = {
+  META_APP_ID: idDeMeta(), META_APP_SECRET: randomBytes(16).toString("hex"),
+  META_LOGIN_CONFIG_MESSENGER: idDeMeta(), META_LOGIN_CONFIG_INSTAGRAM: idDeMeta(), ...entorno(1),
+};
+
+/** Corre algo con ese entorno, y despues lo deja como estaba. */
+export async function conEntorno<T>(env: Entorno, hacer: () => Promise<T>): Promise<T> {
+  const poner = (valores: Entorno) => {
+    for (const [variable, valor] of Object.entries(valores)) {
+      if (valor === undefined) delete process.env[variable];
+      else process.env[variable] = valor;
+    }
+  };
+  const antes = Object.fromEntries(Object.keys(env).map((variable) => [variable, process.env[variable]]));
+  poner(env);
+  try {
+    return await hacer();
+  } finally {
+    poner(antes);
+  }
+}
 
 // --- El navegador ---
 
@@ -44,6 +71,8 @@ export class Navegador {
   #cookies: Cookie[] = [];
   /** Lo que se pidio, sin el fragmento: el navegador no lo manda. */
   readonly pedidas: string[] = [];
+  /** Todo lo que le contestaron: paginas, cabeceras y lo que devuelve cada accion. */
+  readonly recibidas: string[] = [];
   readonly agente: string;
   constructor(donde: "web" | "app" = "web") {
     this.agente = donde === "app" ? DE_LA_APP : DE_LA_WEB;
@@ -91,8 +120,8 @@ export function codigoDeMeta(cuentas: Cuenta[] | string, { truena = false } = {}
 
 interface VueltaDeRed { intento: string; tienda: string; red: Red }
 
-/** Lo que hara lib/redes/meta-login.ts cuando hable con Meta, con el cofre y la base de verdad. */
-function metaFingido(db: Base, cofre: Cofre, pases: string[]) {
+/** Lo que hace lib/redes/meta-login.ts, sin hablar con Meta y con el cofre y la base de verdad. */
+function canjeFingido(db: Base, cofre: Cofre, pases: string[]) {
   return {
     direccionEnMeta: (red: Red, estado: string) => `https://www.facebook.com/dialog/oauth?config=${red}&state=${estado}`,
     canjearEnMeta: async ({ intento, tienda, red }: VueltaDeRed, codigo: string) => {
@@ -112,14 +141,28 @@ function metaFingido(db: Base, cofre: Cofre, pases: string[]) {
   };
 }
 
+/** Meta con la cuenta ya conectada: da la llave de cualquier pagina, prende los avisos que se le piden y deja leer los mensajes. */
+function metaQueDiceQueSi(): typeof fetch {
+  const avisos = new Map<string, string[]>();
+  return async (entrada, opciones) => {
+    const [, , cuenta = "", que] = new URL(String(entrada)).pathname.split("/");
+    if (que === undefined) return Response.json({ id: cuenta, access_token: nuevaLlave() });
+    if (opciones?.method !== "POST") return Response.json({ data: [{ id: CONFIGURADO.META_APP_ID, subscribed_fields: avisos.get(cuenta) }] });
+    avisos.set(cuenta, (JSON.parse(String(opciones.body)) as { subscribed_fields: string }).subscribed_fields.split(","));
+    return Response.json({ success: true });
+  };
+}
+
 // --- El servidor ---
 
 type Ruta = (peticion: NextRequest, contexto: { params: Promise<Record<string, string>> }) => Promise<Response>;
 export interface Acciones {
   empezarConexion(red: unknown): Promise<{ irA: string } | { error: string }>;
   verConexion(comprobante: unknown): Promise<{ red: Red; cuentas: Array<{ id: string; nombre: string }> } | { error: string }>;
-  confirmarConexion(comprobante: unknown, cuenta: unknown): Promise<{ conexion: { red: Red; estado: string; cuenta: string | null } } | { error: string }>;
+  confirmarConexion(comprobante: unknown, cuenta: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
+  comprobarConexion(red: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
 }
+type Conexiones = typeof import("../../apps/web/lib/redes/conexiones");
 const RUTAS = {
   "/api/redes/boleto": ["app/api/redes/boleto/route.ts", {}],
   "/api/redes/vuelta": ["app/api/redes/vuelta/route.ts", {}],
@@ -132,23 +175,28 @@ const RUTAS = {
 
 export interface OpcionesDelServidor {
   bandera?: string;
-  /** Con el modulo de hoy, que todavia no habla con Meta. */
-  sinMeta?: boolean;
+  /** Lo que cambia de lo configurado. */
+  env?: Entorno;
+  /** Con el modulo que habla con Meta, contra este. Sin el, el canje es fingido. */
+  meta?: { fetch: typeof fetch };
   /** Las rutas solas, sin el proxy delante. */
   sinProxy?: boolean;
   /** El freno contesta que no. */
   frenado?: () => boolean;
-  /** Antes de cada llamada a la base: si lanza, falla; si devuelve algo, eso es lo que contesta. */
+  /** Antes de cada llamada a la base, con el nombre de la funcion o de la tabla: si lanza, falla; si devuelve algo, eso es lo que contesta. */
   alLlamar?: (funcion: string) => unknown;
 }
 
 /** VICINO encendido, sobre esa base. */
-export async function encender(db: Base, cofre: Cofre, { bandera = "1", sinMeta = false, sinProxy = false, frenado = () => false, alLlamar = () => {} }: OpcionesDelServidor = {}) {
+export async function encender(db: Base, cofre: Cofre, { bandera = "1", env = {}, meta, sinProxy = false, frenado = () => false, alLlamar = () => {} }: OpcionesDelServidor = {}) {
+  const suEntorno: Entorno = { ...CONFIGURADO, ...env };
   const sentry = sentryEspia();
   /** Todo lo que no puede salir en un aviso, en la consola ni en una direccion. */
   const pases: string[] = [];
   const argumentos: Fila[] = [];
   const peticiones: Array<{ host: string; ruta: string; cookies: string[] }> = [];
+  /** Las pantallas que se vuelven a leer despues de una accion. */
+  const revalidadas: string[] = [];
   /** La peticion que atiende una accion: de ahi salen la sesion, las cabeceras y las cookies. */
   let enCurso: { navegador: Navegador; cabeceras: Headers; puestas: Headers } | null = null;
 
@@ -164,16 +212,29 @@ export async function encender(db: Base, cofre: Cofre, { bandera = "1", sinMeta 
     }
   };
   const sesion = () => enCurso?.navegador.para(new URL(VICINO).host, "/").find(({ nombre }) => nombre.startsWith("sb-"))?.valor ?? null;
+  /** Leer una tabla con esa sesion, como lo pide supabase-js: quien decide que filas salen es la RLS de la base. */
+  const { cliente: tablas } = crearSupabaseFalso({ usuario: null, alPedir: async ({ recurso, url }) => {
+    const filtros = [...new URL(url).searchParams].filter(([columna]) => columna !== "select");
+    const donde = filtros.map(([columna], i) => `${columna}::text = $${i + 1}`).join(" and ") || "true";
+    try {
+      const otraCosa = alLlamar(recurso);
+      const filas = otraCosa ?? await como(db, "authenticated", sesion(), `select * from public.${recurso} where ${donde}`, filtros.map(([, valor]) => valor.replace(/^eq\./, "")));
+      return { status: 200, body: filas };
+    } catch (error) {
+      const { code = "", message } = error as ErrorDeLaBase;
+      return { status: 500, body: { code, message, details: null, hint: null } };
+    }
+  } });
+  const createClient = async () => ({
+    auth: { getUser: async () => ({ data: { user: sesion() === null ? null : { id: sesion() } } }) },
+    rpc: rpc("authenticated", sesion),
+    from: tablas.from,
+  });
 
   const stubs = {
     "@sentry/nextjs": sentry,
     "@/lib/supabase/admin": { createAdminClient: () => ({ rpc: rpc("service_role", () => null) }) },
-    "@/lib/supabase/server": {
-      createClient: async () => ({
-        auth: { getUser: async () => ({ data: { user: sesion() === null ? null : { id: sesion() } } }) },
-        rpc: rpc("authenticated", sesion),
-      }),
-    },
+    "@/lib/supabase/server": { createClient },
     "@/lib/supabase/middleware": { updateSession: async () => NextResponse.next() },
     "@/lib/rate-limit": {
       enforce: async () => (frenado() ? { ok: false, error: "Demasiadas solicitudes. Espera un momento e intenta de nuevo." } : { ok: true }),
@@ -191,22 +252,18 @@ export async function encender(db: Base, cofre: Cofre, { bandera = "1", sinMeta 
       },
     },
     "next/navigation": { notFound: () => { throw new Error("NEXT_HTTP_ERROR_FALLBACK;404"); } },
-    ...(sinMeta ? {} : { "@/lib/redes/meta-login": metaFingido(db, cofre, pases) }),
+    "next/cache": { revalidatePath: (ruta: string) => { revalidadas.push(ruta); } },
+    ...(meta ? {} : { "@/lib/redes/meta-login": canjeFingido(db, cofre, pases) }),
   };
+  // Nada de aqui sale a la red: quien contesta por Meta es siempre fingido.
+  const opciones = { stubs, globales: { fetch: meta?.fetch ?? metaQueDiceQueSi() } };
 
-  const antes = process.env[BANDERA];
-  process.env[BANDERA] = bandera;
-  let rutas: Map<string, Record<string, Ruta>>;
-  let acciones: Acciones;
-  let proxy: (peticion: NextRequest) => Promise<Response>;
-  try {
-    rutas = new Map(await Promise.all(Object.entries(RUTAS).map(async ([ruta, [archivo]]) => [ruta, await cargarReal<Record<string, Ruta>>(archivo, { stubs })] as const)));
-    acciones = await cargarReal<Acciones>("app/(marketplace)/(redes)/vender/redes/actions.ts", { stubs });
-    ({ proxy } = await cargarReal<{ proxy: typeof proxy }>("proxy.ts", { stubs }));
-  } finally {
-    if (antes === undefined) delete process.env[BANDERA];
-    else process.env[BANDERA] = antes;
-  }
+  const { rutas, acciones, proxy, conexiones } = await conEntorno({ [BANDERA]: bandera }, async () => ({
+    rutas: new Map(await Promise.all(Object.entries(RUTAS).map(async ([ruta, [archivo]]) => [ruta, await cargarReal<Record<string, Ruta>>(archivo, opciones)] as const))),
+    acciones: await cargarReal<Acciones>("app/(marketplace)/(redes)/vender/redes/actions.ts", opciones),
+    proxy: (await cargarReal<{ proxy: (peticion: NextRequest) => Promise<Response> }>("proxy.ts", opciones)).proxy,
+    conexiones: await cargarReal<Conexiones>("lib/redes/conexiones.ts", opciones),
+  }));
 
   interface Pedido { metodo?: string; cuerpo?: string; cabeceras?: Record<string, string>; /** La pagina desde donde se pide. Null: alguien escribio la direccion, o es otro sitio. */ desde?: string | null }
 
@@ -233,9 +290,10 @@ export async function encender(db: Base, cofre: Cofre, { bandera = "1", sinMeta 
     if (!respuesta) {
       const manejador = rutas.get(url.pathname)?.[metodo];
       const params = Promise.resolve({ ...(RUTAS as Record<string, readonly [string, Record<string, string>]>)[url.pathname]?.[1] });
-      respuesta = manejador ? await manejador(peticion(), { params }) : new Response("de VICINO", { status: rutas.has(url.pathname) ? 405 : 200 });
+      respuesta = manejador ? await conEntorno(suEntorno, () => manejador(peticion(), { params })) : new Response("de VICINO", { status: rutas.has(url.pathname) ? 405 : 200 });
     }
     navegador.guardar(url.host, respuesta);
+    navegador.recibidas.push(JSON.stringify([...respuesta.headers]), await respuesta.clone().text());
     return respuesta;
   }
 
@@ -254,15 +312,20 @@ export async function encender(db: Base, cofre: Cofre, { bandera = "1", sinMeta 
   async function enMisRedes<T>(navegador: Navegador, accion: (acciones: Acciones) => Promise<T>, host = new URL(VICINO).host): Promise<T> {
     enCurso = { navegador, cabeceras: new Headers({ host, "user-agent": navegador.agente }), puestas: new Headers() };
     try {
-      const resultado = await accion(acciones);
+      const resultado = await conEntorno(suEntorno, () => accion(acciones));
       navegador.guardar(host, new Response(null, { headers: enCurso.puestas }));
+      navegador.recibidas.push(JSON.stringify(resultado));
       return resultado;
     } finally {
       enCurso = null;
     }
   }
 
-  return { pedir, visitar, enMisRedes, sentry, pases, argumentos, peticiones };
+  /** Las tres redes como las ensena la pagina a quien tiene esa sesion. */
+  const verMisRedes = (navegador: Navegador): Promise<ConexionDeRed[]> => enMisRedes(navegador, async () =>
+    conexiones.conexionesDe(await conexiones.leerCanales((await createClient()) as never, sesion()!)));
+
+  return { pedir, visitar, enMisRedes, verMisRedes, sentry, pases, argumentos, peticiones, revalidadas };
 }
 export type Servidor = Awaited<ReturnType<typeof encender>>;
 

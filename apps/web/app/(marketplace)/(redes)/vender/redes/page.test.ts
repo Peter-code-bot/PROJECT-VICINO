@@ -1,8 +1,8 @@
 /**
- * Quién entra a «Mis redes» (vender/redes/page.tsx) y qué ve hoy.
+ * Quién entra a «Mis redes» (vender/redes/page.tsx) y qué ve.
  *
  * Apagada no existe, igual que «Cobros con tarjeta». Encendida, solo para quien vende,
- * y las tres redes salen sin conectar: aquí no hay estados inventados.
+ * y cada red sale como la tiene la base: aquí no hay estados inventados.
  */
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
@@ -19,7 +19,9 @@ interface Escena {
   bandera?: string;
   usuario?: { id: string } | null;
   perfil?: Fila[];
-  fallo?: RespuestaFalsa;
+  canales?: Fila[];
+  /** Tabla -> cómo falla. */
+  fallos?: Record<string, RespuestaFalsa>;
 }
 
 const antes = process.env[BANDERA];
@@ -28,10 +30,12 @@ afterEach(() => {
   else process.env[BANDERA] = antes;
 });
 
-async function cargar({ bandera, usuario = { id: ANA }, perfil = [{ es_vendedor: true }], fallo }: Escena) {
+const SIN_BASE: RespuestaFalsa = { status: 503, body: { code: "PGRST000", message: "sin conexion con la base", details: null, hint: null } };
+
+async function cargar({ bandera, usuario = { id: ANA }, perfil = [{ es_vendedor: true }], canales = [], fallos }: Escena) {
   if (bandera === undefined) delete process.env[BANDERA];
   else process.env[BANDERA] = bandera;
-  const { cliente, peticiones } = crearSupabaseFalso({ usuario, tablas: { profiles: perfil }, errores: fallo && { profiles: fallo } });
+  const { cliente, peticiones } = crearSupabaseFalso({ usuario, tablas: { profiles: perfil, canales_meta: canales }, errores: fallos });
   const MisRedes = () => null;
   const { default: Pagina, metadata } = await cargarReal<{ default: () => Promise<unknown>; metadata: unknown }>("app/(marketplace)/(redes)/vender/redes/page.tsx", {
     stubs: {
@@ -77,7 +81,12 @@ for (const [caso, perfil] of [
 }
 
 test("si no se puede leer el perfil, falla en vez de decir que la página no existe", async () => {
-  const { Pagina } = await cargar({ bandera: "1", fallo: { status: 503, body: { code: "PGRST000", message: "sin conexion con la base", details: null, hint: null } } });
+  const { Pagina } = await cargar({ bandera: "1", fallos: { profiles: SIN_BASE } });
+  await assert.rejects(Pagina(), { name: "PostgrestError", code: "PGRST000" });
+});
+
+test("si no se pueden leer sus cuentas, falla en vez de decir que no tiene ninguna", async () => {
+  const { Pagina } = await cargar({ bandera: "1", fallos: { canales_meta: SIN_BASE } });
   await assert.rejects(Pagina(), { name: "PostgrestError", code: "PGRST000" });
 });
 
@@ -99,4 +108,17 @@ test("quien vende ve sus tres redes sin conectar, y cómo volver a Configuració
   assert.equal(textoDe(buscarElementos(arbol, "h1")), "Mis redes");
   assert.equal(buscarPorProp(arbol, "href", "/configuracion").length, 1);
   assert.equal(new URL(peticiones[0]!.url).searchParams.get("id"), `eq.${ANA}`);
+});
+
+test("con una cuenta conectada la enseña en su red, y solo pide las de esa tienda", async () => {
+  const canales = [{ id: "c1", negocio_id: ANA, plataforma: "messenger", cuenta_id: "500000000000005", pagina_id: "500000000000005", nombre_mostrado: "Panadería Ana", estado: "activo", origen: "vendedor", conexion: "conectando" }];
+  const { Pagina, MisRedes, peticiones } = await cargar({ bandera: "1", canales });
+  const redes = buscarElementos(await Pagina(), MisRedes)[0]?.props?.redes as ConexionDeRed[];
+  assert.deepEqual(redes.map(({ red, estado, cuenta }) => [red, estado, cuenta]), [
+    ["instagram", "no_conectado", null], ["messenger", "conectando", "Panadería Ana"], ["whatsapp", "no_conectado", null],
+  ]);
+  const [suyas] = peticiones.filter(({ recurso }) => recurso === "canales_meta");
+  assert.equal(new URL(suyas!.url).searchParams.get("negocio_id"), `eq.${ANA}`);
+  // Al navegador solo va lo que se pinta: ni el id de la cuenta en Meta ni el de la fila.
+  assert.doesNotMatch(JSON.stringify(redes), /500000000000005|c1/);
 });

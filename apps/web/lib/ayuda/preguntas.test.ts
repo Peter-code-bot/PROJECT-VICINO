@@ -74,6 +74,10 @@ test("no promete lo que todavía no está abierto ni da por revisada a una perso
   assert.match(respuesta("como-se-paga"), /VICINO no procesa pagos ni cobra comisión/);
 });
 
+test("los textos se leen también dentro de la app de iPhone: no nombran otra plataforma", () => {
+  assert.doesNotMatch(TODO, /Android|Google Play|App Store/);
+});
+
 test("quien compra o vende lee cómo cuidarse", () => {
   const consejos = CONSEJOS_DE_SEGURIDAD.join("\n");
   for (const consejo of [/lugar público/, /[Rr]evisa .* antes de pagar/, /adelantado/, /código|contraseña/]) assert.match(consejos, consejo);

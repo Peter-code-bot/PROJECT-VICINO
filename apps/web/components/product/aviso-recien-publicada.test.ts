@@ -13,6 +13,7 @@ type Aviso = typeof import("./aviso-recien-publicada");
 const FICHA = "https://vicino.test/educacion/clases";
 const Hoja = () => null;
 const Link = () => null;
+const BajarLaApp = () => null;
 
 async function llegar(busqueda: string, seVe = true, enRevision = false) {
   const pintor = pintorDeCliente();
@@ -31,6 +32,7 @@ async function llegar(busqueda: string, seVe = true, enRevision = false) {
       "next/link": { default: Link },
       sonner: { toast: { success: (texto: string) => avisos.push(texto), error: (texto: string) => avisos.push(texto) } },
       "./bottom-sheet": { BottomSheet: Hoja },
+      "@/components/shared/bajar-la-app": { BajarLaApp },
     },
     aislarEntrada: { reales: ["@/lib/navigation/compartir-enlace"] },
     globales: {
@@ -55,6 +57,13 @@ test("al llegar de publicar lo dice, ofrece qué sigue y quita la marca", async 
   const [otra] = buscarElementos(hoja()?.children, Link);
   assert.equal(textoDe(otra), "Publicar otra");
   assert.equal(otra?.props?.href, "/vender?from=/perfil");
+});
+
+test("al terminar de publicar dice para qué sirve la app y dónde bajarla", async () => {
+  for (const seVe of [true, false]) {
+    const [bajar] = buscarElementos((await llegar("?from=publication&nueva=1", seVe)).hoja()?.children, BajarLaApp);
+    assert.equal(bajar?.props?.texto, "Con la app te suena el teléfono cuando alguien te escribe.");
+  }
 });
 
 test("se puede cerrar y no vuelve a salir", async () => {

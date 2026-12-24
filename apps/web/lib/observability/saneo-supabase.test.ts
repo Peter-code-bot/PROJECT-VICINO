@@ -274,6 +274,16 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
   recibir_vuelta_de_red: { tachar: { p_estado_hash: HUELLA_DE_ESTADO, p_navegador_hash: HUELLA_DE_NAVEGADOR }, dejar: {} },
   cancelar_conexion_de_red: { tachar: { p_navegador_hash: HUELLA_DE_NAVEGADOR }, dejar: {} },
   ver_conexion_de_red: { tachar: { p_comprobante_hash: HUELLA_DE_COMPROBANTE }, dejar: {} },
+  guardar_llave_de_red: {
+    tachar: {
+      p_llave_id: "2f1c7a90-0000-4000-8000-000000000002",
+      p_llave_cifrada: "v1.1.AAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBB.CCCC",
+      p_opciones: [{ cuenta_id: "17840000000000000", nombre: "Panadería Ana", pagina_id: "17840000000000000" }],
+      p_comprobante_hash: HUELLA_DE_COMPROBANTE,
+      p_negocio_meta_id: "000000000000001",
+    },
+    dejar: { p_intento_id: ID_FILA, p_permisos: ["pages_messaging"], p_configuracion_id: "000000000000002", p_vence_at: null },
+  },
   terminar_conexion_de_red: {
     tachar: { p_comprobante_hash: HUELLA_DE_COMPROBANTE, p_cuenta_id: "17840000000000000" },
     dejar: { p_negocio_id: ID_FILA },

@@ -49,3 +49,18 @@ test("una variable propia vacia no tapa la de WhatsApp, y sin ninguna no hay con
   assert.equal(c.tokenVerificacionMeta({}), null);
   assert.equal(c.secretoAppMeta({}), null);
 });
+
+test("la ventana de Meta: el id de la app y la configuracion de cada red son solo cifras", async () => {
+  const c = await cargar();
+  const env = { META_APP_ID: " 100000000000001 ", META_LOGIN_CONFIG_MESSENGER: "200000000000002", META_LOGIN_CONFIG_INSTAGRAM: " 400000000000004 " };
+  assert.equal(c.idDeAppMeta(env), "100000000000001");
+  assert.equal(c.configuracionDeLaVentana("messenger", env), "200000000000002");
+  assert.equal(c.configuracionDeLaVentana("instagram", env), "400000000000004");
+  for (const mal of [undefined, "", "  ", "1234", "mi-app", "100000000000001,2"]) {
+    assert.equal(c.idDeAppMeta({ META_APP_ID: mal }), null);
+    assert.equal(c.configuracionDeLaVentana("messenger", { META_LOGIN_CONFIG_MESSENGER: mal }), null);
+    // La de una red no vale para otra.
+    assert.equal(c.configuracionDeLaVentana("instagram", { ...env, META_LOGIN_CONFIG_INSTAGRAM: mal }), null);
+  }
+  assert.equal(c.configuracionDeLaVentana("whatsapp", env), null);
+});

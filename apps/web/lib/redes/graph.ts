@@ -1,7 +1,8 @@
 /**
  * Lo que la bandeja le pide a Meta para Instagram y Messenger. Los dos van por la
  * pagina de Facebook del negocio (Instagram, por la que tiene vinculada) y con el
- * token de esa pagina, que se pide en cada uso con el del usuario del sistema.
+ * token de esa pagina, que se pide en cada uso con el del usuario del sistema. El
+ * Instagram que conecto el vendedor es la excepcion: no tiene pagina.
  *
  * Fuentes (plataforma de Messenger, Graph v27.0, consultadas el 22-dic-2026):
  *   - enviar: POST /{pagina}/messages con recipient.id y message.text; Messenger
@@ -10,19 +11,27 @@
  *   - nombre: GET /{persona}?fields=…; en Messenger pide un permiso aparte y puede
  *     venir vacio.
  *   - avisos: POST y DELETE /{pagina}/subscribed_apps. Los de Instagram se eligen en
- *     el panel de la app, no aqui.
+ *     el panel de la app, no aqui. Con GET dice que apps los reciben, y cuales; el id de
+ *     cada una es el de la app (docs/graph-api/reference/application, 23-dic-2026).
  *
- * En una cuenta que conecto el vendedor es igual, con su llave en lugar del token del
- * usuario del sistema.
+ * En el Messenger que conecto el vendedor es igual, con su llave en lugar del token del
+ * usuario del sistema. A su Instagram se le habla directo, con esa llave y el id de la
+ * cuenta donde iria el de la pagina (documentation/instagram-platform/
+ * instagram-api-with-unified-login/{authentication,migration}, 23-dic-2026):
+ *   - avisos: POST /{cuenta}/subscribed_apps, y ahi si se eligen los de Instagram
+ *     (documentation/instagram-platform/webhooks/setup y webhooks/fields).
+ *   - enviar, el visto, el nombre de quien escribe, saber si deja leer los mensajes y
+ *     quitar los avisos: SIN COMPROBAR. La documentacion no da esas direcciones con esta
+ *     llave; se deducen de las de siempre.
  *
  * Solo servidor: recibe el token como parametro y nunca lo registra.
  */
 import "server-only";
 
-import { leerError, pedirAGraph, type ClienteGraph, type PeticionGraph } from "@/lib/whatsapp/graph";
-import { MENSAJE_SIN_CONFIRMAR } from "@/lib/whatsapp/presentacion";
+import { leerError, pedirAGraph, type ClienteDeTienda, type ClienteGraph, type PeticionGraph } from "@/lib/whatsapp/graph";
+import { CODIGO_LLAVE_EN_DUDA, MENSAJE_SIN_CONFIRMAR } from "@/lib/whatsapp/presentacion";
 import { Llave } from "./cofre";
-import { mensajeParaUsuarioDeRed, motivoDeMeta, type Red } from "./presentacion";
+import { codigoPorElTexto, mensajeParaUsuarioDeRed, motivoDeMeta, type Red } from "./presentacion";
 
 export interface FalloDeMeta {
   ok: false;
@@ -41,6 +50,7 @@ export type ResultadoEnvioDeRed =
 
 export interface DestinoDeRed {
   red: Red;
+  /** El de la cuenta en un Instagram sin pagina: la base guarda ahi el mismo. */
   paginaId: string;
   contactoId: string;
 }
@@ -56,6 +66,8 @@ const RE_MID = /^[!-~]{5,512}$/;
 
 /** Los avisos de Messenger que usa la bandeja. */
 const AVISOS_DE_PAGINA = "messages,message_echoes,message_deliveries,message_reads,message_edits,messaging_postbacks";
+/** Los de un Instagram sin pagina. Las ediciones no salen entre los que se pueden pedir. */
+const AVISOS_DE_INSTAGRAM = "messages,messaging_postbacks,messaging_seen";
 
 type Respuesta = { ok: true; json: Record<string, unknown> } | (FalloDeMeta & { status: number });
 
@@ -65,10 +77,11 @@ async function pedir(cliente: ClienteGraph, peticion: PeticionGraph, contactoId?
   if (r.red !== undefined) return { ok: false, status: 0, codigo: null, detalle: r.red };
   if (r.status >= 200 && r.status < 300) return { ok: true, json: (r.json ?? {}) as Record<string, unknown> };
   const { codigo, subcodigo, detalle } = leerError(r.json, cliente.token);
+  const propio = r.conexion ?? (cliente.tienda ? codigoPorElTexto(detalle) : null);
   return {
     ok: false,
     status: r.status,
-    codigo: r.conexion ?? (subcodigo !== null && motivoDeMeta(subcodigo) !== "otro" ? subcodigo : codigo),
+    codigo: propio ?? (subcodigo !== null && motivoDeMeta(subcodigo) !== "otro" ? subcodigo : codigo),
     detalle: `HTTP ${r.status}: ${contactoId ? detalle.replaceAll(contactoId, "[persona]") : detalle}`,
   };
 }
@@ -90,6 +103,18 @@ export async function clienteDePagina(cliente: ClienteGraph, paginaId: string): 
   return { ok: true, cliente: comoPagina(cliente, token) };
 }
 
+/** Con que se le habla a una cuenta: con el token de su pagina o, si no tiene, con la llave de la tienda. */
+export const clienteDeCuenta = async (
+  cliente: ClienteGraph,
+  { red, paginaId }: Pick<DestinoDeRed, "red" | "paginaId">,
+): ReturnType<typeof clienteDePagina> => (cliente.tienda && red === "instagram" ? { ok: true, cliente } : clienteDePagina(cliente, paginaId));
+
+/**
+ * Por donde salen los mensajes y el visto. En un Instagram sin pagina, SIN COMPROBAR: Meta dice que
+ * ahi va el id de la cuenta, y esta direccion en concreto no la da escrita.
+ */
+const rutaDeMensajes = (paginaId: string): string => `${paginaId}/messages`;
+
 export async function enviarTextoDeRed(
   pagina: ClienteGraph,
   { red, paginaId, contactoId, texto: mensaje }: DestinoDeRed & { texto: string },
@@ -108,7 +133,7 @@ export async function enviarTextoDeRed(
     ...(red === "messenger" ? { messaging_type: "RESPONSE" } : {}),
     message: { text: mensaje },
   };
-  const r = await pedir(pagina, { metodo: "POST", ruta: `${paginaId}/messages`, cuerpo }, contactoId);
+  const r = await pedir(pagina, { metodo: "POST", ruta: rutaDeMensajes(paginaId), cuerpo }, contactoId);
   if (!r.ok) {
     // Sin respuesta, o un 5xx que no explica el rechazo: pudo haber salido.
     const sinExplicar = r.codigo === null || motivoDeMeta(r.codigo) === "temporal";
@@ -123,7 +148,7 @@ export async function enviarTextoDeRed(
 export async function marcarVistoEnRed(pagina: ClienteGraph, { paginaId, contactoId }: DestinoDeRed): Promise<{ ok: true } | FalloDeMeta> {
   if (!RE_ID.test(paginaId) || !RE_ID.test(contactoId)) return invalido("destino");
   const cuerpo = { recipient: { id: contactoId }, sender_action: "mark_seen" };
-  const r = await pedir(pagina, { metodo: "POST", ruta: `${paginaId}/messages`, cuerpo }, contactoId);
+  const r = await pedir(pagina, { metodo: "POST", ruta: rutaDeMensajes(paginaId), cuerpo }, contactoId);
   return r.ok ? { ok: true } : r;
 }
 
@@ -171,5 +196,33 @@ async function cambiarSuscripcion(pagina: ClienteGraph, paginaId: string, petici
 export const suscribirPagina = (pagina: ClienteGraph, paginaId: string): Promise<{ ok: true } | FalloDeMeta> =>
   cambiarSuscripcion(pagina, paginaId, { metodo: "POST", cuerpo: { subscribed_fields: AVISOS_DE_PAGINA } });
 
+/** En un Instagram sin pagina seria igual, con la llave de la tienda y el id de la cuenta. SIN COMPROBAR: Meta no dice como se quitan ahi. */
 export const quitarSuscripcion = (pagina: ClienteGraph, paginaId: string): Promise<{ ok: true } | FalloDeMeta> =>
   cambiarSuscripcion(pagina, paginaId, { metodo: "DELETE" });
+
+/** Los avisos de un Instagram sin pagina, con la llave de la tienda. */
+export const suscribirInstagram = (cliente: ClienteDeTienda, cuentaId: string): Promise<{ ok: true } | FalloDeMeta> =>
+  cambiarSuscripcion(cliente, cuentaId, { metodo: "POST", cuerpo: { subscribed_fields: AVISOS_DE_INSTAGRAM } });
+
+/**
+ * Si ese Instagram deja leer sus mensajes: se le pide una conversacion, y lo que conteste se tira.
+ * SIN COMPROBAR con esta llave: Meta solo da esta lista con el token de una pagina
+ * (docs/messenger-platform/instagram/features/conversation). Por eso un rechazo aqui no basta
+ * para dar la llave por perdida: puede ser que no la admita en esta pregunta.
+ */
+export async function dejaLeerSusMensajes(cliente: ClienteDeTienda, cuentaId: string): Promise<{ ok: true } | FalloDeMeta> {
+  if (!RE_ID.test(cuentaId)) return invalido("id de cuenta");
+  const sinTirarla = { ...cliente, tienda: { ...cliente.tienda, rechazada: async () => CODIGO_LLAVE_EN_DUDA } };
+  const r = await pedir(sinTirarla, { metodo: "GET", ruta: `${cuentaId}/conversations?platform=instagram&fields=id&limit=1` });
+  return r.ok ? { ok: true } : r;
+}
+
+/** Si `app` recibe de esa pagina todos los avisos que usa la bandeja. La pagina puede tener otras apps. */
+export async function estanSusAvisos(pagina: ClienteGraph, paginaId: string, app: string): Promise<{ ok: true; todos: boolean } | FalloDeMeta> {
+  if (!RE_ID.test(paginaId)) return invalido("id de pagina");
+  const r = await pedir(pagina, { metodo: "GET", ruta: `${paginaId}/subscribed_apps?limit=100` });
+  if (!r.ok) return r;
+  const apps = Array.isArray(r.json.data) ? (r.json.data as Array<{ id?: unknown; subscribed_fields?: unknown } | null>) : [];
+  const suyos = apps.find((una) => una?.id === app)?.subscribed_fields;
+  return { ok: true, todos: Array.isArray(suyos) && AVISOS_DE_PAGINA.split(",").every((aviso) => suyos.includes(aviso)) };
+}
