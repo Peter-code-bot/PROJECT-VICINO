@@ -219,4 +219,10 @@ test("sin la llave del vendedor, o si Meta la rechaza, no se apunta: se piden cu
   await rechazada.pedir();
   assert.deepEqual(rechazada.deServicio.at(-1), ["anotar_conexion_de_red", { p_llave_id: suya.fila, p_conexion: "reconectar" }]);
   assert.deepEqual([rechazada.urls.length, rechazada.guardados, rechazada.sentry.captureMessage.llamadas], [2, [], []]);
+
+  // En su Instagram tampoco se apunta, y la llave se queda: con ella todavia puede contestar.
+  const instagram = await cuentaDelVendedor("instagram");
+  const enDuda = await montar([{ ...fila(1), canales_meta: instagram.cuenta }], () => errorDeMeta(190), { llaves: () => instagram.guardada });
+  await enDuda.pedir();
+  assert.deepEqual([enDuda.deServicio, enDuda.urls.length, enDuda.guardados], [[["leer_llave_de_red", instagram.pide]], 2, []]);
 });

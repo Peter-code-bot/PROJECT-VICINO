@@ -377,7 +377,8 @@ test("marcar leida va con la llave de la tienda; sin llave no se le dice nada a 
 
     const rechazada = await deAna(red, { meta: [RECHAZADA(), RECHAZADA()] });
     assert.deepEqual(await rechazada.marcarLeida(), { ok: true });
-    assert.deepEqual([rechazada.rechazos().length, rechazada.avisos()], [1, []], red);
+    // En un Instagram sin pagina, Meta no dice que esa llave valga para el visto: ahi no la pierde.
+    assert.deepEqual([rechazada.rechazos().length, rechazada.avisos()], [red === "instagram" ? 0 : 1, []], red);
   }
 });
 

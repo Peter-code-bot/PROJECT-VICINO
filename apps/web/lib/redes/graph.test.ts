@@ -343,6 +343,24 @@ test("para saber si Instagram deja leer los mensajes se pide una sola conversaci
   assert.deepEqual([r.ok ? null : r.codigo, dudosa.visto.rechazos], [CODIGO_LLAVE_EN_DUDA, 0]);
 });
 
+test("en un Instagram sin pagina, que Meta rechace la llave al pedir el visto o el nombre no la da por perdida; al contestar, si", async () => {
+  const g = await cargar();
+  for (const red of ["instagram", "messenger"] as const) {
+    const destino = { red, paginaId: red === "instagram" ? IG : PAGINA, contactoId: CONTACTO };
+    const alMargen = red === "instagram" ? [CODIGO_LLAVE_EN_DUDA, 0] : [CODIGO_HAY_QUE_RECONECTAR, 1];
+    for (const [que, pedir, esperado] of [
+      ["el visto", g.marcarVistoEnRed, alMargen],
+      ["el nombre", g.leerPerfilDeRed, alMargen],
+      ["el mensaje", (c: Parameters<Graph["enviarTextoDeRed"]>[0]) => g.enviarTextoDeRed(c, { ...destino, texto: "Hola" }), [CODIGO_HAY_QUE_RECONECTAR, 1]],
+    ] as const) {
+      const t = await deUnaTienda(RECHAZADA, RECHAZADA);
+      const r = await pedir(t.cliente, destino);
+      assert.ok(!r.ok);
+      assert.deepEqual([r.codigo, t.visto.rechazos, t.llamadas.length], [...esperado, 2], `${red}: ${que}`);
+    }
+  }
+});
+
 test("en la cuenta de una tienda, los mensajes apagados y la cuenta personal tienen su codigo; en las del equipo sigue el de Meta", async () => {
   const g = await cargar();
   for (const [numero, texto, propio, dice] of [

@@ -110,6 +110,18 @@ export const clienteDeCuenta = async (
 ): ReturnType<typeof clienteDePagina> => (cliente.tienda && red === "instagram" ? { ok: true, cliente } : clienteDePagina(cliente, paginaId));
 
 /**
+ * Para lo que Meta no dice que admita con la llave de una tienda: que ahi la rechace no basta para
+ * darla por perdida. Si ya no vale, se sabe al contestar.
+ */
+const sinPerderla = (cliente: ClienteDeTienda): ClienteDeTienda => ({
+  ...cliente,
+  tienda: { ...cliente.tienda, rechazada: async () => CODIGO_LLAVE_EN_DUDA },
+});
+
+/** El visto y el nombre de quien escribe. En un Instagram sin pagina, la documentacion no los da con esa llave. */
+const alMargen = (cliente: ClienteGraph, red: Red): ClienteGraph => (cliente.tienda && red === "instagram" ? sinPerderla(cliente) : cliente);
+
+/**
  * Por donde salen los mensajes y el visto. En un Instagram sin pagina, SIN COMPROBAR: Meta dice que
  * ahi va el id de la cuenta, y esta direccion en concreto no la da escrita.
  */
@@ -145,10 +157,10 @@ export async function enviarTextoDeRed(
 }
 
 /** El «visto» para la persona. Mejor esfuerzo. */
-export async function marcarVistoEnRed(pagina: ClienteGraph, { paginaId, contactoId }: DestinoDeRed): Promise<{ ok: true } | FalloDeMeta> {
+export async function marcarVistoEnRed(pagina: ClienteGraph, { red, paginaId, contactoId }: DestinoDeRed): Promise<{ ok: true } | FalloDeMeta> {
   if (!RE_ID.test(paginaId) || !RE_ID.test(contactoId)) return invalido("destino");
   const cuerpo = { recipient: { id: contactoId }, sender_action: "mark_seen" };
-  const r = await pedir(pagina, { metodo: "POST", ruta: rutaDeMensajes(paginaId), cuerpo }, contactoId);
+  const r = await pedir(alMargen(pagina, red), { metodo: "POST", ruta: rutaDeMensajes(paginaId), cuerpo }, contactoId);
   return r.ok ? { ok: true } : r;
 }
 
@@ -158,7 +170,7 @@ export async function leerPerfilDeRed(
 ): Promise<{ ok: true; nombre: string | null; usuario: string | null } | FalloDeMeta> {
   if (!RE_ID.test(contactoId)) return invalido("contacto");
   const campos = red === "instagram" ? "name,username" : "first_name,last_name";
-  const r = await pedir(pagina, { metodo: "GET", ruta: `${contactoId}?fields=${campos}` }, contactoId);
+  const r = await pedir(alMargen(pagina, red), { metodo: "GET", ruta: `${contactoId}?fields=${campos}` }, contactoId);
   if (!r.ok) return r;
   const { name, username, first_name, last_name } = r.json;
   const nombre = red === "instagram" ? texto(name) : [texto(first_name), texto(last_name)].filter(Boolean).join(" ") || null;
@@ -207,13 +219,11 @@ export const suscribirInstagram = (cliente: ClienteDeTienda, cuentaId: string): 
 /**
  * Si ese Instagram deja leer sus mensajes: se le pide una conversacion, y lo que conteste se tira.
  * SIN COMPROBAR con esta llave: Meta solo da esta lista con el token de una pagina
- * (docs/messenger-platform/instagram/features/conversation). Por eso un rechazo aqui no basta
- * para dar la llave por perdida: puede ser que no la admita en esta pregunta.
+ * (docs/messenger-platform/instagram/features/conversation).
  */
 export async function dejaLeerSusMensajes(cliente: ClienteDeTienda, cuentaId: string): Promise<{ ok: true } | FalloDeMeta> {
   if (!RE_ID.test(cuentaId)) return invalido("id de cuenta");
-  const sinTirarla = { ...cliente, tienda: { ...cliente.tienda, rechazada: async () => CODIGO_LLAVE_EN_DUDA } };
-  const r = await pedir(sinTirarla, { metodo: "GET", ruta: `${cuentaId}/conversations?platform=instagram&fields=id&limit=1` });
+  const r = await pedir(sinPerderla(cliente), { metodo: "GET", ruta: `${cuentaId}/conversations?platform=instagram&fields=id&limit=1` });
   return r.ok ? { ok: true } : r;
 }
 
