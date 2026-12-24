@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   LARGO_DE_RED,
+  codigoPorElTexto,
   etiquetaUltimoMensajeDeRed,
   etiquetaVentanaDeRed,
   mensajeParaUsuarioDeRed,
@@ -10,8 +11,10 @@ import {
   textoDeMensajeDeRed,
 } from "./presentacion";
 import {
+  CODIGO_CUENTA_PERSONAL,
   CODIGO_HAY_QUE_RECONECTAR,
   CODIGO_LLAVE_EN_DUDA,
+  CODIGO_MENSAJES_APAGADOS,
   CODIGO_RESPUESTA_INESPERADA,
   CODIGO_SIN_CONFIGURAR,
 } from "../whatsapp/presentacion";
@@ -64,6 +67,19 @@ test("los codigos de Meta se agrupan por lo que hay que hacer", () => {
   ] as const) assert.equal(motivoDeMeta(codigo), motivo, String(codigo));
 });
 
+test("los mensajes apagados y la cuenta personal se distinguen de un permiso que falta por lo que dice Meta", () => {
+  const APAGADOS = "The account owner has disabled access to Instagram Direct Messaging Outside of Instagram App.";
+  const PERSONAL = "Access is denied because the instagram account type is not business or creator.";
+  for (const [texto, codigo] of [
+    [`(#200) ${APAGADOS}`, CODIGO_MENSAJES_APAGADOS], [`HTTP 403: (#200) ${APAGADOS.toUpperCase()} | fbtrace AbC`, CODIGO_MENSAJES_APAGADOS],
+    [`(#10) ${PERSONAL}`, CODIGO_CUENTA_PERSONAL], [`HTTP 403: ${PERSONAL.toLowerCase()}`, CODIGO_CUENTA_PERSONAL],
+    ["(#10) App is missing the instagram_manage_messages permission to access Instagram user information.", null],
+    ["(#200) Requires pages_messaging permission", null], ["", null],
+  ] as const) assert.equal(codigoPorElTexto(texto), codigo, texto);
+  // Son propios: ninguna tabla de Meta los explica.
+  for (const codigo of [CODIGO_MENSAJES_APAGADOS, CODIGO_CUENTA_PERSONAL]) assert.equal(motivoDeMeta(codigo), "otro");
+});
+
 test("la persona lee que paso y que hacer, sin nombres de variables ni ingles", () => {
   assert.match(mensajeParaUsuarioDeRed("instagram", 2534022), /24 horas.*Instagram/);
   assert.match(mensajeParaUsuarioDeRed("messenger", 551), /Messenger/);
@@ -72,8 +88,10 @@ test("la persona lee que paso y que hacer, sin nombres de variables ni ingles", 
   assert.match(mensajeParaUsuarioDeRed("instagram", CODIGO_RESPUESTA_INESPERADA), /error interno/);
   assert.equal(mensajeParaUsuarioDeRed("instagram", CODIGO_HAY_QUE_RECONECTAR), "Hay que volver a conectar tu Instagram. Hazlo en Mis redes.");
   assert.equal(mensajeParaUsuarioDeRed("messenger", CODIGO_LLAVE_EN_DUDA), "Messenger no reconoció tu conexión esta vez. Intenta de nuevo en un momento.");
+  assert.equal(mensajeParaUsuarioDeRed("instagram", CODIGO_MENSAJES_APAGADOS), "Instagram tiene apagado el acceso a mensajes de tu cuenta. En Mis redes te decimos cómo prenderlo.");
+  assert.equal(mensajeParaUsuarioDeRed("instagram", CODIGO_CUENTA_PERSONAL), "Tu Instagram es personal. Cámbialo a cuenta profesional en su app y vuelve a conectarlo en Mis redes.");
   assert.match(mensajeParaUsuarioDeRed("messenger", 987654), /código 987654/);
   assert.match(mensajeParaUsuarioDeRed("messenger", null), /Intenta de nuevo/);
-  for (const codigo of [2534022, 551, 2018300, 190, 613, 2, 368, 100, null, -1, -2, -3, -4])
+  for (const codigo of [2534022, 551, 2018300, 190, 613, 2, 368, 100, null, -1, -2, -3, -4, -5, -6])
     assert.doesNotMatch(mensajeParaUsuarioDeRed("instagram", codigo), /META_|WHATSAPP_|token|error \d|recarga/i, String(codigo));
 });

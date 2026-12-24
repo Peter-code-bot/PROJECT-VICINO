@@ -45,7 +45,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   if (abierto === "no_vale") return responder(410, SE_VENCIO);
 
   const { navegador, red, tienda, usuario, desde } = abierto;
-  const respuesta = responder(200, { red, tienda, usuario, desde: fechaLarga(desde), destino: direccionEnMeta(red, estado) });
+  const respuesta = responder(200, { red, tienda, usuario, desde: fechaLarga(desde), destino: direccionEnMeta(red, estado, vicino) });
   respuesta.cookies.set(cookieDeNavegador(clave, navegador));
   if (inicio !== null) respuesta.cookies.set(sinCookie(cookieDeInicio(estado, inicio, new URL(vicino).host)));
   return respuesta;

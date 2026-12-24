@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { cargarReal } from "../pruebas/cargar-real";
-import { CODIGO_HAY_QUE_RECONECTAR, CODIGO_LLAVE_EN_DUDA, MENSAJE_SIN_CONFIRMAR } from "../whatsapp/presentacion";
+import {
+  CODIGO_CUENTA_PERSONAL,
+  CODIGO_HAY_QUE_RECONECTAR,
+  CODIGO_LLAVE_EN_DUDA,
+  CODIGO_MENSAJES_APAGADOS,
+  MENSAJE_SIN_CONFIRMAR,
+} from "../whatsapp/presentacion";
 
 type Graph = typeof import("./graph");
 type Cofre = typeof import("./cofre");
@@ -175,12 +181,36 @@ test("suscribir la pagina pide los avisos que usa la bandeja; quitarla los corta
   assert.equal((await g.suscribirPagina(m.cliente, PAGINA)).ok, false, "un 200 que dice success:false no es un si");
 });
 
+test("los avisos estan si nuestra app los recibe todos, sin contar las otras de la pagina", async () => {
+  const g = await cargar();
+  const APP = "100000000000001";
+  const TODOS = ["messages", "message_echoes", "message_deliveries", "message_reads", "message_edits", "messaging_postbacks"];
+  const otra = { id: "900000000000009", subscribed_fields: TODOS };
+  for (const [caso, data, todos] of [
+    ["todos, y otra app", [otra, { id: APP, subscribed_fields: ["feed", ...TODOS] }], true],
+    ["solo otra app", [otra], false],
+    ["falta uno", [{ id: APP, subscribed_fields: TODOS.slice(1) }], false],
+    ["no dice cuales", [{ id: APP }], false],
+    ["ninguna", [], false],
+    ["otra forma", { id: APP }, false],
+    ["nada", undefined, false],
+    ["una vacia", [null], false],
+  ] as const) {
+    const m = meta({ json: { data } });
+    assert.deepEqual(await g.estanSusAvisos(m.cliente, PAGINA, APP), { ok: true, todos }, caso);
+    assert.deepEqual([m.llamadas[0]?.metodo, m.llamadas[0]?.url], ["GET", `https://graph.test/v27.0/${PAGINA}/subscribed_apps?limit=100`]);
+  }
+  const fallo = await g.estanSusAvisos(meta({ status: 403, json: errorDeMeta(200) }).cliente, PAGINA, APP);
+  assert.equal(fallo.ok ? null : fallo.codigo, 200);
+});
+
 test("un identificador que no son digitos no llega a la direccion de Meta", async () => {
   const g = await cargar();
   const m = meta();
   assert.equal((await g.clienteDePagina(m.cliente, "../me")).ok, false);
   assert.equal((await g.enviarTextoDeRed(m.cliente, { ...envio, paginaId: "1/../2" })).ok, false);
   assert.equal((await g.leerPerfilDeRed(m.cliente, { ...envio, contactoId: "me" })).ok, false);
+  assert.equal((await g.estanSusAvisos(m.cliente, "me", "100000000000001")).ok, false);
   assert.equal(m.llamadas.length, 0);
 });
 
@@ -254,6 +284,81 @@ test("un 190 suelto, un 5xx o quedarse sin respuesta no dan por perdida la llave
     const r = await g.enviarTextoDeRed(t.cliente, envio);
     assert.ok(!r.ok);
     assert.deepEqual([t.llamadas.length, r.codigo, r.sinConfirmar, t.visto.rechazos], [1, codigo, sinConfirmar, 0]);
+  }
+});
+
+test("a un Instagram que conecto el vendedor se le habla con su llave; a los demas, con el token de su pagina", async () => {
+  const g = await cargar();
+  const suya = await deUnaTienda({ json: { recipient_id: CONTACTO, message_id: MID } });
+  const directo = await g.clienteDeCuenta(suya.cliente, { red: "instagram", paginaId: IG });
+  assert.ok(directo.ok);
+  assert.deepEqual(await g.enviarTextoDeRed(directo.cliente, { ...envio, paginaId: IG }), { ok: true, mid: MID });
+  assert.deepEqual(suya.llamadas, [
+    { metodo: "POST", url: `https://graph.test/v27.0/${IG}/messages?appsecret_proof=${suya.pruebaDe(LLAVE)}`, bearer: `Bearer ${LLAVE}`, cuerpo: { recipient: { id: CONTACTO }, message: { text: "Hola" } } },
+  ]);
+
+  const deMessenger = await deUnaTienda(DA_SU_TOKEN);
+  const pagina = await g.clienteDeCuenta(deMessenger.cliente, { red: "messenger", paginaId: PAGINA });
+  assert.ok(pagina.ok);
+  assert.deepEqual([deMessenger.llamadas.length, String(pagina.cliente.token)], [1, "[llave]"]);
+  for (const red of ["instagram", "messenger"] as const) {
+    const delEquipo = meta({ json: { access_token: TOKEN_PAGINA, id: PAGINA } });
+    const r = await g.clienteDeCuenta(delEquipo.cliente, { red, paginaId: PAGINA });
+    assert.ok(r.ok);
+    assert.equal(r.cliente.token, TOKEN_PAGINA, red);
+    assert.deepEqual(delEquipo.llamadas.map(({ url }) => url), [`https://graph.test/v27.0/${PAGINA}?fields=access_token`]);
+  }
+});
+
+test("los avisos de un Instagram sin pagina se prenden en su cuenta, con los que existen ahi; quitarlos va por el mismo sitio", async () => {
+  const g = await cargar();
+  const t = await deUnaTienda({ json: { success: true } }, { json: { success: true } }, { json: { success: false } });
+  assert.deepEqual(await g.suscribirInstagram(t.cliente, IG), { ok: true });
+  assert.deepEqual(await g.quitarSuscripcion(t.cliente, IG), { ok: true });
+  const direccion = `https://graph.test/v27.0/${IG}/subscribed_apps?appsecret_proof=${t.pruebaDe(LLAVE)}`;
+  assert.deepEqual(t.llamadas, [
+    { metodo: "POST", url: direccion, bearer: `Bearer ${LLAVE}`, cuerpo: { subscribed_fields: "messages,messaging_postbacks,messaging_seen" } },
+    { metodo: "DELETE", url: direccion, bearer: `Bearer ${LLAVE}`, cuerpo: undefined },
+  ]);
+  assert.equal((await g.suscribirInstagram(t.cliente, IG)).ok, false, "un 200 que dice success:false no es un si");
+  assert.equal((await g.suscribirInstagram(t.cliente, "me")).ok, false);
+  assert.equal(t.llamadas.length, 3);
+});
+
+test("para saber si Instagram deja leer los mensajes se pide una sola conversacion, y no se guarda nada de ella", async () => {
+  const g = await cargar();
+  const t = await deUnaTienda({ json: { data: [{ id: "conversacion_de_alguien" }] } }, { json: { data: [] } }, { status: 400, json: errorDeMeta(100) });
+  assert.deepEqual(await g.dejaLeerSusMensajes(t.cliente, IG), { ok: true });
+  assert.deepEqual([t.llamadas[0]?.metodo, t.llamadas[0]?.url], ["GET", `https://graph.test/v27.0/${IG}/conversations?platform=instagram&fields=id&limit=1&appsecret_proof=${t.pruebaDe(LLAVE)}`]);
+  assert.deepEqual(await g.dejaLeerSusMensajes(t.cliente, IG), { ok: true }, "sin conversaciones todavia");
+  const no = await g.dejaLeerSusMensajes(t.cliente, IG);
+  assert.equal(no.ok ? null : no.codigo, 100);
+  assert.equal((await g.dejaLeerSusMensajes(t.cliente, "me")).ok, false);
+  assert.equal(t.llamadas.length, 3);
+
+  // Que Meta rechace la llave en esta pregunta no basta para tirarla.
+  const rechazada = { status: 401, json: errorDeMeta(190) };
+  const dudosa = await deUnaTienda(rechazada, rechazada);
+  const r = await g.dejaLeerSusMensajes(dudosa.cliente, IG);
+  assert.deepEqual([r.ok ? null : r.codigo, dudosa.visto.rechazos], [CODIGO_LLAVE_EN_DUDA, 0]);
+});
+
+test("en la cuenta de una tienda, los mensajes apagados y la cuenta personal tienen su codigo; en las del equipo sigue el de Meta", async () => {
+  const g = await cargar();
+  for (const [numero, texto, propio, dice] of [
+    [200, "(#200) The account owner has disabled access to Instagram Direct Messaging Outside of Instagram App.", CODIGO_MENSAJES_APAGADOS, /tiene apagado el acceso a mensajes/],
+    [10, "(#10) Access is denied because the instagram account type is not business or creator.", CODIGO_CUENTA_PERSONAL, /es personal/],
+  ] as const) {
+    const respuesta = { status: 403, json: errorDeMeta(numero, undefined, texto) };
+    const t = await deUnaTienda(respuesta);
+    const suya = await g.enviarTextoDeRed(t.cliente, { ...envio, paginaId: IG });
+    assert.ok(!suya.ok);
+    assert.deepEqual([suya.codigo, suya.sinConfirmar, t.visto.rechazos, t.llamadas.length], [propio, false, 0, 1]);
+    assert.match(suya.mensajeUsuario, dice);
+
+    const delEquipo = await g.enviarTextoDeRed(meta(respuesta).cliente, envio);
+    assert.ok(!delEquipo.ok);
+    assert.deepEqual([delEquipo.codigo, delEquipo.mensajeUsuario], [numero, "VICINO no tiene permiso para contestar en tu cuenta de Instagram. Avisa al equipo de VICINO."]);
   }
 });
 

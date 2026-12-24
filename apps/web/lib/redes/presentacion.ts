@@ -6,8 +6,10 @@
 import { cleanDisplayName } from "@vicino/shared";
 
 import {
+  CODIGO_CUENTA_PERSONAL,
   CODIGO_HAY_QUE_RECONECTAR,
   CODIGO_LLAVE_EN_DUDA,
+  CODIGO_MENSAJES_APAGADOS,
   CODIGO_RESPUESTA_INESPERADA,
   CODIGO_SIN_CONFIGURAR,
 } from "@/lib/whatsapp/presentacion";
@@ -94,6 +96,20 @@ export function motivoDeMeta(codigo: number | null): MotivoDeMeta {
 }
 
 /**
+ * Dos rechazos de Instagram que llegan con el numero de un permiso que falta (200 y 10) y sin un
+ * subcodigo que los distinga: solo se reconocen por el texto de Meta, que se mira para esto y nada mas
+ * (documentation/instagram-platform/instagram-api-with-unified-login/eligibility-and-troubleshooting,
+ * 23-dic-2026).
+ */
+const POR_SU_TEXTO: ReadonlyArray<readonly [texto: RegExp, codigo: number]> = [
+  [/disabled access to Instagram Direct Messaging/i, CODIGO_MENSAJES_APAGADOS],
+  [/account type is not business or creator/i, CODIGO_CUENTA_PERSONAL],
+];
+
+/** El codigo propio de ese rechazo, o null si es otro. */
+export const codigoPorElTexto = (texto: string): number | null => POR_SU_TEXTO.find(([este]) => este.test(texto))?.[1] ?? null;
+
+/**
  * Por que no salio un mensaje, dicho para la persona. Es lo UNICO de un fallo que
  * llega al navegador: el detalle de Meta se queda en la base y en Sentry.
  */
@@ -103,6 +119,8 @@ export function mensajeParaUsuarioDeRed(red: Red, codigo: number | null): string
   if (codigo === CODIGO_RESPUESTA_INESPERADA) return "No se pudo enviar por un error interno de VICINO. Avisa al equipo.";
   if (codigo === CODIGO_HAY_QUE_RECONECTAR) return `Hay que volver a conectar tu ${nombre}. Hazlo en Mis redes.`;
   if (codigo === CODIGO_LLAVE_EN_DUDA) return `${nombre} no reconoció tu conexión esta vez. Intenta de nuevo en un momento.`;
+  if (codigo === CODIGO_MENSAJES_APAGADOS) return `${nombre} tiene apagado el acceso a mensajes de tu cuenta. En Mis redes te decimos cómo prenderlo.`;
+  if (codigo === CODIGO_CUENTA_PERSONAL) return `Tu ${nombre} es personal. Cámbialo a cuenta profesional en su app y vuelve a conectarlo en Mis redes.`;
   switch (motivoDeMeta(codigo)) {
     case "ventana":
       return `Pasaron más de 24 horas desde el último mensaje del cliente; ${nombre} ya no permite responder.`;

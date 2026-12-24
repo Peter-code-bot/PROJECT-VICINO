@@ -204,10 +204,14 @@ export const COLUMNAS_REDACTADAS = {
   // huellas; aun asi salen, porque con una se sigue un intento de punta a punta (y
   // la del estado es la que va y vuelve de Meta). p_cuenta_id es la cuenta que la
   // persona eligio, sin confirmar. Quedan la tienda, la red y donde empezo.
+  // Al guardar, ademas: la llave de su cuenta (cifrada, y aun asi sale), las cuentas
+  // que compartio con su nombre, y el portafolio de su negocio. Quedan el intento, los
+  // permisos, la configuracion con la que se pidieron y cuando vence.
   empezar_conexion_de_red: ["p_estado_hash", "p_inicio_hash"],
   abrir_conexion_de_red: ["p_estado_hash", "p_navegador_hash", "p_inicio_hash"],
   recibir_vuelta_de_red: ["p_estado_hash", "p_navegador_hash"],
   cancelar_conexion_de_red: ["p_navegador_hash"],
+  guardar_llave_de_red: ["p_llave_id", "p_llave_cifrada", "p_opciones", "p_comprobante_hash", "p_negocio_meta_id"],
   ver_conexion_de_red: ["p_comprobante_hash"],
   terminar_conexion_de_red: ["p_comprobante_hash", "p_cuenta_id"],
 

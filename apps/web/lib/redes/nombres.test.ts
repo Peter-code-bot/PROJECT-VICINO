@@ -154,14 +154,14 @@ async function cuentaDelVendedor(plataforma: "instagram" | "messenger") {
   };
 }
 
-test("en una cuenta que conecto el vendedor se piden con su llave, que se lee una vez; las del equipo siguen con la de VICINO", async () => {
+test("en un Instagram que conecto el vendedor se piden con su llave, que se lee una vez; las del equipo siguen con la de VICINO", async () => {
   const suya = await cuentaDelVendedor("instagram");
   const delEquipo = (n: number, plataforma: string) => ({ ...fila(n, plataforma), canales_meta: { id: randomUUID(), plataforma, pagina_id: PAGINA, origen: "equipo" } });
   const m = await montar(
     [{ ...fila(1), canales_meta: suya.cuenta }, { ...fila(2), canales_meta: suya.cuenta }, delEquipo(3, "messenger"), delEquipo(4, "instagram")],
     (url, bearer) =>
       url.includes("fields=access_token")
-        ? { json: { access_token: bearer === suya.llave ? suya.dePagina : "TOKEN-DE-LA-PAGINA" } }
+        ? { json: { access_token: bearer === suya.llave ? assert.fail("un Instagram sin pagina no tiene otra llave que pedir") : "TOKEN-DE-LA-PAGINA" } }
         : { json: { name: "Ana López", username: "ana.lopez", first_name: "Beto", last_name: "Ruiz" } },
     { llaves: () => suya.guardada },
   );
@@ -170,15 +170,42 @@ test("en una cuenta que conecto el vendedor se piden con su llave, que se lee un
   assert.deepEqual(
     m.urls.map((url, i) => `${m.bearers[i]} ${url}`).toSorted(),
     [
-      `${suya.llave} ${PAGINA}?fields=access_token&appsecret_proof=${suya.prueba(suya.llave)}`,
-      `${suya.dePagina} 8000000000000001?fields=name,username&appsecret_proof=${suya.prueba(suya.dePagina)}`,
-      `${suya.dePagina} 8000000000000002?fields=name,username&appsecret_proof=${suya.prueba(suya.dePagina)}`,
+      `${suya.llave} 8000000000000001?fields=name,username&appsecret_proof=${suya.prueba(suya.llave)}`,
+      `${suya.llave} 8000000000000002?fields=name,username&appsecret_proof=${suya.prueba(suya.llave)}`,
       `TOKEN-DEL-SISTEMA ${PAGINA}?fields=access_token`,
       "TOKEN-DE-LA-PAGINA 8000000000000003?fields=first_name,last_name",
       "TOKEN-DE-LA-PAGINA 8000000000000004?fields=name,username",
     ].toSorted(),
   );
   assert.equal(m.guardados.length, 4);
+});
+
+test("en su Messenger se piden con el token de su pagina, que se pide una vez", async () => {
+  const suya = await cuentaDelVendedor("messenger");
+  const m = await montar(
+    [{ ...fila(1, "messenger"), canales_meta: suya.cuenta }, { ...fila(2, "messenger"), canales_meta: suya.cuenta }],
+    (url, bearer) => ({ json: url.includes("fields=access_token") && bearer === suya.llave ? { access_token: suya.dePagina } : { first_name: "Beto", last_name: "Ruiz" } }),
+    { llaves: () => suya.guardada },
+  );
+  await m.pedir();
+  assert.deepEqual(m.deServicio, [["leer_llave_de_red", suya.pide]]);
+  assert.deepEqual(
+    m.urls.map((url, i) => `${m.bearers[i]} ${url}`).toSorted(),
+    [
+      `${suya.llave} ${PAGINA}?fields=access_token&appsecret_proof=${suya.prueba(suya.llave)}`,
+      `${suya.dePagina} 8000000000000001?fields=first_name,last_name&appsecret_proof=${suya.prueba(suya.dePagina)}`,
+      `${suya.dePagina} 8000000000000002?fields=first_name,last_name&appsecret_proof=${suya.prueba(suya.dePagina)}`,
+    ].toSorted(),
+  );
+  assert.equal(m.guardados.length, 2);
+});
+
+test("con los mensajes apagados en su Instagram no se apuntan sin nombre: se vuelven a pedir", async () => {
+  const suya = await cuentaDelVendedor("instagram");
+  const apagados = { status: 403, json: { error: { code: 200, message: "(#200) The account owner has disabled access to Instagram Direct Messaging Outside of Instagram App." } } };
+  const m = await montar([{ ...fila(1), canales_meta: suya.cuenta }], () => apagados, { llaves: () => suya.guardada });
+  await m.pedir();
+  assert.deepEqual([m.urls.length, m.guardados, m.sentry.captureMessage.llamadas], [1, [], []]);
 });
 
 test("sin la llave del vendedor, o si Meta la rechaza, no se apunta: se piden cuando vuelva a conectar", async () => {

@@ -4,7 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { publicProfileName } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
-import { SIN_CONEXIONES } from "@/lib/redes/estados-de-conexion";
+import { conexionesDe, leerCanales } from "@/lib/redes/conexiones";
 import { MisRedes } from "./mis-redes";
 
 export const metadata = CONECTAR_REDES_ACTIVO ? { title: "Mis redes" } : {};
@@ -31,6 +31,7 @@ export default async function MisRedesPage() {
     .maybeSingle()
     .throwOnError();
   if (perfil?.es_vendedor !== true) notFound();
+  const redes = conexionesDe(await leerCanales(supabase, user.id));
 
   return (
     <div className="mx-auto max-w-lg space-y-6 px-4 py-8 animate-fade-in-up">
@@ -47,7 +48,7 @@ export default async function MisRedesPage() {
           Recibe y contesta en Mensajes lo que te escriben en otras redes.
         </p>
       </div>
-      <MisRedes key={user.id} redes={SIN_CONEXIONES} tienda={publicProfileName(perfil)} />
+      <MisRedes key={user.id} redes={redes} tienda={publicProfileName(perfil)} />
     </div>
   );
 }

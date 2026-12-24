@@ -114,6 +114,16 @@ function claveActiva(env: Entorno): { numero: string; clave: Buffer } {
   return { numero, clave };
 }
 
+/** Si hay con que cifrar. Se mira antes de pedir una llave: sin esto no habria donde guardarla. */
+export function sePuedeCifrar(env: Entorno = process.env): boolean {
+  try {
+    claveActiva(env);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Un lugar a medias es un fallo de quien llama. Si solo diera «no abre», pareceria que la llave esta mal. */
 function comprobarLugar({ fila, tienda, red }: LugarDeLlave): void {
   const completo = [fila, tienda].every((id) => typeof id === "string" && id !== "") && REDES.includes(red);

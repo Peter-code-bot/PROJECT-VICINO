@@ -274,8 +274,8 @@ test("si ese comprobante ya no sirve lo dice, y no ofrece repetir lo que no va a
   assert.deepEqual(panel.botones(), []);
 });
 
-async function abrirMisRedes({ empezarConexion = sinTocar("empezar"), irAlViaje = sinTocar("salir") }: {
-  empezarConexion?: Acciones["empezarConexion"]; irAlViaje?: (direccion: string) => Promise<void>;
+async function abrirMisRedes({ empezarConexion = sinTocar("empezar"), comprobarConexion = sinTocar("comprobar"), irAlViaje = sinTocar("salir") }: {
+  empezarConexion?: Acciones["empezarConexion"]; comprobarConexion?: Acciones["comprobarConexion"]; irAlViaje?: (direccion: string) => Promise<void>;
 } = {}) {
   const pintor = pintorConEfectos();
   const [FilaDeRed, ConfirmarConexion] = [() => null, () => null];
@@ -286,7 +286,7 @@ async function abrirMisRedes({ empezarConexion = sinTocar("empezar"), irAlViaje 
     stubs: {
       react: pintor.react,
       "next/navigation": { useRouter: () => router },
-      "./actions": { empezarConexion },
+      "./actions": { empezarConexion, comprobarConexion },
       "./fila-de-red": { FilaDeRed },
       "./confirmar-conexion": { ConfirmarConexion },
       "@/lib/redes/comprobante": { escucharComprobantes: (alLlegar: typeof llega) => { llega = alLlegar; return () => {}; } },
@@ -311,15 +311,21 @@ async function abrirMisRedes({ empezarConexion = sinTocar("empezar"), irAlViaje 
   };
 }
 
-test("sale una fila por red; comprobar y desconectar contestan que todavía no se puede", async () => {
+test("sale una fila por red, y desconectar contesta que todavía no se puede", async () => {
   const filas = (await abrirMisRedes()).filas();
   assert.deepEqual(filas.map(({ conexion }) => conexion.red), ["instagram", "messenger", "whatsapp"]);
   for (const { conexion, acciones } of filas) {
-    for (const accion of ["comprobar", "desconectar"] as const) {
-      const respuesta = await acciones[accion](conexion.red);
-      assert.ok("error" in respuesta && respuesta.error.startsWith("Todavía no se puede conectar "), JSON.stringify(respuesta));
-    }
+    const respuesta = await acciones.desconectar(conexion.red);
+    assert.ok("error" in respuesta && respuesta.error.startsWith("Todavía no se puede desconectar "), JSON.stringify(respuesta));
   }
+});
+
+test("Reintentar y «Comprobar de nuevo» le preguntan al servidor por esa red", async () => {
+  const pedidas: unknown[] = [];
+  const CONECTADA: ConexionDeRed = { red: "messenger", estado: "conectado", cuenta: TIENDA, permisos: ["ver_cuenta", "mensajes"] };
+  const pantalla = await abrirMisRedes({ comprobarConexion: async (red) => { pedidas.push(red); return { conexion: CONECTADA }; } });
+  assert.deepEqual(await pantalla.filas()[1]!.acciones.comprobar("messenger"), { conexion: CONECTADA });
+  assert.deepEqual(pedidas, ["messenger"]);
 });
 
 test("Conectar pide el viaje de esa red y abre su página", async () => {

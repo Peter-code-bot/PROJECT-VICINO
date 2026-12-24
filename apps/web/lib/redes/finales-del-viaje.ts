@@ -16,9 +16,12 @@ export const MOTIVOS_DEL_VIAJE = [
 ] as const;
 export type MotivoDelViaje = (typeof MOTIVOS_DEL_VIAJE)[number];
 
-/** Lo que se comparte en cada red, para quien no administra ninguna. */
+/** Lo que se comparte en cada red, para quien no administra ninguna. Un Instagram personal tampoco aparece. */
 const SIN_CUENTAS: Record<RedConectable, { titulo: string; texto: string }> = {
-  instagram: { titulo: "No encontramos ninguna cuenta que administres", texto: "Pídele a quien la administra que la conecte." },
+  instagram: {
+    titulo: "No encontramos ninguna cuenta profesional",
+    texto: "Si tu Instagram es personal, cámbialo a profesional en su app y vuelve a intentarlo. Si lo administra otra persona, pídele que lo conecte.",
+  },
   messenger: { titulo: "No encontramos ninguna página que administres", texto: "Pídele a quien la administra que la conecte." },
   whatsapp: { titulo: "No encontramos ningún número que administres", texto: "Pídele a quien lo administra que lo conecte." },
 };
