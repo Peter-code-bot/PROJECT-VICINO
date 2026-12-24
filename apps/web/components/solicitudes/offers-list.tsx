@@ -65,7 +65,10 @@ function mensajeSobreLaOferta(solicitud: string, { price_offer, message_offer }:
 interface OffersListProps {
   requestId: string;
   requestTitle: string;
+  /** Las que puede leer quien la abre: todas si publicó la solicitud; si no, solo la suya. */
   responses: OfferData[];
+  /** Cuántas hay en total. Nulo si no se pudo contar. */
+  total: number | null;
   isOwner: boolean;
   isOpen: boolean;
   userHasOffer: boolean;
@@ -76,6 +79,7 @@ export function OffersList({
   requestId,
   requestTitle,
   responses,
+  total,
   isOwner,
   isOpen,
   userHasOffer,
@@ -308,10 +312,10 @@ export function OffersList({
   return (
     <div className="space-y-4">
       {/* Offers list */}
-      {ofertas.length === 0 ? (
+      {ofertas.length === 0 ? total === 0 && (
         <div className="py-10 text-center">
           <p className="text-sm text-muted-foreground">
-            Aún no hay ofertas. {isOpen ? "¡Sé el primero!" : ""}
+            Aún no hay ofertas. {isOpen && !isOwner ? "¡Sé el primero!" : ""}
           </p>
         </div>
       ) : (
@@ -411,6 +415,12 @@ export function OffersList({
             </div>
           ))}
         </div>
+      )}
+
+      {!isOwner && (
+        <p className="text-center text-sm text-muted-foreground">
+          Cada oferta solo la ven quien la hizo y quien publicó la solicitud.
+        </p>
       )}
 
       {/* Add offer button / form */}

@@ -83,6 +83,7 @@ test('solo lecturas verificadas: mutaciones, Auth, Storage y otros origenes dele
     ['/rest/v1/rpc/home_guest_communities_preview', 'POST', true],
     ['/rest/v1/rpc/home_guest_posts_preview', 'POST', true],
     ['/rest/v1/rpc/unidades_de_precio', 'POST', true],
+    ['/rest/v1/rpc/contar_ofertas', 'POST', true],
     ['/rest/v1/rpc/contar_seguidores', 'POST', true],
     ['/rest/v1/rpc/ver_solicitud_de_borrado', 'POST', true], ['/rest/v1/rpc/pedir_borrado_de_meta', 'POST', false],
     ['https://other.invalid/rest/v1/messages', 'GET', false],
