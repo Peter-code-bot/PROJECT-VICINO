@@ -63,6 +63,7 @@ export function useRespuestasRapidas({ supabase, userId, caja, escribir, cajaRef
   );
   // La marcada vuelve a la primera con cada letra.
   const indice = marcada.caja === caja ? Math.min(marcada.indice, Math.max(sugeridas.length - 1, 0)) : 0;
+  const noCargaron = buscando && lista === null && !cargando && error !== "";
 
   /** La pone en la caja y NO la envia. Devuelve false si no cabe. */
   function insertar(respuesta: RespuestaRapida): boolean {
@@ -94,9 +95,14 @@ export function useRespuestasRapidas({ supabase, userId, caja, escribir, cajaRef
     if (!buscando || evento.nativeEvent.isComposing || evento.keyCode === 229) return;
     // Mayus+Enter baja de renglon, como en cualquier mensaje.
     if (evento.key === "Enter" && evento.shiftKey) return;
-    // «/hola» y Enter antes de que lleguen: se espera, para no mandarle «/hola» al cliente. El boton de enviar si lo manda.
-    if (evento.key === "Enter" && cargando) return evento.preventDefault();
-    if (sugeridas.length === 0) return;
+    // «/hola» y Enter antes de que lleguen, o si no llegaron: se esperan o se vuelven a pedir, para no mandarle «/hola» al
+    // cliente. El boton de enviar si lo manda, y Escape deja de buscar.
+    if (evento.key === "Enter" && lista === null) {
+      evento.preventDefault();
+      void cargar();
+      return;
+    }
+    if (sugeridas.length === 0 && !(noCargaron && evento.key === "Escape")) return;
     if (evento.key === "Enter") {
       evento.preventDefault();
       insertar(sugeridas[indice]!);
@@ -134,7 +140,12 @@ export function useRespuestasRapidas({ supabase, userId, caja, escribir, cajaRef
       setError("Ponle nombre y texto a tu respuesta.");
       return false;
     }
-    const r = await conCandado(() => guardarRespuesta(contexto, limpio, id), "No pudimos guardar tu respuesta. Inténtalo de nuevo.");
+    const r = await conCandado(async () => {
+      const intento = await guardarRespuesta(contexto, limpio, id);
+      // Se quita de la lista: la hoja pasa a «Nueva respuesta» con lo escrito, y el siguiente «Guardar» la crea.
+      if (!intento.ok && intento.yaNoExiste) setLista((antes) => (antes ?? []).filter((x) => x.id !== id));
+      return intento;
+    }, "No pudimos guardar tu respuesta. Inténtalo de nuevo.");
     if (!r || !r.ok) return false;
     setLista((antes) => enOrden([...(antes ?? []).filter((x) => x.id !== r.datos.id), r.datos]));
     return true;
@@ -148,7 +159,7 @@ export function useRespuestasRapidas({ supabase, userId, caja, escribir, cajaRef
   }
 
   return {
-    lista, error, cargando, ocupado, abierta, puestas, sugeridas, indice, insertar, guardar, borrar, cargar, alEscribir, alTeclear,
+    lista, error, cargando, ocupado, abierta, puestas, sugeridas, indice, noCargaron, insertar, guardar, borrar, cargar, alEscribir, alTeclear,
     limpiarError: () => setError(""),
     abrir: () => {
       setAbierta(true);
