@@ -98,7 +98,7 @@ try {
   await cargar("../supabase/migrations/20261216140000_estadisticas_ventas_chat.sql");
   await cargar("../supabase/migrations/20261216160000_estadisticas_categorias.sql");
   await cargar("../supabase/migrations/20261217003000_estadisticas_fase2_respuesta_y_resultados.sql");
-  await cargar("../supabase/migrations/20261229001000_estadisticas_fase3_enlaces_y_categorias.sql");
+  await cargar("../supabase/migrations/20261229002000_estadisticas_fase3_enlaces_y_categorias.sql");
 
   // Población de prueba: 12 externas (1..12), 1 interno (99), 1 admin (90), 1 anónima (97).
   for (let i = 1; i <= 12; i++) {
@@ -131,6 +131,11 @@ try {
   // Con captura apagada -> sin_medicion y no registra nada
   assert.equal((await como(admin, leerCategorias)).inicio.estado, "sin_medicion");
   assert.equal(await como(1, registrarInicio, ["ropa", uid(7001), uid(5001)]), false);
+
+  // Con captura activa pero inicio_categorias_desde NULL -> inicio sigue sin_medicion (GREATEST ignora NULL)
+  await db.exec(`UPDATE ${privada}.interacciones_configuracion
+    SET captura_en = now(), categorias_desde = now(), inicio_categorias_desde = NULL`);
+  assert.equal((await como(admin, leerCategorias)).inicio.estado, "sin_medicion");
 
   // Activar captura hoy -> inicio está recopilando hasta completar el primer día civil CDMX
   await db.exec(`UPDATE ${privada}.interacciones_configuracion
@@ -231,7 +236,7 @@ try {
   assert.deepEqual((await como(admin, leerCategorias)).inicio.filas, []);
 
   // Reversión pareada y reaplicación sin pérdida de eventos
-  await cargar("../docs/rollback/20261229001000_estadisticas_fase3_enlaces_y_categorias_rollback.sql");
+  await cargar("../docs/rollback/20261229002000_estadisticas_fase3_enlaces_y_categorias_rollback.sql");
   assert.equal(await valor("SELECT to_regprocedure('public.registrar_categoria_inicio_panel(text,uuid,uuid)') AS valor"), null);
   const trasRollback = await como(admin, leerCategorias);
   assert.deepEqual(Object.keys(trasRollback).sort(), ["buscadas", "publicadas", "solicitadas"]);
@@ -240,7 +245,7 @@ try {
   assert.equal(respaldo, "tienda:abrir_enlace_externo");
 
   // Reaplicar restaura las 6 claves y el 4.º ranking sin duplicar ni perder filas
-  await cargar("../supabase/migrations/20261229001000_estadisticas_fase3_enlaces_y_categorias.sql");
+  await cargar("../supabase/migrations/20261229002000_estadisticas_fase3_enlaces_y_categorias.sql");
   assert.equal(await valor(`SELECT evento AS valor FROM ${privada}.interacciones_eventos WHERE actor_id=$1 AND evento_id=$2`, [uid(1), uid(9300)]), "tienda:abrir_enlace_externo");
   assert.equal(await valor(`SELECT evento_original_estadisticas AS valor FROM ${privada}.interacciones_eventos WHERE actor_id=$1 AND evento_id=$2`, [uid(1), uid(9300)]), null);
   assert.deepEqual(Object.keys(await como(admin, leerCategorias)).sort(), ["buscadas", "inicio", "publicadas", "solicitadas"]);

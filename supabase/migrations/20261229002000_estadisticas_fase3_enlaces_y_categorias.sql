@@ -1,5 +1,5 @@
 -- Fase 3 de Estadísticas: privacidad de enlaces externos e instrumentación de categorías en Inicio y Buscar.
--- Reversión: docs/rollback/20261229001000_estadisticas_fase3_enlaces_y_categorias_rollback.sql
+-- Reversión: docs/rollback/20261229002000_estadisticas_fase3_enlaces_y_categorias_rollback.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -75,8 +75,8 @@ BEGIN
     RAISE EXCEPTION 'Acceso denegado' USING ERRCODE = '42501';
   END IF;
 
-  SELECT greatest(captura_en, categorias_desde) AT TIME ZONE 'America/Mexico_City',
-         greatest(captura_en, inicio_categorias_desde) AT TIME ZONE 'America/Mexico_City'
+  SELECT CASE WHEN categorias_desde IS NOT NULL THEN greatest(captura_en, categorias_desde) AT TIME ZONE 'America/Mexico_City' END,
+         CASE WHEN inicio_categorias_desde IS NOT NULL THEN greatest(captura_en, inicio_categorias_desde) AT TIME ZONE 'America/Mexico_City' END
     INTO captura_local, captura_inicio_local
     FROM actividad_panel_privada.interacciones_configuracion
    WHERE id AND captura_en <= statement_timestamp();
