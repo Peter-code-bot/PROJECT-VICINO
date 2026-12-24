@@ -236,10 +236,12 @@ test("una cuenta a la vista solo se suspende con la clave: resolver su reporte n
   assert.deepEqual(fila.botones(), ["Resolver sin suspender", "Desestimar", "Suspender autor"]);
   await fila.tocar("Resolver sin suspender");
   assert.deepEqual(llamadas, [["resolveReport", REPORTE, { hideTarget: false }]]);
-  assert.deepEqual(avisos, [["bien", "Reporte resuelto. La cuenta sigue activa."]]);
+  assert.deepEqual(avisos, [["bien", "Reporte resuelto sin suspender la cuenta."]]);
 
   const moderador = await pintarFila({ targetType: "user", targetHidden: false, isAdmin: false });
   assert.deepEqual(moderador.fila.botones(), ["Resolver sin suspender", "Desestimar"]);
+  assert.match(textoDe(moderador.fila.arbol()), /Suspender la cuenta lo hace un admin\./);
+  assert.doesNotMatch(textoDe(fila.arbol()), /lo hace un admin/);
 });
 
 test("el reporte de una cuenta que ya se suspendio se puede marcar resuelto", async () => {

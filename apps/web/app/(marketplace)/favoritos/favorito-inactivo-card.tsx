@@ -91,7 +91,7 @@ export function FavoritoInactivoCard({
           className="object-cover grayscale-[40%] opacity-70"
           sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
           hueco={
-            <div className="flex h-full flex-col items-center justify-center gap-1.5 text-muted-foreground/60 p-4 text-center">
+            <div className="flex h-full flex-col items-center justify-center gap-1.5 text-muted-foreground p-4 text-center">
               <PackageX className="h-8 w-8 stroke-[1.5]" aria-hidden="true" />
               <span className="text-[11px] font-medium leading-tight">No disponible</span>
             </div>
@@ -144,14 +144,14 @@ export function FavoritoInactivoCard({
             {vendedorNombre ?? subtitleText}
           </span>
           {motivo === "pausado" && (
-            <span className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold shrink-0">
+            <span className="text-[10px] text-foreground font-semibold shrink-0">
               Pausado
             </span>
           )}
         </div>
 
         {/* Action hint */}
-        <div className="mt-2 text-[10.5px] text-muted-foreground/80 italic">
+        <div className="mt-2 text-[10.5px] text-muted-foreground italic">
           Toca el corazón para retirar
         </div>
       </div>

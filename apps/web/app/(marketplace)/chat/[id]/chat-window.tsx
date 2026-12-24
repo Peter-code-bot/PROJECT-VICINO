@@ -391,14 +391,19 @@ export function ChatWindow({
     const saved = readChatViewState(currentUserId, chatId);
     // Se lee aqui y no en el estado inicial: tras una recarga, el HTML del servidor trae la caja vacia.
     const escrito = recuperarEscrito(currentUserId, chatId, (globo) => messagesRef.current.some((m) => esElEnvio(m, globo)));
-    if (!saved && !escrito) return;
+    // Lo que se alcanza a teclear antes de que la pagina responda queda en el campo y no en el estado.
+    const enElCampo = campoRef.current?.value ?? "";
+    const tecleado = enElCampo === borradorRef.current ? "" : enElCampo;
+    if (!saved && !escrito && !tecleado) return;
     const view = saved?.view;
     restoredViewRef.current = !!view;
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
       forgetChatViewState(currentUserId, chatId);
-      setInput(escrito || (saved?.draft ?? ""));
+      const repuesto = escrito || (saved?.draft ?? "");
+      // Al recargar, el navegador tambien repone por su cuenta lo que habia en el campo.
+      setInput(repuesto.endsWith(tecleado) ? repuesto : [repuesto, tecleado].filter(Boolean).join("\n"));
       if (!view) return;
       setExpandedOperations(new Set(view.expanded)); setShowHistoryModal(view.historyOpen);
       setRestoredHistory(view.history);
@@ -1118,13 +1123,13 @@ export function ChatWindow({
       {buyIntentFailed && (
         <div
           role="status"
-          className="mx-4 mb-2 shrink-0 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--warning)]"
+          className="mx-4 mb-2 shrink-0 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--fg)]"
         >
           No pudimos avisarle al vendedor que te interesa. Escríbele tú aquí abajo para que se entere.
         </div>
       )}
       {missingPurchaseIntent && (
-        <div role="status" className="mx-4 mb-2 shrink-0 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--warning)]">
+        <div role="status" className="mx-4 mb-2 shrink-0 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--fg)]">
           Se abrió el chat sin avisar de una compra. Vuelve a la publicación y toca «Quiero comprarlo» o «Me interesa» para avisar al vendedor.
         </div>
       )}

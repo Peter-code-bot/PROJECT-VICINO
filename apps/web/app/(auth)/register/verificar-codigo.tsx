@@ -307,7 +307,7 @@ export function VerificarCodigo({
             >
               {reenviando ? "Enviando..." : "Enviar otro código"}
             </button>
-            <p className="text-xs text-muted-foreground/80">
+            <p className="text-xs text-muted-foreground">
               Revisa también tu carpeta de spam o no deseados.
             </p>
           </div>

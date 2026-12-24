@@ -52,10 +52,11 @@ function historial(inicial: string, antes: string[], mudo: boolean, estado: unkn
 
 const esperar = () => new Promise((seguir) => setTimeout(seguir, 5));
 
-async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/perfil"], mudo = false, estado = null as unknown, telefono = undefined as ReturnType<typeof crearAlmacenFalso> | undefined, activar = async (): Promise<object> => ({ success: true }) } = {}) {
+async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/perfil"], mudo = false, estado = null as unknown, telefono = undefined as ReturnType<typeof crearAlmacenFalso> | undefined, activar = async (): Promise<object> => ({ success: true }), sesionCerrada = false } = {}) {
   const pintor = pintorDeCliente();
   const navegador = historial(direccion, antes, mudo, estado);
   const replace = espia<[string]>();
+  const avisarSesionCerrada = espia<[]>();
   const efectos: Array<() => void | (() => void)> = [];
   /** Lo que se mandó a guardar en cada intento de activar. */
   const mandado: Array<Record<string, unknown>> = [];
@@ -73,6 +74,8 @@ async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/
           },
         },
         "next/navigation": { useRouter: () => ({ replace }) },
+        "@/lib/auth/sesion-cerrada": { seCerroLaSesion: async () => sesionCerrada },
+        "@/lib/avisar-error": { avisarSesionCerrada },
         "./actions": { activarModoVendedor: (datos: Record<string, unknown>) => { mandado.push(datos); return activar(); } },
       },
       aislarEntrada: { reales: ["@/lib/auth/con-tope", "@/lib/onboarding/avance-del-alta", "@/lib/perfil/inicial-de-nombre", "@vicino/shared"] },
@@ -109,6 +112,8 @@ async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/
     navegador,
     replace,
     mandado,
+    /** Las veces que se dijo que la sesión se cerró, con el botón para entrar. */
+    avisosDeSesion: () => avisarSesionCerrada.llamadas.length,
     titulo: () => armazon().title,
     ocupado: () => armazon().busy,
     error: () => armazon().error,
@@ -352,6 +357,32 @@ test("si se activó pero la respuesta no llegó, «Crear publicación» tampoco 
   await pantalla.seguir();
   assert.deepEqual(pantalla.replace.llamadas, [["/vender"]]);
   assert.deepEqual(pantalla.navegador.entradas(), ["/perfil", "/empezar-a-vender"]);
+});
+
+for (const [caso, activar] of [
+  ["la acción contesta que no hay sesión", async () => ({ error: "No autenticado" })],
+  ["la petición se fue a la pantalla de entrar", async () => { throw new Error("An unexpected response was received from the server."); }],
+] as const) {
+  test(`si la sesión se cerró, activar lo dice con el botón para entrar: ${caso}`, async () => {
+    const pantalla = await montar({ activar, sesionCerrada: true });
+    pantalla.poner("onChange", "comida");
+    await pantalla.seguir();
+    await pantalla.seguir();
+    assert.equal(pantalla.titulo(), "Tu perfil para vender");
+    await pantalla.seguir();
+    assert.deepEqual([pantalla.avisosDeSesion(), pantalla.error()], [1, ""]);
+    assert.equal(pantalla.replace.llamadas.length, 0, "se queda en su paso");
+  });
+}
+
+test("si activar falla por otra cosa, lo dice en la pantalla y no culpa a la sesión", async () => {
+  const pantalla = await montar({ activar: async () => { throw new TypeError("Failed to fetch"); } });
+  pantalla.poner("onChange", "comida");
+  await pantalla.seguir();
+  await pantalla.seguir();
+  await pantalla.seguir();
+  assert.equal(pantalla.avisosDeSesion(), 0);
+  assert.match(String(pantalla.error()), /^No pudimos activar el Modo Vendedor\./);
 });
 
 test("a quien ya vende, Atrás no le enseña el primer paso mientras carga la otra pantalla", async () => {

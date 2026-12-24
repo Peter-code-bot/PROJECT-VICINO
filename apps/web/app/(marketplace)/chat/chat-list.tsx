@@ -111,14 +111,14 @@ export function ChatList({ seed }: ChatListProps) {
       ) : null}
       <DataRetry error={error} retry={retry} />
       {showSelfChatBanner && (
-        <div className="mb-4 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--warning)]">
+        <div className="mb-4 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--fg)]">
           No puedes iniciar un chat contigo mismo. Estabas en modo vista visitante de tu propio producto.
         </div>
       )}
       {chatErrorBanner && (
         <div
           role="status"
-          className="mb-4 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--warning)]"
+          className="mb-4 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--fg)]"
         >
           {chatErrorBanner}
         </div>

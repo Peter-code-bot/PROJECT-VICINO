@@ -1651,7 +1651,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                   if (cats.length === 0) return null;
                   return (
                     <div key={type}>
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/50 px-3 py-1.5">{label}</p>
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-3 py-1.5">{label}</p>
                       {type === otroTipo && (
                         <p className="px-3 pb-1.5 text-xs text-muted-foreground">Tu publicación será un {otroTipo}.</p>
                       )}
