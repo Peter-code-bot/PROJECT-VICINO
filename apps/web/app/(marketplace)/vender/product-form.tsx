@@ -309,6 +309,12 @@ function filterCategoriesByTipo(
   );
 }
 
+/** Lo que falta o no pasa, y el id de su sitio en el formulario. */
+type Rechazo = { aviso: string; campo: string };
+const SITIO_DEL_CAMPO: Record<string, string> = {
+  titulo: "titulo", descripcion: "descripcion", categories: "categorias", ubicacion: "aviso-ubicacion", color: "color",
+};
+
 /**
  * Lo que la accion rechazaria por lo escrito en los campos, con su mismo esquema y su mismo
  * aviso. Se revisa antes de subir las fotos: si no, el aviso llega despues de subirlas, se
@@ -318,7 +324,7 @@ function filterCategoriesByTipo(
  * mira un titulo vacio ni cruza el tipo con las categorias: aqui tampoco, para no frenar
  * un guardado que el servidor si acepta. Un campo que no viene en el envio no se revisa.
  */
-function rechazoDeLosCampos(formData: FormData, mode: Mode): string | null {
+function rechazoDeLosCampos(formData: FormData, mode: Mode): Rechazo | null {
   const texto = (nombre: string) => {
     const valor = formData.get(nombre);
     return typeof valor === "string" ? valor : undefined;
@@ -346,7 +352,9 @@ function rechazoDeLosCampos(formData: FormData, mode: Mode): string | null {
   if (color !== undefined) campos.color = color.trim() === "" ? null : color;
 
   const revision = updateProductSchema.safeParse(campos);
-  return revision.success ? null : revision.error.issues[0]?.message ?? "Datos inválidos";
+  if (revision.success) return null;
+  const [primero] = revision.error.issues;
+  return { aviso: primero?.message ?? "Datos inválidos", campo: SITIO_DEL_CAMPO[String(primero?.path[0])] ?? "titulo" };
 }
 
 /** El servidor es de una version nueva y ya no conoce la accion de este formulario: repetir el envio no sirve. */
@@ -360,8 +368,8 @@ const OTRA_VERSION = {
 const AVISO_DEL_RESPALDO = {
   buscando: "Un momento: vemos si lo último que mandaste se publicó.",
   publicada: "Lo último que mandaste sí se publicó. Aquí puedes hacer otra publicación.",
-  repuesto: "Recuperamos lo que habías escrito. Vuelve a poner las fotos y la ubicación, y revisa la entrega y las citas.",
-  "con duda": "Recuperamos lo que habías escrito, pero no pudimos ver si ya se publicó. Revisa tus publicaciones: si ya está, toca «Empezar de nuevo». Si no, vuelve a poner las fotos y la ubicación, y revisa la entrega y las citas.",
+  repuesto: "Recuperamos lo que habías escrito. Vuelve a poner las fotos y la ubicación.",
+  "con duda": "Recuperamos lo que habías escrito, pero no pudimos ver si ya se publicó. Revisa tus publicaciones: si ya está, toca «Empezar de nuevo». Si no, vuelve a poner las fotos y la ubicación.",
 } as const;
 
 /** Publicada: la accion redirige a su ficha. A /login tambien redirige, y ahi no se guardo nada. */
@@ -378,6 +386,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const submittingRef = useRef(false);
   const idPublicacionRef = useRef<string | null>(null);
   const [error, setError] = useState("");
+  // Un objeto nuevo en cada toque: el mismo rechazo vuelve a llevar a su campo.
+  const [rechazo, setRechazo] = useState<Rechazo | null>(null);
   const [loading, setLoading] = useState(false);
   const [progreso, setProgreso] = useState("");
   const [preguntaSinFoto, setPreguntaSinFoto] = useState(false);
@@ -468,6 +478,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const recuperadaRef = useRef(false);
   const respaldo = useRespaldo({
     formRef, userId, activo: mode === "create", categories, tipo: tipoSeleccionado, modoPrecio, unidad: unidad || null,
+    detalles: {
+      estado, color, negociable: precioNegociable, entrega, citas: allowAppointments,
+      empiezan: apptStart, terminan: apptEnd, duran: apptDuration, dias: diasElegidos ?? null,
+    },
     poner: (guardado, conDuda) => {
       // Sin tipo guardado lo dicen las categorias: las de un servicio se descartarian.
       const deServicio = guardado.categories.some(({ slug }) => CATEGORIES.find((c) => c.slug === slug)?.type === "servicio");
@@ -477,14 +491,27 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       setCategories(filterCategoriesByTipo(guardado.categories, tipo).slice(0, 3));
       setModoPrecio(guardado.modoPrecio === "reservacion" && !conReservacion ? "precio" : guardado.modoPrecio ?? "precio");
       setUnidad(guardado.unidad ?? "");
-      // Como al elegirla a mano: una reservacion pide citas.
-      setAllowAppointments(conReservacion);
+      setEstado(guardado.detalles.estado);
+      setColor(guardado.detalles.color);
+      setPrecioNegociable(guardado.detalles.negociable);
+      setEntrega(guardado.detalles.entrega);
+      setAllowAppointments(guardado.detalles.citas);
+      setApptStart(guardado.detalles.empiezan);
+      setApptEnd(guardado.detalles.terminan);
+      setApptDuration(guardado.detalles.duran);
+      setDiasElegidos(guardado.detalles.dias);
       idPublicacionRef.current = guardado.enDuda;
       recuperadaRef.current = guardado.enDuda !== null;
       setRespuestaPerdida(conDuda);
       setYaSalio(false);
     },
   });
+  useEffect(() => {
+    const campo = rechazo && formRef.current?.querySelector<HTMLElement>(`#${rechazo.campo}`);
+    if (!campo) return;
+    campo.scrollIntoView({ block: "center", behavior: "instant" });
+    campo.focus({ preventScroll: true });
+  }, [rechazo]);
   useEffect(() => () => {
     preparationRef.current?.abort();
     objectUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
@@ -804,18 +831,24 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     if (hayPunto) setUbicacionTocada(true);
   }
 
-  function validarAntesDeEnviar(): string | null {
+  function rechazar(motivo: Rechazo) {
+    setError(motivo.aviso);
+    setRechazo({ ...motivo });
+    setLoading(false);
+  }
+
+  function validarAntesDeEnviar(): Rechazo | null {
     if (mode === "create" && locationData.lat === 0 && locationData.lng === 0) {
-      return "Selecciona una ubicación en el mapa para tu publicación";
+      return { aviso: "Selecciona una ubicación en el mapa para tu publicación", campo: "aviso-ubicacion" };
     }
     // MP#08 #5c-2: validacion cliente del array de categorias. El zod del
     // servidor enforza la misma regla; este check ahorra un round-trip y
     // muestra el error en linea sin tocar la red.
     if (categories.length === 0) {
-      return "Selecciona al menos una categoría";
+      return { aviso: "Selecciona al menos una categoría", campo: "categorias" };
     }
     if (categories.filter((c) => c.is_primary).length !== 1) {
-      return "Marca exactamente una categoría como principal";
+      return { aviso: "Marca exactamente una categoría como principal", campo: "categorias" };
     }
     // La ventana de disponibilidad tiene que dar para al menos una cita.
     // Sin esto se guarda un rango invalido (ej. 12:00 a.m. a 12:00 a.m.) y
@@ -829,7 +862,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       // es un horario sin llenar, no 24 horas.
       const ventana = endMinutes - startMinutes + (endMinutes < startMinutes ? 24 * 60 : 0);
       if (ventana < Number(apptDuration)) {
-        return "Tu horario de citas no alcanza para una sola cita. Revisa la hora de inicio, la de fin y la duración.";
+        return {
+          aviso: "Tu horario de citas no alcanza para una sola cita. Revisa la hora de inicio, la de fin y la duración.",
+          campo: "appointment_start_time",
+        };
       }
     }
     return null;
@@ -869,7 +905,6 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     });
     setMedia([]);
     setMediaLimitExceeded(false);
-    setDiasElegidos(null);
     setError("");
     sinFotoRespondidaRef.current = false;
     for (const ref of [pendingThumbsRef, uploadPathsRef, uploadedRef, subidasTardiasRef, newPathsRef, uncertainSavePathsRef]) ref.current.clear();
@@ -886,8 +921,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     if (submittingRef.current || preparationRef.current || cropperOpen) return;
     const validationError = validarAntesDeEnviar() ?? rechazoDeLosCampos(formData, mode);
     if (validationError) {
-      setError(validationError);
-      setLoading(false);
+      rechazar(validationError);
       return;
     }
     if (mode === "create" && media.length === 0 && !sinFotoRespondidaRef.current) {
@@ -1048,7 +1082,28 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     setCategorySearch("");
   }
 
+  /** Al editar no hay respaldo: lo que no se guarda se pierde al salir. */
+  const elegidoAhora = JSON.stringify([
+    categories, estado, color, entregaALaVista, precioNegociable, modoPrecio, unidad, allowAppointments, apptStart, apptEnd, apptDuration,
+    diasElegidos === undefined ? "sin tocar" : diasElegidos, accionUbicacion, media.map(({ id }) => id),
+  ]);
+  const [elegidoAlAbrir] = useState(elegidoAhora);
+  const [preguntaSalir, setPreguntaSalir] = useState(false);
+  function hayCambios() {
+    if (elegidoAhora !== elegidoAlAbrir) return true;
+    const enUnaLinea = (texto: string) => texto.replace(/\r\n?/g, "\n");
+    return ["titulo", "descripcion", "precio"].some((nombre) => {
+      const campo = formRef.current?.elements.namedItem(nombre) as HTMLInputElement | HTMLTextAreaElement | null | undefined;
+      return !!campo && enUnaLinea(campo.value) !== enUnaLinea(campo.defaultValue);
+    });
+  }
+
   function handleVolver() {
+    if (isEdit && hayCambios()) setPreguntaSalir(true);
+    else salir();
+  }
+
+  function salir() {
     const fromParam =
       typeof window !== "undefined"
         ? new URLSearchParams(window.location.search).get("from")
@@ -1112,7 +1167,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               }
               const err = validarAntesDeEnviar();
               if (err) {
-                setError(err);
+                rechazar(err);
                 return;
               }
               setError("");
@@ -1472,7 +1527,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         )}
 
         {/* Categorias — multi-select hasta 3, una marcada como principal (MP#08 #5c-2) */}
-        <div className="space-y-2 relative">
+        <div id="categorias" role="group" aria-label="Categorías" tabIndex={-1} className="space-y-2 relative">
           <div className="flex items-baseline justify-between gap-2">
             <label className="text-sm font-medium text-foreground/80">
               Categorías
@@ -1698,7 +1753,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         <input type="hidden" name="ubicacion_lat" value={locationData.lat || ""} />
         <input type="hidden" name="ubicacion_lng" value={locationData.lng || ""} />
         {!isEdit && (
-          <p ref={avisoUbicacionRef} tabIndex={-1} className="text-xs text-muted-foreground" aria-live="polite">
+          <p id="aviso-ubicacion" ref={avisoUbicacionRef} tabIndex={-1} className="text-xs text-muted-foreground" aria-live="polite">
             {vecesAnterior > 0 && hayPunto && mismoPunto(puntoActual, ubicacionAnterior ?? null)
               ? "Pusimos la ubicación de tu última publicación. Si esta es en otro lugar, cámbiala aquí."
               : esRenta ? TEXTOS_DE_RENTA.ubicacion : "Elige en el mapa dónde realizarás la entrega."}
@@ -1853,6 +1908,19 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           <DialogFooter>
             <Button type="button" variant="secondary" size="lg" onClick={() => responderSinFoto(true)}>Publicar así</Button>
             <Button type="button" size="lg" onClick={() => responderSinFoto(false)}>Agregar foto</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={preguntaSalir} onOpenChange={setPreguntaSalir}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-sm" showClose={false}>
+          <DialogHeader>
+            <DialogTitle>¿Salir sin guardar?</DialogTitle>
+            <DialogDescription>Se perderán los cambios que hiciste en esta publicación.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="secondary" size="lg" onClick={() => { setPreguntaSalir(false); salir(); }}>Salir sin guardar</Button>
+            <Button type="button" size="lg" onClick={() => setPreguntaSalir(false)}>Seguir editando</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

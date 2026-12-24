@@ -67,6 +67,7 @@ export default async function AltaVendedorPage() {
   // de prometer. Con esto ese caso termina en /vender, como antes.
   return (
     <AltaVendedor
+      userId={user.id}
       nombre={perfil.nombre ?? null}
       categoriaInicial={perfil.categoria_negocio ?? null}
       tipoInicial={perfil.seller_type === "business" ? "business" : "casual"}

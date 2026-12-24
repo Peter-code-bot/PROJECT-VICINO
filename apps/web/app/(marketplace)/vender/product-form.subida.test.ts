@@ -210,7 +210,7 @@ const seguir = () => new Promise((listo) => setImmediate(listo));
 test("lo que la acción rechazaría por un campo se avisa antes de subir las fotos", async () => {
   const casos: Array<[Record<string, string>, RegExp]> = [
     // Pasa el minLength del campo, y la acción lo cuenta sin los espacios.
-    [{ titulo: "  a  " }, /^Mínimo 3 caracteres$/],
+    [{ titulo: "  a  " }, /^Escribe el título: mínimo 3 letras\.$/],
     [{ categories: JSON.stringify([{ slug: "comida", is_primary: true }, { slug: "educacion", is_primary: false }]) }, /es una categoría de servicio/],
   ];
   for (const [campos, aviso] of casos) {
@@ -244,7 +244,7 @@ test("al editar no se frena lo que la acción no revisa", async () => {
   const conTituloCorto = await montar({ mode: "edit", campos: { titulo: " a " } });
   conTituloCorto.agregarFoto("uno");
   await conTituloCorto.enviar();
-  assert.deepEqual([conTituloCorto.aviso(), conTituloCorto.subidas.length, conTituloCorto.recibidos.length], ["Mínimo 3 caracteres", 0, 0]);
+  assert.deepEqual([conTituloCorto.aviso(), conTituloCorto.subidas.length, conTituloCorto.recibidos.length], ["Escribe el título: mínimo 3 letras.", 0, 0]);
 });
 
 test("si la subida de una foto falla a la mitad, no se publica a medias y el reintento sale completo", async () => {
