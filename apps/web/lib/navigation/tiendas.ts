@@ -11,7 +11,7 @@ const GOOGLE_PLAY: Tienda = { texto: "Bajar en Google Play", href: "https://play
 // Fijas: useSyncExternalStore compara por referencia.
 const SOLO_APP_STORE: readonly Tienda[] = [APP_STORE];
 const SOLO_GOOGLE_PLAY: readonly Tienda[] = [GOOGLE_PLAY];
-export const LAS_DOS_TIENDAS: readonly Tienda[] = [APP_STORE, GOOGLE_PLAY];
+const LAS_DOS_TIENDAS: readonly Tienda[] = [APP_STORE, GOOGLE_PLAY];
 
 /** La tienda de ese teléfono; en una computadora, las dos. Un iPad se presenta como Mac: también ve las dos. */
 export function tiendasPara(userAgent: string): readonly Tienda[] {

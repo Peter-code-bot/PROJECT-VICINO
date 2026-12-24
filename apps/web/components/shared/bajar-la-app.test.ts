@@ -1,7 +1,7 @@
 /** Los enlaces a las tiendas salen en el navegador; en la app no, que ya la tienen. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { buscarElementos, cargarReal } from "../../lib/pruebas/cargar-real";
 import { textoDe } from "../../lib/pruebas/pintar-cliente";
@@ -34,9 +34,13 @@ test("dentro de la app no sale nada, ni el texto: un iPhone no debe nombrar otra
   for (const cual of ["… iPhone … VICINO-iOS", "… Android … VICINO-Android"]) assert.equal((await pintar(cual, true)).arbol, null);
 });
 
-test("sin JavaScript salen las dos, y se tocan en 44 px", async () => {
+test("en una computadora salen las dos, y se tocan en 44 px", async () => {
+  const { arbol, enlaces } = await pintar("… Windows NT 10.0 …");
+  assert.deepEqual(enlaces.map(({ texto }) => texto), ["Bajar en la App Store", "Bajar en Google Play"]);
+  assert.equal(renderToStaticMarkup(arbol as ReactElement).match(/<a [^>]*min-h-11/g)?.length, 2);
+});
+
+test("el servidor no manda ninguna: la app recibe esa misma página, y sin JavaScript también la enseña", async () => {
   const { BajarLaApp } = await cargarReal<{ BajarLaApp: Componente }>("components/shared/bajar-la-app.tsx");
-  const html = renderToStaticMarkup(createElement(BajarLaApp as () => null));
-  assert.equal(html.match(/<a /g)?.length, 2);
-  assert.equal(html.match(/<a [^>]*min-h-11/g)?.length, 2);
+  assert.equal(renderToStaticMarkup(createElement(BajarLaApp as (props: { texto: string }) => null, { texto: TEXTO })), "");
 });

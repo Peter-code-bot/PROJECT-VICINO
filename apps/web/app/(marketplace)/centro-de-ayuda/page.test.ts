@@ -9,9 +9,9 @@ import { cargarReal } from "../../../lib/pruebas/cargar-real";
 const Enlace = ({ href, children, ...resto }: { href: string; children?: unknown }) => createElement("a", { href, ...resto }, children as string);
 const plano = (html: string) => html.replace(/<[^>]+>/g, "").replaceAll("&amp;", "&").replaceAll("&quot;", '"');
 
-async function pintar() {
+async function pintar(ademas: Record<string, unknown> = {}) {
   const { default: Pagina } = await cargarReal<{ default: () => unknown }>("app/(marketplace)/centro-de-ayuda/page.tsx", {
-    stubs: { "next/link": { default: Enlace }, "@/components/auth/auth-link": { default: Enlace } },
+    stubs: { "next/link": { default: Enlace }, "@/components/auth/auth-link": { default: Enlace }, ...ademas },
   });
   return renderToStaticMarkup(createElement(Pagina as () => null));
 }
@@ -29,13 +29,14 @@ test("pinta cada pregunta con su respuesta, plegada y con su propio enlace", asy
   }
 });
 
-test("quien pregunta por la app encuentra las dos tiendas en la respuesta", async () => {
-  const html = await pintar();
-  for (const id of ["app-para-el-telefono", "no-suenan-los-avisos"]) {
-    const respuesta = html.match(new RegExp(`<details[^>]*id="${id}"[\\s\\S]*?</details>`))?.[0] ?? "";
-    assert.match(respuesta, /href="https:\/\/apps\.apple\.com\/mx\/app\/vicino\/id6779282941"/, id);
-    assert.match(respuesta, /href="https:\/\/play\.google\.com\/store\/apps\/details\?id=com\.vicino\.mx"/, id);
-  }
+test("quien pregunta por la app encuentra ahí dónde bajarla", async () => {
+  const html = await pintar({ "@/components/shared/bajar-la-app": { BajarLaApp: () => "[tiendas]" } });
+  const respuestas = [...html.matchAll(/<details[^>]*id="([^"]+)"[\s\S]*?<\/details>/g)];
+  assert.deepEqual(respuestas.filter(([respuesta]) => respuesta.includes("[tiendas]")).map(([, id]) => id), ["app-para-el-telefono", "no-suenan-los-avisos"]);
+});
+
+test("la página que manda el servidor no nombra ninguna tienda: la app recibe la misma", async () => {
+  assert.doesNotMatch(await pintar(), /apps\.apple\.com|play\.google\.com|App Store|Google Play/);
 });
 
 test("los consejos de seguridad se leen sin abrir nada", async () => {

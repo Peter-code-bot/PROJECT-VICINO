@@ -2,13 +2,14 @@
 
 import { useSyncExternalStore } from "react";
 import { Capacitor } from "@capacitor/core";
-import { LAS_DOS_TIENDAS, tiendasPara, type Tienda } from "@/lib/navigation/tiendas";
+import { tiendasPara, type Tienda } from "@/lib/navigation/tiendas";
 import { cn } from "@/lib/utils";
 
 const NINGUNA: readonly Tienda[] = [];
 const sinCambios = () => () => {};
 const enEsteAparato = () => (Capacitor.isNativePlatform() ? NINGUNA : tiendasPara(navigator.userAgent));
-const enElServidor = () => LAS_DOS_TIENDAS;
+// La app recibe la misma página: hasta saber dónde está, no se pinta ninguna.
+const enElServidor = () => NINGUNA;
 
 /**
  * Dónde se baja la app, para quien está en el navegador. Dentro de la app no pinta nada, tampoco el
