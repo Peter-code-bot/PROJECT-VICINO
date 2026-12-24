@@ -2,6 +2,7 @@ import { publicProfileName } from "@vicino/shared";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { tituloAcordado } from "@/lib/historial/titulo-acordado";
 import { formatPrice, formatDate } from "@vicino/shared";
 
 export const metadata = { title: "Mis ventas" };
@@ -20,7 +21,7 @@ export default async function VentasPage() {
     .from("sale_confirmations")
     .select(
       `
-      id, product_id, chat_id, precio_acordado, cantidad, status, seller_confirmed, created_at, completed_at,
+      id, product_id, chat_id, precio_acordado, cantidad, status, seller_confirmed, created_at, completed_at, terms_snapshot,
       products_services(titulo),
       buyer:profiles!buyer_id(nombre, es_vendedor, seller_type, nombre_negocio)
     `
@@ -90,7 +91,7 @@ export default async function VentasPage() {
                     {s.created_at && (
                       <span className="shrink-0">{new Date(s.created_at).toLocaleDateString('es-MX', {day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'America/Mexico_City'})}</span>
                     )}
-                    <span className="truncate max-w-[120px] sm:max-w-[200px]">{product?.titulo ?? "Producto"}</span>
+                    <span className="truncate max-w-[120px] sm:max-w-[200px]">{tituloAcordado(s.terms_snapshot) ?? product?.titulo ?? "Producto"}</span>
                     {canReview && (
                       <Link
                         // product_id sale de la venta y no del embed: antes el select no

@@ -41,7 +41,7 @@ export default async function ReviewsPage() {
     // Pending: completed sales without seller_to_buyer review
     supabase
       .from("sale_confirmations")
-      .select("id, products_services(id, titulo), buyer:profiles!buyer_id(nombre, es_vendedor, seller_type, nombre_negocio)")
+      .select("id, product_id, terms_snapshot, products_services(titulo), buyer:profiles!buyer_id(nombre, es_vendedor, seller_type, nombre_negocio)")
       .eq("seller_id", user.id)
       .eq("status", "completed"),
     supabase

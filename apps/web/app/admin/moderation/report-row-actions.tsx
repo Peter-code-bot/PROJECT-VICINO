@@ -127,10 +127,17 @@ export function ReportRowActions({
     router.refresh();
   }
 
-  // Para targetType === 'user', suspender perfiles exige admin (D-SEC-ADM-02);
-  // un moderador puede marcar el reporte como resuelto sin intentar ocultar el perfil.
-  // Y lo que ya está oculto no se oculta otra vez: solo queda cerrar el reporte.
-  const puedeOcultarAlResolver = !targetHidden && !(targetType === "user" && !isAdmin);
+  // Una cuenta no se oculta al resolver: suspenderla es de admin (D-SEC-ADM-02) y
+  // pide la clave («Suspender autor»). Y lo que ya está oculto no se oculta otra
+  // vez: solo queda cerrar el reporte.
+  const puedeOcultarAlResolver = !targetHidden && targetType !== "user";
+  // Cerrado el reporte, su fila se va, y con ella «Suspender autor»: el boton lo dice antes.
+  const cuentaActiva = targetType === "user" && !targetHidden;
+  const [resolver, resuelto] = puedeOcultarAlResolver
+    ? ["Resolver y ocultar", "Resuelto y ocultado"]
+    : cuentaActiva
+      ? ["Resolver sin suspender", "Reporte resuelto. La cuenta sigue activa."]
+      : ["Marcar resuelto", "Reporte marcado como resuelto"];
 
   const oculto = targetType !== "user" && targetHidden ? RESTAURAR[targetType] : null;
   // Lo de seguridad infantil lo decide un admin. Quien no lo es solo puede ocultar
@@ -157,13 +164,13 @@ export function ReportRowActions({
         onClick={() =>
           handle(
             () => resolveReport(reportId, { hideTarget: puedeOcultarAlResolver }),
-            puedeOcultarAlResolver ? "Resuelto y ocultado" : "Reporte marcado como resuelto",
+            resuelto,
           )
         }
         disabled={busy || pending || (loDecideUnAdmin && targetHidden)}
         className="px-2 py-1 rounded-md text-red-600 hover:bg-red-500/10 disabled:opacity-50"
       >
-        {puedeOcultarAlResolver ? "Resolver y ocultar" : "Marcar resuelto"}
+        {resolver}
       </button>
 
       {/* Los reportes ocultan contenido solos (a los 3, o al primero de
