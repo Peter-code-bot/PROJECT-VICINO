@@ -141,23 +141,68 @@ Negocio abre /seller/bandeja
   una migracion, sin tocar codigo.
 - **Pausar** (solo el equipo, desde `/admin/whatsapp`): el negocio no puede responder y la
   bandeja se lo dice; lo que le escriban **se sigue guardando** (una pausa no puede costar
-  mensajes: Meta no los volveria a mandar). **Desconectar** (solo el equipo) borra el
-  numero con sus conversaciones y mensajes; es lo unico que permite volver a conectar ese
-  numero a otro negocio. Reasignar a mano no hace falta y, si alguien lo hiciera por SQL,
+  mensajes: Meta no los volveria a mandar).
+- **Desconectar** lo hace quien conecto el numero. El que conecto el equipo se desconecta en
+  `/admin/whatsapp`, y se borra con sus conversaciones y mensajes. El que conecto su tienda lo
+  desconecta solo ella, desde «Mis redes»: el numero y sus conversaciones se quedan hasta que se
+  quita (ver «Los números que conecta cada tienda»). Quitarlo es lo unico que permite conectar
+  ese numero a otro negocio. Reasignar a mano no hace falta y, si alguien lo hiciera por SQL,
   las FK compuestas arrastran conversaciones y mensajes al nuevo negocio.
 - **Frenos**: webhook 600/min por IP resumida (un HMAC con `VICINO_SAL_CUBETAS`; sin la
   sal, sha256 pelado); respuestas 30/min por usuario y 30/min por negocio en el RPC; Meta
   limita ademas a un mensaje cada ~6 s por cliente (error 131056, se traduce). El RPC del
   webhook lleva `statement_timeout = 8s`.
-- **El token de Meta** vive solo en Vercel (`WHATSAPP_ACCESS_TOKEN`), lo lee
-  `lib/whatsapp/config.ts` (`server-only`) y nunca llega al navegador ni a la base. Solo
-  necesita `whatsapp_business_messaging` (enviar y marcar leido); no se le pide
-  `whatsapp_business_management` hasta que haga falta (Embedded Signup).
+- **El token de Meta** de los numeros que conecta el equipo vive solo en Vercel
+  (`WHATSAPP_ACCESS_TOKEN`), lo lee `lib/whatsapp/config.ts` (`server-only`) y nunca llega al
+  navegador ni a la base. Solo necesita `whatsapp_business_messaging` (enviar y marcar leido).
+  Cada numero que conecta su tienda tiene el suyo, cifrado en la base: solo lo abre el servidor
+  (`lib/redes/cofre.ts`).
 - **Lo que llega al navegador de un envio fallido** es solo el codigo (`error_codigo`),
   traducido por `mensajeParaUsuario`; el detalle crudo de Meta (ingles, `fbtrace`) se
   queda en la base y en Sentry.
 - **Quien no ensena su numero** (escribe con nombre de usuario): Meta manda en su lugar un
   identificador, y la conversacion funciona con el. Ver «Cambio 23-dic-2026».
+
+## Los números que conecta cada tienda
+
+En «Mis redes» (`/vender/redes`), quien vende conecta el número que ya usa en la app WhatsApp
+Business, y lo sigue usando en su teléfono. El código está desde el 24-dic-2026, **apagado** hasta
+poner `META_LOGIN_CONFIG_WHATSAPP`; lo que hace falta antes está en `apps/web/.env.example`. Al
+quitar esa variable nadie conecta otro, y los que ya están siguen funcionando.
+
+- **Son de su tienda.** `/admin/whatsapp` dice quién conectó cada número y cómo está. El equipo lo
+  puede pausar; conectarlo y desconectarlo, solo ella.
+- **Al desconectarlo**, sus conversaciones se quedan en Mensajes y ya no se contestan desde VICINO.
+  En el teléfono puede seguir conectado: se quita en la app WhatsApp Business, en Ajustes > Cuenta >
+  Plataforma de negocio > Desconectar.
+- **Para conectar otro**, primero hay que quitar el que desconectó, y ahí sí se borran sus
+  conversaciones. Si la tienda lo pide, el equipo lo quita en `/admin/whatsapp`.
+- **Su llave** se comprueba cada día (`/api/cron/redes-revision`). Si Meta ya no la acepta, la tienda
+  lee que hay que volver a conectarlo.
+- **Si Meta dice que el número no está conectado con ella**, no se cambia nada, porque al cambiar de
+  teléfono puede volver solo. La tienda lee que espere unos minutos, y a Sentry llega el código
+  `fuera_de_la_nube`.
+
+### Si alguien pide en Meta que se borre lo suyo
+
+Sus cuentas quedan desconectadas, y la solicitud, abierta hasta que se borra lo que se guardó. Los
+números que conectó esa persona, en Supabase:
+
+```sql
+SELECT DISTINCT c.id, c.numero_mostrado, c.conexion, l.retirada_por
+  FROM redes_privadas.solicitudes_de_borrado s
+  JOIN redes_privadas.llaves l USING (usuario_meta_id)
+  JOIN public.canales_whatsapp c ON c.id = l.canal_whatsapp_id
+ WHERE s.codigo = '<código>';
+```
+
+- Solo sale como `reemplazada`: ya lo tenía otra persona, y se queda.
+- `conexion` dice `desconectada`: se quita en `/admin/whatsapp`, y con él sus conversaciones y sus
+  mensajes.
+- Alguien lo volvió a conectar: se borra nada más lo que se guardó hasta la solicitud (`firmada_at`).
+
+Todo va antes de terminar la solicitud, porque al terminarla se pierde de quién eran. Sus cuentas de
+Instagram y Messenger se buscan igual en `canales_meta`, por `canal_meta_id`.
 
 ## Lista de clics de Pedro (todo esto es humano: cuentas, terminos, documentos, tarjeta)
 
@@ -317,7 +362,8 @@ numero que nunca ha recibido nada, o que lleva mas de tres dias asi, no avisa. H
 2. Si no sale, mandar un aviso con `scripts/whatsapp-simular-webhook.mjs` (abajo). Si ese si
    entra, el problema esta en Meta: pasos 18 y 19. Si tampoco entra, esta en VICINO: la
    respuesta del script dice la causa.
-3. Un numero que no se va a usar se pausa en `/admin/whatsapp`: los pausados no avisan.
+3. Un numero que no se va a usar se pausa en `/admin/whatsapp`: los pausados no avisan. Los que
+   su tienda desconecto, tampoco.
 
 Cada caida abre su propio problema en Sentry y sale ahi unos dos dias seguidos. Despues no
 se repite aunque siga caida: el problema abierto es lo que recuerda que falta arreglarla.
@@ -383,15 +429,16 @@ El bloque VERIFY de la migracion reproduce lo esencial contra produccion.
   segundo secreto compartido ruta→RPC. Tras la revision, la misma firma se verifica ANTES
   en la ruta con `WHATSAPP_APP_SECRET` (obligatorio): el Vault sigue siendo el que manda,
   Vercel solo evita que lo forjado llegue a la base; si discrepan, 401 + Sentry.
-- **D2** El token de Meta es uno, del servidor, en Vercel, y solo con
-  `whatsapp_business_messaging`. Cuando haya numeros de varios negocios (Embedded Signup)
-  cada uno tendra su token por cliente, que ira al Vault y lo leera un RPC solo para el dueno.
+- **D2** El token de Meta de los numeros que conecta el equipo es uno, del servidor, en Vercel, y
+  solo con `whatsapp_business_messaging`. Cada numero que conecta su tienda (Embedded Signup)
+  tiene el suyo, cifrado en la base con una clave que solo esta en el servidor.
 - **D3** La ventana de 24 h se calcula con `ultimo_entrante_at` propio, no con
   `expiration_timestamp` de Meta (que desde Graph v24.0 ya no viene salvo en entradas
   gratuitas). Un timestamp del futuro se acota a ahora + 5 minutos.
-- **D4** Un numero por negocio y conexion por admin. Reasignar un numero a otro negocio
-  esta bloqueado en el RPC; el admin desconecta (borra en cascada) y vuelve a conectar. Las
-  FK compuestas (canal, negocio) y (conversacion, negocio) impiden que la RLS diverja.
+- **D4** Un numero por negocio. Lo conecta el equipo o su tienda, y el que conecto una tienda el
+  equipo no lo cambia. Reasignar un numero a otro negocio esta bloqueado en el RPC: el equipo
+  lo quita (borra en cascada) y se vuelve a conectar. Las FK compuestas (canal, negocio) y
+  (conversacion, negocio) impiden que la RLS diverja.
 - **D5** Los estados solo avanzan (pendiente < enviado < entregado < leido; fallido
   siempre). Si llega `read` sin `delivered`, se acepta el salto, como documenta Meta. Un
   estado que llega antes de que el envio tenga wamid lo confirma por el id que mandamos; sin
@@ -405,9 +452,9 @@ El bloque VERIFY de la migracion reproduce lo esencial contra produccion.
   actividad y sin mensajes (conversaciones). El evento que no dejo nada se recorta en el acto.
 - **D9** Version de Graph por defecto v27.0 (4-nov-2026), explicita en cada llamada y
   configurable por entorno.
-- **D10** Pausar = no responder; sigue recibiendo. Solo el equipo pausa, reactiva y
-  desconecta (un control que el propio negocio pudiera deshacer no seria un control). El
-  boton de pausa para el negocio es una decision aparte (T-53).
+- **D10** Pausar = no responder; sigue recibiendo. Solo el equipo pausa y reactiva (un control
+  que el propio negocio pudiera deshacer no seria un control). Desconecta quien conecto: el
+  equipo o su tienda. El boton de pausa para el negocio es una decision aparte (T-53).
 - **D11** Un envio que no se pudo confirmar (sin red, tiempo agotado, falla interna de Meta con
   un 5xx, 2xx sin id) se queda 'pendiente' y la pantalla dice que pudo haber llegado y que
   repetirlo puede duplicarlo; nunca se marca 'fallido' ni se invita a reenviar. Si llego, el
@@ -470,7 +517,8 @@ Del piloto (Pedro / Alejandro):
 
 Siguiente fase, cuando el piloto lo justifique (todo investigado el 8-nov-2026):
 
-- **Numeros reales de cada negocio con Embedded Signup**: VICINO como Tech Provider →
+- **Numeros reales de cada negocio con Embedded Signup** (el codigo ya esta, apagado: ver «Los
+  números que conecta cada tienda»; faltan los tramites): VICINO como Tech Provider →
   Business Verification de VICINO + App Review con acceso avanzado a
   `whatsapp_business_messaging` y `whatsapp_business_management` (video + descripcion
   por permiso, ~24 h) + Facebook Login for Business (configuracion v5). El negocio hace

@@ -41,7 +41,7 @@ const DE_VICINO = [
 /** Se parecen a las del viaje y no lo son. */
 const PARECIDAS = [
   "/conectar", "/conectar/", "/conectar/tiktok", "/conectar/instagram/otra", "/conectar/instagram.rsc", "/conectar/%69nstagram",
-  "/api/redes", "/api/redes/boleto/otra", "/api/redes/boletos",
+  "/conectar/whatsapp.js/otra", "/api/redes", "/api/redes/boleto/otra", "/api/redes/boletos", "/api/redes/whatsapp", "/api/redes/whatsapp/codigos",
 ];
 
 // ---------------------------------------------------------------------------
@@ -64,11 +64,11 @@ test("en cualquier otro dominio, lo del viaje no existe y lo demás sigue igual"
     for (const ruta of RUTAS_DEL_VIAJE) assert.equal(lugarDeLaPeticion({ host, ruta, activo: true }), "no_existe", `${host}${ruta}`);
     for (const ruta of DE_VICINO) assert.equal(lugarDeLaPeticion({ host, ruta, activo: true }), "vicino", `${host}${ruta}`);
   }
-  // Todo /conectar es del viaje, también escrito de otra forma. De /api/redes, solo las tres suyas.
+  // Todo /conectar es del viaje, también escrito de otra forma. De /api/redes, solo las suyas.
   for (const ruta of ["/conectar", "/conectar/", "/conectar/tiktok", "/conectar/instagram/otra", "/%63onectar/instagram", "/conectar%2Finstagram", "//conectar/instagram"]) {
     assert.equal(lugarDeLaPeticion({ host: VICINO, ruta, activo: true }), "no_existe", ruta);
   }
-  for (const ruta of ["/conectarte", "/conectar-redes", "/api/redes", "/api/redes/meta/borrado", "/api/redes/boletos", "/comida/conectar"]) {
+  for (const ruta of ["/conectarte", "/conectar-redes", "/api/redes", "/api/redes/meta/borrado", "/api/redes/boletos", "/api/redes/whatsapp", "/comida/conectar"]) {
     assert.equal(lugarDeLaPeticion({ host: VICINO, ruta, activo: true }), "vicino", ruta);
   }
 });

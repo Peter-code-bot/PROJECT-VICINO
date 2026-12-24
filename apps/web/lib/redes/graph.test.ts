@@ -214,7 +214,14 @@ test("un identificador que no son digitos no llega a la direccion de Meta", asyn
   assert.equal((await g.enviarTextoDeRed(m.cliente, { ...envio, paginaId: "1/../2" })).ok, false);
   assert.equal((await g.leerPerfilDeRed(m.cliente, { ...envio, contactoId: "me" })).ok, false);
   assert.equal((await g.estanSusAvisos(m.cliente, "me", "100000000000001")).ok, false);
-  assert.equal(m.llamadas.length, 0);
+  const t = await deUnaTienda();
+  for (const id of ["me", "1/../2", "", "600000000000006?x=1"]) {
+    assert.equal((await g.suscribirWhatsApp(t.cliente, id)).ok, false);
+    assert.equal((await g.quitarAvisosDeWhatsApp(t.cliente, id)).ok, false);
+    assert.equal((await g.estanSusAvisosDeWhatsApp(t.cliente, id, "100000000000001")).ok, false);
+    assert.equal((await g.sigueEnLaNube(t.cliente, id)).ok, false);
+  }
+  assert.equal(m.llamadas.length + t.llamadas.length, 0);
 });
 
 /** De mentira y hechas al correr la prueba, con la forma de las de Meta. */
@@ -326,6 +333,73 @@ test("los avisos de un Instagram sin pagina se prenden en su cuenta, con los que
   assert.equal((await g.suscribirInstagram(t.cliente, IG)).ok, false, "un 200 que dice success:false no es un si");
   assert.equal((await g.suscribirInstagram(t.cliente, "me")).ok, false);
   assert.equal(t.llamadas.length, 3);
+});
+
+const WABA = "600000000000006";
+const NUMERO = "400000000000004";
+const NUESTRA = "100000000000001";
+/** Como sale una app en la lista de una cuenta de WhatsApp: en una pagina su id va suelto. */
+const appDeWhatsApp = (id: string) => ({ whatsapp_business_api_data: { id, name: "Una app", link: "https://app.test/" } });
+
+test("los avisos de WhatsApp se prenden en su cuenta, sin decir cuales; quitarlos va por el mismo sitio", async () => {
+  const g = await cargar();
+  const t = await deUnaTienda({ json: { success: true } }, { json: { success: true } }, { json: { success: false } }, { json: {} });
+  assert.deepEqual(await g.suscribirWhatsApp(t.cliente, WABA), { ok: true });
+  assert.deepEqual(await g.quitarAvisosDeWhatsApp(t.cliente, WABA), { ok: true });
+  const direccion = `https://graph.test/v27.0/${WABA}/subscribed_apps?appsecret_proof=${t.pruebaDe(LLAVE)}`;
+  assert.deepEqual(t.llamadas, [
+    { metodo: "POST", url: direccion, bearer: `Bearer ${LLAVE}`, cuerpo: undefined },
+    { metodo: "DELETE", url: direccion, bearer: `Bearer ${LLAVE}`, cuerpo: undefined },
+  ]);
+  for (const caso of ["success:false", "sin success"]) assert.equal((await g.suscribirWhatsApp(t.cliente, WABA)).ok, false, `un 200 con ${caso} no es un si`);
+});
+
+test("los avisos de WhatsApp estan si nuestra app sale en su cuenta, haya las que haya", async () => {
+  const g = await cargar();
+  for (const [caso, data, todos] of [
+    ["la nuestra y otra", [appDeWhatsApp("900000000000009"), appDeWhatsApp(NUESTRA)], true],
+    ["solo otra", [appDeWhatsApp("900000000000009")], false],
+    ["ninguna", [], false],
+    ["una vacia y una sin datos", [null, {}], false],
+  ] as const) {
+    const t = await deUnaTienda({ json: { data } });
+    assert.deepEqual(await g.estanSusAvisosDeWhatsApp(t.cliente, WABA, NUESTRA), { ok: true, todos }, caso);
+    assert.deepEqual([t.llamadas[0]?.metodo, t.llamadas[0]?.url], ["GET", `https://graph.test/v27.0/${WABA}/subscribed_apps?appsecret_proof=${t.pruebaDe(LLAVE)}`]);
+  }
+  // Sin la lista no se sabe: ni que esten ni que falten.
+  for (const json of [{ data: appDeWhatsApp(NUESTRA) }, { data: null }, {}, { success: true }]) {
+    const r = await g.estanSusAvisosDeWhatsApp((await deUnaTienda({ json })).cliente, WABA, NUESTRA);
+    assert.deepEqual(r.ok ? r : [r.codigo, r.status], [null, undefined], JSON.stringify(json));
+  }
+});
+
+test("un numero sigue en la nube solo si Meta lo dice asi; si no dice nada, no se sabe", async () => {
+  const g = await cargar();
+  for (const [platform_type, sigue] of [["CLOUD_API", true], ["NOT_APPLICABLE", false], ["ON_PREMISE", false]] as const) {
+    const t = await deUnaTienda({ json: { platform_type, id: NUMERO } });
+    assert.deepEqual(await g.sigueEnLaNube(t.cliente, NUMERO), { ok: true, sigue });
+    assert.deepEqual(t.llamadas.map(({ metodo, url }) => [metodo, url]), [["GET", `https://graph.test/v27.0/${NUMERO}?fields=platform_type&appsecret_proof=${t.pruebaDe(LLAVE)}`]]);
+  }
+  for (const json of [{ id: NUMERO }, { platform_type: null }, { platform_type: "" }, { platform_type: 1 }, {}]) {
+    const r = await g.sigueEnLaNube((await deUnaTienda({ json })).cliente, NUMERO);
+    assert.deepEqual(r.ok ? r : [r.codigo, r.status], [null, undefined], JSON.stringify(json));
+  }
+});
+
+test("en WhatsApp, un rechazo de Meta sale con su codigo; y la llave se da por perdida al prender o al revisar, pero no al quitar", async () => {
+  const g = await cargar();
+  for (const [que, pedir, alRechazarla] of [
+    ["prender", (c: Parameters<Graph["suscribirWhatsApp"]>[0]) => g.suscribirWhatsApp(c, WABA), [CODIGO_HAY_QUE_RECONECTAR, 1]],
+    ["si estan", (c: Parameters<Graph["suscribirWhatsApp"]>[0]) => g.estanSusAvisosDeWhatsApp(c, WABA, NUESTRA), [CODIGO_HAY_QUE_RECONECTAR, 1]],
+    ["si sigue", (c: Parameters<Graph["suscribirWhatsApp"]>[0]) => g.sigueEnLaNube(c, NUMERO), [CODIGO_HAY_QUE_RECONECTAR, 1]],
+    ["quitar", (c: Parameters<Graph["suscribirWhatsApp"]>[0]) => g.quitarAvisosDeWhatsApp(c, WABA), [CODIGO_LLAVE_EN_DUDA, 0]],
+  ] as const) {
+    const sinPermiso = await pedir((await deUnaTienda({ status: 403, json: errorDeMeta(200) })).cliente);
+    assert.equal(sinPermiso.ok ? null : sinPermiso.codigo, 200, que);
+    const t = await deUnaTienda(RECHAZADA, RECHAZADA);
+    const rechazada = await pedir(t.cliente);
+    assert.deepEqual([rechazada.ok ? null : rechazada.codigo, t.visto.rechazos], [...alRechazarla], que);
+  }
 });
 
 test("para saber si Instagram deja leer los mensajes se pide una sola conversacion, y no se guarda nada de ella", async () => {

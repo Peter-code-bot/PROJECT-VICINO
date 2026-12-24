@@ -8,31 +8,38 @@ import "server-only";
  * (revisarAvisos, que llama lib/redes/revisar-cuentas.ts).
  */
 import * as Sentry from "@sentry/nextjs";
-import type { ClienteDeTienda, ClienteGraph } from "@/lib/whatsapp/graph";
+import type { ClienteDeTienda } from "@/lib/whatsapp/graph";
 import { CODIGO_CUENTA_PERSONAL, CODIGO_HAY_QUE_RECONECTAR, CODIGO_LLAVE_EN_DUDA, CODIGO_MENSAJES_APAGADOS } from "@/lib/whatsapp/presentacion";
 import { apagarSiYaNoEsDeNadie } from "./apagar-avisos";
 import type { CanalDeMeta } from "./conexiones";
 import { idDeAppMeta } from "./config";
-import { clienteDePagina, dejaLeerSusMensajes, estanSusAvisos, suscribirInstagram, suscribirPagina, type FalloDeMeta } from "./graph";
+import type { RedConectable } from "./estados-de-conexion";
+import {
+  clienteDePagina, dejaLeerSusMensajes, estanSusAvisos, estanSusAvisosDeWhatsApp, sigueEnLaNube, suscribirInstagram, suscribirPagina,
+  suscribirWhatsApp, type FalloDeMeta,
+} from "./graph";
 import { llaveDeCanal, type LlaveAbierta, type Revisada } from "./llave-de-canal";
-import { motivoDeMeta, type Red } from "./presentacion";
+import { motivoDeMeta } from "./presentacion";
+
+type Cuenta = Pick<CanalDeMeta, "id" | "cuenta_id" | "pagina_id">;
 
 /**
  * Cómo quedó la cuenta, ya anotado. `sin_respuesta` (de Meta) y `fallo` (nuestro) son que
- * no se supo: la cuenta se queda como estaba y se puede repetir. `cuenta_personal` se anota
- * como `reconectar`, sin llave: al volverla profesional hay que conectarla otra vez.
+ * no se supo: la cuenta se queda como estaba y se puede repetir. Igual con `fuera_de_la_nube`,
+ * de un WhatsApp que ahora mismo no está conectado con Meta: puede volver solo. `cuenta_personal`
+ * se anota como `reconectar`, sin llave: al volverla profesional hay que conectarla otra vez.
  */
-export type ComoQuedo = "bien" | "falta_permiso" | "mensajes_apagados" | "cuenta_personal" | "reconectar" | "sin_respuesta" | "fallo";
+export type ComoQuedo = "bien" | "falta_permiso" | "mensajes_apagados" | "cuenta_personal" | "reconectar" | "fuera_de_la_nube" | "sin_respuesta" | "fallo";
 
 /** Son hasta tres preguntas seguidas, y la pantalla deja de esperar a los 20 segundos. */
 const ESPERA_MS = 4_000;
 const conPrisa = (cliente: ClienteDeTienda): ClienteDeTienda => ({ ...cliente, timeoutMs: ESPERA_MS });
 
-type Paso = "configurar" | "llave_de_pagina" | "prender" | "comprobar";
+type Paso = "configurar" | "llave_de_pagina" | "numero" | "prender" | "comprobar";
 interface NoSePudo {
   paso: Paso;
   /** El de Meta o uno propio; null si no dio ninguno. */
-  codigo: number | null | "incompletos";
+  codigo: number | null | "incompletos" | "fuera_de_la_nube";
   /** No contestó, o contestó un 5xx: el número que traiga no dice nada de la cuenta. */
   caido?: boolean;
 }
@@ -40,21 +47,50 @@ interface NoSePudo {
 const fallo = (paso: Paso, { codigo, status }: FalloDeMeta): NoSePudo =>
   ({ paso, codigo, caido: status !== undefined && (status === 0 || status >= 500) });
 
+/** Los avisos de una página o de una cuenta de WhatsApp. En las dos Meta dice si quedaron. */
+interface SusAvisos {
+  prender: () => ReturnType<typeof suscribirPagina>;
+  estan: () => ReturnType<typeof estanSusAvisos>;
+}
+
 /** Null: Meta dice que están prendidos. */
-async function estanPrendidos(suya: ClienteGraph, pagina: string, app: string): Promise<NoSePudo | null> {
-  const quedaron = await estanSusAvisos(suya, pagina, app);
+async function estanPrendidos({ estan }: SusAvisos): Promise<NoSePudo | null> {
+  const quedaron = await estan();
   if (!quedaron.ok) return fallo("comprobar", quedaron);
   return quedaron.todos ? null : { paso: "comprobar", codigo: "incompletos" };
 }
 
-async function prenderlos(suya: ClienteGraph, pagina: string, app: string): Promise<NoSePudo | null> {
-  const prendidos = await suscribirPagina(suya, pagina);
-  return prendidos.ok ? estanPrendidos(suya, pagina, app) : fallo("prender", prendidos);
+async function prenderlos(suyos: SusAvisos): Promise<NoSePudo | null> {
+  const prendidos = await suyos.prender();
+  return prendidos.ok ? estanPrendidos(suyos) : fallo("prender", prendidos);
 }
 
-async function prenderEnLaPagina(cliente: ClienteDeTienda, pagina: string, app: string): Promise<NoSePudo | null> {
+async function losDeSuPagina(cliente: ClienteDeTienda, { pagina_id: pagina }: Cuenta, app: string): Promise<SusAvisos | NoSePudo> {
   const suya = await clienteDePagina(cliente, pagina);
-  return suya.ok ? prenderlos(suya.cliente, pagina, app) : fallo("llave_de_pagina", suya);
+  if (!suya.ok) return fallo("llave_de_pagina", suya);
+  return { prender: () => suscribirPagina(suya.cliente, pagina), estan: () => estanSusAvisos(suya.cliente, pagina, app) };
+}
+
+/**
+ * Los de WhatsApp son de su cuenta, no del número: pueden estar prendidos y el número no estar
+ * conectado con Meta. Mientras tanto ni recibe ni contesta, y prenderlos no lo arregla. Su llave
+ * no se tira por eso: al cambiar de teléfono Meta lo saca y puede volver solo en unos minutos, y
+ * sin ella habría que repetir toda la conexión. Si de verdad ya no vale, Meta la rechaza.
+ */
+async function losDeSuWhatsApp(cliente: ClienteDeTienda, { cuenta_id: numero, pagina_id: cuenta }: Cuenta, app: string): Promise<SusAvisos | NoSePudo> {
+  const enLaNube = await sigueEnLaNube(cliente, numero);
+  if (!enLaNube.ok) return fallo("numero", enLaNube);
+  if (!enLaNube.sigue) return { paso: "numero", codigo: "fuera_de_la_nube" };
+  return { prender: () => suscribirWhatsApp(cliente, cuenta), estan: () => estanSusAvisosDeWhatsApp(cliente, cuenta, app) };
+}
+
+const losSuyos = (cliente: ClienteDeTienda, cuenta: Cuenta, red: RedConectable, app: string): Promise<SusAvisos | NoSePudo> =>
+  red === "whatsapp" ? losDeSuWhatsApp(cliente, cuenta, app) : losDeSuPagina(cliente, cuenta, app);
+
+async function prenderYComprobar(cliente: ClienteDeTienda, cuenta: Cuenta, red: RedConectable, app: string): Promise<NoSePudo | null> {
+  if (red === "instagram") return prenderEnInstagram(cliente, cuenta.pagina_id);
+  const suyos = await losSuyos(cliente, cuenta, red, app);
+  return "paso" in suyos ? suyos : prenderlos(suyos);
 }
 
 /**
@@ -68,8 +104,9 @@ async function prenderEnInstagram(cliente: ClienteDeTienda, cuenta: string): Pro
   return deja.ok ? null : fallo("comprobar", deja);
 }
 
-function comoQuedo({ paso, codigo, caido }: NoSePudo, red: Red): Exclude<ComoQuedo, "fallo"> {
+function comoQuedo({ paso, codigo, caido }: NoSePudo, red: RedConectable): Exclude<ComoQuedo, "fallo"> {
   if (caido || codigo === "incompletos" || codigo === null) return "sin_respuesta";
+  if (codigo === "fuera_de_la_nube") return codigo;
   if (codigo === CODIGO_HAY_QUE_RECONECTAR) return "reconectar";
   if (codigo === CODIGO_MENSAJES_APAGADOS) return "mensajes_apagados";
   if (codigo === CODIGO_CUENTA_PERSONAL) return "cuenta_personal";
@@ -83,24 +120,24 @@ function comoQuedo({ paso, codigo, caido }: NoSePudo, red: Red): Exclude<ComoQue
 const LO_ARREGLA_LA_TIENDA = new Set<ComoQuedo>(["mensajes_apagados", "cuenta_personal"]);
 
 /** Van el paso y el número. El texto de Meta no: puede repetir la llave. */
-function avisar({ paso, codigo }: { paso: Paso; codigo: NoSePudo["codigo"] | "sin_configurar" }, red: Red, cuenta: string): void {
+function avisar({ paso, codigo }: { paso: Paso; codigo: NoSePudo["codigo"] | "sin_configurar" }, red: RedConectable, cuenta: string): void {
   Sentry.captureException(new Error("No se prendieron los avisos de una cuenta"), {
     tags: { action: "prenderAvisos", red, paso, codigo: String(codigo ?? "sin_codigo") },
     extra: { cuenta },
   });
 }
 
-/** Si Meta rechazó la llave, ya se anotó al tirarla; si no se supo, no hay qué anotar. */
+/** Si Meta rechazó la llave, ya se anotó al tirarla; si no se supo, o puede volver solo, no hay qué anotar. */
 async function anotado(anotar: LlaveAbierta["anotar"], quedo: Exclude<ComoQuedo, "fallo">): Promise<ComoQuedo> {
-  if (quedo === "reconectar" || quedo === "sin_respuesta") return quedo;
+  if (quedo === "reconectar" || quedo === "sin_respuesta" || quedo === "fuera_de_la_nube") return quedo;
   return (await anotar(quedo === "cuenta_personal" ? "reconectar" : quedo)) ? quedo : "fallo";
 }
 
 /** No quedó anotado: puede ser que su tienda la haya soltado, o se haya dado de baja, mientras se prendían. */
-const SIN_ANOTAR = new Set<ComoQuedo>(["sin_respuesta", "fallo"]);
+const SIN_ANOTAR = new Set<ComoQuedo>(["sin_respuesta", "fuera_de_la_nube", "fallo"]);
 
 /** Solo para una cuenta que conectó su tienda: las del equipo no tienen llave propia. */
-export async function prenderAvisos(cuenta: { id: string; pagina: string }, red: Red, tienda: string): Promise<ComoQuedo> {
+export async function prenderAvisos(cuenta: Cuenta, red: RedConectable, tienda: string): Promise<ComoQuedo> {
   const app = idDeAppMeta();
   if (!app) {
     avisar({ paso: "configurar", codigo: "sin_configurar" }, red, cuenta.id);
@@ -111,12 +148,11 @@ export async function prenderAvisos(cuenta: { id: string; pagina: string }, red:
   if (llave.cliente === null) return "fallo";
 
   const cliente = conPrisa(llave.cliente);
-  const noSePudo = red === "instagram" ? await prenderEnInstagram(cliente, cuenta.pagina) : await prenderEnLaPagina(cliente, cuenta.pagina, app);
+  const noSePudo = await prenderYComprobar(cliente, cuenta, red, app);
   const quedo = noSePudo ? comoQuedo(noSePudo, red) : "bien";
   if (noSePudo && !LO_ARREGLA_LA_TIENDA.has(quedo)) avisar(noSePudo, red, cuenta.id);
   const anotada = await anotado(llave.anotar, quedo);
-  // Lo que conecta una tienda recibe en la misma cuenta: su página, o su Instagram.
-  if (SIN_ANOTAR.has(anotada)) await apagarSiYaNoEsDeNadie({ id: cuenta.id, cuenta_id: cuenta.pagina, pagina_id: cuenta.pagina }, red, cliente);
+  if (SIN_ANOTAR.has(anotada)) await apagarSiYaNoEsDeNadie(cuenta, red, cliente);
   return anotada;
 }
 
@@ -125,7 +161,7 @@ export interface AvisosRevisados {
   quedo: Revisada | null;
   /** Meta ya no los mandaba y ahora sí, aunque no se haya podido anotar. De un Instagram no se sabe: ahí se prenden cada vez. */
   sePrendieron: boolean;
-  /** Por qué no se supo, si no es algo que se pasa solo: el número de Meta, y nunca su texto. */
+  /** Por qué no se anotó, si no es algo que se pasa solo: el número de Meta, y nunca su texto, o `fuera_de_la_nube`. */
   raro: string | null;
 }
 
@@ -136,13 +172,14 @@ const esTropiezo = ({ codigo, caido }: NoSePudo): boolean =>
   caido === true || codigo === CODIGO_LLAVE_EN_DUDA
   || (typeof codigo === "number" && ["ritmo", "temporal"].includes(motivoDeMeta(codigo)));
 
-/** En una página, primero se pregunta: solo se prenden si faltan. */
-async function revisarLaPagina(cliente: ClienteDeTienda, pagina: string, app: string): Promise<{ noSePudo: NoSePudo | null; sePrendieron: boolean }> {
-  const suya = await clienteDePagina(cliente, pagina);
-  if (!suya.ok) return { noSePudo: fallo("llave_de_pagina", suya), sePrendieron: false };
-  const faltan = await estanPrendidos(suya.cliente, pagina, app);
+/** Donde Meta dice si están, primero se pregunta: solo se prenden si faltan. */
+async function prenderSiFaltan(cliente: ClienteDeTienda, cuenta: Cuenta, red: RedConectable, app: string): Promise<{ noSePudo: NoSePudo | null; sePrendieron: boolean }> {
+  if (red === "instagram") return { noSePudo: await prenderEnInstagram(cliente, cuenta.pagina_id), sePrendieron: false };
+  const suyos = await losSuyos(cliente, cuenta, red, app);
+  if ("paso" in suyos) return { noSePudo: suyos, sePrendieron: false };
+  const faltan = await estanPrendidos(suyos);
   if (faltan?.codigo !== "incompletos") return { noSePudo: faltan, sePrendieron: false };
-  const noSePudo = await prenderlos(suya.cliente, pagina, app);
+  const noSePudo = await prenderlos(suyos);
   return { noSePudo, sePrendieron: noSePudo === null };
 }
 
@@ -156,21 +193,20 @@ const ESTABA_MAL = new Set(["falta_permiso", "mensajes_apagados"]);
  */
 export async function revisarAvisos(
   { cliente, anotar }: LlaveAbierta,
-  canal: Pick<CanalDeMeta, "id" | "cuenta_id" | "pagina_id" | "conexion">,
-  red: Red,
+  canal: Cuenta & Pick<CanalDeMeta, "conexion">,
+  red: RedConectable,
   app: string,
 ): Promise<AvisosRevisados | null> {
-  const { pagina_id: pagina, conexion } = canal;
-  const { noSePudo, sePrendieron } = red === "instagram"
-    ? { noSePudo: await prenderEnInstagram(conPrisa(cliente), pagina), sePrendieron: false }
-    : await revisarLaPagina(conPrisa(cliente), pagina, app);
+  const { noSePudo, sePrendieron } = await prenderSiFaltan(conPrisa(cliente), canal, red, app);
   const parece = noSePudo ? comoQuedo(noSePudo, red) : "bien";
   // «Bien» sin que Meta contestara a todo: vale para la que estaba bien, y a la que no, no la arregla.
-  const sinSaber = noSePudo !== null && parece === "bien" && ESTABA_MAL.has(conexion);
+  const sinSaber = noSePudo !== null && parece === "bien" && ESTABA_MAL.has(canal.conexion);
   const quedo = await anotado(anotar, sinSaber ? "sin_respuesta" : parece);
   if (SIN_ANOTAR.has(quedo) && (await apagarSiYaNoEsDeNadie(canal, red, cliente))) return null;
   // Si falló la base, ya lo dijo quien anota; si no, su tienda la conectó otra vez mientras tanto.
   if (quedo === "fallo") return { ...NO_SE_SUPO, sePrendieron };
-  if (quedo === "sin_respuesta") return { ...NO_SE_SUPO, raro: noSePudo && !esTropiezo(noSePudo) ? String(noSePudo.codigo ?? "sin_codigo") : null };
+  if (quedo === "sin_respuesta" || quedo === "fuera_de_la_nube") {
+    return { ...NO_SE_SUPO, raro: noSePudo && !esTropiezo(noSePudo) ? String(noSePudo.codigo ?? "sin_codigo") : null };
+  }
   return { quedo: quedo === "cuenta_personal" ? "reconectar" : quedo, sePrendieron, raro: null };
 }

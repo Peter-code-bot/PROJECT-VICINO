@@ -170,6 +170,9 @@ recibe si una baja se corta sin saberse si terminó. Lo que siga llegando no se 
 - `/api/cron/whatsapp-latido`, que avisa si una cuenta deja de recibir, solo mira WhatsApp, y
   `/api/cron/redes-revision`, que comprueba que Meta siga mandando los mensajes, solo mira las cuentas
   que conectó cada tienda desde «Mis redes». Las que conecta el equipo no las revisa nadie todavía.
+- Quien pide en Meta que se borre lo suyo pudo conectar también su WhatsApp. Ese número está en
+  `canales_whatsapp` y no sale en una consulta que solo mire `canales_meta`: la que lo trae está en
+  `docs/BANDEJA-WHATSAPP-2026-11-08.md`, en «Si alguien pide en Meta que se borre lo suyo».
 - El paso 15 es también la prueba de algo que no se pudo confirmar sin Meta: que en Instagram el
   identificador del envío sea el mismo que trae su copia. Si no lo fuera, lo enviado desde VICINO
   saldría repetido.

@@ -22,6 +22,7 @@ const { unstable_getResponseFromNextConfig } = createRequire(path.join(WEB, "pac
 ) as typeof PruebasDeNext;
 
 const SITIO = "https://vicinomarket.com";
+const CONECTAR = "https://conectar.vicinomarket.com";
 const DSN_SINTETICO = "https://llave@o1.ingest.us.sentry.io/1";
 
 type Regla = (typeof reglasPorDefecto)[number];
@@ -56,8 +57,8 @@ async function configuracion(entorno: "production" | "preview", supabase = "http
   }
 }
 
-async function cabeceras(nextConfig: NextConfig, ruta: string) {
-  return (await unstable_getResponseFromNextConfig({ url: `${SITIO}${ruta}`, nextConfig })).headers;
+async function cabeceras(nextConfig: NextConfig, ruta: string, sitio = SITIO) {
+  return (await unstable_getResponseFromNextConfig({ url: `${sitio}${ruta}`, nextConfig })).headers;
 }
 
 const leerPolitica = (texto: string | null): Politica =>
@@ -102,11 +103,12 @@ test("la politica bloquea en toda ruta, sin que ninguna regla la pise", async ()
   }
 });
 
-test("las paginas de conectar. llevan una mas cerrada: su guion, su formulario y nada de otro sitio", async () => {
+test("las paginas de conectar. llevan una mas cerrada: sus guiones, su formulario y nada de otro sitio", async () => {
   const { nextConfig } = await configuracion("production");
-  const CONECTAR = "https://conectar.vicinomarket.com";
-  for (const ruta of ["/conectar/instagram", "/conectar/messenger", "/conectar/whatsapp", "/conectar/listo", "/conectar/viaje.js"]) {
-    const recibidas = await cabeceras(nextConfig, ruta);
+  // La que abre la ventana de WhatsApp va aparte, abajo. En VICINO esa direccion no existe, y va cerrada como las demas.
+  const cerradas = ["/conectar/instagram", "/conectar/messenger", "/conectar/listo", "/conectar/viaje.js", "/conectar/whatsapp.js", "/conectar/whatsapp/otra"];
+  for (const [sitio, ruta] of [...cerradas.map((ruta) => [CONECTAR, ruta] as const), [SITIO, "/conectar/instagram"], [SITIO, "/conectar/whatsapp"]] as const) {
+    const recibidas = await cabeceras(nextConfig, ruta, sitio);
     const politica = leerPolitica(recibidas.get("content-security-policy"));
     assert.deepEqual(politica.get("default-src"), ["'none'"], ruta);
     // Un guion escrito en la pagina, o por quien la abre, no corre.
@@ -123,10 +125,57 @@ test("las paginas de conectar. llevan una mas cerrada: su guion, su formulario y
   }
   // Sin decir de donde viene. «Listo» si se lo dice a si misma: Safari 15 no tiene
   // otra forma de saber que su formulario sale de esa pagina.
-  assert.equal((await cabeceras(nextConfig, "/conectar/instagram")).get("referrer-policy"), "no-referrer");
-  assert.equal((await cabeceras(nextConfig, "/conectar/listo")).get("referrer-policy"), "same-origin");
+  assert.equal((await cabeceras(nextConfig, "/conectar/instagram", CONECTAR)).get("referrer-policy"), "no-referrer");
+  assert.equal((await cabeceras(nextConfig, "/conectar/listo", CONECTAR)).get("referrer-policy"), "same-origin");
   for (const ruta of ["/", "/conectarte", "/vender/redes", "/api/redes/meta/borrado"]) {
     assert.match((await cabeceras(nextConfig, ruta)).get("content-security-policy") ?? "", /^default-src 'self'; /, ruta);
+  }
+});
+
+/** De donde sale el script de Facebook, y con quien habla. */
+const DE_FACEBOOK: Array<[directiva: string, href: string]> = [
+  ["script-src", "https://connect.facebook.net/en_US/sdk.js"],
+  ["connect-src", "https://www.facebook.com/x/oauth/status"],
+  ["frame-src", "https://www.facebook.com/dialog/oauth"],
+  ["frame-src", "https://staticxx.facebook.com/x/connect/xd_arbiter/"],
+];
+
+test("Facebook cabe solo en la pagina de conectar. que abre la ventana de WhatsApp", async () => {
+  const { nextConfig } = await configuracion("production");
+  for (const sitio of [CONECTAR, "http://conectar.localhost:3000"]) {
+    const recibidas = await cabeceras(nextConfig, "/conectar/whatsapp", sitio);
+    const politica = leerPolitica(recibidas.get("content-security-policy"));
+    for (const [directiva, href] of DE_FACEBOOK) assert.equal(cabe(politica, directiva, href), true, `${sitio}: ${directiva} ${href}`);
+
+    // Lo demas, igual de cerrado que en las otras.
+    const deInstagram = leerPolitica((await cabeceras(nextConfig, "/conectar/instagram", sitio)).get("content-security-policy"));
+    const deMas = new Set(["script-src", "connect-src", "frame-src"]);
+    assert.deepEqual([...politica].filter(([directiva]) => !deMas.has(directiva)), [...deInstagram].filter(([directiva]) => !deMas.has(directiva)));
+    for (const directiva of deMas) {
+      for (const href of ["https://ajeno.example/", "https://otrofacebook.com/", "https://facebook.com.ajeno.example/", "http://www.facebook.com/"]) assert.equal(cabe(politica, directiva, href), false, `${directiva} ${href}`);
+      assert.equal((politica.get(directiva) ?? []).some((fuente) => /unsafe|\*|^https:$|^data:/.test(fuente)), false, directiva);
+    }
+    assert.equal(cabe(politica, "script-src", "https://www.facebook.com/x.js"), false, "de facebook.com no corre nada");
+    assert.equal(recibidas.get("referrer-policy"), "no-referrer");
+    assert.equal(recibidas.get("x-robots-tag"), "noindex, nofollow");
+    assert.equal(recibidas.get("x-frame-options"), "DENY");
+  }
+
+  const enOtroLado: Array<[sitio: string, ruta: string]> = [
+    ...["/", "/vender/redes", "/chat/1", "/conectar/whatsapp"].map((ruta): [string, string] => [SITIO, ruta]),
+    ...["/conectar/instagram", "/conectar/messenger", "/conectar/listo", "/conectar/whatsapp.js"].map((ruta): [string, string] => [CONECTAR, ruta]),
+    ["https://conectar.vicinomarket.com.ajeno.example", "/conectar/whatsapp"], ["https://otroconectar.vicinomarket.com", "/conectar/whatsapp"],
+  ];
+  for (const [sitio, ruta] of enOtroLado) {
+    const politica = leerPolitica((await cabeceras(nextConfig, ruta, sitio)).get("content-security-policy"));
+    for (const [directiva, href] of DE_FACEBOOK) assert.equal(cabe(politica, directiva, href), false, `${sitio}${ruta}: ${directiva} ${href}`);
+  }
+});
+
+test("nada corta la relacion con la ventana que se abre", async () => {
+  const { nextConfig } = await configuracion("production");
+  for (const [sitio, ruta] of [[CONECTAR, "/conectar/whatsapp"], [CONECTAR, "/conectar/instagram"], [SITIO, "/vender/redes"]] as const) {
+    assert.equal((await cabeceras(nextConfig, ruta, sitio)).get("cross-origin-opener-policy"), null, ruta);
   }
 });
 

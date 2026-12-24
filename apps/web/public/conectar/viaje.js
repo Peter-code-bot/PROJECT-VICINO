@@ -1,7 +1,7 @@
 /**
- * El único guion de conectar.vicinomarket.com. Corre en /conectar/[red]
- * (lib/redes/paginas-del-viaje.ts): toma el boleto del fragmento, lo borra de la
- * barra y lo cambia por la tienda en /api/redes/boleto.
+ * El guion de /conectar/[red] (lib/redes/paginas-del-viaje.ts): toma el boleto del
+ * fragmento, lo borra de la barra y lo cambia por la tienda en /api/redes/boleto. En
+ * WhatsApp, a partir de ahí sigue whatsapp.js.
  *
  * El boleto y lo que contesta el servidor viven en variables y no se guardan ni se
  * escriben en la consola. El servidor los manda como datos: aquí nada se vuelve HTML.
@@ -10,7 +10,6 @@
  */
 (function () {
   "use strict";
-  const ESPERA_MS = 20000;
   const SIN_RED = "Revisa tu internet e inténtalo de nuevo.";
 
   const encontrado = /(?:^#|&)boleto=([A-Za-z0-9_-]{43})(?:&|$)/.exec(location.hash);
@@ -33,6 +32,21 @@
     });
   }
 
+  /**
+   * Le manda algo al servidor. `bien` recibe lo que contestó; si no se pudo, sale la
+   * sección `siNo` con el motivo, que es la que deja reintentar.
+   */
+  async function mandar(ruta, cuerpo, { espera, bien, siNo }) {
+    try {
+      const { estado, datos } = await pedir(ruta, cuerpo, espera);
+      if (estado >= 400 && estado < 500 && estado !== 429) mostrar("vencida");
+      else if (estado !== 200 || !datos) noSePudo(siNo, datos && datos.error);
+      else bien(datos);
+    } catch {
+      noSePudo(siNo);
+    }
+  }
+
   function mostrarTienda(datos) {
     escribir("tienda", datos.tienda);
     escribir("usuario", "@" + datos.usuario);
@@ -42,21 +56,24 @@
     seguir.hidden = !datos.destino;
     document.getElementById("sin-meta").hidden = Boolean(datos.destino);
     mostrar("tienda");
+    // WhatsApp no va a una dirección: whatsapp.js abre su ventana, y esconde «sin-meta» en cuanto
+    // la recibe. Si no cargó, se queda a la vista.
+    if (datos.ventana) document.dispatchEvent(new CustomEvent("ventana", { detail: { ventana: datos.ventana, mostrar, escribir, mandar } }));
   }
 
-  function sinRespuesta(motivo) {
+  function noSePudo(seccion, motivo) {
     escribir("motivo", typeof motivo === "string" ? motivo : SIN_RED);
-    mostrar("sin-respuesta");
+    mostrar(seccion);
   }
 
-  async function pedir() {
+  async function pedir(ruta, cuerpo, espera) {
     const corte = new AbortController();
-    const reloj = setTimeout(function () { corte.abort(); }, ESPERA_MS);
+    const reloj = setTimeout(function () { corte.abort(); }, espera);
     try {
-      const respuesta = await fetch("/api/redes/boleto", {
+      const respuesta = await fetch(ruta, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ boleto: boleto }),
+        body: JSON.stringify(cuerpo),
         cache: "no-store",
         signal: corte.signal,
       });
@@ -67,18 +84,14 @@
     }
   }
 
-  async function abrir() {
+  function abrir() {
     mostrar("abriendo");
-    try {
-      const { estado, datos } = await pedir();
-      if (estado >= 400 && estado < 500 && estado !== 429) mostrar("vencida");
-      else if (estado !== 200 || !datos) sinRespuesta(datos && datos.error);
+    mandar("/api/redes/boleto", { boleto: boleto }, {
+      espera: 20000,
+      siNo: "sin-respuesta",
       // El boleto dice de qué red es, no la dirección.
-      else if (datos.red !== red) mostrar("vencida");
-      else mostrarTienda(datos);
-    } catch {
-      sinRespuesta();
-    }
+      bien: function (datos) { if (datos.red === red) mostrarTienda(datos); else mostrar("vencida"); },
+    });
   }
 
   document.getElementById("reintentar").addEventListener("click", abrir);

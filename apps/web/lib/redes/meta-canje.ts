@@ -20,6 +20,16 @@ import "server-only";
  *   - portafolio: GET /me?fields=client_business_id
  *     (documentation/facebook-login/facebook-login-for-business).
  *
+ * Y para WhatsApp (documentation/business-messaging/whatsapp, consultada el 24-dic-2026):
+ *   - canje: el mismo, sin redirect_uri, como el ejemplo de Meta. Ninguna página dice si
+ *     cuando la ventana la abre el script hay que omitirlo
+ *     (embedded-signup/onboarding-customers-as-a-tech-provider).
+ *   - cuentas de WhatsApp: en debug_token, los target_ids de whatsapp_business_management,
+ *     la más nueva primero (solution-providers/manage-accounts).
+ *   - números: GET /{cuenta}/phone_numbers, y de cada uno, GET
+ *     /{número}?fields=is_on_biz_app,platform_type
+ *     (embedded-signup/onboarding-business-app-users).
+ *
  * De lo que conteste Meta solo sale de aquí lo que se nombra: a Sentry van el paso y sus
  * números, nunca su texto, que puede repetir la llave.
  */
@@ -28,8 +38,10 @@ import { pedirAGraph, type ClienteDeTienda } from "@/lib/whatsapp/graph";
 import { CODIGO_CUENTA_PERSONAL, CODIGO_LLAVE_EN_DUDA } from "@/lib/whatsapp/presentacion";
 import { Llave, pruebaDelAppSecret } from "./cofre";
 import { RE_ID_DE_META } from "./config";
+import type { RedConectable } from "./estados-de-conexion";
 import type { MotivoDelViaje } from "./finales-del-viaje";
-import { codigoPorElTexto, motivoDeMeta, type Red } from "./presentacion";
+import { EN_LA_NUBE } from "./graph";
+import { codigoPorElTexto, motivoDeMeta } from "./presentacion";
 import { reportarPaso, type Paso } from "./viaje";
 
 /** La app de Meta de VICINO, y por dónde se le habla. */
@@ -41,8 +53,14 @@ export interface AppDeMeta {
   fetch: typeof fetch;
 }
 
-/** Una de las que se pueden elegir al confirmar, como la guarda la base. Un Instagram compartido así no tiene página. */
-export type CuentaDeMeta = { cuenta_id: string; nombre: string | null; pagina_id?: string };
+/**
+ * Una de las que se pueden elegir al confirmar, como la guarda la base. Un Instagram compartido así no
+ * tiene página. En WhatsApp es un número: `waba_id` es su cuenta, y `convive`, que se sigue usando en el teléfono.
+ */
+export type CuentaDeMeta = { cuenta_id: string; nombre: string | null; pagina_id?: string; waba_id?: string; convive?: boolean };
+
+/** Sobre qué dio cada permiso. */
+export type Alcances = ReadonlyArray<{ scope: string; target_ids?: string[] }>;
 
 /** Lo que contestó Meta, o cómo termina el viaje. */
 export type DeMeta<T> = { dio: T } | { motivo: MotivoDelViaje };
@@ -56,6 +74,9 @@ const ESPERA_MS = 10_000;
 const MAXIMO_DE_CUENTAS = 100;
 /** Una lista de Meta puede decir siempre que hay más. */
 const MAXIMO_DE_VUELTAS = 10;
+/** De WhatsApp se pregunta por cada número: con más no daría tiempo. */
+const MAXIMO_DE_WHATSAPPS = 5;
+const MAXIMO_DE_NUMEROS = 20;
 
 /** Un código que ya no vale: 100. Que ese mismo número sea de la dirección de regreso lo dice un subcódigo sin documentar. */
 const PARAMETRO_QUE_NO_VALE = 100;
@@ -79,11 +100,14 @@ const permisosSchema = z.looseObject({
   data: z.looseObject({
     app_id: z.string(), is_valid: z.literal(true), scopes: z.array(z.string()), expires_at: z.number().optional().catch(undefined),
     user_id: z.string().regex(RE_ID_DE_META).optional().catch(undefined),
+    granular_scopes: z.array(z.looseObject({ scope: z.string(), target_ids: z.array(z.string()).optional().catch(undefined) })).catch([]),
   }),
 });
 const siguienteSchema = z.looseObject({ next: z.string().optional(), cursors: z.looseObject({ after: z.string().optional() }).optional() }).optional();
 const paginaSchema = z.looseObject({ id: z.string(), name: z.string().optional().catch(undefined), tasks: z.array(z.string()).optional() });
 const instagramSchema = z.looseObject({ id: z.string(), username: z.string().optional().catch(undefined) });
+const numeroSchema = z.looseObject({ id: z.string(), display_phone_number: z.string().optional().catch(undefined) });
+const dondeFuncionaSchema = z.looseObject({ platform_type: z.string(), is_on_biz_app: z.boolean().optional().catch(undefined) });
 
 const esBuena = (r: Contestado | null): boolean => r !== null && r.status >= 200 && r.status < 300;
 const errorDe = (r: Contestado | null) => errorSchema.safeParse(r?.json).data?.error ?? null;
@@ -119,9 +143,15 @@ async function llamar({ fetch: hacerFetch, baseUrl, version }: AppDeMeta, ruta: 
   }
 }
 
-/** El código de la vuelta por la llave. Vale una vez. `regreso` es la dirección con la que se abrió la ventana. */
-export async function cambiarCodigo(app: AppDeMeta, codigo: string, regreso: string): Promise<DeMeta<{ llave: Llave; vence: Date | null }>> {
-  const parametros = new URLSearchParams({ client_id: app.id, client_secret: app.secreto, redirect_uri: regreso, code: codigo });
+/** El código de la vuelta por la llave. Vale una vez. `regreso` es la dirección con la que se abrió la ventana; null, si la abrió el script. */
+export async function cambiarCodigo(
+  app: AppDeMeta,
+  codigo: string,
+  regreso: string | null,
+): Promise<DeMeta<{ llave: Llave; vence: Date | null }>> {
+  const parametros = new URLSearchParams({
+    client_id: app.id, client_secret: app.secreto, ...(regreso === null ? {} : { redirect_uri: regreso }), code: codigo,
+  });
   const r = await llamar(app, `/oauth/access_token?${parametros}`);
   const canje = canjeSchema.safeParse(r?.json);
   if (esBuena(r) && canje.success) {
@@ -134,11 +164,11 @@ export async function cambiarCodigo(app: AppDeMeta, codigo: string, regreso: str
   return { motivo: yaNoVale ? "codigo_vencido" : motivo };
 }
 
-/** Los permisos que dio de verdad, cuándo vence la llave (null: Meta no puso fecha) y de quién es, si lo dice. */
+/** Los permisos que dio de verdad y sobre qué, cuándo vence la llave (null: Meta no puso fecha) y de quién es, si lo dice. */
 export async function permisosDeLaLlave(
   app: AppDeMeta,
   llave: Llave,
-): Promise<DeMeta<{ permisos: string[]; vence: Date | null; usuario: string | undefined }>> {
+): Promise<DeMeta<{ permisos: string[]; alcances: Alcances; vence: Date | null; usuario: string | undefined }>> {
   const deLaApp = new Llave(`${app.id}|${app.secreto}`);
   const cuerpo = new URLSearchParams({
     access_token: deLaApp.revelar(),
@@ -150,9 +180,9 @@ export async function permisosDeLaLlave(
   const lote = loteSchema.safeParse(r?.json);
   const leidos = permisosSchema.safeParse(lote.success ? leerJson(lote.data[0].body) : null);
   if (!esBuena(r) || !leidos.success) return sinEntender("permisos", numerosDe(r));
-  const { app_id: suApp, scopes: permisos, expires_at: vence, user_id: usuario } = leidos.data.data;
+  const { app_id: suApp, scopes: permisos, granular_scopes: alcances, expires_at: vence, user_id: usuario } = leidos.data.data;
   if (suApp !== app.id) return sinEntender("permisos", "de_otra_app");
-  return { dio: { permisos, vence: vence ? new Date(vence * 1000) : null, usuario } };
+  return { dio: { permisos, alcances, vence: vence ? new Date(vence * 1000) : null, usuario } };
 }
 
 /** Quien pregunta con la llave recién dada. Si Meta la rechaza, todavía no hay cuenta donde anotarlo. */
@@ -176,7 +206,7 @@ async function preguntar(cliente: ClienteDeTienda, ruta: string): Promise<Contes
  */
 async function leerLista<T extends { id: string }>(
   cliente: ClienteDeTienda,
-  red: Red,
+  red: RedConectable,
   lista: string,
   una: z.ZodType<T>,
   sirve: (esta: T) => boolean = () => true,
@@ -232,8 +262,53 @@ export async function cuentasDeInstagram(cliente: ClienteDeTienda): Promise<DeMe
   return { dio: leidas.dio.sirven.map(({ id, username }) => ({ cuenta_id: id, nombre: username?.trim() ? `@${username.trim()}` : null })) };
 }
 
+/**
+ * Los números de WhatsApp que compartió y que ya funcionan en la nube, hasta veinte. Los que no están en
+ * la app del teléfono y no se han registrado pedirían un PIN: no se ofrecen.
+ */
+export async function numerosDeWhatsApp(cliente: ClienteDeTienda, alcances: Alcances): Promise<DeMeta<CuentaDeMeta[]>> {
+  const compartidas = alcances.find(({ scope }) => scope === "whatsapp_business_management")?.target_ids;
+  if (!compartidas) return sinEntender("cuentas", "sin_target_ids");
+  const cuentas = compartidas.filter((id) => RE_ID_DE_META.test(id)).slice(0, MAXIMO_DE_WHATSAPPS);
+  const sirven: CuentaDeMeta[] = [];
+  let vistos = 0;
+  let sinLeer: { motivo: MotivoDelViaje } | null = null;
+  for (const [i, waba] of cuentas.entries()) {
+    const suyos = await losQueSirven(cliente, waba, MAXIMO_DE_NUMEROS - vistos);
+    if ("motivo" in suyos) {
+      // La primera es la más nueva: sin leerla podría faltar justo la que busca. Una vieja que ya no abre no estorba.
+      if (i === 0) return suyos;
+      sinLeer = suyos;
+      continue;
+    }
+    vistos += suyos.dio.vistos;
+    sirven.push(...suyos.dio.sirven);
+    if (vistos >= MAXIMO_DE_NUMEROS) break;
+  }
+  if (sirven.length === 0 && sinLeer) return sinLeer;
+  // Meta solo publica el valor de los que ya funcionan: si dejara de ser ese, se nota aquí.
+  if (sirven.length === 0 && vistos > 0) reportarPaso("cuentas", "ninguno_en_la_nube");
+  return { dio: sirven };
+}
+
+/** De una cuenta de WhatsApp. Con un número sin leer no se da ninguno, como en las listas. */
+async function losQueSirven(cliente: ClienteDeTienda, waba: string, caben: number): Promise<DeMeta<{ vistos: number; sirven: CuentaDeMeta[] }>> {
+  const leidos = await leerLista(cliente, "whatsapp", `${waba}/phone_numbers?fields=id,display_phone_number`, numeroSchema);
+  if ("motivo" in leidos) return leidos;
+  const vistos = leidos.dio.sirven.slice(0, caben);
+  const sirven: CuentaDeMeta[] = [];
+  for (const { id, display_phone_number: numero } of vistos) {
+    const r = await preguntar(cliente, `${id}?fields=is_on_biz_app,platform_type`);
+    const donde = dondeFuncionaSchema.safeParse(r?.json);
+    if (!esBuena(r) || !donde.success) return noSeLeyo(r, "whatsapp");
+    if (donde.data.platform_type !== EN_LA_NUBE) continue;
+    sirven.push({ cuenta_id: id, nombre: numero?.trim() || null, waba_id: waba, convive: donde.data.is_on_biz_app === true });
+  }
+  return { dio: { vistos: vistos.length, sirven } };
+}
+
 /** Una cuenta personal o un permiso que falta los puede arreglar la persona; lo demás, no. */
-function noSeLeyo(r: Contestado | null, red: Red): { motivo: MotivoDelViaje } {
+function noSeLeyo(r: Contestado | null, red: RedConectable): { motivo: MotivoDelViaje } {
   if (codigoPorElTexto(red, errorDe(r)?.message ?? "") === CODIGO_CUENTA_PERSONAL) return { motivo: "cuenta_personal" };
   const { motivo } = sinEntender("cuentas", numerosDe(r));
   const codigo = errorDe(r)?.code;

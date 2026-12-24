@@ -21,7 +21,7 @@ const porConfirmar = (cuentas: string[], cuantas = cuentas.length): Como => ({ q
 
 /** Lo que se lee en la página, en un renglón. */
 const textoDe = (html: string) =>
-  html.replace(/<(style|title|noscript)>[\s\S]*?<\/\1>/g, " ").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  html.replace(/<(style|title|noscript)>[\s\S]*?<\/\1>/g, " ").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").replaceAll("&gt;", ">").trim();
 
 const TODAS: Array<[caso: string, html: string]> = [
   ...REDES_CONECTABLES.map((red): [string, string] => [`abrir ${red}`, paginaParaAbrir({ red, vicino: VICINO })]),
@@ -36,18 +36,22 @@ test("cada página se sostiene sola: nada de fuera, ningún guion en línea y un
     assert.match(html, /^<!doctype html>\n<html lang="es">/, caso);
     assert.match(html, /<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">/, caso);
     assert.match(html, /<title>[^<]+ — VICINO<\/title>/, caso);
-    // La política de estas páginas solo deja correr el guion propio.
-    assert.doesNotMatch(html, /\son[a-z]+=|javascript:|<iframe|<img|<script(?! src="\/conectar\/viaje\.js" defer><\/script>)/i, caso);
+    // La política de estas páginas solo deja correr los guiones propios.
+    assert.doesNotMatch(html, /\son[a-z]+=|javascript:|<iframe|<img|<script(?! src="\/conectar\/(?:viaje|whatsapp)\.js" defer><\/script>)/i, caso);
     // A dónde se puede ir desde aquí: a VICINO, y a ningún otro lado.
     for (const [, destino] of html.matchAll(/\s(?:href|src|action)="([^"]*)"/g)) {
-      assert.match(destino!, /^(?:data:,|\/conectar\/viaje\.js|\/api\/redes\/cancelar|https:\/\/vicinomarket\.com\/vender\/redes(?:#conexion=c{43})?)$/, `${caso}: ${destino}`);
+      assert.match(destino!, /^(?:data:,|\/conectar\/(?:viaje|whatsapp)\.js|\/api\/redes\/cancelar|https:\/\/vicinomarket\.com\/vender\/redes(?:#conexion=c{43})?)$/, `${caso}: ${destino}`);
     }
     assert.equal(html.includes("undefined") || html.includes("[object"), false, caso);
   }
 });
 
-test("solo la página que abre el boleto carga el guion", () => {
-  for (const [caso, html] of TODAS) assert.equal(html.includes("<script"), caso.startsWith("abrir"), caso);
+test("solo la página que abre el boleto carga guiones, y el de WhatsApp solo en la suya y primero", () => {
+  const guiones = (html: string) => [...html.matchAll(/<script src="([^"]+)"/g)].map(([, src]) => src);
+  for (const [caso, html] of TODAS) {
+    const suyos = caso === "abrir whatsapp" ? ["/conectar/whatsapp.js", "/conectar/viaje.js"] : caso.startsWith("abrir") ? ["/conectar/viaje.js"] : [];
+    assert.deepEqual(guiones(html), suyos, caso);
+  }
 });
 
 test("al abrir: dice de qué red se trata, qué va a pedir Meta y qué hacer si no fuiste tú", () => {
@@ -65,6 +69,67 @@ test("al abrir: dice de qué red se trata, qué va a pedir Meta y qué hacer si 
     // Sin JavaScript no se puede abrir el boleto, y hay que decirlo.
     assert.match(paginaParaAbrir({ red, vicino: VICINO }), /<noscript>[\s\S]*JavaScript[\s\S]*<\/noscript>/, red);
   }
+});
+
+// --- WhatsApp: lo que cambia en el teléfono, y una ventana que abre un guion ---
+
+const DE_WHATSAPP = paginaParaAbrir({ red: "whatsapp", vicino: VICINO });
+/** Lo que puede decir mientras va la ventana, por su `data-paso` o sus números de error. */
+const PASOS = new Map([...DE_WHATSAPP.matchAll(/<p class="aviso" data-(?:paso|errores)="([^"]+)" hidden>([\s\S]*?)<\/p>/g)].map(([, cual = "", dice = ""]) => [cual, textoDe(dice)]));
+
+test("antes de abrir la ventana de WhatsApp dice lo que va a cambiar en el teléfono; las otras dos no", () => {
+  const texto = textoDe(DE_WHATSAPP);
+  for (const cambia of [
+    /dispositivos vinculados se desvinculan/, /hasta cuatro/, /WhatsApp para Windows/, /Wear OS/, /mensajes temporales/, /ver una vez/, /ubicación en vivo/,
+    /listas de difusión/, /grupos[^.]*no pasan a VICINO/, /al menos cada dos semanas/,
+  ]) {
+    assert.match(texto, cambia);
+    assert.ok(texto.search(cambia) < texto.indexOf("Continuar con Meta"), "antes del botón");
+  }
+  for (const red of ["instagram", "messenger"] as const) assert.doesNotMatch(paginaParaAbrir({ red, vicino: VICINO }), /en tu teléfono|data-paso|data-errores|terminando|WhatsApp/, red);
+});
+
+test("el botón de WhatsApp no lleva a ninguna dirección, y lo que se va diciendo lo oye quien no ve la pantalla", () => {
+  assert.match(DE_WHATSAPP, /<button type="button" class="boton" id="seguir" hidden>Continuar con Meta<\/button>/);
+  assert.match(paginaParaAbrir({ red: "instagram", vicino: VICINO }), /<a class="boton" id="seguir" hidden>Continuar con Meta<\/a>/);
+  const region = /<div role="status">([\s\S]*?)<\/div>/.exec(DE_WHATSAPP)?.[1] ?? "";
+  assert.equal(region.match(/<p /g)?.length, PASOS.size, "todos ahí, y al principio ninguno se ve");
+  assert.equal(DE_WHATSAPP.match(/data-(?:paso|errores)=/g)?.length, PASOS.size);
+  assert.match(PASOS.get("cancelada")!, /^No se conectó nada/);
+  assert.match(PASOS.get("sin-finish")!, /^No se conectó nada: faltó tocar Finish/);
+  assert.match(PASOS.get("sin-aviso")!, /^No se conectó nada.*ventanas emergentes/);
+  assert.match(PASOS.get("lista")!, /^Ya puedes continuar con Meta\.$/);
+  // Quien puede seguir, sabe cómo.
+  for (const paso of ["abierta", "cancelada", "sin-finish", "sin-aviso"]) assert.match(PASOS.get(paso)!, /tocar «Continuar con Meta»/, paso);
+});
+
+test("cada error que Meta publica tiene un solo texto, que dice qué hacer", () => {
+  // developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/errors
+  const DICE: Array<[numeros: number[], dice: RegExp]> = [
+    [[3441069, 2655095, 2655048], /no está en la app WhatsApp Business.*pásalo/],
+    [[4563015], /Actualízala/],
+    [[2494064, 3441132, 3441049, 2655094, 2655093], /otro servicio o en VICINO\. Desconéctalo en WhatsApp Business: Ajustes > Cuenta > Plataforma de negocio > Desconectar\. En 15 minutos, empieza de nuevo en «Mis redes»/],
+    [[3441093], /todavía se está desconectando.*más de un día\. Después, empieza de nuevo en «Mis redes»/],
+    [[3441067, 3441062, 3441041], /otro portafolio/],
+    [[3441042], /esa región/],
+    [[3441077, 3441045], /no deja conectar ese número/],
+    [[2655111, 3441107, 3441126, 3441070, 3441072], /^No es por tu número ni por tu teléfono: a VICINO le falta algo/],
+  ];
+  const publicados = [...PASOS.keys()].filter((cual) => /\d/.test(cual)).flatMap((cual) => cual.split(" ").map(Number));
+  assert.deepEqual([...publicados].sort(), DICE.flatMap(([numeros]) => numeros).sort(), "ninguno falta, sobra ni se repite");
+  for (const [numeros, dice] of DICE) for (const numero of numeros) {
+    const [, texto = ""] = [...PASOS].find(([cual]) => cual.split(" ").includes(String(numero))) ?? [];
+    assert.match(texto, dice, String(numero));
+    assert.match(texto, /vuelve a intentarlo|Vuelve a intentarlo|empieza de nuevo|Sigue usándolo|Escríbenos/, String(numero));
+    // Para cuando pasen, el viaje de esta página ya se venció: de esperar aquí no se conecta nada.
+    if (/minutos|más de un día|más tarde/.test(texto)) assert.match(texto, /empieza de nuevo en «Mis redes»\.$/, String(numero));
+    assert.ok(texto.length <= 190, `${numero}: ${texto.length} letras`);
+  }
+  // Los nuestros y los que no conocemos llevan el número a la vista, y a quién decírselo.
+  for (const cual of ["2655111 3441107 3441126 3441070 3441072", "otro"]) {
+    assert.match(DE_WHATSAPP, new RegExp(`"${cual}" hidden>[^\\n]*admin@vicinomarket\\.com[^\\n]*error <span data-dato="numero"></span>`), cual);
+  }
+  assert.doesNotMatch(PASOS.get("error")!, /número|error/, "sin número no se promete uno");
 });
 
 test("«Listo» dice a qué tienda le diste permiso, con su usuario y desde cuándo está en VICINO", () => {
@@ -95,12 +160,12 @@ test("desde «Listo» se vuelve a donde se empezó, con el comprobante solo en e
 
 test("si no se conectó nada, dice por qué y no hay comprobante ni nada que cancelar", () => {
   for (const motivo of MOTIVOS_DEL_VIAJE) {
-    for (const [superficie, vuelta] of [["web", `${VICINO}/vender/redes`], ["app", "vicino://app/vender/redes"]] as const) {
-      const html = final({ que: "sin_conectar", motivo }, { superficie });
-      const { titulo, texto } = finalSinConectar(motivo, "instagram");
-      assert.ok(html.includes(`<h1>${titulo}</h1>`) && textoDe(html).includes(texto), motivo);
+    for (const red of ["instagram", "whatsapp"] as const) for (const [superficie, vuelta] of [["web", `${VICINO}/vender/redes`], ["app", "vicino://app/vender/redes"]] as const) {
+      const html = final({ que: "sin_conectar", motivo }, { red, superficie });
+      const { titulo, texto } = finalSinConectar(motivo, red);
+      assert.ok(html.includes(`<h1>${titulo}</h1>`) && textoDe(html).includes(texto), `${motivo}, ${red}`);
       assert.ok(html.includes(`<a class="boton" href="${vuelta}">Volver a VICINO</a>`), `${motivo}, ${superficie}`);
-      assert.doesNotMatch(html, /conexion=|<form/, motivo);
+      assert.doesNotMatch(html, /conexion=|<form| > /, motivo);
     }
   }
 });

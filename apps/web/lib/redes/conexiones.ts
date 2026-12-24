@@ -2,24 +2,51 @@ import "server-only";
 
 /**
  * Las cuentas que una tienda ya tiene conectadas, como las enseña «Mis redes». Salen de
- * canales_meta, que su dueño puede leer entera porque no guarda nada secreto. WhatsApp
- * tiene su propia tabla y todavía no se lee.
+ * canales_meta y, su WhatsApp, de canales_whatsapp. Su dueño las puede leer enteras porque
+ * no guardan nada secreto.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 import type { Database } from "@/types/database.types";
 import { BANDEJA_META_ACTIVA } from "./bandera";
 import { CONECTAR_REDES_ACTIVO } from "./bandera-conectar";
-import { SIN_CONEXIONES, type ConexionDeRed, type EstadoDeConexion, type PermisoDeRed } from "./estados-de-conexion";
+import { SIN_CONEXIONES, type ConexionDeRed, type EstadoDeConexion, type PermisoDeRed, type RedConectable } from "./estados-de-conexion";
 import { redDe } from "./presentacion";
 
-export type CanalDeMeta = Database["public"]["Tables"]["canales_meta"]["Row"];
+type Tablas = Database["public"]["Tables"];
+
+/** Lo que se usa de una cuenta conectada, sea de la red que sea. */
+export type CanalDeMeta = Pick<
+  Tablas["canales_meta"]["Row"],
+  "id" | "plataforma" | "cuenta_id" | "pagina_id" | "nombre_mostrado" | "estado" | "origen" | "conexion"
+>;
+
+/**
+ * Un número, con los nombres de las otras dos. En `pagina_id` va su cuenta de WhatsApp: por
+ * ella llegan sus avisos, como los de un Messenger por su página, y puede tener más números.
+ */
+export const comoLasOtras = (numero: Tablas["canales_whatsapp"]["Row"]): CanalDeMeta => ({
+  id: numero.id,
+  plataforma: "whatsapp",
+  cuenta_id: numero.phone_number_id,
+  pagina_id: numero.waba_id,
+  nombre_mostrado: numero.numero_mostrado,
+  estado: numero.estado,
+  origen: numero.origen,
+  conexion: numero.conexion,
+});
 
 /** Con la sesión de la tienda. El filtro hace falta: un administrador puede leer las de todos. */
 export async function leerCanales(conSuSesion: SupabaseClient<Database>, tienda: string): Promise<CanalDeMeta[]> {
   // Con «*» y no por nombre: `origen` y `conexion` llegan con la migración 20261228000000.
-  const { data } = await conSuSesion.from("canales_meta").select("*").eq("negocio_id", tienda).throwOnError();
-  return data;
+  const [{ data: deMeta }, { data: numeros }] = await Promise.all([
+    conSuSesion.from("canales_meta").select("*").eq("negocio_id", tienda).throwOnError(),
+    conSuSesion.from("canales_whatsapp").select("*").eq("negocio_id", tienda).throwOnError(),
+  ]);
+  return [...deMeta, ...numeros.map(comoLasOtras)];
 }
+
+export const redDelCanal = (plataforma: string): RedConectable => (plataforma === "whatsapp" ? plataforma : redDe(plataforma));
 
 /** Quién la conectó. Sin `origen` es la base de antes de esa migración, donde todas eran del equipo. */
 export const esDelEquipo = ({ origen }: { origen?: string | null }): boolean => (origen ?? "equipo") === "equipo";
@@ -31,7 +58,7 @@ export function codigoDeLaBase(error: unknown): string | null {
 }
 
 /** Lo que contesta PostgREST de una tabla que no existe. */
-const SIN_TABLA = "PGRST205";
+export const SIN_TABLA = "PGRST205";
 
 /**
  * Si esta tienda conectó alguna por su cuenta, aunque ya la haya soltado: con eso sigue
@@ -49,15 +76,15 @@ export async function conectoAlguna(conSuSesion: SupabaseClient<Database>, tiend
 /**
  * Si Configuración le enseña la entrada: a quien vende, con la bandera; y a quien ya conectó
  * alguna por su cuenta, también sin ella. Un error al leer solo la esconde: la pantalla vuelve
- * a comprobarlo. Apagadas esta bandera y la de la bandeja no se consulta: la tabla puede no
- * existir todavía.
+ * a comprobarlo. Apagadas esta bandera y las de las bandejas no se consulta: las tablas pueden
+ * no existir todavía.
  */
 export async function veMisRedes(conSuSesion: SupabaseClient<Database>, persona: string): Promise<boolean> {
   if (CONECTAR_REDES_ACTIVO) {
     const { data: perfil } = await conSuSesion.from("profiles").select("es_vendedor").eq("id", persona).maybeSingle();
     if (perfil?.es_vendedor === true) return true;
   }
-  if (!CONECTAR_REDES_ACTIVO && !BANDEJA_META_ACTIVA) return false;
+  if (!CONECTAR_REDES_ACTIVO && !BANDEJA_META_ACTIVA && !BANDEJA_WHATSAPP_ACTIVA) return false;
   return conectoAlguna(conSuSesion, persona).catch(() => false);
 }
 
@@ -77,7 +104,7 @@ export function conexionDe({ plataforma, nombre_mostrado: cuenta, estado: delEqu
   // Antes de esa migración todas eran del equipo, y estaban bien.
   const { estado, permisos } = ESTADOS[conexion ?? "bien"] ?? { estado: "conectando", permisos: TODOS };
   const enPausa = delEquipo === "pausado" && estado !== "desconectado";
-  return { red: redDe(plataforma), estado: enPausa ? "en_pausa" : estado, cuenta, permisos };
+  return { red: redDelCanal(plataforma), estado: enPausa ? "en_pausa" : estado, cuenta, permisos };
 }
 
 /** Las tres redes, en su orden: con su cuenta la que la tiene. */

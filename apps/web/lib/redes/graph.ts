@@ -26,6 +26,12 @@
  *     quitar los avisos: SIN COMPROBAR. La documentacion no da esas direcciones con esta
  *     llave; se deducen de las de siempre.
  *
+ * Del WhatsApp de una tienda aqui van solo sus avisos, tambien con su llave: enviar esta en
+ * lib/whatsapp/graph.ts. Son de su cuenta de WhatsApp entera, no de un numero, y cuales llegan
+ * se elige en el panel de la app (documentation/business-messaging/whatsapp/reference/
+ * whatsapp-business-account/subscribed-apps-api y embedded-signup/
+ * onboarding-business-app-users, 24-dic-2026).
+ *
  * Solo servidor: recibe el token como parametro y nunca lo registra.
  */
 import "server-only";
@@ -67,6 +73,9 @@ export interface PaginaDeFacebook {
 
 const RE_ID = /^[0-9]{5,32}$/;
 const RE_MID = /^[!-~]{5,512}$/;
+
+/** El `platform_type` de un numero que funciona con la API de Meta. Es el unico valor que publica. */
+export const EN_LA_NUBE = "CLOUD_API";
 
 /** Los avisos de Messenger que usa la bandeja. */
 const AVISOS_DE_PAGINA = "messages,message_echoes,message_deliveries,message_reads,message_edits,messaging_postbacks";
@@ -233,6 +242,14 @@ export const suscribirInstagram = (cliente: ClienteDeTienda, cuentaId: string): 
 export const quitarAvisosDeInstagram = (cliente: ClienteDeTienda, cuentaId: string): Promise<{ ok: true } | FalloDeMeta> =>
   cambiarSuscripcion(sinPerderla(cliente), cuentaId, { metodo: "DELETE" }, "instagram");
 
+/** Los de una cuenta de WhatsApp. No se dice cuales: ahi no se eligen. */
+export const suscribirWhatsApp = (cliente: ClienteDeTienda, cuentaId: string): Promise<{ ok: true } | FalloDeMeta> =>
+  cambiarSuscripcion(cliente, cuentaId, { metodo: "POST" });
+
+/** Quitarlos, de todos los numeros de esa cuenta. Su tienda la esta soltando: ya no hay llave que dar por perdida. */
+export const quitarAvisosDeWhatsApp = (cliente: ClienteDeTienda, cuentaId: string): Promise<{ ok: true } | FalloDeMeta> =>
+  cambiarSuscripcion(sinPerderla(cliente), cuentaId, { metodo: "DELETE" });
+
 /**
  * Si ese Instagram deja leer sus mensajes: se le pide una conversacion, y lo que conteste se tira.
  * Solo cuenta como si que venga la lista, aunque este vacia.
@@ -247,13 +264,39 @@ export async function dejaLeerSusMensajes(cliente: ClienteDeTienda, cuentaId: st
   return Array.isArray(r.json.data) ? { ok: true } : { ok: false, codigo: null, detalle: "Meta no contesto con una lista de conversaciones" };
 }
 
+/** Las apps que reciben los avisos de una pagina, o de una cuenta de WhatsApp. */
+async function appsConSusAvisos<T>(cliente: ClienteGraph, ruta: string): Promise<{ ok: true; apps: Array<T | null> } | FalloDeMeta> {
+  const r = await pedir(cliente, { metodo: "GET", ruta });
+  if (!r.ok) return r;
+  if (!Array.isArray(r.json.data)) return { ok: false, codigo: null, detalle: "Meta no contesto con una lista de apps" };
+  return { ok: true, apps: r.json.data as Array<T | null> };
+}
+
 /** Si `app` recibe de esa pagina todos los avisos que usa la bandeja. La pagina puede tener otras apps. */
 export async function estanSusAvisos(pagina: ClienteGraph, paginaId: string, app: string): Promise<{ ok: true; todos: boolean } | FalloDeMeta> {
   if (!RE_ID.test(paginaId)) return invalido("id de pagina");
-  const r = await pedir(pagina, { metodo: "GET", ruta: `${paginaId}/subscribed_apps?limit=100` });
+  const r = await appsConSusAvisos<{ id?: unknown; subscribed_fields?: unknown }>(pagina, `${paginaId}/subscribed_apps?limit=100`);
   if (!r.ok) return r;
-  if (!Array.isArray(r.json.data)) return { ok: false, codigo: null, detalle: "Meta no contesto con una lista de apps" };
-  const apps = r.json.data as Array<{ id?: unknown; subscribed_fields?: unknown } | null>;
-  const suyos = apps.find((una) => una?.id === app)?.subscribed_fields;
+  const suyos = r.apps.find((una) => una?.id === app)?.subscribed_fields;
   return { ok: true, todos: Array.isArray(suyos) && AVISOS_DE_PAGINA.split(",").every((aviso) => suyos.includes(aviso)) };
+}
+
+/** Lo mismo de una cuenta de WhatsApp: basta con que salga `app`, porque no dice cuales recibe. */
+export async function estanSusAvisosDeWhatsApp(cliente: ClienteGraph, cuentaId: string, app: string): Promise<{ ok: true; todos: boolean } | FalloDeMeta> {
+  if (!RE_ID.test(cuentaId)) return invalido("id de cuenta");
+  const r = await appsConSusAvisos<{ whatsapp_business_api_data?: { id?: unknown } | null }>(cliente, `${cuentaId}/subscribed_apps`);
+  return r.ok ? { ok: true, todos: r.apps.some((una) => una?.whatsapp_business_api_data?.id === app) } : r;
+}
+
+/**
+ * Si ese numero sigue funcionando con la API: su tienda lo puede desconectar desde su telefono, y Meta
+ * lo corta si pasa unas dos semanas sin abrir ahi la app. Meta no publica que contesta entonces: si es un
+ * error, sale como cualquier otro.
+ */
+export async function sigueEnLaNube(cliente: ClienteGraph, numeroId: string): Promise<{ ok: true; sigue: boolean } | FalloDeMeta> {
+  if (!RE_ID.test(numeroId)) return invalido("id de numero");
+  const r = await pedir(cliente, { metodo: "GET", ruta: `${numeroId}?fields=platform_type` });
+  if (!r.ok) return r;
+  const donde = texto(r.json.platform_type);
+  return donde === null ? { ok: false, codigo: null, detalle: "Meta no dijo por donde funciona el numero" } : { ok: true, sigue: donde === EN_LA_NUBE };
 }
