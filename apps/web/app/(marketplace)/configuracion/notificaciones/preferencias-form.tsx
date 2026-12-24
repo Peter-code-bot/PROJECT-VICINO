@@ -67,7 +67,7 @@ const TIPOS: readonly TipoNotificacion[] = [
     clave: "chat",
     titulo: "Mensajes de chat",
     descripcion:
-      "Cuando alguien te escribe por una publicación tuya o por una que te interesa.",
+      "Cuando alguien te escribe por una publicación o por tus redes conectadas.",
     Icono: MessageCircle,
   },
   {

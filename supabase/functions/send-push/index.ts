@@ -44,8 +44,22 @@ function igualEnTiempoConstante(a: string, b: string): boolean {
 }
 
 /**
+ * Lo que hace sonar un telefono: una fila nueva de estas tablas o, de otra red,
+ * una conversacion que pasa a tener algo sin leer (disparadores de 20261228000800).
+ */
+const EVENTOS: ReadonlyMap<string, WebhookPayload["type"]> = new Map([
+  ["messages", "INSERT"],
+  ["appointments", "INSERT"],
+  ["sale_confirmations", "INSERT"],
+  ["notifications", "INSERT"],
+  ["conversaciones_whatsapp", "UPDATE"],
+  ["conversaciones_meta", "UPDATE"],
+]);
+
+/**
  * De que tabla sale cada grupo de preferencia. Los mensajes no estan: el suyo
- * depende de quien los escribe (interruptorDelMensaje, en avisos.ts).
+ * depende de quien los escribe (interruptorDelMensaje, en avisos.ts). Lo de otra
+ * red lo escribe siempre una persona.
  *
  * Los grupos son los del catalogo de la app
  * (apps/web/lib/notificaciones/claves.ts). Esta es la TERCERA copia de esas
@@ -63,6 +77,8 @@ const GRUPOS_DE_PREFERENCIA: Record<string, string> = {
   appointments: "ventas",
   sale_confirmations: "ventas",
   notifications: "ventas",
+  conversaciones_whatsapp: "chat",
+  conversaciones_meta: "chat",
 };
 
 /** Lo mas que tarda el envio con sus reintentos, y lo que se le guarda a FCM si Google se atora. */
@@ -126,8 +142,8 @@ serve(async (req) => {
   try {
     const payload: WebhookPayload = await req.json();
 
-    const allowedTables = ["messages", "appointments", "sale_confirmations", "notifications"];
-    if (!allowedTables.includes(payload.table) || payload.type !== "INSERT") {
+    const evento = EVENTOS.get(payload.table);
+    if (!evento || payload.type !== evento) {
       return new Response(JSON.stringify({ error: "Unsupported table/event" }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
         status: 400,
@@ -195,6 +211,12 @@ serve(async (req) => {
         }
         receiverId = aviso.user_id;
         pushUrl = abrir(aviso.data ?? {});
+
+    } else if (payload.table === "conversaciones_whatsapp" || payload.table === "conversaciones_meta") {
+        // Le escribieron a la cuenta que esta tienda tiene conectada.
+        const conversacion = payload.record;
+        receiverId = conversacion.negocio_id;
+        pushUrl = `/chat/${payload.table === "conversaciones_whatsapp" ? "whatsapp" : "redes"}/${conversacion.id}`;
     }
 
     if (!receiverId) {
@@ -219,7 +241,7 @@ serve(async (req) => {
       ? interruptorDelMensaje(payload.record)
       : GRUPOS_DE_PREFERENCIA[payload.table];
     if (!grupo) {
-      // Hoy no puede pasar: las demas tablas de allowedTables estan en el mapa.
+      // Hoy no puede pasar: las demas tablas de EVENTOS estan en el mapa.
       // Si alguien anade otra y se olvida del mapa, el push sale sin
       // consultar la preferencia — y que eso no sea silencioso es justo la
       // leccion de esta area.

@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -59,6 +59,7 @@ function dbFalsa(respuestas: Record<string, Resp | ((filtros: string[]) => Resp)
       b.not = (col: string, op: string, val: unknown) => { filtros.push(`${col} not ${op} ${String(val)}`); return b; };
       b.limit = (filas: number) => { filtros.push(`${filas} filas`); return b; };
       b.eq = (col: string, val: unknown) => { filtros.push(`${col}=${String(val)}`); return b; };
+      b.gt = (col: string, val: unknown) => { filtros.push(`${col}>${String(val)}`); return b; };
       b.then = (ok: (r: Resp) => unknown, ko: (e: unknown) => unknown) => {
         const r = respuestas[clave()];
         const valor = typeof r === "function" ? r(filtros) : r ?? {};
@@ -88,15 +89,20 @@ test("esTokenMuerto: solo 404 con UNREGISTERED", () => {
   assert.equal(esTokenMuerto(404, ""), false, "cuerpo vacio");
 });
 
-test("contarNoLeidos: notificaciones + comprador + vendedor", async () => {
+test("contarNoLeidos: notificaciones + comprador + vendedor + lo que le escriben de otras redes", async () => {
   const db = dbFalsa({
     notifications: { count: 2 },
     "chats:comprador": { data: [{ no_leidos_comprador: 1 }] },
     "chats:vendedor": { data: [{ no_leidos_vendedor: 3 }, { no_leidos_vendedor: 1 }] },
+    conversaciones_whatsapp: { data: [{ no_leidos: 10 }, { no_leidos: 20 }] },
+    conversaciones_meta: { data: [{ no_leidos: 100 }] },
   });
-  assert.equal(await contarNoLeidos(db, "u1"), 7);
-  const n = db.llamadas.find((l) => l.tabla === "notifications")!;
-  assert.deepEqual(n.filtros, ["user_id=u1", "leida=false"]);
+  assert.equal(await contarNoLeidos(db, "u1"), 137);
+  assert.deepEqual(db.llamadas.filter((l) => l.tabla !== "chats"), [
+    { tabla: "notifications", filtros: ["user_id=u1", "leida=false"] },
+    { tabla: "conversaciones_whatsapp", filtros: ["negocio_id=u1", "no_leidos>0"] },
+    { tabla: "conversaciones_meta", filtros: ["negocio_id=u1", "no_leidos>0"] },
+  ]);
 });
 
 test("contarNoLeidos: sin filas da 0 y los null cuentan 0", async () => {
@@ -109,7 +115,7 @@ test("contarNoLeidos: sin filas da 0 y los null cuentan 0", async () => {
 });
 
 test("contarNoLeidos: un error en cualquier consulta da null", async () => {
-  for (const rota of ["notifications", "chats:comprador", "chats:vendedor"]) {
+  for (const rota of ["notifications", "chats:comprador", "chats:vendedor", "conversaciones_whatsapp", "conversaciones_meta"]) {
     const base: Record<string, Resp> = {
       notifications: { count: 1 },
       "chats:comprador": { data: [] },
@@ -412,11 +418,17 @@ const mensajeDe = (autor_id: string, campos: object = {}) =>
 const constancia = (autor_id: string, texto: string) => mensajeDe(autor_id, { texto, es_aviso_automatico: true });
 const deLaBase = (autor_id: string, message_type: string) => mensajeDe(autor_id, { message_type });
 const ventaDe = (initiated_by: string) => ({ ...VENTA, record: { ...VENTA.record, initiated_by } });
+/** Una conversacion de otra red que pasa a tener algo sin leer, como la manda el disparador de 20261228000800. */
+const deOtraRed = (table: string, plataforma: string | null = null) =>
+  ({ type: "UPDATE", table, record: { id: uuid(5), negocio_id: "vendedor", plataforma } });
 
 /** Las filas que inserta cada hecho y su unico aviso: a quien, con que interruptor y que abre. */
 const HECHOS: Array<[hecho: string, filas: object[], aviso: [quien: string, interruptor: string, abre: string]]> = [
   ["alguien escribe", [mensajeDe("comprador")], ["vendedor", "chat", "/chat/c1"]],
   ["alguien manda una foto", [mensajeDe("vendedor", { texto: "" })], ["comprador", "chat", "/chat/c1"]],
+  ["le escriben por WhatsApp", [deOtraRed("conversaciones_whatsapp")], ["vendedor", "chat", `/chat/whatsapp/${uuid(5)}`]],
+  ["le escriben por Instagram", [deOtraRed("conversaciones_meta", "instagram")], ["vendedor", "chat", `/chat/redes/${uuid(5)}`]],
+  ["le escriben por Messenger", [deOtraRed("conversaciones_meta", "messenger")], ["vendedor", "chat", `/chat/redes/${uuid(5)}`]],
   ["solicitud de compra", [deLaBase("comprador", "purchase_intent")], ["vendedor", "ventas", "/chat/c1"]],
   ["quien vende acepta la solicitud", [ventaDe("vendedor")], ["comprador", "ventas", "/chat/c1"]],
   ["quien vende rechaza la solicitud", [constancia("vendedor", 'Rechacé tu solicitud de compra de "Mesa de madera".')], ["comprador", "ventas", "/chat/c1"]],
@@ -456,6 +468,37 @@ test("apagar un interruptor calla lo suyo y nada mas", async () => {
       const esperado = aviso[1] === apagado ? [] : [aviso];
       assert.deepEqual(await loQueSuena(filas, (interruptor) => interruptor !== apagado), esperado, `${hecho}, sin «${apagado}»`);
     }
+  }
+});
+
+test("lo de otra red dice por donde le escribieron, abre esa conversacion y no se amontona", async () => {
+  for (const [table, plataforma, titulo, pagina] of [
+    ["conversaciones_whatsapp", null, "Te escribieron por WhatsApp", "whatsapp"],
+    ["conversaciones_meta", "instagram", "Te escribieron por Instagram", "redes"],
+    ["conversaciones_meta", "messenger", "Te escribieron por Messenger", "redes"],
+  ] as const) {
+    const { avisos: { t1 }, llamadas } = await mensajeNuevo(unTelefono, bien, deOtraRed(table, plataforma), undefined, conNombres);
+    assert.deepEqual(pantalla(t1), [titulo, "Toca para leer y contestar.", `/chat/${pagina}/${uuid(5)}`]);
+    // La app solo abre lo que pasa esta guarda (hooks/usePushNotifications.ts), y la pantalla existe.
+    assert.equal(destinoSeguro(t1.data.url), t1.data.url);
+    assert.ok(existsSync(new URL(`../apps/web/app/(marketplace)/chat/${pagina}/[id]/page.tsx`, import.meta.url)), pagina);
+    // El siguiente aviso de esa conversacion ocupa el lugar de este.
+    assert.deepEqual([t1.android.notification.tag, t1.apns.headers["apns-collapse-id"]], [uuid(5), uuid(5)]);
+    assert.deepEqual(llamadas.filter((l) => l.tabla === "profiles"), [], "quien escribio no se busca");
+  }
+});
+
+test("solo se atiende lo que mandan los disparadores: cada tabla con su evento", async () => {
+  for (const evento of [
+    { ...deOtraRed("conversaciones_whatsapp"), type: "INSERT" },
+    { ...MENSAJE, type: "UPDATE" },
+    { ...CITA, type: "DELETE" },
+    deOtraRed("mensajes_whatsapp"),
+    deOtraRed("constructor"),
+    { type: undefined },
+  ]) {
+    const { status, avisos } = await mensajeNuevo(unTelefono, bien, evento);
+    assert.deepEqual([status, avisos], [400, {}], JSON.stringify(evento));
   }
 });
 

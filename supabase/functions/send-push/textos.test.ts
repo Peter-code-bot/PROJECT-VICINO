@@ -102,6 +102,23 @@ test("un aviso de la campana dice lo mismo que la campana", async () => {
   assert.deepEqual(db.pedidas, []);
 });
 
+test("lo que llega de otra red dice por dónde, y nunca quién ni qué", async () => {
+  const db = base(FILAS);
+  // La base no los manda; si algún día la fila los trae, tampoco van a la pantalla de bloqueo.
+  const cliente = { wa_id: "5215512345678", nombre_perfil: "Clara", usuario_perfil: "clara.mx", ultimo_mensaje_texto: "¿Tienen pan?" };
+  for (const [tabla, plataforma, red] of [
+    ["conversaciones_whatsapp", null, "WhatsApp"],
+    ["conversaciones_meta", "instagram", "Instagram"],
+    ["conversaciones_meta", "messenger", "Messenger"],
+  ] as const) {
+    assert.deepEqual(await textoDelAviso(db, tabla, { id: "c1", negocio_id: "marta", plataforma, ...cliente }), {
+      titulo: `Te escribieron por ${red}`,
+      cuerpo: "Toca para leer y contestar.",
+    });
+  }
+  assert.deepEqual(db.pedidas, []);
+});
+
 const GENERALES: Array<[string, Fila, { titulo: string; cuerpo: string }]> = [
   ["messages", { autor_id: "ana", texto: "hola" }, { titulo: "Nuevo mensaje en Vicino", cuerpo: "hola" }],
   ["appointments", CITA, { titulo: "¡Nueva solicitud de cita!", cuerpo: "Alguien ha solicitado reservar un servicio contigo." }],
