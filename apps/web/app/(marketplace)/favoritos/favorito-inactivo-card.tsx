@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Heart, PackageX } from "lucide-react";
 import { toast } from "sonner";
+import { avisarError } from "@/lib/avisar-error";
 import { cn } from "@/lib/utils";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { useFavorites } from "@/components/layout/favorites-provider";
@@ -50,14 +51,14 @@ export function FavoritoInactivoCard({
       const action = onRemove ?? (await import("./actions")).removeFavorite;
       const res = await action(productoId);
       if (res && "error" in res && res.error) {
-        toast.error(res.error);
+        avisarError(res.error);
         favorites.setFavorite(productoId, true);
       } else {
         setIsRemoved(true);
         toast.success("Favorito retirado");
       }
     } catch {
-      toast.error("No se pudo quitar de favoritos. Intenta de nuevo.");
+      avisarError("No se pudo quitar de favoritos. Intenta de nuevo.");
       favorites.setFavorite(productoId, true);
     } finally {
       setIsPending(false);

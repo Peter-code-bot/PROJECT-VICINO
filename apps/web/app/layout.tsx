@@ -14,6 +14,7 @@ import { OfflineDetector } from "@/components/offline-detector";
 import { PresenciaPanelCapture } from "@/components/metricas/presencia-panel-capture";
 import { InteraccionesSesionCapture } from "@/components/metricas/interacciones-sesion-capture";
 import { RegistroServiceWorker } from "@/components/registro-service-worker";
+import { RuedaEnNumeros } from "@/components/rueda-en-numeros";
 import { Toaster } from "sonner";
 import { origenSupabasePreconnect } from "@/lib/supabase/origen-preconnect";
 // La hoja de glisse va en el HTML del servidor: glisse tambien la inyecta en
@@ -114,6 +115,8 @@ export default function RootLayout({
   return (
     <html
       lang="es"
+      // Next quita el desplazamiento suave (globals.css) al cambiar de página: sin esto, la nueva abre deslizándose.
+      data-scroll-behavior="smooth"
       className={`${inter.variable} ${outfit.variable} h-full`}
       suppressHydrationWarning
     >
@@ -163,6 +166,7 @@ export default function RootLayout({
             <Suspense fallback={null}><InteraccionesSesionCapture /></Suspense>
           )}
           <RegistroServiceWorker />
+          <RuedaEnNumeros />
           {children}
           <Toaster richColors position="bottom-center" />
         </ThemeProvider>

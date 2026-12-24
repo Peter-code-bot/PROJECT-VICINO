@@ -1,6 +1,6 @@
 /**
  * Monta una pantalla de comunidades sin navegador, con sus acciones de servidor
- * cambiadas, y apunta los avisos y las navegaciones. Lo usa corte-de-red.test.ts.
+ * cambiadas, y apunta los avisos y las navegaciones.
  */
 import assert from "node:assert/strict";
 import { MENSAJE_OTRA_VERSION } from "../sin-lanzar";
@@ -17,10 +17,14 @@ export const ACCIONES_EVENTOS = "@/app/(marketplace)/comunidades/acciones-evento
 /** De cada pantalla solo se cargan de verdad estas piezas; lo demas no pinta nada. */
 const REALES = [
   "@/hooks/use-infinite-cursor",
+  "@/hooks/use-optimistic-mutation",
   "@/lib/avisar-error",
   "@/lib/cortar-texto",
   "@/lib/sin-lanzar",
+  "@/lib/net/fallo-de-red",
+  "@/lib/nuevo-uuid",
   "@/lib/comunidades/borrador-descripcion",
+  "@/lib/comunidades/borrador-muro",
   "@/lib/comunidades/errores",
   "@/lib/comunidades/eventos/vista-evento",
   "@/lib/comunidades/confirmar-nombre",

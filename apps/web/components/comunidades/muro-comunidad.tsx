@@ -13,12 +13,13 @@ import type { EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 import { Fijadas } from "./fijadas";
 import { PostCard } from "./post-card";
 import { PostComposer, type EnvioDeMuro } from "./post-composer";
+import { useVolverAlMuro } from "./use-volver-al-muro";
 
 const PAGINA = 30;
 
 const TAGS_EVENTOS = { action: "eventos_de_publicaciones@muro", area: "comunidades" } as const;
 
-/** Sin eventos: identidad estable, y lo unico que conoce el muro unificado. */
+/** Sin eventos: identidad estable. */
 const SIN_EVENTOS: ReadonlyMap<string, EventoConFoto> = new Map<string, EventoConFoto>();
 
 /**
@@ -59,8 +60,7 @@ interface MuroComunidadProps {
   /**
    * Eventos de la primera pagina y de las fijadas (eventos_de_publicaciones):
    * la publicacion de un evento pinta su tarjeta. Las paginas siguientes los
-   * piden solas. Solo el muro de una comunidad: en el unificado la publicacion
-   * de un evento se queda en su titulo (decision del plan).
+   * piden solas, y el muro unificado, que no los trae, tambien los de la primera.
    */
   initialEventos?: EventoConFoto[];
   /** Fijadas (publicaciones_fijadas_de_comunidad): van arriba del muro. Solo el muro de una comunidad. */
@@ -73,8 +73,8 @@ interface MuroComunidadProps {
 
 /**
  * Muro paginado por cursor (created_at, id) con carga al llegar abajo. Arriba
- * van las fijadas y el composer, como en cualquier muro; publicar hace
- * prependLive sin tocar el cursor (la nueva publicacion es mas reciente que
+ * van las fijadas y el composer, como en cualquier muro; publicar la pone
+ * primero sin tocar el cursor (la nueva publicacion es mas reciente que
  * todo lo cargado).
  */
 export function MuroComunidad({
@@ -97,51 +97,13 @@ export function MuroComunidad({
   const deComunidad = communityId !== null;
   // Eventos y fijadas se leen de los props SOLO al montar, como las
   // publicaciones en useInfiniteCursor: despues mandan las paginas nuevas,
-  // fijar, quitar y borrar. El muro unificado no los usa aunque le lleguen.
+  // fijar, quitar y borrar.
   const [eventos, setEventos] = useState<ReadonlyMap<string, EventoConFoto>>(() =>
     deComunidad ? conEventos(SIN_EVENTOS, initialEventos ?? []) : SIN_EVENTOS,
   );
   const [fijadas, setFijadas] = useState<PublicacionFijada[]>(() => (deComunidad ? (initialFijadas ?? []) : []));
   const idsFijadas = useMemo(() => new Set(fijadas.map((f) => f.id)), [fijadas]);
   const puedoFijarAqui = deComunidad && puedoFijar;
-
-  const {
-    items: posts,
-    isLoading,
-    hasMore,
-    error,
-    loadMore,
-    prependLive,
-    removeItem,
-    setItems,
-  } = useInfiniteCursor<PostComunidad, CursorComunidad>({
-    action: async ({ cursor, limit }) => {
-      if (!communityId) return cargarMuroUnificado({ cursor, limit });
-      const pagina = await cargarMuro({ community_id: communityId, cursor, limit });
-      // Las tarjetas llegan con su pagina: sin esperar, la publicacion de un
-      // evento se pintaria como texto y saltaria a tarjeta un momento despues.
-      if (!pagina.error && pagina.items.length > 0) await sumarEventos(pagina.items.map((p) => p.id));
-      return pagina;
-    },
-    initialItems: initialPosts,
-    initialCursor,
-    limit: PAGINA,
-  });
-
-  const sentinelRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = sentinelRef.current;
-    if (!el || !hasMore) return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) void loadMore();
-      },
-      { rootMargin: "400px 0px" },
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [hasMore, loadMore]);
 
   /**
    * Los eventos de una pagina nueva. Si la lectura falla, esas publicaciones
@@ -158,6 +120,53 @@ export function MuroComunidad({
       reportarError(fallo, { tags: TAGS_EVENTOS });
     }
   }
+
+  const {
+    items: posts,
+    isLoading,
+    hasMore,
+    error,
+    loadMore,
+    removeItem,
+    setItems,
+  } = useInfiniteCursor<PostComunidad, CursorComunidad>({
+    action: async ({ cursor, limit }) => {
+      const pagina = communityId
+        ? await cargarMuro({ community_id: communityId, cursor, limit })
+        : await cargarMuroUnificado({ cursor, limit });
+      // Las tarjetas llegan con su pagina: sin esperar, la publicacion de un
+      // evento se pintaria como texto y saltaria a tarjeta un momento despues.
+      if (!pagina.error && pagina.items.length > 0) await sumarEventos(pagina.items.map((p) => p.id));
+      return pagina;
+    },
+    initialItems: initialPosts,
+    initialCursor,
+    limit: PAGINA,
+  });
+
+  // El muro unificado vive en el inicio, que ya recuerda donde se quedo.
+  useVolverAlMuro(deComunidad, posts.length, hasMore);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- se guardan al llegar la respuesta, no al correr el efecto
+    if (!deComunidad && initialPosts.length > 0) void sumarEventos(initialPosts.map((p) => p.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo los de la primera pagina: los demas llegan con la suya
+  }, [deComunidad]);
+
+  const sentinelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !hasMore) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) void loadMore();
+      },
+      { rootMargin: "400px 0px" },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [hasMore, loadMore]);
 
   /**
    * Un like (o un conteo nuevo) en una copia se refleja en la otra: la del
@@ -199,8 +208,9 @@ export function MuroComunidad({
     const r = await publicarEnComunidad({ community_id: communityId, texto, imagenes, clave });
     if ("error" in r) return r.error;
     // La fila optimista se arma con lo que devuelve la RPC (id, created_at) y
-    // lo que ya se sabe del autor. Al recargar llega la autoritativa.
-    prependLive({
+    // lo que ya se sabe del autor. Al recargar llega la autoritativa. Al repetir
+    // un envio que si se habia guardado, puede que ya este en el muro.
+    const nueva: PostComunidad = {
       id: r.data.id,
       community_id: communityId,
       community_nombre: communityNombre ?? "",
@@ -219,7 +229,8 @@ export function MuroComunidad({
       comentarios_count: 0,
       le_di_like: false,
       guardada: false,
-    });
+    };
+    setItems((prev) => (prev.some((p) => p.id === nueva.id) ? prev : [nueva, ...prev]));
     return null;
   }
 

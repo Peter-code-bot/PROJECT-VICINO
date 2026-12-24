@@ -8,6 +8,7 @@ import Image from "next/image";
 import { useSessionUI } from "@/components/layout/session-data-provider";
 import { cn } from "@/lib/utils";
 import { FotoPublicacion } from "@/components/product/foto-publicacion";
+import { FotosDeResena } from "@/components/shared/fotos-de-resena";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { ReviewProductLink } from "@/components/shared/review-product-link";
 import { formatDate, primaryCategorySlug } from "@vicino/shared";
@@ -56,9 +57,12 @@ const MARCAS: Record<string, { texto: string; Icono: typeof EyeOff }> = {
 };
 const EN_REVISION = { texto: "Publicación en revisión", Icono: Hourglass };
 
+const marcaDe = (p: SortableProduct) => (p.is_hidden ? EN_REVISION : MARCAS[p.estatus ?? ""]);
+const precioDe = (p: SortableProduct) => precioConUnidad(p.precio, p.unidad_precio, "corta") ?? priceFallbackLabel(p.modo_precio);
+
 function SortableProductCard({ p, isEditing }: { p: SortableProduct; isEditing: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: p.id });
-  const marca = p.is_hidden ? EN_REVISION : MARCAS[p.estatus ?? ""];
+  const marca = marcaDe(p);
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -84,13 +88,18 @@ function SortableProductCard({ p, isEditing }: { p: SortableProduct; isEditing: 
         className={cn("object-cover transition-opacity", !isEditing && "group-hover:opacity-80")}
         sizes="33vw"
         draggable={false}
-        hueco={<div className="w-full h-full flex items-center justify-center text-2xl">📷</div>}
+        hueco={
+          <div className="flex h-full w-full flex-col justify-end gap-1 break-words p-2">
+            <span className="line-clamp-2 shrink-0 font-heading text-xs font-bold leading-tight text-[color:var(--fg)]">{p.titulo}</span>
+            <span className="text-xs font-semibold leading-tight text-[color:var(--fg-muted)]">{precioDe(p)}</span>
+          </div>
+        }
       />
       
-      {!isEditing && (
+      {!isEditing && p.imagen_principal && (
         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
           <span className="text-white font-heading font-bold text-sm">
-            {precioConUnidad(p.precio, p.unidad_precio, "corta") ?? priceFallbackLabel(p.modo_precio)}
+            {precioDe(p)}
           </span>
         </div>
       )}
@@ -145,6 +154,8 @@ export interface ProfileTabsProps {
     id: string;
     rating: number;
     comentario: string | null;
+    fotos?: string[] | null;
+    respuesta?: string | null;
     // created_at admite nulo (tiene DEFAULT now(), asi que en la practica nunca
     // lo es, pero el tipo no puede afirmar lo que la base no garantiza). Nulo
     // se pinta como nada: `new Date(null)` es la epoca, o sea que sin el guard
@@ -162,6 +173,8 @@ export interface ProfileTabsProps {
     id: string;
     rating: number;
     comentario: string | null;
+    fotos?: string[] | null;
+    respuesta?: string | null;
     created_at: string | null;
     review_type: string;
     reviewer_id?: string;
@@ -346,6 +359,7 @@ export function ProfileProducts({ products, isVendedor }: Pick<ProfileTabsProps,
                         href={`/${primaryCategorySlug(p.product_categories) ?? p.categoria}/${p.slug}`}
                         data-interaccion="tienda_abrir_ficha"
                         data-interaccion-publicacion={p.id}
+                        aria-label={[p.titulo, precioDe(p), marcaDe(p)?.texto].filter(Boolean).join(", ")}
                         className="block" // Wrapped Link so layout matches
                       >
                         <SortableProductCard p={p} isEditing={false} />
@@ -458,7 +472,7 @@ export function TarjetaDeResena({ r, currentUserId }: { r: Resena; currentUserId
             </div>
           )}
         </div>
-        <span className="text-sm font-semibold text-[color:var(--fg)]">{publicProfileName(reviewer, "Usuario")}</span>
+        <span className="min-w-0 truncate text-sm font-semibold text-[color:var(--fg)]">{publicProfileName(reviewer, "Usuario")}</span>
         <RatingStars rating={r.rating} size="sm" />
         <span className="ml-auto text-xs text-[color:var(--fg-dim)]">{r.created_at ? formatDate(r.created_at) : null}</span>
         {currentUserId && !isOwnReview && (
@@ -472,7 +486,16 @@ export function TarjetaDeResena({ r, currentUserId }: { r: Resena; currentUserId
         )}
       </div>
       {r.comentario && (
-        <p className="text-sm text-[color:var(--fg-muted)]">{r.comentario}</p>
+        <p className="break-words text-sm text-[color:var(--fg-muted)]">{r.comentario}</p>
+      )}
+      <FotosDeResena fotos={r.fotos} />
+      {r.respuesta && (
+        <div className="rounded-lg bg-[color:var(--card-2)] p-3 text-sm">
+          <p className="mb-1 text-xs font-medium text-brand-texto">
+            {r.review_type === "buyer_to_seller" ? "Respuesta del vendedor" : "Respuesta"}
+          </p>
+          <p className="whitespace-pre-line break-words text-[color:var(--fg-muted)]">{r.respuesta}</p>
+        </div>
       )}
       <div className="flex items-center justify-between gap-2 pt-1">
         <span className="shrink-0 text-[10px] uppercase tracking-wide text-[color:var(--fg-dim)]">

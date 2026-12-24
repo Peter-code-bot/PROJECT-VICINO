@@ -199,7 +199,7 @@ SELECT DISTINCT c.id, c.numero_mostrado, c.conexion, l.retirada_por
 - Solo sale como `reemplazada`: ya lo tenía otra persona, y se queda.
 - `conexion` dice `desconectada`: se quita en `/admin/whatsapp`, y con él sus conversaciones y sus
   mensajes.
-- Alguien lo volvió a conectar: se borra nada más lo que se guardó hasta la solicitud (`firmada_at`).
+- Alguien lo volvió a conectar: se borra nada más lo que se guardó hasta `cortada_at`.
 
 Todo va antes de terminar la solicitud, porque al terminarla se pierde de quién eran. Sus cuentas de
 Instagram y Messenger se buscan igual en `canales_meta`, por `canal_meta_id`.

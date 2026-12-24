@@ -220,16 +220,36 @@ export async function estadoCuotaFundacion(): Promise<EstadoCuotaFundacion> {
 
 // ─── MEMBRESIA Y SOLICITUDES ───────────────────────────────────────────────
 
+/**
+ * Entrar o salir. La funcion de la base solo sabe invertir: si se perdio la
+ * respuesta del primer toque, repetir «Únete» sacaria a quien ya entro. Por eso
+ * se mira antes como esta, y se corrige si otro toque se cruzo a la mitad.
+ */
 export async function alternarMembresia(
   communityId: string,
+  entrar: boolean,
 ): Promise<{ error: string } | { data: { soy_miembro: boolean; miembros_count: number; archivada: boolean } }> {
   const s = await sesionYFreno();
   if (!s.ok) return { error: s.error };
   if (!uuid.safeParse(communityId).success) return { error: "Comunidad inválida." };
+  if (typeof entrar !== "boolean") return { error: "Actualiza la página e inténtalo de nuevo." };
 
-  const { data, error } = await s.supabase.rpc("alternar_membresia_comunidad", {
-    p_community_id: communityId,
-  });
+  const { data: actual, error: errorActual } = await s.supabase.rpc("detalle_comunidad", { p_community_id: communityId });
+  if (errorActual) {
+    reportarSiInesperado(errorActual, "detalle_comunidad@membresia");
+    return { error: traducirErrorComunidad(errorActual) };
+  }
+  // Sin fila y queriendo salir: era la ultima persona y la comunidad ya no se ve.
+  const miembro = actual?.[0]?.soy_miembro ?? false;
+  if (miembro === entrar) {
+    await revalidatePath(`/comunidades/${communityId}`);
+    await revalidatePath("/");
+    return { data: { soy_miembro: entrar, miembros_count: actual?.[0]?.miembros_count ?? 0, archivada: false } };
+  }
+
+  const invertir = () => s.supabase.rpc("alternar_membresia_comunidad", { p_community_id: communityId });
+  let { data, error } = await invertir();
+  if (!error && leerBooleano(data, "soy_miembro", entrar) !== entrar) ({ data, error } = await invertir());
   if (error) {
     reportarSiInesperado(error, "alternar_membresia_comunidad");
     return { error: traducirErrorComunidad(error) };
@@ -770,14 +790,20 @@ export async function eliminarPublicacion(
   return { data: { borrado: leerBooleano(data, "borrado", false) } };
 }
 
+/** Como alternarMembresia: la base invierte, y aqui se manda como tiene que quedar. */
 export async function alternarLike(
   postId: string,
+  quiere: boolean,
 ): Promise<{ error: string } | { data: { le_di_like: boolean; likes_count: number } }> {
   const s = await sesionYFreno();
   if (!s.ok) return { error: s.error };
   if (!uuid.safeParse(postId).success) return { error: "Publicación inválida." };
 
-  const { data, error } = await s.supabase.rpc("alternar_like_publicacion", { p_post_id: postId });
+  if (typeof quiere !== "boolean") return { error: "Actualiza la página e inténtalo de nuevo." };
+
+  const invertir = () => s.supabase.rpc("alternar_like_publicacion", { p_post_id: postId });
+  let { data, error } = await invertir();
+  if (!error && leerBooleano(data, "le_di_like", quiere) !== quiere) ({ data, error } = await invertir());
   if (error) {
     reportarSiInesperado(error, "alternar_like_publicacion");
     return { error: traducirErrorComunidad(error) };

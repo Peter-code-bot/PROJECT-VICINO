@@ -77,8 +77,8 @@ export default async function CommunityEventsModerationPage() {
       <h1 className="text-xl font-bold">Eventos reportados</h1>
       <p className="text-xs text-muted-foreground">
         A los 3 reportes activos, o al primero de seguridad infantil, el evento se oculta solo, junto con sus
-        comentarios. &ldquo;Restaurar&rdquo; deshace ese ocultamiento; &ldquo;Desestimar&rdquo; solo cierra el
-        reporte.
+        comentarios; si el equipo ya lo restauró, solo cuentan los que llegaron después. &ldquo;Restaurar&rdquo;
+        deshace ese ocultamiento; &ldquo;Desestimar&rdquo; solo cierra el reporte.
       </p>
 
       {errorReports ? (

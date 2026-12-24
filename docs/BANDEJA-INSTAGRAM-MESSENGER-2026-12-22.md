@@ -60,14 +60,15 @@ sistema. Los tokens se copian directo de Meta a Vercel; nunca pasan por un chat 
    privacidad, `https://vicinomarket.com/privacidad`, y la eliminación de datos,
    `https://vicinomarket.com/eliminar-cuenta`.
 
-   Cuando `20261229000300_avisos_de_meta.sql` esté aplicada y la web que la usa, publicada, la de
-   eliminación cambia y se agrega otra. Por ellas Meta le avisa a VICINO que quien conectó una cuenta
-   desde «Mis redes» se arrepintió. Solo aceptan lo que Meta firma con el App Secret:
-   - Pidió que se borre lo suyo: **Settings → Basic → User Data Deletion**, como **Data Deletion
-     Request URL** y no como dirección de instrucciones,
+   Cuando `20261229000300_avisos_de_meta.sql` esté aplicada y la web que la usa, publicada, hay otras
+   dos. Por ellas Meta le avisa a VICINO que quien conectó una cuenta desde «Mis redes» se arrepintió.
+   Solo aceptan lo que Meta firma con el App Secret:
+   - Quitó el permiso. Se agrega en ese momento: **Facebook Login for Business → Settings →
+     Deauthorize callback URL**, `https://vicinomarket.com/api/redes/meta/desautorizar`.
+   - Pidió que se borre lo suyo. **Todavía no se pone**: desconecta sus cuentas, pero nada borra solo lo
+     que se guardó de ellas. Cuando algo lo borre, cambia la de eliminación: **Settings → Basic → User
+     Data Deletion**, como **Data Deletion Request URL** y no como dirección de instrucciones,
      `https://vicinomarket.com/api/redes/meta/borrado`.
-   - Quitó el permiso: **Facebook Login for Business → Settings → Deauthorize callback URL**,
-     `https://vicinomarket.com/api/redes/meta/desautorizar`.
 
 **C. El token** (`https://business.facebook.com/latest/settings` → Usuarios → Usuarios del sistema
 → `vicino-bandeja`)
@@ -158,6 +159,59 @@ actividad. También al desconectar la cuenta o al darse de baja el negocio.
 En esos dos casos se le pide a Meta que deje de avisar de la página. Si Meta no lo hace, la cuenta se
 borra igual y Sentry recibe el identificador de la página, para quitar los avisos a mano. También lo
 recibe si una baja se corta sin saberse si terminó. Lo que siga llegando no se guarda.
+
+## Si Sentry avisa «Alguien pidió en Meta que se borre lo suyo»
+
+No es un fallo: es una solicitud que alguien tiene que terminar. Mientras siga abierta, la página que
+Meta le dio a esa persona dice que falta borrar lo que se guardó. En Supabase, las abiertas:
+
+```sql
+SELECT codigo, encontrada, recibida_at, cortada_at
+  FROM redes_privadas.solicitudes_de_borrado WHERE terminada_at IS NULL ORDER BY recibida_at;
+```
+
+**Con `encontrada`**, el acceso ya se quitó y sus cuentas quedaron desconectadas. Las que conectó:
+
+```sql
+SELECT DISTINCT c.id, c.plataforma, c.nombre_mostrado, c.conexion, l.retirada_por
+  FROM redes_privadas.solicitudes_de_borrado s
+  JOIN redes_privadas.llaves l USING (usuario_meta_id)
+  JOIN public.canales_meta c ON c.id = l.canal_meta_id
+ WHERE s.codigo = '<código>';
+```
+
+- `conexion` dice `desconectada`: se borra la cuenta, y con ella sus conversaciones y sus mensajes.
+- La volvió a conectar alguien: solo lo que se guardó hasta `cortada_at`.
+- Solo sale como `reemplazada`: ya la tenía otra persona, y se queda como está.
+- Pudo conectar también un número de WhatsApp: se busca con la consulta de
+  `docs/BANDEJA-WHATSAPP-2026-11-08.md`, antes de terminar la solicitud.
+
+**Sin `encontrada`** no se quitó nada, porque ninguna llave dice ser de esa persona. Puede que no
+terminara de conectar. O que su cuenta se guardara sin anotar de quién es, y esa sigue conectada: al
+conectarla, Sentry avisó con el paso `de_quien`. Las que están así:
+
+```sql
+SELECT id, red, negocio_id, created_at
+  FROM redes_privadas.llaves WHERE estado = 'activa' AND usuario_meta_id IS NULL;
+```
+
+Si la persona escribe con su código y se comprueba que una es suya, se anota y se repite la solicitud.
+Con eso se desconecta, y ya sale como `encontrada`:
+
+```sql
+SELECT public.anotar_usuario_de_llave('<id de la llave>', usuario_meta_id)
+  FROM redes_privadas.solicitudes_de_borrado WHERE codigo = '<código>';
+SELECT public.pedir_borrado_de_meta(usuario_meta_id, now())
+  FROM redes_privadas.solicitudes_de_borrado WHERE codigo = '<código>';
+```
+
+**Al acabar** se termina la solicitud. Su página lo dice, y la base quita de quién era, también de las
+llaves que se le tiraron:
+
+```sql
+UPDATE redes_privadas.solicitudes_de_borrado SET terminada_at = now(), usuario_meta_id = NULL
+ WHERE codigo = '<código>';
+```
 
 ## Antes de abrirla a negocios de verdad
 

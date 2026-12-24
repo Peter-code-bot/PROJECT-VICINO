@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { quedoPublicada } from "@/lib/publicaciones/quedo-publicada";
 import {
-  borrarRespaldo, borrarVencidos, guardarRespaldo, leerRespaldo, salidasHastaAhora, SIN_TEXTOS,
+  borrarRespaldo, borrarVencidos, guardarRespaldo, leerRespaldo, salidasHastaAhora, SIN_DETALLES, SIN_TEXTOS,
   type RespaldoDePublicar, type TextosDePublicar,
 } from "@/lib/publicaciones/respaldo-de-publicar";
 
@@ -10,22 +10,22 @@ import {
  * `repuesto`: volvio lo escrito. `con duda`: volvio, y no se pudo saber si ya se publico.
  */
 type Recuperado = "buscando" | "publicada" | "repuesto" | "con duda";
-type Elegido = Pick<RespaldoDePublicar, "categories" | "tipo" | "modoPrecio" | "unidad">;
+type Elegido = Pick<RespaldoDePublicar, "categories" | "tipo" | "modoPrecio" | "unidad" | "detalles">;
 const CAMPOS = ["titulo", "descripcion", "precio"] as const;
 const esCampo = (nombre: string): nombre is keyof TextosDePublicar => (CAMPOS as readonly string[]).includes(nombre);
 const ESPERA_MS = 800;
 /** Por contenido: al reponerlas, el formulario arma otra lista con las mismas categorias. */
 const esLoMismo = (uno: Elegido, otro: Elegido) =>
-  uno.tipo === otro.tipo && uno.modoPrecio === otro.modoPrecio && uno.unidad === otro.unidad && JSON.stringify(uno.categories) === JSON.stringify(otro.categories);
+  uno.tipo === otro.tipo && uno.modoPrecio === otro.modoPrecio && uno.unidad === otro.unidad
+  && JSON.stringify(uno.categories) === JSON.stringify(otro.categories) && JSON.stringify(uno.detalles) === JSON.stringify(otro.detalles);
 
 /**
- * Respaldo de lo escrito en Publicar: titulo, descripcion, precio y por que se cobra, categorias, tipo y forma de precio.
- * Ni fotos ni ubicacion.
+ * Respaldo de lo que se llena en Publicar, menos las fotos y la ubicacion.
  *
  * Escribir no vuelve a pintar el formulario ni toca el almacen en cada tecla: los tres textos son campos no
  * controlados, se apuntan en una ref y se guardan juntos cada tanto, al esconder la app y al salir.
  */
-export function useRespaldo({ formRef, userId, activo, categories, tipo, modoPrecio, unidad, poner }: Elegido & {
+export function useRespaldo({ formRef, userId, activo, categories, tipo, modoPrecio, unidad, detalles, poner }: Elegido & {
   formRef: RefObject<HTMLFormElement | null>;
   userId: string;
   /** Solo al crear: al editar manda lo que ya esta publicado. */
@@ -34,8 +34,8 @@ export function useRespaldo({ formRef, userId, activo, categories, tipo, modoPre
   poner: (respaldo: Elegido & Pick<RespaldoDePublicar, "enDuda">, conDuda: boolean) => void;
 }) {
   const [recuperado, setRecuperado] = useState<Recuperado | null>(null);
-  const ultimo = useRef<RespaldoDePublicar>({ ...SIN_TEXTOS, categories, tipo, modoPrecio, unidad, enDuda: null });
-  const pintado = useRef<Elegido>({ categories, tipo, modoPrecio, unidad });
+  const ultimo = useRef<RespaldoDePublicar>({ ...SIN_TEXTOS, categories, tipo, modoPrecio, unidad, detalles, enDuda: null });
+  const pintado = useRef<Elegido>({ categories, tipo, modoPrecio, unidad, detalles });
   const espera = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cerrado = useRef(!activo);
   const salidas = useRef(salidasHastaAhora());
@@ -130,8 +130,10 @@ export function useRespaldo({ formRef, userId, activo, categories, tipo, modoPre
     // eslint-disable-next-line react-hooks/exhaustive-deps -- una vez por cuenta; lo demas se lee de refs
   }, [activo, userId]);
 
+  // El formulario arma otro objeto en cada pintada: se compara lo que dice.
+  const loDemas = JSON.stringify(detalles);
   useEffect(() => {
-    const ahora = { categories, tipo, modoPrecio, unidad };
+    const ahora = { categories, tipo, modoPrecio, unidad, detalles };
     const antes = pintado.current;
     pintado.current = ahora;
     // Ni abrir el formulario ni reponer lo guardado es elegir algo: guardarlo otra vez alargaria las 24 horas.
@@ -139,7 +141,7 @@ export function useRespaldo({ formRef, userId, activo, categories, tipo, modoPre
     ultimo.current = { ...ultimo.current, ...ahora };
     programar();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando cambia lo elegido
-  }, [categories, tipo, modoPrecio, unidad]);
+  }, [categories, tipo, modoPrecio, unidad, loDemas]);
 
   return {
     recuperado,
@@ -165,7 +167,7 @@ export function useRespaldo({ formRef, userId, activo, categories, tipo, modoPre
     },
     empezarDeNuevo() {
       escribir(SIN_TEXTOS);
-      ultimo.current = { ...SIN_TEXTOS, categories: [], tipo: null, modoPrecio: null, unidad: null, enDuda: null };
+      ultimo.current = { ...SIN_TEXTOS, categories: [], tipo: null, modoPrecio: null, unidad: null, detalles: SIN_DETALLES, enDuda: null };
       poner(ultimo.current, false);
       borrarRespaldo(userId);
       setRecuperado(null);

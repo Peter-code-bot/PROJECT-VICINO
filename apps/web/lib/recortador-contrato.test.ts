@@ -402,14 +402,16 @@ for (const [empaquetado, cargar] of EMPAQUETADOS) {
     const perfil = await abrir("perfil", (await cargar()).default);
     const { recortador } = perfil;
     try {
-      assert.deepEqual(soloFunciones(perfil.propsIniciales), AVISOS_DE_FOTO);
-      assert.deepEqual(sinFunciones(perfil.propsIniciales), {
+      const { mediaProps, ...resto } = perfil.propsIniciales as { mediaProps: Props } & Props;
+      assert.deepEqual([soloFunciones(resto), Object.keys(mediaProps)], [AVISOS_DE_FOTO, ["onError"]]);
+      assert.deepEqual(sinFunciones(resto), {
         image: "blob:foto-de-perfil", crop: { x: 0, y: 0 }, zoom: 1, aspect: 1, cropShape: "round", showGrid: false, minZoom: 1, maxZoom: 3,
       });
 
       // Antes de que la foto cargue no hay marco ni nada que guardar.
       const foto = recortador.medioPintado();
       assert.equal(foto.type, "img");
+      assert.equal(foto.props!.onError, mediaProps.onError, "el aviso de una foto dañada llega a la foto");
       assert.equal(foto.props!.src, "blob:foto-de-perfil");
       assert.deepEqual(clasesDe(foto), ["reactEasyCrop_Image", "reactEasyCrop_Contain"]);
       assert.equal(transformacion(foto), "translate(0px, 0px) rotate(0deg) scale(1)");
@@ -456,8 +458,9 @@ for (const [empaquetado, cargar] of EMPAQUETADOS) {
     const publicar = await abrir("foto", (await cargar()).default);
     const { recortador } = publicar;
     try {
-      assert.deepEqual(soloFunciones(publicar.propsIniciales), AVISOS_DE_FOTO);
-      assert.deepEqual(sinFunciones(publicar.propsIniciales), {
+      const { mediaProps, ...resto } = publicar.propsIniciales as { mediaProps: Props } & Props;
+      assert.deepEqual([soloFunciones(resto), Object.keys(mediaProps)], [AVISOS_DE_FOTO, ["onError"]]);
+      assert.deepEqual(sinFunciones(resto), {
         image: "blob:foto", crop: { x: 0, y: 0 }, zoom: 1, aspect: 1, cropShape: "rect", showGrid: true, minZoom: 1, maxZoom: 3,
       });
       assert.equal(publicar.apagado("Recortar y usar"), true);

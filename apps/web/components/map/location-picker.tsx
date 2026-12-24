@@ -4,12 +4,12 @@ import { useState, useEffect, useCallback, useRef, type ReactNode } from "react"
 import dynamic from "next/dynamic";
 import { Search, MapPin, Loader2, X } from "lucide-react";
 import {
-  clasificarResultado,
   searchLocations,
   resolveLocationCoordinates,
   type LocationSearchResult,
 } from "@/lib/geo/location-search";
 import { useReglaCobertura } from "@/lib/geo/cobertura";
+import { dentroDeCobertura } from "@/lib/geo/cobertura-regla";
 import { useMapKit } from "@/hooks/use-mapkit";
 import { reverseGeocodeWithApple } from "@/lib/geo/apple-geocoder";
 import { publicLocationLabel, PUBLIC_LOCATION_FALLBACK } from "@vicino/shared";
@@ -131,7 +131,7 @@ export default function LocationPicker({
   const handleDrag = useCallback(
     (lat: number, lng: number) => {
       cancelPending();
-      if (clasificarResultado({ lat, lng }, null) !== "ok") {
+      if (!dentroDeCobertura({ lat, lng }, cobertura)) {
         setLocationError("Ese punto está fuera de la cobertura de VICINO. Busca otra dirección.");
         setOutOfCoverage(true);
         setHasSearched(true);
@@ -171,7 +171,7 @@ export default function LocationPicker({
       }, 800);
       return true;
     },
-    [onChange, cancelPending]
+    [onChange, cancelPending, cobertura]
   );
 
   useEffect(() => {

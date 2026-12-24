@@ -99,9 +99,9 @@ test("con la cookie y un error al cerrar, la persona sigue dentro y se le dice",
 /**
  * «Salir de todas», y Auth rechaza la renovación de la que está abierta mientras se cierra la
  * otra. Con el proveedor de sesión de verdad: es quien recarga en /login si la sesión se va
- * sin que nadie la esté cerrando.
+ * sin que nadie la esté cerrando. Sin `otra`, se pierde así: nadie tocó salir.
  */
-async function salirDeTodasPerdiendoLaSesion(tictac: (ms: number) => void, otra: object) {
+async function salirDeTodasPerdiendoLaSesion(tictac: (ms: number) => void, otra: object | null) {
   const recargas: string[] = [];
   const rutas: string[] = [];
   const avisos = espia<[string]>();
@@ -153,13 +153,13 @@ async function salirDeTodasPerdiendoLaSesion(tictac: (ms: number) => void, otra:
     },
   };
   const { SessionDataProvider } = await cargarReal<{ SessionDataProvider: (props: object) => unknown }>("components/layout/session-data-provider.tsx", {
-    ...opciones, aislarEntrada: { reales: ["@/lib/cuentas/cambio-en-curso"] },
+    ...opciones, aislarEntrada: { reales: ["@/lib/auth/acceso-invitado", "@/lib/cuentas/cambio-en-curso"] },
   });
   const modulo = await cargarReal<{ useLogout: (cuenta: string) => (opciones: object) => Promise<object> }>("hooks/use-logout.ts", opciones);
   SessionDataProvider({ userId: LUPE, revision: "" });
 
-  const saliendo = modulo.useLogout(LUPE)({ todas: true });
-  await pedida;
+  const saliendo = otra && modulo.useLogout(LUPE)({ todas: true });
+  if (otra) await pedida;
   documento.cookie = SIN_SESION;
   avisar("SIGNED_OUT", null);
   // Lo que espera el proveedor antes de recargar, y lo que añade si otra pestaña está cambiando.
@@ -168,7 +168,7 @@ async function salirDeTodasPerdiendoLaSesion(tictac: (ms: number) => void, otra:
     await new Promise(setImmediate);
   }
   const recargasAntesDeAcabar = [...recargas];
-  contestar(otra);
+  if (otra) contestar(otra);
   const resultado = await saliendo;
   return { recargasAntesDeAcabar, resultado, rutas, avisos: avisos.llamadas.flat(), cerradas, quedan: leerCuentas().map((c) => c.userId) };
 }
@@ -178,6 +178,12 @@ test("si la sesión se pierde mientras «Salir de todas» cierra las demás, no 
   assert.deepEqual(await salirDeTodasPerdiendoLaSesion((ms) => t.mock.timers.tick(ms), { ok: true, yaInvalida: false }), {
     recargasAntesDeAcabar: [], resultado: {}, rutas: ["/login"], avisos: [], cerradas: ["refresco-Lupe"], quedan: [],
   });
+});
+
+test("si la sesión se cierra sola, al entrar se regresa a la misma pantalla", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { recargasAntesDeAcabar } = await salirDeTodasPerdiendoLaSesion((ms) => t.mock.timers.tick(ms), null);
+  assert.deepEqual(recargasAntesDeAcabar, ["/login?next=%2Fconfiguracion"]);
 });
 
 test("y si alguna no se pudo cerrar, sale a /login diciendo cuál: es la única que se queda en la lista", async (t) => {

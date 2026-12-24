@@ -68,8 +68,12 @@ export async function updateProfile(formData: FormData) {
   const negocioIntacto = es_vendedor && alAbrir === "no" ? guardado?.data : undefined;
   const esNegocio = es_vendedor && !negocioIntacto && seller_type_input === "business";
 
+  // Antes de limpiarlo: `cleanDisplayName` convierte un nombre vacío en «Usuario».
+  const nombre = ((formData.get("nombre") as string) ?? "").trim();
+  if (!nombre) return { error: "Escribe tu nombre." };
+
   const raw = {
-    nombre: cleanDisplayName(((formData.get("nombre") as string) ?? "").trim()),
+    nombre: cleanDisplayName(nombre),
     bio: ((formData.get("bio") as string) ?? "").trim() || null,
     foto: ((formData.get("foto") as string) ?? "").trim() || null,
     ubicacion: ((formData.get("ubicacion") as string) ?? "").trim() || null,

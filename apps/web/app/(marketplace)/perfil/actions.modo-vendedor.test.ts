@@ -86,6 +86,20 @@ test("quien apaga la casilla sí lo apaga, y quien sigue vendiendo guarda su neg
   assert.equal(encendido.enlaces?.whatsapp_numero, "522221234567");
 });
 
+test("un nombre en blanco no se guarda: quedaba como «Usuario»", async () => {
+  for (const nombre of ["", "   ", "\u00a0\t"]) {
+    const { resultado, perfil } = await guardar({ ...SIN_TOCAR, nombre, es_vendedor_al_abrir: "no" }, NO_VENDE);
+    assert.deepEqual(resultado, { error: "Escribe tu nombre." });
+    assert.equal(perfil, undefined, "no se manda nada a la base");
+  }
+});
+
+test("el nombre de la tienda en blanco tampoco", async () => {
+  const { resultado, perfil } = await guardar({ ...COMO_VENDEDOR, nombre_negocio: "   ", es_vendedor_al_abrir: "si", es_vendedor: "on" }, VENDE);
+  assert.match(String("error" in resultado && resultado.error), /Escribe el nombre de la tienda/);
+  assert.equal(perfil, undefined);
+});
+
 test("quien no vende guarda como siempre", async () => {
   const { resultado, perfil } = await guardar({ ...SIN_TOCAR, es_vendedor_al_abrir: "no" }, { ...NO_VENDE, es_vendedor: null });
   assert.deepEqual(resultado, { success: true });

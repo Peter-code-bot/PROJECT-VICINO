@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { atiendeEl, DIAS_DE_LA_SEMANA, diaDeLaSemana, diaDelTurno, diasDelFormulario, textoDeAtencion } from "./dias-de-atencion";
+import { atiendeEl, cabeEnElHorario, DIAS_DE_LA_SEMANA, diaDeLaSemana, diaDelTurno, diasDelFormulario, textoDeAtencion, type HorarioDeAtencion } from "./dias-de-atencion";
 
 const ENTRE_SEMANA = [1, 2, 3, 4, 5];
 const DE_DIA = { empieza: "09:00", termina: "18:00" };
@@ -40,6 +40,21 @@ test("un turno es del dia de su fecha, y el de despues de medianoche, del dia en
   // Sin horario escrito es de 9 a 18, y con la misma hora de inicio y de fin no hay noche.
   assert.equal(diaDelTurno("2026-12-26", "01:00", { empieza: null, termina: null }), 6);
   assert.equal(diaDelTurno("2026-12-26", "01:00", { empieza: "10:00", termina: "10:00" }), 6);
+});
+
+test("un turno cabe si empieza y termina dentro del horario, tambien del que pasa de medianoche", () => {
+  const caben = (horario: HorarioDeAtencion, ...turnos: Array<[empieza: string, termina: string]>) =>
+    turnos.map(([empieza, termina]) => cabeEnElHorario({ empieza, termina }, horario));
+  assert.deepEqual(caben(DE_DIA, ["09:00", "10:00"], ["17:00", "18:00"], ["09:00", "18:00"]), [true, true, true]);
+  // Antes de abrir, a la hora de cerrar, los dos, y de noche.
+  assert.deepEqual(caben(DE_DIA, ["08:30", "09:30"], ["17:30", "18:30"], ["08:00", "19:00"], ["18:00", "19:00"], ["23:30", "00:30"]), Array(5).fill(false));
+  assert.deepEqual(caben(DE_NOCHE, ["20:00", "21:00"], ["23:30", "00:30"], ["23:00", "00:00"], ["01:00", "02:00"]), Array(4).fill(true));
+  assert.deepEqual(caben(DE_NOCHE, ["19:30", "20:30"], ["01:30", "02:30"], ["10:00", "11:00"], ["02:00", "03:00"]), Array(4).fill(false));
+  const HASTA_MEDIANOCHE = { empieza: "20:00:00", termina: "00:00:00" };
+  assert.deepEqual(caben(HASTA_MEDIANOCHE, ["23:00:00", "00:00:00"], ["23:30:00", "00:30:00"], ["00:00:00", "01:00:00"]), [true, false, false]);
+  // Sin horario escrito es de 9 a 18, y con la misma hora de inicio y de fin no se da ninguna cita.
+  assert.deepEqual(caben({ empieza: null, termina: null }, ["09:00", "10:00"], ["18:00", "19:00"]), [true, false]);
+  assert.deepEqual(caben({ empieza: "10:00", termina: "10:00" }, ["10:00", "11:00"], ["15:00", "16:00"]), [false, false]);
 });
 
 test("del formulario salen en orden y sin repetir; los siete son «todos»", () => {

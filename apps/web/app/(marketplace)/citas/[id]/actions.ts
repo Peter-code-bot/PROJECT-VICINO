@@ -32,19 +32,20 @@ export async function cancelAppointment(appointmentId: string): Promise<{ ok: bo
   if (cita.buyer_id !== user.id && cita.seller_id !== user.id) {
     return { ok: false, message: "No tienes permiso" };
   }
-  if (cita.status === "cancelled") {
-    return { ok: false, message: "La cita ya está cancelada" };
-  }
-  if (cita.status === "completed") {
-    return { ok: false, message: "No puedes cancelar una cita completada" };
-  }
+
+  /** La pantalla todavía la ofrecía: además de decirlo, se vuelve a leer. */
+  const yaNoSePuede = async (message: string) => {
+    await revalidatePath("/citas");
+    await revalidatePath(`/citas/${appointmentId}`);
+    return { ok: false, message };
+  };
+  if (cita.status === "cancelled") return yaNoSePuede("La cita ya está cancelada");
+  if (cita.status === "completed") return yaNoSePuede("No puedes cancelar una cita completada");
 
   // La cita guarda su dia y su hora en Puebla; el servidor corre en UTC.
   const ahora = partesEnPuebla(new Date().toISOString());
   const inicio = `${cita.appointment_date} ${cita.appointment_start.slice(0, 5)}`;
-  if (inicio <= `${ahora.fecha} ${ahora.hora}`) {
-    return { ok: false, message: "No puedes cancelar una cita pasada" };
-  }
+  if (inicio <= `${ahora.fecha} ${ahora.hora}`) return yaNoSePuede("No puedes cancelar una cita pasada");
 
   const { error } = await supabase
     .from("appointments")

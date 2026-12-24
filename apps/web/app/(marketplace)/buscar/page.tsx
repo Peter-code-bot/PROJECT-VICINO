@@ -1,4 +1,4 @@
-import { publicProfileName, publicProfileSearchFilter, quotedFilterValue, searchPattern } from "@vicino/shared";
+import { publicProfileName, quotedFilterValue, searchPattern } from "@vicino/shared";
 import * as Sentry from "@sentry/nextjs";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import Link from "next/link";
@@ -22,6 +22,7 @@ import { getViewerUniversity, getUniversitySellerIds } from "@/lib/university-da
 import { usuarioOInvitado } from "@/lib/session-auth";
 import { conIdentidad, leerCuentas } from "@/lib/perfil/cuentas-de-publicaciones";
 import { leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
+import { esSuId, filtroDePersonas } from "@/lib/perfil/filtro-de-personas";
 
 const PAGE_SIZE = 20;
 /** Los vendedores que se enseñan arriba de los resultados. */
@@ -149,7 +150,7 @@ export default async function SearchPage({ searchParams }: Props) {
   const consultaSellers = () =>
     supabase
       .from("profiles")
-      .select("id, nombre, avatar_url:foto, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio")
+      .select("id, username, nombre, avatar_url:foto, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio")
       .throwOnError();
   type Seller = NonNullable<Awaited<ReturnType<typeof consultaSellers>>["data"]>[number];
 
@@ -161,6 +162,7 @@ export default async function SearchPage({ searchParams }: Props) {
   let sellerIds: string[] = [];
 
   if (params.q) {
+    const texto = params.q;
     // Buscamos vendedores que coincidan con la búsqueda (ignorando acentos)
     //
     // Se piden mas de los que se enseñan: con 4 aqui, las publicaciones del
@@ -168,7 +170,7 @@ export default async function SearchPage({ searchParams }: Props) {
     // una pagina a otra: primero quien vende, y luego como en /buscar/usuarios.
     try {
     const { data: sellers, error: sellersError } = await consultaSellers()
-      .or(publicProfileSearchFilter(params.q))
+      .or(filtroDePersonas(texto))
       .order("es_vendedor", { ascending: false, nullsFirst: false })
       .order("average_rating", { ascending: false, nullsFirst: false })
       .order("id", { ascending: true })
@@ -186,7 +188,9 @@ export default async function SearchPage({ searchParams }: Props) {
 
     if (sellers) {
       const coinciden = universityOnly ? sellers.filter(s => universitySellerIds.includes(s.id)) : sellers;
-      topUsers = coinciden.slice(0, VENDEDORES_A_LA_VISTA);
+      // Quien tiene justo ese ID va primero: es a quien buscan.
+      const suId = coinciden.filter((s) => esSuId(texto, s.username));
+      topUsers = [...suId, ...coinciden.filter((s) => !suId.includes(s))].slice(0, VENDEDORES_A_LA_VISTA);
       sellerIds = coinciden.map((s) => s.id);
     }
     } catch (error) {
@@ -533,7 +537,7 @@ export default async function SearchPage({ searchParams }: Props) {
   return (
     <div data-navigation-kind="search" data-navigation-ready={crypto.randomUUID()}
       data-interaccion-categoria={!searchFailure && currentPage === 1 && (!universityOnly || viewerUniversity) ? categoriaMedida : undefined}
-      className="w-full max-w-7xl mx-auto px-4 py-6 space-y-4">
+      className="w-full max-w-7xl mx-auto break-words px-4 py-6 space-y-4">
       <SearchFilters
         viewerUniversity={viewerUniversity}
         initialQuery={params.q}
@@ -548,8 +552,8 @@ export default async function SearchPage({ searchParams }: Props) {
       {!universityOnly && universityFailure && <CatalogQueryState failure={universityFailure} section="tu universidad" />}
       {universityOnly && !universityFailure && !viewerUniversity && <p role="status" className="text-sm text-fg-muted">Este filtro está disponible cuando tienes una universidad verificada en tu cuenta.</p>}
       {sellersFailure && <CatalogQueryState failure={sellersFailure} section="los vendedores" />}
-      {!searchFailure && <div className="flex items-center justify-between">
-        <p className="text-sm text-[color:var(--fg-muted)]">
+      {!searchFailure && <div className="flex items-center justify-between gap-3">
+        <p className="min-w-0 text-sm text-[color:var(--fg-muted)]">
           <span className="font-semibold text-[color:var(--fg)]">
             {totalCount ?? 0}
           </span>{" "}
@@ -570,7 +574,7 @@ export default async function SearchPage({ searchParams }: Props) {
           )}
         </p>
         {conPaginas && (
-          <p className="text-xs text-[color:var(--fg-dim)]">
+          <p className="shrink-0 text-xs text-[color:var(--fg-dim)]">
             Página {currentPage} de {totalPages}
           </p>
         )}

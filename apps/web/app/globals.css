@@ -89,7 +89,9 @@
   --trust-gold:      #D4A853;
   --trust-silver:    #A8B0AD;
   --trust-bronze:    #C48A5A;
-  --danger:          #FF3B30;
+  --danger:          #B42318;
+  /* El corazón de «Guardar» y «Me gusta»: el mismo rojo en claro y en oscuro. */
+  --corazon:         #FF3B30;
   --warning:         #B8862A;
 
   /* Aliases used inline in the V2 reference */
@@ -117,8 +119,8 @@
   --card:          #FFFFFF;
   --card-2:        #F4EFE4;
   --fg:            #1A1A2E;
-  --fg-muted:      #5C6360;
-  --fg-dim:        #8B8F8C;
+  --fg-muted:      #555C59;
+  --fg-dim:        #666C69;
   --border:        #1A1A2E;
   --border-strong: #1A1A2E;
 
@@ -179,7 +181,7 @@
   --card-2:        #152521;
   --fg:            #F4F1EB;
   --fg-muted:      #A8B0AD;
-  --fg-dim:        #5C6360;
+  --fg-dim:        #858D8A;
   --brand-texto:   #4AB59F;
   --border:        #FFF8F0;
   --border-strong: #FFF8F0;
@@ -188,6 +190,7 @@
   --auth-input: #000000;
   --auth-text: #F5F2EB;
   --warning:       #E5BD68;
+  --danger:        #FF3B30;
 
   /* shadcn aliases — dark variants */
   --background:           var(--bg);
@@ -216,6 +219,9 @@
   background: rgba(46, 135, 115, 0.45);
   color: var(--fg);
 }
+
+/* En claro, sobre las tarjetas grises el gris tenue no se lee: ahí vale lo que --fg-muted. */
+:root:not(.dark) .bg-\[color\:var\(--sidebar-bg\)\] { --fg-dim: var(--fg-muted); }
 
 /* ─── TAILWIND v4 THEME ──────────────────────────────────── */
 
@@ -260,6 +266,7 @@
   --color-silver:       var(--trust-silver);
   --color-bronze:       var(--trust-bronze);
   --color-danger:       var(--danger);
+  --color-corazon:      var(--corazon);
   --color-warning:      var(--warning);
 
   --color-fg:        var(--fg);

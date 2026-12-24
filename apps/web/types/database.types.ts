@@ -5439,6 +5439,14 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      contar_ofertas: { Args: { p_solicitud: string }; Returns: number }
+      contar_seguidores: {
+        Args: { p_cuenta: string }
+        Returns: {
+          seguidores: number
+          siguiendo: number
+        }[]
+      }
       count_nearby_vendors: {
         Args: { radius_meters?: number; user_lat: number; user_lng: number }
         Returns: number
@@ -6657,6 +6665,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      moderate_restore_report_atomic: {
+        Args: { p_dismiss?: boolean; p_report_id: string }
+        Returns: undefined
+      }
       moderate_review: {
         Args: {
           p_clear_reported?: boolean
@@ -7074,7 +7086,7 @@ export type Database = {
       }
       pedir_borrado_de_meta: {
         Args: { p_firmada_at: string; p_usuario_meta_id: string }
-        Returns: string
+        Returns: Json
       }
       populate_geometry_columns:
         | { Args: { tbl_oid: unknown; use_typmod?: boolean }; Returns: number }

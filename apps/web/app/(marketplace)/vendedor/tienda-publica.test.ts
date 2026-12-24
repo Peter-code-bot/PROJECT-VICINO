@@ -19,11 +19,14 @@ const CatalogQueryState = () => null;
 const CAIDA = { status: 503, body: { code: "PGRST002", message: "Could not query the database for the schema cache", details: null, hint: null } };
 const PERFIL = { id: TIENDA, nombre: "Ana", es_vendedor: true };
 
+const CONTEOS = { contar_seguidores: () => ({ status: 200, body: [{ seguidores: 3, siguiendo: 2 }] }) };
+
 async function tienda({ perfiles = [PERFIL], ...opciones }: Partial<OpcionesSupabaseFalso> & { perfiles?: object[] } = {}, id = TIENDA) {
   const sentry = sentryEspia();
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: null,
     tablas: { profiles: perfiles as Record<string, unknown>[], products_services: [{ id: "p1" }], reviews: [{ id: "r1" }], store_follows: [{ id: "s1" }] },
+    rpc: CONTEOS,
     ...opciones,
   });
   const { default: Tienda } = await cargarReal<Pagina>("app/(marketplace)/vendedor/[id]/page.tsx", {
@@ -70,7 +73,7 @@ test("quien vende ve su tienda como la ven los demás: sin lo que está en revis
 test("sin fallos no hay avisos y los conteos son los de la base", async () => {
   const { avisos, cabecera, pestanas, reportados } = await tienda();
   assert.deepEqual(avisos, [undefined, undefined]);
-  assert.deepEqual([cabecera.productCount, cabecera.followersCount, cabecera.followingCount], [1, 1, 1]);
+  assert.deepEqual([cabecera.productCount, cabecera.followersCount, cabecera.followingCount], [1, 3, 2]);
   assert.equal(pestanas.reviewCount, undefined, "las pestañas dicen cuántas reseñas hay");
   assert.equal((pestanas.masResenas as { total: number }).total, 2);
   assert.deepEqual(reportados, []);
@@ -94,9 +97,25 @@ for (const lado of ["buyer_to_seller", "seller_to_buyer"]) {
   });
 }
 
-test("un conteo de seguidores que no llega no se vuelve cero", async () => {
-  const { cabecera } = await tienda({ errores: { store_follows: CAIDA } });
-  assert.deepEqual([cabecera.followersCount, cabecera.followingCount], ["—", "—"]);
+test("un conteo de seguidores que no llega no se vuelve cero, y uno que es cero sí se dice", async () => {
+  const numeros = async (contestacion: { status: number; body: unknown }) => {
+    const { cabecera } = await tienda({ rpc: { contar_seguidores: () => contestacion } });
+    return [cabecera.followersCount, cabecera.followingCount];
+  };
+  assert.deepEqual(await numeros(CAIDA), ["—", "—"]);
+  assert.deepEqual(await numeros({ status: 200, body: [{ seguidores: 0, siguiendo: 0 }] }), [0, 0]);
+});
+
+test("los dos conteos salen de una llamada; a quién sigue cada quien no se pide", async () => {
+  const VISITA = "22222222-2222-4222-8222-222222222222";
+  for (const [usuario, lecturas] of [[null, []], [{ id: VISITA }, [[`eq.${VISITA}`, `eq.${TIENDA}`]]]] as const) {
+    const { cabecera, peticiones } = await tienda({ usuario });
+    assert.deepEqual(peticiones.filter(({ recurso }) => recurso === "rpc/contar_seguidores").map(({ cuerpo }) => cuerpo), [{ p_cuenta: TIENDA }]);
+    // De la lista solo se lee si quien visita ya la sigue.
+    assert.deepEqual(peticiones.filter(({ recurso }) => recurso === "store_follows")
+      .map(({ url }) => ["follower_id", "store_id"].map((columna) => new URL(url).searchParams.get(columna))), lecturas);
+    assert.equal(cabecera.isFollowing, usuario !== null);
+  }
 });
 
 test("solo es 404 la tienda que no existe; si la base falla, se puede reintentar", async () => {

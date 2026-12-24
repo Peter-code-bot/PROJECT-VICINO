@@ -81,9 +81,9 @@ test("el título adelantado parte las líneas donde las partirá el de la ficha"
   // El h1 de la ficha toma de la regla global su interlineado y su espacio entre letras.
   const titulo = (html: string) => html.match(/<h1\b[^>]*>Bicicleta de montaña<\/h1>/)?.[0];
   assert.ok(titulo(conSesion(false)), "no es un h1");
-  // Con sesión, en computadora el botón de reportar le quita ancho al título.
-  assert.match(titulo(conSesion(true)) ?? "", /\bmd:mr-\[38px\]/);
-  assert.doesNotMatch(titulo(conSesion(false)) ?? "", /\bmd:mr-/);
+  // En computadora, el botón de compartir le quita ancho al título; con sesión, también el de reportar.
+  assert.match(titulo(conSesion(true)) ?? "", /\bmd:mr-\[82px\]/);
+  assert.match(titulo(conSesion(false)) ?? "", /\bmd:mr-\[52px\]/);
 });
 
 test("en computadora, el pie de la página no sube a media pantalla mientras llega la ficha", () => {

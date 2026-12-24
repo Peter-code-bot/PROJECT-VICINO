@@ -511,7 +511,7 @@ test("de vuelta en la portada tras un enlace bueno, si se cierra la sesion se ma
   await app.nacer({ creadaCon: BUENO });
   await app.cargar("/");
   await app.cambiarSesion(null);
-  assert.equal(app.ruta, "/login");
+  assert.equal(app.ruta, "/login?next=%2F");
 });
 
 test("Android recrea la app con un enlace de correo que ya se uso: no lo canjea otra vez ni dice que fallo", async () => {

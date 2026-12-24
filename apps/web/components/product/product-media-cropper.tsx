@@ -293,6 +293,12 @@ export function ProductMediaCropper({
               onCropComplete={onCropDone}
               minZoom={1}
               maxZoom={3}
+              mediaProps={{
+                onError: () => {
+                  toast.error("No pudimos abrir esa foto. Elige otra.", { duration: 5000 });
+                  onCancelRef.current();
+                },
+              }}
             />
           </div>
         )}

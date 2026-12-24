@@ -9,7 +9,7 @@ import { after, before, test } from "node:test";
 import { Conexion, correrGuion } from "./lib/conexion-psql";
 import {
   AVISOS, MIGRACION, SOLTAR, TEXTOS, cargarCofre, idDeMeta, leerMigracion, nuevaTienda, pagina, pasosDeLaBase, pasosEn, rechaza, telefono,
-  type Cofre, type Cuenta, type Red,
+  type Cofre, type Cuenta, type Fila, type Red,
 } from "./lib/pglite-redes";
 
 type Pasos = ReturnType<typeof pasosEn>;
@@ -224,8 +224,8 @@ test("los dos avisos de Meta a la vez: la cuenta queda desconectada, y repetir e
     }
   }
   const nadie = idDeMeta();
-  const [codigo, repetido] = await aLaVez((r) => avisa<string>(r, borrar, nadie), (r) => avisa<string>(r, borrar, nadie));
-  assert.equal(await repetido, codigo);
+  const [primero, repetido] = await aLaVez((r) => avisa<Fila>(r, borrar, nadie), (r) => avisa<Fila>(r, borrar, nadie));
+  assert.deepEqual(await repetido, primero);
 });
 
 test("el viaje que se confirma justo antes de vencer no lo cierra la limpieza", async () => {

@@ -8,10 +8,10 @@
 --   quitar_permiso_de_meta     tira sus llaves y deja sus cuentas por reconectar, como anotar_conexion_de_red.
 --   pedir_borrado_de_meta      tambien las tira, pero deja sus cuentas desconectadas (lo que llegue ya no se guarda) y abre
 --                              la solicitud.
---   ver_solicitud_de_borrado   cuando llego y si ya termino. Ni de quien es ni de que red.
+--   ver_solicitud_de_borrado   cuando llego, si aqui habia algo suyo y si ya termino. Ni de quien es ni de que red.
 --
--- LO GUARDADO NO SE BORRA AQUI. Las conversaciones y los nombres de esas cuentas siguen donde estan: borrarlos, vaciar de
--- quien eran sus llaves y terminar la solicitud es otra entrega. La tabla ya exige que al terminarla no quede de quien era.
+-- LO GUARDADO NO SE BORRA AQUI. Las conversaciones y los nombres de esas cuentas siguen donde estan: borrarlos y despues
+-- terminar la solicitud es otra entrega. La tabla ya exige que al terminarla no quede de quien era, y lo quita de sus llaves.
 --
 -- Un aviso vale para lo que existia cuando Meta lo firmo. Repetido o atrasado no tira lo que esa persona conecto despues.
 -- Nada depende de que lleguen: Meta no dice que numero manda si la llave es de un portafolio, y la revision diaria ya nota
@@ -48,30 +48,51 @@ ALTER TABLE redes_privadas.llaves
   ADD COLUMN IF NOT EXISTS usuario_meta_id TEXT CHECK (usuario_meta_id ~ '^[0-9]{5,32}$');
 
 COMMENT ON COLUMN redes_privadas.llaves.usuario_meta_id IS
-  'De quien es segun Meta. Se queda en las retiradas: con ella se encuentran las cuentas de quien pide el borrado.';
+  'De quien es segun Meta. Se queda en las retiradas, hasta que se termina su solicitud: con ella se encuentran las cuentas de quien pide el borrado.';
 
 CREATE TABLE IF NOT EXISTS redes_privadas.solicitudes_de_borrado (
   -- Al azar: no sale de quien es.
   codigo          TEXT PRIMARY KEY DEFAULT replace(gen_random_uuid()::text, '-', '') CHECK (codigo ~ '^[0-9a-f]{32}$'),
   -- Una abierta por persona. Las terminadas lo tienen vacio, y los vacios no chocan.
   usuario_meta_id TEXT UNIQUE CHECK (usuario_meta_id ~ '^[0-9]{5,32}$'),
+  -- Si habia una llave suya, aunque ya no sirviera. Si no, no se quito nada, y puede tener una cuenta sin anotar de quien es.
+  encontrada      BOOLEAN NOT NULL,
   firmada_at      TIMESTAMPTZ NOT NULL,
   recibida_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- Cuando se desconectaron sus cuentas. Mientras el aviso llegaba se pudo guardar algo mas.
+  cortada_at      TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
   terminada_at    TIMESTAMPTZ,
   CHECK ((terminada_at IS NULL) = (usuario_meta_id IS NOT NULL))
 );
 
 COMMENT ON TABLE redes_privadas.solicitudes_de_borrado IS
-  'Quien pidio en Meta que se borre lo suyo. Falta borrar lo que se guardo de sus cuentas hasta firmada_at; al terminarla se vacia de quien era.';
+  'Quien pidio en Meta que se borre lo suyo. Falta borrar lo que se guardo de sus cuentas hasta cortada_at; al terminarla, despues, se vacia de quien era.';
 
 ALTER TABLE redes_privadas.solicitudes_de_borrado ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE redes_privadas.solicitudes_de_borrado FROM PUBLIC, anon, authenticated, service_role;
+
+-- La termine quien la termine, tampoco queda en las llaves que se le tiraron. En las que dio despues, si.
+CREATE OR REPLACE FUNCTION redes_privadas.olvidar_de_quien_era()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  UPDATE redes_privadas.llaves SET usuario_meta_id = NULL
+   WHERE usuario_meta_id = OLD.usuario_meta_id AND estado = 'retirada' AND created_at <= OLD.firmada_at + interval '1 minute';
+  RETURN NULL;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION redes_privadas.olvidar_de_quien_era() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE TRIGGER al_terminarla
+  AFTER UPDATE ON redes_privadas.solicitudes_de_borrado
+  FOR EACH ROW WHEN (OLD.usuario_meta_id IS NOT NULL AND NEW.usuario_meta_id IS NULL)
+  EXECUTE FUNCTION redes_privadas.olvidar_de_quien_era();
 
 -- ---------------------------------------------------------------------------
 -- 2. Lo que comparten los dos avisos. Toma las filas en el orden de siempre: viaje, canal, llave.
 -- ---------------------------------------------------------------------------
 
--- Contesta cuantas llaves tiro, en uso y por confirmar.
+-- Contesta cuantas llaves tiro, en uso y por confirmar. NULL: de antes de ese aviso no hay ninguna suya, ni retirada.
 CREATE OR REPLACE FUNCTION redes_privadas.retirar_lo_de(p_usuario_meta_id TEXT, p_firmada_at TIMESTAMPTZ, p_conexion TEXT)
 RETURNS INTEGER LANGUAGE plpgsql SET search_path = '' AS $$
 DECLARE
@@ -96,12 +117,13 @@ BEGIN
             SELECT l.canal_meta_id FROM redes_privadas.llaves l WHERE l.usuario_meta_id = p_usuario_meta_id)
     ORDER BY id FOR NO KEY UPDATE;
   -- Sus cuentas son las que tienen su llave en uso, y las que la tuvieron al ultimo: el otro aviso pudo llegar antes y ya la
-  -- tiro. Si despues la conecto alguien mas, o ella misma, ya no entra.
+  -- tiro. Si despues la conecto alguien mas, o ella misma, ya no entra. A la reemplazada le siguio otra, aunque su hora diga lo
+  -- contrario: cada hora es la de cuando empezo quien la cambio, y dos a la vez las pueden dejar al reves.
   SELECT array_agg(u.canal) INTO v_canales
     FROM (SELECT DISTINCT ON (x.canal) x.canal, x.usuario_meta_id, x.created_at
             FROM (SELECT coalesce(l.canal_whatsapp_id, l.canal_meta_id) AS canal, l.* FROM redes_privadas.llaves l) x
            WHERE x.canal IS NOT NULL
-           ORDER BY x.canal, x.estado = 'activa' DESC, x.updated_at DESC) u
+           ORDER BY x.canal, x.estado = 'activa' DESC, x.retirada_por IS NOT DISTINCT FROM 'reemplazada', x.updated_at DESC) u
    WHERE u.usuario_meta_id = p_usuario_meta_id AND u.created_at <= v_hasta;
   -- La que ya solto su tienda se queda suelta.
   UPDATE public.canales_whatsapp SET conexion = p_conexion, conexion_at = now()
@@ -114,7 +136,8 @@ BEGIN
          llave_cifrada = NULL, updated_at = now()
    WHERE usuario_meta_id = p_usuario_meta_id AND estado <> 'retirada' AND created_at <= v_hasta;
   GET DIAGNOSTICS v_retiradas = ROW_COUNT;
-  RETURN v_retiradas;
+  RETURN CASE WHEN EXISTS (SELECT 1 FROM redes_privadas.llaves WHERE usuario_meta_id = p_usuario_meta_id AND created_at <= v_hasta)
+              THEN v_retiradas END;
 END;
 $$;
 
@@ -142,21 +165,30 @@ RETURNS INTEGER LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$
 $$;
 
 CREATE OR REPLACE FUNCTION public.pedir_borrado_de_meta(p_usuario_meta_id TEXT, p_firmada_at TIMESTAMPTZ)
-RETURNS TEXT LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$
-  SELECT redes_privadas.retirar_lo_de(p_usuario_meta_id, p_firmada_at, 'desconectada');
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_encontrada BOOLEAN := redes_privadas.retirar_lo_de(p_usuario_meta_id, p_firmada_at, 'desconectada') IS NOT NULL;
+  v_solicitud  JSONB;
+BEGIN
   -- Tambien de quien aqui no se conoce: su llave pudo guardarse sin anotar de quien era.
-  INSERT INTO redes_privadas.solicitudes_de_borrado AS s (usuario_meta_id, firmada_at)
-  VALUES (p_usuario_meta_id, p_firmada_at)
-  ON CONFLICT (usuario_meta_id) DO UPDATE SET firmada_at = greatest(s.firmada_at, EXCLUDED.firmada_at)
-  RETURNING s.codigo;
+  INSERT INTO redes_privadas.solicitudes_de_borrado AS s (usuario_meta_id, encontrada, firmada_at)
+  VALUES (p_usuario_meta_id, v_encontrada, p_firmada_at)
+  -- El corte solo se mueve si lo volvio a pedir: repetido no alcanza lo que conecto despues.
+  ON CONFLICT (usuario_meta_id) DO UPDATE
+     SET encontrada = s.encontrada OR EXCLUDED.encontrada,
+         cortada_at = CASE WHEN EXCLUDED.firmada_at > s.firmada_at THEN EXCLUDED.cortada_at ELSE s.cortada_at END,
+         firmada_at = greatest(s.firmada_at, EXCLUDED.firmada_at)
+  RETURNING jsonb_build_object('codigo', s.codigo, 'encontrada', s.encontrada) INTO v_solicitud;
+  RETURN v_solicitud;
+END;
 $$;
 
 COMMENT ON FUNCTION public.pedir_borrado_de_meta(TEXT, TIMESTAMPTZ) IS
-  'Tira las llaves de esa persona, desconecta sus cuentas y contesta el codigo de su solicitud. No borra lo que se guardo de ellas.';
+  'Tira las llaves de esa persona, desconecta sus cuentas y contesta el codigo de su solicitud y si habia algo suyo. No borra lo que se guardo de ellas.';
 
 CREATE OR REPLACE FUNCTION public.ver_solicitud_de_borrado(p_codigo TEXT)
 RETURNS JSONB LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT jsonb_build_object('recibida_at', s.recibida_at, 'terminada', s.terminada_at IS NOT NULL)
+  SELECT jsonb_build_object('recibida_at', s.recibida_at, 'encontrada', s.encontrada, 'terminada', s.terminada_at IS NOT NULL)
     FROM redes_privadas.solicitudes_de_borrado s WHERE s.codigo = p_codigo;
 $$;
 

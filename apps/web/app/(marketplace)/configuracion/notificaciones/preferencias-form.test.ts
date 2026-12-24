@@ -26,14 +26,18 @@ const asentar = async () => {
   for (let i = 0; i < 5; i += 1) await new Promise((resolver) => setImmediate(resolver));
 };
 
-async function montar(guardar: Guardar, iniciales: Record<string, boolean> = {}, conectarRedes = false) {
+async function montar(guardar: Guardar, iniciales: Record<string, boolean> = {}, conectarRedes = false, sesionCerrada = false) {
   const pintor = pintorDeCliente();
   const avisos: Aviso[] = [];
   const guardados: Array<[string, boolean]> = [];
   let recargas = 0;
-  const anotar = (mensaje: string, opciones?: { action?: { label: string; onClick: () => void } }) => {
-    avisos.push({ mensaje, boton: opciones?.action?.label ?? null, alTocar: opciones?.action?.onClick ?? null });
-    return avisos.length;
+  let entradas = 0;
+  const anotar = (mensaje: string, opciones?: { id?: number; action?: { label: string; onClick: () => void } }) => {
+    const aviso = { mensaje, boton: opciones?.action?.label ?? null, alTocar: opciones?.action?.onClick ?? null };
+    // Con el id de otro, lo reemplaza.
+    if (opciones?.id) avisos[opciones.id - 1] = aviso;
+    else avisos.push(aviso);
+    return opciones?.id ?? avisos.length;
   };
   const { PreferenciasForm } = await cargarReal<{ PreferenciasForm: Formulario }>(
     "app/(marketplace)/configuracion/notificaciones/preferencias-form.tsx",
@@ -42,6 +46,7 @@ async function montar(guardar: Guardar, iniciales: Record<string, boolean> = {},
         react: pintor.react,
         sonner: { toast: Object.assign(anotar, { error: anotar, success: () => 0, dismiss: () => undefined }) },
         "@/lib/redes/bandera-conectar": { CONECTAR_REDES_ACTIVO: conectarRedes },
+        "@/lib/auth/sesion-cerrada": { seCerroLaSesion: async () => sesionCerrada, irAEntrar: () => { entradas += 1; } },
         "@/hooks/usePushNotifications": {
           leerPermisoPush: async () => "no-nativo",
           pedirPermisoPush: async () => "no-nativo",
@@ -70,7 +75,7 @@ async function montar(guardar: Guardar, iniciales: Record<string, boolean> = {},
       },
     };
   };
-  return { interruptor, avisos, guardados, recargas: () => recargas, texto: () => textoDe(pantalla.arbol()) };
+  return { interruptor, avisos, guardados, entradas: () => entradas, recargas: () => recargas, texto: () => textoDe(pantalla.arbol()) };
 }
 
 test("si la petición se corta al guardar, el interruptor vuelve a su sitio, deja de girar y ofrece reintentar", async () => {
@@ -101,6 +106,21 @@ test("si la petición se corta al guardar, el interruptor vuelve a su sitio, dej
   const tras = pantalla.interruptor("Mensajes de chat");
   assert.deepEqual({ encendido: tras.encendido, guardando: tras.guardando }, { encendido: false, guardando: false });
 });
+
+for (const [caso, guardar] of [
+  ["el servidor lo dice", async () => ({ error: "No autenticado" })],
+  ["la petición se cae", async () => { throw new TypeError("Failed to fetch"); }],
+] as Array<[string, Guardar]>) {
+  test(`si la sesión se cerró, el interruptor vuelve a su sitio y el aviso ofrece entrar, no reintentar (${caso})`, async () => {
+    const pantalla = await montar(guardar, {}, false, true);
+    await pantalla.interruptor("Mensajes de chat").tocar();
+    assert.equal(pantalla.interruptor("Mensajes de chat").encendido, true);
+    assert.deepEqual(pantalla.avisos.map(({ boton }) => boton), ["Entrar"]);
+    assert.match(pantalla.avisos[0]?.mensaje ?? "", /^Tu sesión se cerró\. Entra otra vez/);
+    pantalla.avisos[0]?.alTocar?.();
+    assert.equal(pantalla.entradas(), 1);
+  });
+}
 
 test("si la petición se queda colgada, a los 20 segundos deja de esperar y ofrece reintentar", async (t) => {
   // Es lo que hace un teléfono que pierde la señal a mitad: ni contesta ni falla.

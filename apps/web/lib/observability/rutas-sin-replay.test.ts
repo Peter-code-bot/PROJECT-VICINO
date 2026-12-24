@@ -11,3 +11,9 @@ test("rutaSinReplay: /pagar y sus subrutas no graban; lo parecido si", () => {
   assert.equal(rutaSinReplay("/"), false);
   assert.equal(rutaSinReplay("/vender/pagos"), false);
 });
+
+test("rutaSinReplay: tampoco la pagina de una solicitud de borrado, que lleva su codigo en el enlace de correo", () => {
+  assert.equal(rutaSinReplay(`/borrado-de-datos/${"0a".repeat(16)}`), true);
+  assert.equal(rutaSinReplay("/borrado-de-datosx/1"), false);
+  assert.equal(rutaSinReplay("/eliminar-cuenta"), false);
+});

@@ -3,7 +3,7 @@
 import { publicProfileName } from "@vicino/shared";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Settings, Star, Handshake, MapPin } from "lucide-react";
 import { AvatarWithUpload } from "@/components/profile/avatar-with-upload";
 import { ChipCategoria } from "@/components/profile/chip-categoria";
@@ -19,6 +19,26 @@ import { urlPerfilVendedor } from "@/lib/navigation/url-perfil-vendedor";
 
 const BOTON_DE_LA_TIENDA =
   "h-[46px] inline-flex items-center justify-center rounded-full bg-[#FBFAF6] border border-[rgba(17,22,45,0.05)] text-[#11162D] font-semibold text-[15px] shadow-[0_4px_14px_rgba(23,25,34,0.09),0_1px_4px_rgba(23,25,34,0.04)] active:translate-y-[1px] active:shadow-[0_2px_6px_rgba(23,25,34,0.08)] transition-[transform,box-shadow] duration-120 px-4 text-center leading-none";
+
+/** Lo que cabe sin plegar: unas cinco líneas de teléfono. */
+const LETRAS_A_LA_VISTA = 220;
+const RENGLONES_A_LA_VISTA = 5;
+
+function TextoDelPerfil({ texto }: { texto: string }): ReactNode {
+  const [abierto, setAbierto] = useState(false);
+  const largo = texto.length > LETRAS_A_LA_VISTA || texto.split("\n").length > RENGLONES_A_LA_VISTA;
+  return (
+    <div>
+      <p className={cn("whitespace-pre-line text-sm leading-relaxed [overflow-wrap:anywhere]", largo && !abierto && "line-clamp-5")}>{texto}</p>
+      {largo && (
+        <button type="button" onClick={() => setAbierto(!abierto)} aria-expanded={abierto}
+          className="min-h-11 text-sm font-semibold text-brand-texto">
+          {abierto ? "Ver menos" : "Ver más"}
+        </button>
+      )}
+    </div>
+  );
+}
 
 interface ProfileHeaderProps {
   profile: {
@@ -39,6 +59,7 @@ interface ProfileHeaderProps {
     es_vendedor: boolean | null;
     seller_type: string | null;
     nombre_negocio: string | null;
+    descripcion_negocio?: string | null;
     categoria_negocio: string | null;
     metodos_pago_aceptados: string | null;
     trust_level: string | null;
@@ -96,6 +117,9 @@ export function ProfileHeader({
     );
   }
   const { verificada } = leerConfianza(profile);
+  // Lo que cuenta de su negocio y lo que cuenta de sí, una sola vez si escribió lo mismo.
+  const deQueVa = [profile.es_vendedor && profile.seller_type === "business" ? profile.descripcion_negocio : null, profile.bio];
+  const textos = [...new Set(deQueVa.map((texto) => texto?.trim()).filter((texto): texto is string => Boolean(texto)))];
   const puedeModerar = Boolean(currentUserId && currentUserId !== profile.id);
   const compartirPerfil = profile.es_vendedor && !profile.is_hidden
     ? { titulo: displayName, url: urlPerfilVendedor(profile.id) }
@@ -204,10 +228,7 @@ export function ProfileHeader({
         </div>
       </div>
 
-      {/* Bio */}
-      {profile.bio && (
-        <p className="text-sm leading-relaxed">{profile.bio}</p>
-      )}
+      {textos.map((texto) => <TextoDelPerfil key={texto} texto={texto} />)}
 
       {/* Location */}
       {profile.ubicacion && (

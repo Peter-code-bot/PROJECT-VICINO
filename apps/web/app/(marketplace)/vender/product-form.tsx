@@ -19,8 +19,8 @@ const ProductMediaCropper = dynamic(
   { ssr: false },
 );
 import { createProduct, updateProductFull } from "./actions";
+import { citasAlDejarDeDarlas, citasFueraDelHorario, type CitasPorVenir } from "./citas-que-quedan";
 import { DiasQueAtiende } from "./dias-que-atiende";
-import type { CitasPorDia } from "@/lib/citas/citas-por-venir";
 import type { DiasDeAtencion } from "@/lib/citas/dias-de-atencion";
 import { idSesionParaPublicacion } from "@/components/metricas/interacciones-sesion-capture";
 import { createClient } from "@/lib/supabase/client";
@@ -48,7 +48,10 @@ import { prepareProductVideo } from "@/lib/media/prepare-product-video";
 import { readStoredMedia } from "@/lib/media/read-stored-media";
 import { MAX_PRODUCT_MEDIA, IMAGE_OUTPUT_MAX_BYTES, VIDEO_MAX_SECONDS, VIDEO_OUTPUT_MAX_BYTES } from "@/lib/media/product-media-policy";
 import { conTope, esTope } from "@/lib/auth/con-tope";
+import { irAEntrar, seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
+import { useSalirSinGuardar } from "@/hooks/use-salir-sin-guardar";
 import { Button } from "@/components/ui/button";
+import { ConfirmacionCuenta } from "@/components/cuentas/confirmacion-cuenta";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { reportarError } from "@/lib/observability/reportar";
 import { traducirError } from "@/lib/errores/traducir";
@@ -126,8 +129,8 @@ interface ProductFormProps {
   decimalesAproximada?: DecimalesRejilla;
   /** La de su última publicación: se propone al publicar otra. */
   ubicacionAnterior?: UbicacionAnterior;
-  /** Al editar, las citas por venir de cada día; null si no se pudieron contar. */
-  citasPorDia?: CitasPorDia | null;
+  /** Al editar, las citas por venir; null si no se pudieron leer. */
+  citasPorVenir?: CitasPorVenir;
 }
 
 /**
@@ -309,6 +312,12 @@ function filterCategoriesByTipo(
   );
 }
 
+/** Lo que falta o no pasa, y el id de su sitio en el formulario. */
+type Rechazo = { aviso: string; campo: string };
+const SITIO_DEL_CAMPO: Record<string, string> = {
+  titulo: "titulo", descripcion: "descripcion", categories: "categorias", ubicacion: "aviso-ubicacion", color: "color",
+};
+
 /**
  * Lo que la accion rechazaria por lo escrito en los campos, con su mismo esquema y su mismo
  * aviso. Se revisa antes de subir las fotos: si no, el aviso llega despues de subirlas, se
@@ -318,7 +327,7 @@ function filterCategoriesByTipo(
  * mira un titulo vacio ni cruza el tipo con las categorias: aqui tampoco, para no frenar
  * un guardado que el servidor si acepta. Un campo que no viene en el envio no se revisa.
  */
-function rechazoDeLosCampos(formData: FormData, mode: Mode): string | null {
+function rechazoDeLosCampos(formData: FormData, mode: Mode): Rechazo | null {
   const texto = (nombre: string) => {
     const valor = formData.get(nombre);
     return typeof valor === "string" ? valor : undefined;
@@ -346,7 +355,9 @@ function rechazoDeLosCampos(formData: FormData, mode: Mode): string | null {
   if (color !== undefined) campos.color = color.trim() === "" ? null : color;
 
   const revision = updateProductSchema.safeParse(campos);
-  return revision.success ? null : revision.error.issues[0]?.message ?? "Datos inválidos";
+  if (revision.success) return null;
+  const [primero] = revision.error.issues;
+  return { aviso: primero?.message ?? "Datos inválidos", campo: SITIO_DEL_CAMPO[String(primero?.path[0])] ?? "titulo" };
 }
 
 /** El servidor es de una version nueva y ya no conoce la accion de este formulario: repetir el envio no sirve. */
@@ -357,11 +368,19 @@ const OTRA_VERSION = {
   editar: "VICINO se actualizó mientras editabas y estos cambios ya no se pueden guardar. Copia lo que escribiste, actualiza la página y vuelve a hacerlos.",
 } as const;
 
+const SE_PIERDEN_LOS_CAMBIOS = "Se perderán los cambios que hiciste en esta publicación.";
+
+/** Sin sesión el almacén no recibe las fotos, y volver a tocar el botón no sirve. */
+const SESION_CERRADA = {
+  create: "Tu sesión se cerró. Entra otra vez para publicar. Lo que escribiste se queda guardado; las fotos y la ubicación se vuelven a poner.",
+  edit: "Tu sesión se cerró. Entra otra vez para guardar y vuelve a hacer estos cambios.",
+} as const;
+
 const AVISO_DEL_RESPALDO = {
   buscando: "Un momento: vemos si lo último que mandaste se publicó.",
   publicada: "Lo último que mandaste sí se publicó. Aquí puedes hacer otra publicación.",
-  repuesto: "Recuperamos lo que habías escrito. Vuelve a poner las fotos y la ubicación, y revisa la entrega y las citas.",
-  "con duda": "Recuperamos lo que habías escrito, pero no pudimos ver si ya se publicó. Revisa tus publicaciones: si ya está, toca «Empezar de nuevo». Si no, vuelve a poner las fotos y la ubicación, y revisa la entrega y las citas.",
+  repuesto: "Recuperamos lo que habías escrito. Vuelve a poner las fotos y la ubicación.",
+  "con duda": "Recuperamos lo que habías escrito, pero no pudimos ver si ya se publicó. Revisa tus publicaciones: si ya está, toca «Empezar de nuevo». Si no, vuelve a poner las fotos y la ubicación.",
 } as const;
 
 /** Publicada: la accion redirige a su ficha. A /login tambien redirige, y ahi no se guardo nada. */
@@ -370,7 +389,7 @@ function yaSePublico(redireccion: unknown): boolean {
   return typeof digest === "string" && digest.includes("from=publication");
 }
 
-export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2, ubicacionAnterior, citasPorDia }: ProductFormProps) {
+export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2, ubicacionAnterior, citasPorVenir }: ProductFormProps) {
   const navigationId = useId();
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
   const router = useRouter();
@@ -378,6 +397,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const submittingRef = useRef(false);
   const idPublicacionRef = useRef<string | null>(null);
   const [error, setError] = useState("");
+  // Un objeto nuevo en cada toque: el mismo rechazo vuelve a llevar a su campo.
+  const [rechazo, setRechazo] = useState<Rechazo | null>(null);
   const [loading, setLoading] = useState(false);
   const [progreso, setProgreso] = useState("");
   const [preguntaSinFoto, setPreguntaSinFoto] = useState(false);
@@ -421,12 +442,17 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const [modoPrecio, setModoPrecio] = useState(initialValues?.modo_precio ?? "precio");
   const [unidad, setUnidad] = useState(unidadAlAbrir(initialValues?.unidad_precio, mode === "edit"));
   const [allowAppointments, setAllowAppointments] = useState(initialValues?.allow_appointments ?? false);
-  const [apptStart, setApptStart] = useState(
-    toHHMM(initialValues?.appointment_start_time, "09:00"),
+  const horarioGuardado = {
+    empieza: toHHMM(initialValues?.appointment_start_time, "09:00"),
+    termina: toHHMM(initialValues?.appointment_end_time, "18:00"),
+  };
+  const [apptStart, setApptStart] = useState(horarioGuardado.empieza);
+  const [apptEnd, setApptEnd] = useState(horarioGuardado.termina);
+  const fueraDelHorario = citasFueraDelHorario(
+    citasPorVenir, { empieza: apptStart, termina: apptEnd }, apptStart !== horarioGuardado.empieza || apptEnd !== horarioGuardado.termina,
   );
-  const [apptEnd, setApptEnd] = useState(
-    toHHMM(initialValues?.appointment_end_time, "18:00"),
-  );
+  // Solo si las daba al abrir: es lo que está por cambiar.
+  const sinDarCitas = initialValues?.allow_appointments && !allowAppointments ? citasAlDejarDeDarlas(citasPorVenir) : null;
   const [apptDuration, setApptDuration] = useState(
     initialValues?.appointment_duration_minutes != null
       ? String(initialValues.appointment_duration_minutes)
@@ -463,6 +489,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const recuperadaRef = useRef(false);
   const respaldo = useRespaldo({
     formRef, userId, activo: mode === "create", categories, tipo: tipoSeleccionado, modoPrecio, unidad: unidad || null,
+    detalles: {
+      estado, color, negociable: precioNegociable, entrega, citas: allowAppointments,
+      empiezan: apptStart, terminan: apptEnd, duran: apptDuration, dias: diasElegidos ?? null,
+    },
     poner: (guardado, conDuda) => {
       // Sin tipo guardado lo dicen las categorias: las de un servicio se descartarian.
       const deServicio = guardado.categories.some(({ slug }) => CATEGORIES.find((c) => c.slug === slug)?.type === "servicio");
@@ -472,14 +502,27 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       setCategories(filterCategoriesByTipo(guardado.categories, tipo).slice(0, 3));
       setModoPrecio(guardado.modoPrecio === "reservacion" && !conReservacion ? "precio" : guardado.modoPrecio ?? "precio");
       setUnidad(guardado.unidad ?? "");
-      // Como al elegirla a mano: una reservacion pide citas.
-      setAllowAppointments(conReservacion);
+      setEstado(guardado.detalles.estado);
+      setColor(guardado.detalles.color);
+      setPrecioNegociable(guardado.detalles.negociable);
+      setEntrega(guardado.detalles.entrega);
+      setAllowAppointments(guardado.detalles.citas);
+      setApptStart(guardado.detalles.empiezan);
+      setApptEnd(guardado.detalles.terminan);
+      setApptDuration(guardado.detalles.duran);
+      setDiasElegidos(guardado.detalles.dias);
       idPublicacionRef.current = guardado.enDuda;
       recuperadaRef.current = guardado.enDuda !== null;
       setRespuestaPerdida(conDuda);
       setYaSalio(false);
     },
   });
+  useEffect(() => {
+    const campo = rechazo && formRef.current?.querySelector<HTMLElement>(`#${rechazo.campo}`);
+    if (!campo) return;
+    campo.scrollIntoView({ block: "center", behavior: "instant" });
+    campo.focus({ preventScroll: true });
+  }, [rechazo]);
   useEffect(() => () => {
     preparationRef.current?.abort();
     objectUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
@@ -799,18 +842,24 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     if (hayPunto) setUbicacionTocada(true);
   }
 
-  function validarAntesDeEnviar(): string | null {
+  function rechazar(motivo: Rechazo) {
+    setError(motivo.aviso);
+    setRechazo({ ...motivo });
+    setLoading(false);
+  }
+
+  function validarAntesDeEnviar(): Rechazo | null {
     if (mode === "create" && locationData.lat === 0 && locationData.lng === 0) {
-      return "Selecciona una ubicación en el mapa para tu publicación";
+      return { aviso: "Selecciona una ubicación en el mapa para tu publicación", campo: "aviso-ubicacion" };
     }
     // MP#08 #5c-2: validacion cliente del array de categorias. El zod del
     // servidor enforza la misma regla; este check ahorra un round-trip y
     // muestra el error en linea sin tocar la red.
     if (categories.length === 0) {
-      return "Selecciona al menos una categoría";
+      return { aviso: "Selecciona al menos una categoría", campo: "categorias" };
     }
     if (categories.filter((c) => c.is_primary).length !== 1) {
-      return "Marca exactamente una categoría como principal";
+      return { aviso: "Marca exactamente una categoría como principal", campo: "categorias" };
     }
     // La ventana de disponibilidad tiene que dar para al menos una cita.
     // Sin esto se guarda un rango invalido (ej. 12:00 a.m. a 12:00 a.m.) y
@@ -824,7 +873,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       // es un horario sin llenar, no 24 horas.
       const ventana = endMinutes - startMinutes + (endMinutes < startMinutes ? 24 * 60 : 0);
       if (ventana < Number(apptDuration)) {
-        return "Tu horario de citas no alcanza para una sola cita. Revisa la hora de inicio, la de fin y la duración.";
+        return {
+          aviso: "Tu horario de citas no alcanza para una sola cita. Revisa la hora de inicio, la de fin y la duración.",
+          campo: "appointment_start_time",
+        };
       }
     }
     return null;
@@ -864,7 +916,6 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     });
     setMedia([]);
     setMediaLimitExceeded(false);
-    setDiasElegidos(null);
     setError("");
     sinFotoRespondidaRef.current = false;
     for (const ref of [pendingThumbsRef, uploadPathsRef, uploadedRef, subidasTardiasRef, newPathsRef, uncertainSavePathsRef]) ref.current.clear();
@@ -881,8 +932,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     if (submittingRef.current || preparationRef.current || cropperOpen) return;
     const validationError = validarAntesDeEnviar() ?? rechazoDeLosCampos(formData, mode);
     if (validationError) {
-      setError(validationError);
-      setLoading(false);
+      rechazar(validationError);
       return;
     }
     if (mode === "create" && media.length === 0 && !sinFotoRespondidaRef.current) {
@@ -958,7 +1008,12 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           ? "No pudimos confirmar si se guardó. Vuelve a tocar «Guardar»."
           : "No pudimos confirmar si se publicó. Vuelve a tocar «Publicar»: no saldrá repetida.");
       } else {
-        setError(traducirError(err, "No se pudo guardar la publicación. Revisa tu conexión e intenta de nuevo.", (e) => reportarError(e, { tags: { action: "productForm", step: "submit" } })));
+        const aviso = traducirError(err, "No se pudo guardar la publicación. Revisa tu conexión e intenta de nuevo.", (e) => reportarError(e, { tags: { action: "productForm", step: "submit" } }));
+        setError(aviso);
+        liberarEnvio();
+        // Se pregunta después para no retrasar el aviso, y no pisa el de otro intento.
+        if (await seCerroLaSesion()) setError((actual) => (actual === aviso ? SESION_CERRADA[mode] : actual));
+        return;
       }
       liberarEnvio();
     }
@@ -1043,7 +1098,36 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     setCategorySearch("");
   }
 
+  /** Al editar no hay respaldo: lo que no se guarda se pierde al salir. */
+  const elegidoAhora = JSON.stringify([
+    categories, estado, color, entregaALaVista, precioNegociable, modoPrecio, unidad, allowAppointments, apptStart, apptEnd, apptDuration,
+    diasElegidos === undefined ? "sin tocar" : diasElegidos, accionUbicacion, media.map(({ id }) => id),
+  ]);
+  const [elegidoAlAbrir] = useState(elegidoAhora);
+  const [preguntaSalir, setPreguntaSalir] = useState(false);
+  function hayCambios() {
+    if (elegidoAhora !== elegidoAlAbrir) return true;
+    const enUnaLinea = (texto: string) => texto.replace(/\r\n?/g, "\n");
+    return ["titulo", "descripcion", "precio"].some((nombre) => {
+      const campo = formRef.current?.elements.namedItem(nombre) as HTMLInputElement | HTMLTextAreaElement | null | undefined;
+      return !!campo && enUnaLinea(campo.value) !== enUnaLinea(campo.defaultValue);
+    });
+  }
+
+  // «Volver» pregunta aquí mismo; lo demás que saca de la pantalla, el «atrás» de Android incluido, con esto.
+  const preguntaAlSalir = useSalirSinGuardar(
+    () => isEdit && !submittingRef.current && hayCambios(),
+    SE_PIERDEN_LOS_CAMBIOS,
+  );
+
+  const focoAlVolver = useRef<Element | null>(null);
   function handleVolver() {
+    if (!isEdit || !hayCambios()) return salir();
+    focoAlVolver.current = document.activeElement;
+    setPreguntaSalir(true);
+  }
+
+  function salir() {
     const fromParam =
       typeof window !== "undefined"
         ? new URLSearchParams(window.location.search).get("from")
@@ -1107,7 +1191,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               }
               const err = validarAntesDeEnviar();
               if (err) {
-                setError(err);
+                rechazar(err);
                 return;
               }
               setError("");
@@ -1138,13 +1222,13 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             <p className="flex items-center gap-2 font-semibold">
               <span aria-hidden="true" className="text-lg">⚠️</span> {error}
             </p>
-            {pideActualizar && (
+            {(pideActualizar || error === SESION_CERRADA[mode]) && (
               <button
                 type="button"
-                onClick={() => window.location.reload()}
+                onClick={() => (pideActualizar ? window.location.reload() : irAEntrar())}
                 className="mt-3 min-h-11 rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
-                Actualizar
+                {pideActualizar ? "Actualizar" : "Entrar"}
               </button>
             )}
           </div>
@@ -1205,7 +1289,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       {/* Tipo Toggle / Locked Display */}
       {tipoFijo ? (
         <div className="space-y-3 pb-4 border-b border-border/40">
-          <label className="text-sm font-semibold tracking-wide uppercase text-muted-foreground/80">Tipo de publicación</label>
+          <label className="text-sm font-semibold tracking-wide uppercase text-muted-foreground">Tipo de publicación</label>
           <div className="flex items-center gap-3 rounded-2xl product-card-custom p-4">
             {tipoSeleccionado === "producto" ? (
               <PackageOpen className="h-5 w-5 text-[color:var(--fg)]" />
@@ -1231,7 +1315,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         </div>
       ) : (
         <div className="space-y-3 pb-4 border-b border-border/40">
-          <label className="text-sm font-semibold tracking-wide uppercase text-muted-foreground/80">¿Qué tipo de publicación es?</label>
+          <label className="text-sm font-semibold tracking-wide uppercase text-muted-foreground">¿Qué tipo de publicación es?</label>
           <div className="grid grid-cols-2 gap-3">
             <label className="group relative cursor-pointer">
               <input
@@ -1294,6 +1378,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             <div>
               <p id={`${navigationId}-citas`} className="text-sm font-medium text-foreground">Permitir agendar citas</p>
               <p id={`${navigationId}-citas-ayuda`} className="text-xs text-muted-foreground mt-0.5">{esRenta ? TEXTOS_DE_RENTA.citas : "Los compradores podrán reservar horarios"}</p>
+              <div role="status">{sinDarCitas && <p className="mt-1 text-xs font-medium text-foreground">{sinDarCitas}</p>}</div>
             </div>
             <InterruptorFormulario
               activo={allowAppointments}
@@ -1306,7 +1391,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
 
           {allowAppointments && (
             <div className="space-y-3 pt-3 border-t border-border/30">
-              <DiasQueAtiende guardados={initialValues?.appointment_days} elegidos={diasElegidos} onElegir={setDiasElegidos} citasPorDia={citasPorDia} />
+              <DiasQueAtiende guardados={initialValues?.appointment_days} elegidos={diasElegidos} onElegir={setDiasElegidos} citasPorVenir={citasPorVenir} />
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label htmlFor="appointment_start_time" className="text-xs text-muted-foreground">Mis citas empiezan a las:</label>
@@ -1338,11 +1423,14 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 </div>
               </div>
               {/* Elegir a.m. por p.m. se nota aqui, antes de publicar. */}
-              <p role="status" className={cn("text-xs", apptEnd < apptStart ? "font-medium text-foreground" : "text-muted-foreground")}>
-                {apptEnd < apptStart
-                  ? `Terminas al día siguiente, a ${laHora(apptEnd)}`
-                  : "Si atiendes de noche, puedes terminar después de medianoche."}
-              </p>
+              <div role="status" className="space-y-1 text-xs">
+                <p className={apptEnd < apptStart ? "font-medium text-foreground" : "text-muted-foreground"}>
+                  {apptEnd < apptStart
+                    ? `Terminas al día siguiente, a ${laHora(apptEnd)}`
+                    : "Si atiendes de noche, puedes terminar después de medianoche."}
+                </p>
+                {fueraDelHorario && <p className="font-medium text-foreground">{fueraDelHorario}</p>}
+              </div>
               <div className="space-y-1.5">
                 <label htmlFor="appointment_duration_minutes" className="text-xs text-muted-foreground">Cada cita dura:</label>
                 <select name="appointment_duration_minutes" id="appointment_duration_minutes" value={apptDuration} onChange={(e) => setApptDuration(e.target.value)}
@@ -1463,12 +1551,12 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         )}
 
         {/* Categorias — multi-select hasta 3, una marcada como principal (MP#08 #5c-2) */}
-        <div className="space-y-2 relative">
+        <div id="categorias" role="group" aria-label="Categorías" tabIndex={-1} className="space-y-2 relative">
           <div className="flex items-baseline justify-between gap-2">
             <label className="text-sm font-medium text-foreground/80">
               Categorías
             </label>
-            <span className="text-xs text-muted-foreground/70">{categories.length}/3</span>
+            <span className="text-xs text-muted-foreground">{categories.length}/3</span>
           </div>
           <input
             type="hidden"
@@ -1533,7 +1621,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               className={cn(
                 "w-full flex items-center justify-between rounded-xl product-card-btn px-4 py-3 text-sm outline-none transition-all hover:opacity-90",
                 categoryOpen && "ring-2 ring-primary/20",
-                "text-muted-foreground/80"
+                "text-muted-foreground"
               )}
             >
               {categories.length === 0 ? "Selecciona una categoría" : "Agregar otra categoría"}
@@ -1678,8 +1766,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           Ubicación {!isEdit && <span className="text-brand-texto font-medium text-xs ml-1">* obligatorio</span>}
         </label>
         {isEdit && (
-          <p className="text-xs text-muted-foreground">
-            La ubicación guardada se conserva si no tocas el mapa. Mueve el marcador solo si quieres cambiarla.
+          <p className="text-xs text-muted-foreground" aria-live="polite">
+            {locationCleared
+              ? "Sin ubicación, esta publicación deja de salir en el mapa y entre lo que está cerca."
+              : "La ubicación guardada se conserva si no tocas el mapa. Mueve el marcador solo si quieres cambiarla."}
           </p>
         )}
         <input type="hidden" name="remove_location" value={String(locationCleared)} />
@@ -1689,7 +1779,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         <input type="hidden" name="ubicacion_lat" value={locationData.lat || ""} />
         <input type="hidden" name="ubicacion_lng" value={locationData.lng || ""} />
         {!isEdit && (
-          <p ref={avisoUbicacionRef} tabIndex={-1} className="text-xs text-muted-foreground" aria-live="polite">
+          <p id="aviso-ubicacion" ref={avisoUbicacionRef} tabIndex={-1} className="text-xs text-muted-foreground" aria-live="polite">
             {vecesAnterior > 0 && hayPunto && mismoPunto(puntoActual, ubicacionAnterior ?? null)
               ? "Pusimos la ubicación de tu última publicación. Si esta es en otro lugar, cámbiala aquí."
               : esRenta ? TEXTOS_DE_RENTA.ubicacion : "Elige en el mapa dónde realizarás la entrega."}
@@ -1847,6 +1937,23 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* La misma pregunta que hace el gancho por los demás caminos de salida. */}
+      <ConfirmacionCuenta
+        open={preguntaSalir}
+        onClose={() => setPreguntaSalir(false)}
+        titulo="¿Salir sin guardar?"
+        descripcion={SE_PIERDEN_LOS_CAMBIOS}
+        cancelar="Seguir editando"
+        confirmar="Salir sin guardar"
+        botones="lg"
+        pendiente={false}
+        onConfirmar={() => { setPreguntaSalir(false); salir(); }}
+        restaurarFoco={() => {
+          if (focoAlVolver.current instanceof HTMLElement) focoAlVolver.current.focus();
+        }}
+      />
+      {preguntaAlSalir}
     </>
   );
 }

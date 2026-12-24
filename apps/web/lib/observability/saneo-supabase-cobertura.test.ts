@@ -149,6 +149,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "admin_set_user_role_secure",
   "consumir_cuota_verificacion_ia",
   "moderate_dismiss_reports_for_target_atomic",
+  "moderate_restore_report_atomic",
   "moderate_review",
   "moderate_set_content_hidden",
   "tiene_consentimiento_biometrico",
@@ -172,6 +173,10 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "preparar_origen_alta",
   // Ids de comercios ya visibles en el directorio y un tope.
   "productos_de_comercios",
+  // El id de una solicitud. Contesta un numero.
+  "contar_ofertas",
+  // El id de una tienda. Contesta dos numeros.
+  "contar_seguidores",
   "registrar_clic_enlace_negocio",
   "registrar_evento_comportamiento",
   "registrar_origen_alta",

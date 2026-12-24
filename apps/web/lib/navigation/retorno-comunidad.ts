@@ -151,6 +151,12 @@ export function createCommunityNavigationObserver(): CommunityNavigationObserver
   } };
 }
 
+/** La entrada del historial en la que estamos: volver con «atrás» da la misma. null si todavia no se apunta. */
+export function currentCommunityEntryId(): string | null {
+  const entry = readEntry(history.state?.[KEY]);
+  return entry?.navigation.path === currentPath() ? entry.entryId : null;
+}
+
 export function currentCommunityReturn(id: string, admin: boolean) {
   return communityReturn(readEntry(history.state?.[KEY])?.navigation ?? null, currentPath(), id, admin);
 }

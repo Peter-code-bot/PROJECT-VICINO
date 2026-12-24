@@ -28,7 +28,7 @@ const IP = "203.0.113.7";
 
 const FUNCION: Record<Aviso, string> = { desautorizar: "quitar_permiso_de_meta", borrado: "pedir_borrado_de_meta" };
 /** Lo que contesta la base, y lo que se le contesta a Meta. */
-const DIJO: Record<Aviso, unknown> = { desautorizar: 1, borrado: CODIGO };
+const DIJO: Record<Aviso, unknown> = { desautorizar: 1, borrado: { codigo: CODIGO, encontrada: true } };
 const CONTESTA: Record<Aviso, object> = {
   desautorizar: { ok: true },
   borrado: { url: `https://vicinomarket.com/borrado-de-datos/${CODIGO}`, confirmation_code: CODIGO },
@@ -124,6 +124,16 @@ test("«quité el permiso» contesta 200 aunque esa persona no tuviera ninguna l
     assert.deepEqual([respuesta.status, await respuesta.json()], [200, { ok: true }]);
     assert.deepEqual(alEquipo(), []);
   }
+});
+
+test("si aquí nadie conoce a quien quitó el permiso, también 200, y queda anotado sin decir quién", async () => {
+  const { ruta, alEquipo } = await cargar("desautorizar", { base: async () => ({ data: null, error: null }) });
+  const respuesta = await ruta.POST(post(formulario(PEDIDO)));
+  assert.deepEqual([respuesta.status, await respuesta.json()], [200, { ok: true }]);
+  // Puede no ser nada: quien no terminó de conectar nunca tuvo una llave. No despierta a nadie.
+  assert.deepEqual(alEquipo(), [["Meta avisó de alguien que aquí nadie conoce", {
+    level: "warning", tags: { route: "redes/meta/desautorizar" }, fingerprint: ["redes/meta/desautorizar", "no_encontrada"],
+  }]]);
 });
 
 test("la dirección de la solicitud es la del sitio, no la que diga quien pregunta", async () => {
@@ -250,7 +260,10 @@ test("si la base no puede, 500: Meta no se lleva un «listo» que no es", async 
     [{ base: () => Promise.reject(new RangeError(PERSONA)) }, "RangeError"],
     [{ sinCliente: true }, "TypeError"],
   ];
-  const sinCodigo: Array<[Mundo, string]> = [null, 1, "", "0A".repeat(16), `${CODIGO}0`, `/${CODIGO}`].map((data) => [{ base: async () => ({ data, error: null }) }, "forma_inesperada"]);
+  const sinCodigo: Array<[Mundo, string]> = [
+    null, 1, CODIGO, { codigo: CODIGO }, { encontrada: true },
+    ...["", "0A".repeat(16), `${CODIGO}0`, `/${CODIGO}`].map((codigo) => ({ codigo, encontrada: true })),
+  ].map((data) => [{ base: async () => ({ data, error: null }) }, "forma_inesperada"]);
   for (const aviso of AVISOS) {
     for (const [mundo, codigo] of aviso === "borrado" ? [...fallas, ...sinCodigo] : fallas) {
       const { ruta, sentry } = await cargar(aviso, mundo);
@@ -262,18 +275,22 @@ test("si la base no puede, 500: Meta no se lleva un «listo» que no es", async 
   }
 });
 
-test("de cada solicitud de borrado se entera el equipo, y cada día abre su propio aviso", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-24T18:00:05Z") });
-  const { ruta, sentry } = await cargar("borrado");
-  await ruta.POST(post(formulario(PEDIDO)));
-  t.mock.timers.setTime(Date.parse("2026-12-25T18:00:05Z"));
-  await ruta.POST(post(formulario(PEDIDO)));
-  const avisos = sentry.captureMessage.llamadas;
-  assert.deepEqual(avisos.map(([texto]) => texto), Array(2).fill("Alguien pidió en Meta que se borre lo suyo"));
-  assert.deepEqual(avisos.map(([, contexto]) => contexto), ["2026-12-24", "2026-12-25"].map((dia) => ({
-    level: "warning", tags: { route: "redes/meta/borrado" }, fingerprint: ["redes/meta/borrado", dia],
-  })));
-  assert.deepEqual(sentry.captureException.llamadas, []);
+test("de cada solicitud de borrado se entera el equipo: cada día abre su aviso, y otro si no se encontró nada suyo", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  for (const encontrada of [true, false]) {
+    const { ruta, sentry } = await cargar("borrado", { base: async () => ({ data: { codigo: CODIGO, encontrada }, error: null }) });
+    const dias = ["2026-12-24", "2026-12-25"];
+    for (const dia of dias) {
+      t.mock.timers.setTime(Date.parse(`${dia}T18:00:05Z`));
+      assert.deepEqual(await (await ruta.POST(post(formulario(PEDIDO)))).json(), CONTESTA.borrado);
+    }
+    const dijo = encontrada ? "si" : "no";
+    // Con "warning" no le llega a nadie (lib/sesion-sin-perfil.ts).
+    assert.deepEqual(sentry.captureMessage.llamadas, dias.map((dia) => ["Alguien pidió en Meta que se borre lo suyo", {
+      level: "error", tags: { route: "redes/meta/borrado", encontrada: dijo }, fingerprint: ["redes/meta/borrado", dijo, dia],
+    }]));
+    assert.deepEqual(sentry.captureException.llamadas, []);
+  }
 });
 
 /** Todo lo que se escribe en la consola mientras dura la prueba. */
@@ -289,7 +306,8 @@ test("de quién es el aviso no sale de aquí: ni a Sentry, ni a la consola, ni e
     {}, { sinCliente: true }, { entorno: {} }, { frenada: true },
     { base: async () => ({ data: null, error: { code: "23514", message: `Failing row contains (${PERSONA}, ${CODIGO})` } }) },
     { base: () => Promise.reject(new Error(`${PERSONA} ${CODIGO}`)) },
-    { base: async () => ({ data: `${CODIGO}${PERSONA}`, error: null }) },
+    { base: async () => ({ data: null, error: null }) },
+    { base: async () => ({ data: { codigo: `${CODIGO}${PERSONA}`, encontrada: true }, error: null }) },
   ];
   for (const aviso of AVISOS) {
     for (const mundo of mundos) {
