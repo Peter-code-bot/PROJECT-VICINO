@@ -1,6 +1,6 @@
 "use client";
 
-import { publicProfileName } from "@vicino/shared";
+import { formatPrice, publicProfileName } from "@vicino/shared";
 
 import { useRef, useState } from "react";
 import Image from "next/image";
@@ -57,7 +57,7 @@ function mensajeSobreLaOferta(solicitud: string, { price_offer, message_offer }:
   const dicho = message_offer.replace(/\s+/g, " ").trim();
   const corto = cortarTexto(dicho, 60);
   const oferta = price_offer != null
-    ? `de $${price_offer.toLocaleString("es-MX")} MXN`
+    ? `de ${formatPrice(price_offer)} MXN`
     : `«${corto}${corto === dicho ? "" : "…"}»`;
   return `Hola, vi tu oferta ${oferta} en mi solicitud «${solicitud}» y me interesa.`;
 }
@@ -364,7 +364,7 @@ export function OffersList({
                   {/* Price offer */}
                   {offer.price_offer != null && (
                     <span className="inline-flex items-center gap-1 rounded-md px-2 py-1 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.06)] font-heading font-bold text-sm product-card-tab mt-1">
-                      ${offer.price_offer.toLocaleString()} MXN
+                      {formatPrice(offer.price_offer)} MXN
                     </span>
                   )}
 
