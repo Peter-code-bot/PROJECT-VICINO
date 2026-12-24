@@ -180,6 +180,7 @@ export function ProductCard({
       href={ruta}
       id={`product-${slug}`}
       data-interaccion={metricSurface === "inicio" ? "inicio_abrir_ficha" : undefined}
+      data-interaccion-control={metricSurface === "buscar" || metricSurface === "categoria" ? "abrir_publicacion" : undefined}
       data-interaccion-publicacion={id}
       data-ambito-interaccion="tarjeta"
       onClick={handleNavigate}

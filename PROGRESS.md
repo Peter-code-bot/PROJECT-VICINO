@@ -1,5 +1,11 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 24-dic-2026 — Estadísticas Fase 3: privacidad de enlaces externos e instrumentación de categorías y Buscar
+
+- `P0` enlaces externos: `Tienda pública → Perfil de tienda` separa en **Acciones** `tienda:abrir_enlace_externo` (visitantes externos únicos en `interacciones_eventos`, omitido para `esDueno` con `data-sin-interacciones`) y renombra en **Resultados registrados** `enlaces_externos` a **Tiendas con clics en enlaces externos** (`tiendas únicas` desde `clics_enlaces_negocio`, ya filtrado por `20261223210000`).
+- `P1` categorías y búsqueda: `20261229001000_estadisticas_fase3_enlaces_y_categorias.sql` (con reversión pareada) añade `inicio_categorias_desde`, `registrar_categoria_inicio_panel(text, uuid, uuid)` (sin doble conteo sobre `inicio_categoria` y sin desglosar `cat-universidad`), el 4.º ranking `inicio` en `obtener_estadisticas_categorias()`, y las 6 claves estables (`tienda:abrir_enlace_externo`, `inicio:ver_todas_categorias`, `inicio:quitar_filtro_categoria`, `buscar:ejecutar_busqueda`, `buscar:aplicar_filtros`, `buscar:abrir_publicacion`). «Limpiar búsqueda» permanece como medición pendiente por no existir botón dedicado de navegación.
+- Migración sin aplicar en staging ni producción. Detalle técnico en `docs/ESTADISTICAS-ADMIN-ACCIONES.md` y seguimiento operativo en Notion.
+
 ## 21-dic-2026 — Activación a 7 días: los días se certifican solos
 
 - La medición capturaba desde el 16-dic, pero cada día había que certificarlo a mano y cerrar la cohorte dentro de su semana. `20261221210000_activacion_certificar_dias.sql` lo hace cada hora con una revisión por día, y la tarjeta del panel dice hasta qué día está comprobada la captura o qué falta y por qué, también si la tarea dejó de correr. Migración sin aplicar en ninguna base.
