@@ -56,7 +56,7 @@ export function ActivateLocationCard({ para = "ver el ranking de los mejores ven
   const errorMessage = state.status === "error" ? state.message : null;
 
   return (
-    <section className="mx-4 mt-8 rounded-xl border border-border bg-card p-6 text-center">
+    <section className="rounded-xl border border-border bg-card p-6 text-center">
       <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-brand-texto">
         <MapPin className="h-6 w-6" aria-hidden />
       </div>

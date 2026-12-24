@@ -3,8 +3,9 @@
  * Con una sintaxis que no conoce, el navegador tira el archivo entero: la pagina se ve y ningun
  * boton responde. A Next se le dice hasta donde bajar en «browserslist» (apps/web/package.json),
  * pero eso no alcanza a un paquete que ya venga compilado asi; por eso se mira el resultado.
+ * Tampoco a lo de public/, que se entrega tal cual: ahi la compilacion deja sw.js y su workbox.
  *
- * node scripts/test-navegadores-viejos.mjs [carpeta]   (por omision, apps/web/.next/static/chunks)
+ * node scripts/test-navegadores-viejos.mjs [app]   (la app ya compilada; por omision, apps/web)
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -32,15 +33,20 @@ assert.deepEqual(sintaxisNueva("class A{static{this.x=1}};a=/(?<!b)c/u;d=/[\\p{L
   ["static {}", "expresion que mira hacia atras", "expresion con la marca v"]);
 assert.deepEqual(sintaxisNueva("class A{static #x=1;static y=2;#z(){return this?.y??1}};a=/(?<nombre>b)/dgu;c=d/e/v"), []);
 
-const raiz = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const carpeta = path.resolve(process.argv[2] ?? path.join(raiz, "apps/web/.next/static/chunks"));
-const archivos = readdirSync(carpeta, { recursive: true, encoding: "utf8" }).filter((archivo) => archivo.endsWith(".js"));
-assert.ok(archivos.length > 0, `No hay nada compilado en ${carpeta}`);
+const app = path.resolve(process.argv[2] ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "../apps/web"));
+const archivos = [".next/static/chunks", "public"].flatMap((carpeta) =>
+  readdirSync(path.join(app, carpeta), { recursive: true, encoding: "utf8" })
+    .filter((archivo) => archivo.endsWith(".js"))
+    .map((archivo) => path.posix.join(carpeta, archivo.replaceAll("\\", "/"))));
+// Si alguno cambia de nombre o de sitio, que se note: sin el, este resultado no diria nada de lo que falta.
+for (const esperado of [/^\.next\/static\/chunks\//, /^public\/theme-init\.js$/, /^public\/sw\.js$/, /^public\/workbox-\w+\.js$/]) {
+  assert.ok(archivos.some((archivo) => esperado.test(archivo)), `No esta ${esperado} en ${app}: ¿se compilo la app?`);
+}
 
 const malos = archivos.flatMap((archivo) => {
-  const codigo = readFileSync(path.join(carpeta, archivo), "utf8");
+  const codigo = readFileSync(path.join(app, archivo), "utf8");
   return sintaxisNueva(codigo).map(([cual, donde]) => `${archivo}: ${cual} · ${codigo.slice(Math.max(0, donde - 60), donde + 80).replace(/\s+/g, " ")}`);
 });
 for (const malo of malos) console.error(`FALLA ${malo}`);
 assert.equal(malos.length, 0, "El Safari de iOS 15.4 no puede leer estos archivos");
-console.log(`PASA: los ${archivos.length} archivos compilados se leen en Safari desde iOS 15.4`);
+console.log(`PASA: los ${archivos.length} archivos que recibe el navegador se leen en Safari desde iOS 15.4`);

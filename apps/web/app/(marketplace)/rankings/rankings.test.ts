@@ -24,8 +24,10 @@ const Tarjeta = () => null;
 const Podio = () => null;
 const Aviso = () => null;
 
-/** Lo que /rankings ensena con esas cookies y esa URL, y desde que punto pidio el ranking. */
-async function abrir(galletas: Record<string, string>, url: Record<string, string>, { fallan = [], sinVentas = [] }: { fallan?: string[]; sinVentas?: string[] } = {}) {
+interface Opciones { fallan?: string[]; sinVentas?: string[] }
+
+/** El contenido de /rankings con esas cookies y esa URL. */
+async function pintar(galletas: Record<string, string>, url: Record<string, string>, { fallan = [], sinVentas = [] }: Opciones = {}) {
   const consultas: Consulta[] = [];
   const sentry = sentryEspia();
   const { default: RankingsPage } = await cargarReal<Pagina>("app/(marketplace)/rankings/page.tsx", {
@@ -51,14 +53,18 @@ async function abrir(galletas: Record<string, string>, url: Record<string, strin
   });
   // La pagina devuelve su contenido dentro de un Suspense, sin pintarlo.
   const contenido = (await RankingsPage({ searchParams: Promise.resolve(url) })).props.children as Elemento;
-  const arbol = await contenido.type(contenido.props);
-  const [consulta] = consultas;
+  return { arbol: await contenido.type(contenido.props), consultas, reportes: sentry.captureException.llamadas.length };
+}
+
+/** Lo que /rankings ensena con esas cookies y esa URL, y desde que punto pidio el ranking. */
+async function abrir(galletas: Record<string, string>, url: Record<string, string>, opciones?: Opciones) {
+  const { arbol, consultas: [consulta], reportes } = await pintar(galletas, url, opciones);
   return {
     ensena: buscarElementos(arbol, Aviso).length ? "que no cargaron" : buscarElementos(arbol, Podio).length ? "el podio" : buscarElementos(arbol, Tarjeta).length ? "activar ubicacion" : "otra cosa",
     desde: consulta && [consulta.user_lat, consulta.user_lng],
     /** Lo que la pagina dice bajo el nombre de la categoria. */
     zona: buscarElementos(arbol, "p").map(textoDe),
-    reportes: sentry.captureException.llamadas.length,
+    reportes,
   };
 }
 
@@ -68,6 +74,14 @@ test("con la zona en la cookie y sin coordenadas en la URL, /rankings ensena el 
 
 test("sin zona y sin coordenadas en la URL, /rankings pide activar la ubicacion", async () => {
   assert.equal((await abrir({}, { category: "c1" })).ensena, "activar ubicacion");
+});
+
+test("la tarjeta de activar la ubicacion va separada de los bordes, haya o no ventas cerca", async () => {
+  for (const sinVentas of [[], ["c1", "c2"]]) {
+    const { arbol } = await pintar({}, {}, { sinVentas });
+    const cajas = buscarElementos(arbol, "div").filter(({ props }) => (props?.children as { type?: unknown } | undefined)?.type === Tarjeta);
+    assert.deepEqual(cajas.map(({ props }) => props?.className), ["mx-4 mt-8"], "la tarjeta no trae margenes");
+  }
 });
 
 test("un enlace viejo con lat y lng sigue ensenando el podio de ese punto", async () => {

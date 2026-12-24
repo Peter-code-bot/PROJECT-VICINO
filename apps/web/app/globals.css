@@ -298,6 +298,12 @@
   border-radius: 4px;
 }
 
+/* Para el Safari 15.4, que aun no conoce `inert`: ahi el atributo queda puesto y no
+   hace nada. En los demas no cambia nada. El teclado, en lib/respaldo-de-inert.ts. */
+[inert] {
+  pointer-events: none;
+}
+
 html {
   scroll-behavior: smooth;
   -webkit-font-smoothing: antialiased;

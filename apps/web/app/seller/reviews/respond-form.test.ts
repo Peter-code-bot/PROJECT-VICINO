@@ -58,6 +58,20 @@ test("lo que llega del servidor después manda sobre lo recién guardado", async
   assert.match(pantalla.texto(), /Tu respuesta: Tres/);
 });
 
+for (const llega of ["Dos", "Tres"]) {
+  test(`cuando el servidor trae «${llega}», la guardada se suelta: si después vuelve la de antes, se ve la de antes`, async () => {
+    const pantalla = await montar("Una");
+    await pantalla.tocar("Editar");
+    pantalla.escribir("Dos");
+    await pantalla.enviar();
+    pantalla.props.respuestaActual = llega;
+    assert.match(pantalla.texto(), new RegExp(`Tu respuesta: ${llega}`));
+    // La corrigen desde otro teléfono y queda como al principio.
+    pantalla.props.respuestaActual = "Una";
+    assert.match(pantalla.texto(), /Tu respuesta: Una/, "reaparecía la guardada aquí");
+  });
+}
+
 test("cancelar no manda nada, deja la respuesta igual y al volver a editar no queda lo descartado", async () => {
   const pantalla = await montar("Gracias");
   await pantalla.tocar("Editar");
