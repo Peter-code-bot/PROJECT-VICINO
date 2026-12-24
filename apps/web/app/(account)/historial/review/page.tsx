@@ -93,7 +93,7 @@ export default async function ReviewPage({ searchParams }: Props) {
       <h1 className="text-xl font-bold mb-2">{existingReview ? "Ya escribiste esta reseña" : "Dejar reseña"}</h1>
       <p className="text-sm text-muted-foreground mb-6">
         {existingReview ? "Evaluaste" : "Evalúa"} a <strong>{publicProfileName(reviewedProfile, "Usuario")}</strong> por{" "}
-        <strong>{product?.titulo ?? tituloAcordado(sale.terms_snapshot) ?? "una publicación que ya no está visible"}</strong>
+        <strong>{tituloAcordado(sale.terms_snapshot) ?? product?.titulo ?? "una publicación que ya no está visible"}</strong>
       </p>
       {existingReview ? (
         <div className="space-y-3 rounded-xl border border-border/50 bg-card p-4">

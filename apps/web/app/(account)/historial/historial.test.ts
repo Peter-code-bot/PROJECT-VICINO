@@ -74,9 +74,15 @@ test("al reseñar una compra sin titulo guardado, no la llama «Producto»", asy
   assert.match(html, /por <strong>una publicación que ya no está visible<\/strong>/);
 });
 
-test("si sigue publicada, manda el titulo de hoy", async () => {
-  const { html } = await misCompras(compra({ terms_snapshot: { title: "Pan de ayer" } }));
-  assert.equal(titulo(html), "Pan de hoy");
+test("si después le cambian el nombre, la compra conserva el que tenía, y su reseña también", async () => {
+  const comprada = compra({ terms_snapshot: { title: "Pan de ayer" } });
+  assert.equal(titulo((await misCompras(comprada)).html), "Pan de ayer");
+  const { html } = await abrir("app/(account)/historial/review/page.tsx", comprada, { sale: "v1", type: "buyer_to_seller" });
+  assert.match(html, /<strong>Pan de ayer<\/strong>/);
+});
+
+test("una compra de antes de guardar ese nombre enseña el de hoy", async () => {
+  assert.equal(titulo((await misCompras(compra())).html), "Pan de hoy");
 });
 
 for (const [caso, terms_snapshot] of [["sin titulo guardado", null], ["con el titulo en blanco", { title: " " }], ["con otra forma", ["Pan"]]] as const) {

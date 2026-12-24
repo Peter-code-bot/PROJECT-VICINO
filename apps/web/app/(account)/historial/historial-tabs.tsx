@@ -161,7 +161,7 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
               >
                 <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
                   <h3 className="min-w-0 flex-1 basis-40 font-medium text-sm text-[color:var(--fg)]">
-                    {product?.titulo ?? tituloAcordado(item.terms_snapshot) ?? "Publicación que ya no está visible"}
+                    {tituloAcordado(item.terms_snapshot) ?? product?.titulo ?? "Publicación que ya no está visible"}
                   </h3>
                   <span className={cn("max-w-full", status.color)}>
                     {status.label}
