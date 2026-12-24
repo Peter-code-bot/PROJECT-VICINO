@@ -14,13 +14,15 @@ interface AvisoRecienPublicadaProps {
   titulo: string;
   /** Si los demás la ven: disponible y sin ocultar. */
   seVe: boolean;
+  /** Está en revisión: se dice que compartirla viene después. */
+  enRevision?: boolean;
 }
 
 /**
  * Lo primero que ve quien acaba de publicar. Lo abre `nueva=1`, que pone el alta, también cuando
  * su reintento termina en updateProductFull; la edición llega con `from=publication` a secas.
  */
-export function AvisoRecienPublicada({ titulo, seVe }: AvisoRecienPublicadaProps) {
+export function AvisoRecienPublicada({ titulo, seVe, enRevision }: AvisoRecienPublicadaProps) {
   const recienPublicada = useSearchParams().get("nueva") === "1";
   const [abierto, setAbierto] = useState(false);
 
@@ -57,7 +59,7 @@ export function AvisoRecienPublicada({ titulo, seVe }: AvisoRecienPublicadaProps
             Compartir
           </button>
         ) : (
-          <p className="text-sm text-[color:var(--fg-muted)]">Por ahora solo tú la ves.</p>
+          <p className="text-sm text-[color:var(--fg-muted)]">Por ahora solo tú la ves.{enRevision && " Podrás compartirla cuando se publique."}</p>
         )}
         <Link href="/vender?from=/perfil" className={clasesDeBoton("secondary", "lg")}>
           Publicar otra
