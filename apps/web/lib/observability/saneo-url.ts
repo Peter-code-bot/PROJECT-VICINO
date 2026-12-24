@@ -38,8 +38,10 @@
  *   los tokens con que se entra a VICINO, y lo que se cruza con Meta.
  * - En la RUTA, aunque no haya query: el identificador del dispositivo de
  *   Apple Wallet (/api/wallet/apple/v1/devices/<dispositivo>/...), que lo
- *   identifica de forma estable. Sale como [redactado]. Con la bandeja
- *   unificada encendida, tambien los ids de un chat y de sus fotos (RUTA_DE_CHAT).
+ *   identifica de forma estable, y el codigo de una solicitud de borrado
+ *   (/borrado-de-datos/<codigo>), con el que se ve como va. Salen como
+ *   [redactado]. Con la bandeja unificada encendida, tambien los ids de un chat
+ *   y de sus fotos (RUTA_DE_CHAT).
  * - Los parametros que la CDN de Vercel anade a la query de una ruta dinamica
  *   (nxtP<segmento>, nxtI<segmento>): repiten la ruta, dispositivo incluido.
  */
@@ -117,6 +119,8 @@ const PARAMETROS_CON_LLAVE: ReadonlySet<string> = new Set([
  * dispositivo real. Sin cuantificadores anidados: la busqueda es lineal.
  */
 const DISPOSITIVO_DE_WALLET = /((?:^|[\\/])wallet[\\/]+apple[\\/]+v1[\\/]+devices[\\/]+)([^\\/?#]+)/gi;
+/** El codigo que Meta le da a quien pide que se borre lo suyo. Mismas formas, y tambien lineal. */
+const CODIGO_DE_BORRADO = /((?:^|[\\/])borrado-de-datos[\\/]+)([^\\/?#]+)/gi;
 /**
  * El chat abierto, /chat/<conversacion>, y sus fotos en Storage (CHAT_BUCKET):
  * chat-media/<conversacion>/<cuenta que manda>/<foto>.
@@ -124,6 +128,9 @@ const DISPOSITIVO_DE_WALLET = /((?:^|[\\/])wallet[\\/]+apple[\\/]+v1[\\/]+device
 const RUTA_DE_CHAT = /(?:^|[\\/])chat(?:-media)?[\\/][^?#\s]+/gi;
 /** [deviceId] en la plantilla de la ruta (http.route) o el [redactado] de una pasada anterior. */
 const MARCADOR_DE_RUTA = /^\[[^\]]*\]$/;
+
+const ocultarSegmento = (coincidencia: string, prefijo: string, segmento: string): string =>
+  MARCADOR_DE_RUTA.test(segmento) ? coincidencia : `${prefijo}${REDACTADO}`;
 
 /**
  * Al enrutar una ruta dinamica, la CDN de Vercel le anade a la query sus
@@ -147,13 +154,13 @@ export function esParametroFuera(clave: string): boolean {
 
 /**
  * La ruta (o lo que haya antes de ? y #) sin el identificador del dispositivo de
- * Apple Wallet ni, con la bandeja unificada, los de un chat.
+ * Apple Wallet, el codigo de una solicitud de borrado ni, con la bandeja
+ * unificada, los ids de un chat.
  */
 export function sanearRuta(ruta: string): string {
   return ruta
-    .replace(DISPOSITIVO_DE_WALLET, (coincidencia: string, prefijo: string, segmento: string) =>
-      MARCADOR_DE_RUTA.test(segmento) ? coincidencia : `${prefijo}${REDACTADO}`,
-    )
+    .replace(DISPOSITIVO_DE_WALLET, ocultarSegmento)
+    .replace(CODIGO_DE_BORRADO, ocultarSegmento)
     .replace(RUTA_DE_CHAT, sinUuids);
 }
 

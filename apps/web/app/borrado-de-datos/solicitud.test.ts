@@ -8,11 +8,13 @@ import test from "node:test";
 import type { Metadata } from "next";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { createClient } from "@supabase/supabase-js";
 import { requiereSesion } from "../../lib/auth/acceso-invitado";
 import { exentaDeConfirmacionLegal } from "../../lib/auth/confirmacion-legal";
 import { seccionDeInteraccion } from "../../lib/metricas/interacciones-controles";
 import { cargarReal, sentryEspia } from "../../lib/pruebas/cargar-real";
 import { correElProxy } from "../../lib/pruebas/matcher-de-proxy";
+import { fetchConLimite } from "../../lib/supabase/fetch-con-limite";
 
 interface Pagina {
   default(props: { params: Promise<{ codigo: string }> }): Promise<ReactNode>;
@@ -49,7 +51,11 @@ async function abrir(base: () => Promise<{ data: unknown; error: { code: string;
   return { pagina, html, texto: textoDe(html), llamadas, sentry };
 }
 
-const conLaSolicitud = (terminada: boolean, ademas: object = {}) => async () => ({ data: { recibida_at: RECIBIDA, terminada, ...ademas }, error: null });
+const conLaSolicitud = (terminada: boolean, ademas: object = {}) => async () => ({
+  data: { recibida_at: RECIBIDA, encontrada: true, terminada, ...ademas }, error: null,
+});
+/** De alguien de quien aquí no había ninguna llave. */
+const sinNadaSuyo = (terminada: boolean) => conLaSolicitud(terminada, { encontrada: false });
 const nadieLaTiene = async () => ({ data: null, error: null });
 
 test("en proceso: dice cuándo llegó, qué ya se hizo y qué falta", async () => {
@@ -57,25 +63,34 @@ test("en proceso: dice cuándo llegó, qué ya se hizo y qué falta", async () =
   assert.deepEqual(llamadas, [["ver_solicitud_de_borrado", { p_codigo: CODIGO }]]);
   assert.match(html, /<h1[^>]*>Recibimos tu solicitud<\/h1>/);
   assert.ok(texto.includes("Llegó el 24 de diciembre de 2026, desde Facebook o Instagram."), texto);
-  assert.ok(texto.includes("Ya está hecho Quitamos el acceso de VICINO a las cuentas que conectaste y dejamos de recibir sus mensajes."), texto);
-  // El plazo es el que ya se publica en /eliminar-cuenta y en el Aviso de Privacidad.
-  assert.ok(texto.includes("Falta Borrar lo que VICINO guardó de esas cuentas: sus conversaciones y sus nombres. Lo hacemos en un máximo de 30 días."), texto);
-  assert.doesNotMatch(texto, /terminada/i);
+  assert.ok(texto.includes("Ya está hecho Quitamos el acceso que le diste a VICINO, desconectamos las cuentas que tenías conectadas y dejamos de guardar sus mensajes."), texto);
+  assert.ok(texto.includes("Falta Borrar lo que VICINO guardó de esas cuentas: sus conversaciones y sus nombres. Cuando terminemos, lo verás en esta página."), texto);
+  // Los plazos de /eliminar-cuenta y del Aviso de Privacidad son de otras solicitudes: aquí no se promete ninguno.
+  assert.doesNotMatch(texto, /terminada|\bdías?\b|plazo/i);
   assert.deepEqual([...sentry.captureException.llamadas, ...sentry.captureMessage.llamadas], []);
 });
 
 test("terminada: dice que ya se borró y que no falta nada", async () => {
   const { html, texto } = await abrir(conLaSolicitud(true));
   assert.match(html, /<h1[^>]*>Tu solicitud está terminada<\/h1>/);
-  assert.ok(texto.includes("Borramos lo que VICINO guardó de las cuentas que conectaste: sus conversaciones y sus nombres."), texto);
-  assert.doesNotMatch(texto, /Falta|30 días/);
+  assert.ok(texto.includes("Borramos lo que VICINO guardó de las cuentas que tenías conectadas: sus conversaciones y sus nombres."), texto);
+  assert.doesNotMatch(texto, /Falta/);
 });
 
-test("en las dos dice que la cuenta de VICINO es aparte, y da el código y a dónde escribir", async () => {
+test("si no había nada suyo lo dice, en proceso o terminada: no se quitó ni se borró nada", async () => {
   for (const terminada of [false, true]) {
-    const { html, texto } = await abrir(conLaSolicitud(terminada));
+    const { html, texto } = await abrir(sinNadaSuyo(terminada));
+    assert.ok(html.includes(terminada ? "Tu solicitud está terminada</h1>" : "Recibimos tu solicitud</h1>"), html);
+    assert.ok(texto.includes("No encontramos ninguna cuenta que hayas conectado a VICINO, así que no quitamos ni borramos nada."), texto);
+    assert.doesNotMatch(texto, /Ya está hecho|Quitamos|desconectamos|Borramos|Falta/);
+  }
+});
+
+test("en todas dice que la cuenta de VICINO es aparte, y da el código y a dónde escribir si algo sigue conectado", async () => {
+  for (const base of [conLaSolicitud(false), conLaSolicitud(true), sinNadaSuyo(false), sinNadaSuyo(true)]) {
+    const { html, texto } = await abrir(base);
     assert.match(html, /<a href="\/eliminar-cuenta"[^>]*>Eliminar tu cuenta<\/a>/);
-    assert.ok(texto.includes(`Danos este código: ${CODIGO}`), texto);
+    assert.ok(texto.includes(`Escríbenos, también si en VICINO sigue conectada alguna de tus cuentas de Instagram o Messenger. Danos este código: ${CODIGO}`), texto);
     assert.ok(html.includes(`href="mailto:admin@vicinomarket.com?subject=Solicitud%20de%20borrado%20${CODIGO}"`), html);
   }
 });
@@ -106,7 +121,10 @@ test("si la base no contesta, no dice que no existe: que se intente después, y 
     [async () => ({ data: null, error: { code: "PGRST202", message: `no hay función para ${CODIGO}` } }), "PGRST202"],
     [async () => ({ data: null, error: { code: "", message: "fetch failed" } }), "sin_respuesta"],
     [() => Promise.reject(new TypeError(CODIGO)), "TypeError"],
-    ...[{}, "x", [], { recibida_at: RECIBIDA }, { recibida_at: "ayer", terminada: false }, { recibida_at: null, terminada: true }]
+    ...[
+      {}, "x", [], { recibida_at: RECIBIDA, terminada: false }, { recibida_at: RECIBIDA, encontrada: true },
+      { recibida_at: "ayer", encontrada: true, terminada: false }, { recibida_at: null, encontrada: true, terminada: true },
+    ]
       .map((data): [() => Promise<{ data: unknown; error: null }>, string] => [async () => ({ data, error: null }), "forma_inesperada"]),
   ];
   for (const [base, codigo] of fallas) {
@@ -121,6 +139,23 @@ test("si la base no contesta, no dice que no existe: que se intente después, y 
   }
 });
 
+test("si la base se queda colgada, la página no: a los quince segundos dice que no pudo", { timeout: 10_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sitio = "https://sintetico.supabase.invalid";
+  let pedida = false;
+  const colgada: typeof fetch = (_url, init) => {
+    pedida = true;
+    return new Promise((_responder, fallar) => { init?.signal?.addEventListener("abort", () => fallar(init.signal?.reason), { once: true }); });
+  };
+  const cliente = createClient(sitio, "llave-sintetica", { accessToken: async () => "token-sintetico", global: { fetch: fetchConLimite(colgada, sitio) } });
+  const abriendo = abrir(async () => cliente.rpc("ver_solicitud_de_borrado", { p_codigo: CODIGO }));
+  while (!pedida) await new Promise((seguir) => setImmediate(seguir));
+  t.mock.timers.tick(15_000);
+  const { html, sentry } = await abriendo;
+  assert.match(html, /<h1[^>]*>No pudimos consultar tu solicitud<\/h1>/);
+  assert.deepEqual(sentry.captureException.llamadas.map(([, contexto]) => contexto), [{ tags: { action: "solicitud-de-borrado", codigo: "sin_respuesta" } }]);
+});
+
 test("la app abre esta dirección dentro de sí, sin menú ni barra: siempre hay por dónde volver", async () => {
   for (const base of [conLaSolicitud(false), conLaSolicitud(true), nadieLaTiene, () => Promise.reject(new TypeError("x"))]) {
     const { html } = await abrir(base);
@@ -129,8 +164,8 @@ test("la app abre esta dirección dentro de sí, sin menú ni barra: siempre hay
 });
 
 test("lo que la base contestara de más no se pinta", async () => {
-  const { html } = await abrir(conLaSolicitud(false, { usuario_meta_id: "7000000000000001", red: "messenger" }));
-  assert.doesNotMatch(html, /7000000000000001|messenger/i);
+  const deMas = await abrir(conLaSolicitud(false, { usuario_meta_id: "7000000000000001", red: "messenger" }));
+  assert.equal(deMas.html, (await abrir(conLaSolicitud(false))).html);
 });
 
 test("se abre sin sesión y sin haber confirmado los documentos; sola, sin código, tampoco pide entrar", () => {

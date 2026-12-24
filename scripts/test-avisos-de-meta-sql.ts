@@ -52,10 +52,12 @@ const nuevaPersona = idDeMeta;
 const hora = (ms: number) => new Date(ms).toISOString();
 const anotar = (llave: string, persona: string | null, pasos = r) =>
   pasos.servidor<boolean>("anotar_usuario_de_llave", { p_llave_id: llave, p_usuario_meta_id: persona });
+/** Cuantas llaves tiro. Null: aqui nadie tenia ese numero. */
 const quitaElPermiso = (persona: string, firmado = Date.now()) =>
-  r.servidor<number>("quitar_permiso_de_meta", { p_usuario_meta_id: persona, p_firmada_at: hora(firmado) });
-const pideElBorrado = (persona: string, firmado = Date.now()) =>
-  r.servidor<string>("pedir_borrado_de_meta", { p_usuario_meta_id: persona, p_firmada_at: hora(firmado) });
+  r.servidor<number | null>("quitar_permiso_de_meta", { p_usuario_meta_id: persona, p_firmada_at: hora(firmado) });
+const solicitar = (persona: string, firmado = Date.now()) =>
+  r.servidor<{ codigo: string; encontrada: boolean }>("pedir_borrado_de_meta", { p_usuario_meta_id: persona, p_firmada_at: hora(firmado) });
+const pideElBorrado = async (persona: string, firmado?: number) => (await solicitar(persona, firmado)).codigo;
 const verSolicitud = (codigo: string | null) => r.servidor<Fila | null>("ver_solicitud_de_borrado", { p_codigo: codigo });
 
 /** Una cuenta conectada con el permiso de esa persona, en el orden de la vuelta: se guarda la llave, se anota de quien es y se confirma. */
@@ -147,7 +149,7 @@ test("los relojes de Meta y de la base pueden ir un minuto distintos, y no mas",
     const ana = nuevaPersona();
     const suya = await conectarCon(ana, await nuevaTienda(db));
     await filas("update redes_privadas.llaves set created_at = $2 where id = $1", [suya.llave, hora(firmado + despues)]);
-    assert.equal(await quitaElPermiso(ana, firmado), alcanza ? 1 : 0, String(despues));
+    assert.equal(await quitaElPermiso(ana, firmado), alcanza ? 1 : null, String(despues));
     assert.deepEqual(await quedo(suya), alcanza ? POR_RECONECTAR : CONECTADA, String(despues));
   }
 });
@@ -240,6 +242,56 @@ test("si despues la conecto otra persona ya no es suya, aunque la de ahora tambi
   assert.deepEqual(await quedo(deBeto), SUELTA);
 });
 
+/** La hora de una llave es la de cuando empezo quien la cambio: si dos lo hacen a la vez, la de antes puede quedar despues. */
+const dejarDespues = (llave: string) => filas("update redes_privadas.llaves set updated_at = now() + interval '1 second' where id = $1", [llave]);
+
+test("es de quien tiene la llave en uso, aunque la de antes diga una hora posterior", async () => {
+  for (const comoSeFue of ["reemplazada", "revocada"]) {
+    const [ana, beto] = [nuevaPersona(), nuevaPersona()];
+    const deAna = await conectarCon(ana, await nuevaTienda(db));
+    if (comoSeFue === "revocada") await quitaElPermiso(ana);
+    const deBeto = await conectarCon(beto, deAna.tienda, "messenger", deAna.cuenta);
+    assert.equal((await llaveDe(deAna.llave)).retirada_por, comoSeFue);
+    await dejarDespues(deAna.llave);
+    await pideElBorrado(ana);
+    assert.deepEqual(await quedo(deBeto), CONECTADA, comoSeFue);
+  }
+});
+
+test("si nadie la tiene en uso es de la ultima, no de la que esa reemplazo, aunque diga una hora posterior", async () => {
+  const [ana, beto] = [nuevaPersona(), nuevaPersona()];
+  const deAna = await conectarCon(ana, await nuevaTienda(db));
+  const deBeto = await conectarCon(beto, deAna.tienda, "messenger", deAna.cuenta);
+  await r.anotar(deBeto.llave, "reconectar");
+  await dejarDespues(deAna.llave);
+  await pideElBorrado(ana);
+  assert.deepEqual(await quedo(deBeto), POR_RECONECTAR);
+  await pideElBorrado(beto);
+  assert.deepEqual(await quedo(deBeto), SUELTA);
+});
+
+test("queda dicho hasta cuando se guardo lo suyo: lo que entro antes de cortarla es para borrar, lo de despues no", async () => {
+  const [ana, tienda, haceUnaHora] = [nuevaPersona(), await nuevaTienda(db), Date.now() - HORA];
+  const suya = await conectarCon(ana, tienda);
+  await filas("update redes_privadas.llaves set created_at = $2 where id = $1", [suya.llave, hora(haceUnaHora - HORA)]);
+  /** De cada mensaje de esa cuenta, si es para borrar. */
+  const paraBorrar = async () => (await filas<{ si: boolean }>(
+    `select m.created_at <= s.cortada_at as si from public.mensajes_meta m join public.conversaciones_meta c on c.id = m.conversacion_id,
+            redes_privadas.solicitudes_de_borrado s where c.canal_id = $1 and s.usuario_meta_id = $2 order by m.created_at`, [suya.canal, ana])).map(({ si }) => si);
+
+  // Meta lo firmo hace una hora, y mientras llegaba se guardo un mensaje.
+  assert.equal(await leEscriben(suya), "nuevos");
+  await pideElBorrado(ana, haceUnaHora);
+  assert.deepEqual(await paraBorrar(), [true]);
+
+  await conectarCon(ana, tienda, "messenger", suya.cuenta);
+  assert.equal(await leEscriben(suya), "nuevos");
+  for (const firmado of [haceUnaHora, haceUnaHora - HORA]) await pideElBorrado(ana, firmado);
+  assert.deepEqual(await paraBorrar(), [true, false], "repetido o viejo no alcanza lo que conecto despues");
+  await pideElBorrado(ana);
+  assert.deepEqual(await paraBorrar(), [true, true], "si lo vuelve a pedir, si");
+});
+
 test("mientras la solicitud siga abierta, otro aviso de la misma persona es la misma", async () => {
   const [ana, beto] = [nuevaPersona(), nuevaPersona()];
   const ahora = Math.floor(Date.now() / 1000) * 1000;
@@ -256,22 +308,30 @@ test("mientras la solicitud siga abierta, otro aviso de la misma persona es la m
   assert.notEqual(await pideElBorrado(beto), codigo);
 });
 
-test("con el codigo se ve cuando llego y si ya termino, y nada mas", async () => {
+test("con el codigo se ve cuando llego, si habia algo suyo y si ya termino, y nada mas", async () => {
   const ana = nuevaPersona();
   await conectarCon(ana, await nuevaTienda(db));
   const antes = Date.now();
   const codigo = await pideElBorrado(ana);
   const vista = await verSolicitud(codigo);
-  assert.deepEqual(Object.keys(vista!).sort(), ["recibida_at", "terminada"]);
-  assert.equal(vista!.terminada, false);
+  assert.deepEqual(Object.keys(vista!).sort(), ["encontrada", "recibida_at", "terminada"]);
+  assert.deepEqual([vista!.encontrada, vista!.terminada], [true, false]);
   const llego = Date.parse(String(vista!.recibida_at));
   assert.ok(llego >= antes - 1000 && llego <= Date.now() + 1000, String(vista!.recibida_at));
   for (const otro of [randomUUID().replaceAll("-", ""), codigo.toUpperCase(), codigo.slice(1), ana, "", null]) assert.equal(await verSolicitud(otro), null);
 });
 
-test("al terminarla no puede quedar de quien era, y si vuelve a pedirlo es otra", async () => {
-  const ana = nuevaPersona();
+test("al terminarla no puede quedar de quien era, ni en la llave que se tiro, y si vuelve a pedirlo es otra", async () => {
+  const [ana, beto, tienda] = [nuevaPersona(), nuevaPersona(), await nuevaTienda(db)];
+  const suya = await conectarCon(ana, tienda);
+  const ajena = await conectarCon(beto, await nuevaTienda(db));
+  await quitaElPermiso(beto);
   const codigo = await pideElBorrado(ana);
+  const deQuien = async (llave: string) => (await sola("select usuario_meta_id from redes_privadas.llaves where id = $1", [llave])).usuario_meta_id;
+  // Las que dio despues no son de esta solicitud: ni la que ya se cayo, ni la que usa. Con ellas se encuentran sus cuentas si lo vuelve a pedir.
+  const [otraVez, ahora] = [await conectarCon(ana, tienda, "messenger", suya.cuenta), await conectarCon(ana, tienda, "instagram")];
+  await filas("update redes_privadas.llaves set created_at = now() + interval '5 minutes' where id = any($1)", [[otraVez.llave, ahora.llave]]);
+  await r.anotar(otraVez.llave, "reconectar");
   const cambiar = (que: string) => filas(`update redes_privadas.solicitudes_de_borrado set ${que} where codigo = $1`, [codigo]);
   await rechaza(cambiar("terminada_at = now()"), "23514");
   await rechaza(cambiar("usuario_meta_id = null"), "23514");
@@ -279,21 +339,58 @@ test("al terminarla no puede quedar de quien era, y si vuelve a pedirlo es otra"
   await cambiar("terminada_at = now(), usuario_meta_id = null");
   assert.equal((await verSolicitud(codigo))!.terminada, true);
   assert.ok(!JSON.stringify(await sola("select * from redes_privadas.solicitudes_de_borrado where codigo = $1", [codigo])).includes(ana));
+  assert.deepEqual(await Promise.all([suya, otraVez, ahora, ajena].map(({ llave }) => deQuien(llave))), [null, ana, ana, beto]);
 
   const otra = await pideElBorrado(ana);
   assert.notEqual(otra, codigo);
   assert.equal(await pideElBorrado(ana), otra);
 });
 
-test("de alguien que aqui nadie conoce no cambia nada, y su solicitud queda abierta", async () => {
+test("de alguien que aqui nadie conoce no cambia nada, y se dice que no se encontro, tambien ya terminada", async () => {
   await conectarCon(nuevaPersona(), await nuevaTienda(db));
+  // Puede ser suya: la llave se guardo sin anotar de quien es, y sigue conectada.
   await conectarCon(null, await nuevaTienda(db));
   const antes = await loGuardado();
   const alguien = nuevaPersona();
-  assert.equal(await quitaElPermiso(alguien), 0);
-  const codigo = await pideElBorrado(alguien);
+  assert.equal(await quitaElPermiso(alguien), null);
+  const { codigo, encontrada } = await solicitar(alguien);
+  assert.equal(encontrada, false);
   assert.deepEqual(await loGuardado(), antes);
-  assert.equal((await verSolicitud(codigo))!.terminada, false);
+  const comoVa = async () => (({ encontrada, terminada }) => ({ encontrada, terminada }))((await verSolicitud(codigo))!);
+  assert.deepEqual(await comoVa(), { encontrada: false, terminada: false });
+  await filas("update redes_privadas.solicitudes_de_borrado set terminada_at = now(), usuario_meta_id = null where codigo = $1", [codigo]);
+  assert.deepEqual(await comoVa(), { encontrada: false, terminada: true });
+});
+
+test("si aqui hubo una llave suya se encontro, aunque ya no sirviera cuando lo pidio", async () => {
+  const YA_NO_SIRVE: Array<(suya: Conectada, ana: string) => Promise<unknown>> = [
+    (_, ana) => quitaElPermiso(ana),
+    ({ tienda, red, canal }) => r.desconectar(tienda, red, canal),
+    ({ tienda, red, cuenta }) => conectarCon(nuevaPersona(), tienda, red, cuenta),
+  ];
+  for (const tirarla of YA_NO_SIRVE) {
+    const ana = nuevaPersona();
+    await tirarla(await conectarCon(ana, await nuevaTienda(db)), ana);
+    assert.equal(await quitaElPermiso(ana), 0);
+    assert.equal((await solicitar(ana)).encontrada, true, String(tirarla));
+  }
+  // Solo si ya estaba cuando Meta lo firmo.
+  const beto = nuevaPersona();
+  await conectarCon(beto, await nuevaTienda(db));
+  assert.equal((await solicitar(beto, Date.now() - HORA)).encontrada, false);
+  assert.equal((await solicitar(beto)).encontrada, true, "uno firmado ahora si");
+  await filas("update redes_privadas.llaves set usuario_meta_id = null where usuario_meta_id = $1", [beto]);
+  assert.equal((await solicitar(beto)).encontrada, true, "lo que se quito, se quito");
+});
+
+test("si luego se sabe cual era su llave, se anota y se repite: se le quita, y sigue siendo la misma solicitud", async () => {
+  const ana = nuevaPersona();
+  const suya = await conectarCon(null, await nuevaTienda(db));
+  const { codigo } = await solicitar(ana);
+  assert.deepEqual(await quedo(suya), CONECTADA);
+  assert.equal(await anotar(suya.llave, ana), true);
+  assert.deepEqual(await solicitar(ana), { codigo, encontrada: true });
+  assert.deepEqual(await quedo(suya), SUELTA);
 });
 
 // --- De quien es cada llave ---
@@ -359,7 +456,7 @@ test("las llama solo el servidor, y a lo privado no entra ni el directo", async 
 
 const sinLedger = <T extends { ledger: string[] }>({ ledger: _, ...resto }: T) => resto;
 
-test("solo agrega: una columna, una tabla y cuatro funciones, y nada de lo que habia cambia", async () => {
+test("solo agrega: una columna, una tabla con su disparador y cuatro funciones, y nada de lo que habia cambia", async () => {
   const base = await crear(MIGRACION, SOLTAR);
   try {
     const antes = sinLedger(await foto(base));
@@ -379,7 +476,8 @@ test("solo agrega: una columna, una tabla y cuatro funciones, y nada de lo que h
     const deLaTabla = (linea: unknown) => /^redes_privadas[ .]solicitudes_de_borrado /.test(String(linea));
     assert.deepEqual((nuevas.columnas as string[]).filter((linea) => !deLaTabla(linea)), ["redes_privadas llaves usuario_meta_id text YES"]);
     assert.ok((nuevas.columnas as string[]).some(deLaTabla));
-    for (const que of ["permisos", "esquemas", "tareas"]) assert.deepEqual(nuevas[que], [], que);
+    assert.deepEqual((nuevas.permisos as string[]).map((linea) => linea.split(" ").slice(0, 2)), [["disparador", "redes_privadas.solicitudes_de_borrado"]]);
+    for (const que of ["esquemas", "tareas"]) assert.deepEqual(nuevas[que], [], que);
   } finally {
     await base.close();
   }
@@ -458,11 +556,12 @@ test("para quitar tambien las otras dos, esta va primero; al final no queda nada
   try {
     const sinNinguna = await foto(base);
     for (const migracion of [MIGRACION, SOLTAR, AVISOS]) await aplicar(base, migracion);
-    await revertir(base, REVERSION_DE_SOLTAR);
-    const conEsta = await foto(base);
-    await rechaza(revertir(base, REVERSION), "2BP01");
-    assert.deepEqual(await foto(base), conEsta);
-    for (const reversion of [REVERSION_DE_AVISOS, REVERSION]) await revertir(base, reversion);
+    const conLasTres = await foto(base);
+    // Cada una pide la que va antes. Sin la segunda se volveria a guardar lo que llegue de quien pidio que se borre lo suyo.
+    await rechaza(revertir(base, REVERSION), "P0001", /20261228001000/);
+    await rechaza(revertir(base, REVERSION_DE_SOLTAR), "P0001", /20261229000300/);
+    assert.deepEqual(await foto(base), conLasTres);
+    for (const reversion of [REVERSION_DE_AVISOS, REVERSION_DE_SOLTAR, REVERSION]) await revertir(base, reversion);
     assert.deepEqual(await foto(base), sinNinguna);
   } finally {
     await base.close();

@@ -31,6 +31,7 @@ DROP FUNCTION IF EXISTS public.pedir_borrado_de_meta(text, timestamptz);
 DROP FUNCTION IF EXISTS public.ver_solicitud_de_borrado(text);
 DROP FUNCTION IF EXISTS redes_privadas.retirar_lo_de(text, timestamptz, text);
 DROP TABLE IF EXISTS redes_privadas.solicitudes_de_borrado;
+DROP FUNCTION IF EXISTS redes_privadas.olvidar_de_quien_era();
 ALTER TABLE IF EXISTS redes_privadas.llaves DROP COLUMN IF EXISTS usuario_meta_id;
 
 DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261229000300';

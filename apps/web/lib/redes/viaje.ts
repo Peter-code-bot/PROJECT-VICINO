@@ -1,10 +1,13 @@
 import "server-only";
 
 /**
- * Los pasos de una conexión de «Mis redes» en la base (las migraciones
- * 20261228000000_redes_del_vendedor y 20261229000300_avisos_de_meta). Es el único
- * módulo de la web que usa la llave de servicio para esto. La tienda se recibe como el
- * User de auth.getUser(), no como un id suelto: así no puede venir del navegador.
+ * Los pasos de una conexión de «Mis redes» en la base (la migración
+ * 20261228000000_redes_del_vendedor). Es el único módulo de la web que usa la llave
+ * de servicio para esto. La tienda se recibe como el User de auth.getUser(), no como
+ * un id suelto: así no puede venir del navegador.
+ *
+ * De 20261229000300_avisos_de_meta aquí solo se anota de quién es cada llave: los avisos
+ * los atienden sus rutas (app/api/redes/meta).
  *
  * De un pase, a la base solo le llega la huella. Un paso que la base no acepta
  * contesta "no_vale", sin decir por qué; uno que no se pudo dar, "sin_base".
