@@ -127,6 +127,7 @@ jobs:
             compilar: false
             guiones: |
               scripts/test-mapa-temprano-browser.ts
+              scripts/test-pestana-del-servidor-browser.ts
               scripts/test-mcs-geo-privacy-browser.ts
               scripts/test-preview-recarga-browser.ts
               scripts/test-s11-map-browser.ts

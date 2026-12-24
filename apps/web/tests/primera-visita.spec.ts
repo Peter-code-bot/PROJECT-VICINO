@@ -118,31 +118,42 @@ function pieza(peticion: string): { id: number | string; files: string[] } {
   return lista[clave!]!;
 }
 
+/** En cuales de esos archivos esta su codigo. Con comillas detras no es la pieza: es la lista que dice donde esta. */
+function conSuCodigo(peticion: string, archivos: string[]): string[] {
+  const dentro = new RegExp(`[{,]"?${pieza(peticion).id}"?:(?!")`);
+  return archivos.filter((archivo) => dentro.test(readFileSync(`.next/${archivo}`, "utf8")));
+}
+
+const SIN_CUENTA = "@/components/home/guest-home-feeds";
+/** Detiene el codigo de las pestañas de quien entra sin cuenta hasta que se diga si llega. */
+function detener(): (llega: boolean) => void {
+  const suyos = conSuCodigo(SIN_CUENTA, pieza(SIN_CUENTA).files).map((archivo) => `/_next/${archivo}`);
+  let decir: (llega: boolean) => void = () => {};
+  const espera = new Promise<boolean>((listo) => { decir = listo; });
+  pasa = (ruta) => (suyos.includes(ruta) ? espera : true);
+  return decir;
+}
+
 test("Inicio no baja el codigo de las otras pestañas", async ({ page }) => {
   await abrir(page, "/");
   await expect(page.locator('a[href="/?feed=solicitudes"]:visible').first()).toBeVisible();
-  const leer = (archivos: string[]) => archivos.map((archivo) => readFileSync(`.next/${archivo}`, "utf8"));
+  const leer = (archivo: string) => readFileSync(`.next/${archivo}`, "utf8");
   const bajados = [...new Set(bajadas.map(({ ruta }) => ruta))].filter((ruta) => /^\/_next\/static\/.*\.js$/.test(ruta)).map((ruta) => ruta.replace("/_next/", ""));
-  const inicio = bajados.filter((archivo) => leer([archivo])[0]!.includes('"data-navigation-kind":"home"'));
+  const inicio = bajados.filter((archivo) => leer(archivo).includes('"data-navigation-kind":"home"'));
   expect(inicio, "el archivo de Inicio").toHaveLength(1);
-  const kBde = (archivos: string[]) => Math.round(leer(archivos).join("").length / 1_000);
-  const aparte = ["home/siguiendo-feed", "home/guest-home-feeds", "solicitudes/solicitudes-feed", "comunidades/comunidades-feed"].map((nombre) => {
-    const { id, files } = pieza(`@/components/${nombre}`);
-    // Con comillas detras no es la pieza: es la lista que dice en que archivo esta.
-    const loTrae = (codigo: string) => new RegExp(`[{,]"?${id}"?:(?!")`).test(codigo);
-    expect(leer(files).some(loTrae), `${nombre} va en un archivo suyo`).toBe(true);
-    expect(leer(bajados).some(loTrae), `${nombre} baja sin haber tocado su pestaña`).toBe(false);
-    return `${nombre} ${kBde(files)}`;
+  const kBde = (archivos: string[]) => Math.round(archivos.map(leer).join("").length / 1_000);
+  const aparte = [SIN_CUENTA, "@/components/home/siguiendo-feed", "@/components/solicitudes/solicitudes-feed", "@/components/comunidades/comunidades-feed"].map((peticion) => {
+    const { files } = pieza(peticion);
+    expect(conSuCodigo(peticion, files), `${peticion} va en un archivo suyo`).not.toEqual([]);
+    expect(conSuCodigo(peticion, bajados), `${peticion} baja sin haber tocado su pestaña`).toEqual([]);
+    return `${peticion.split("/").at(-1)} ${kBde(files)}`;
   });
   console.log(`[medida] Inicio, sin comprimir: ${bajados.length} archivos de codigo, ${kBde(bajados)} kB; el suyo, ${kBde(inicio)} kB. Aparte, en kB: ${aparte.join(", ")}.`);
 });
 
 test("si el codigo de una pestaña no llega, se dice y se reintenta sin recargar", async ({ page }) => {
-  const suyos = pieza("@/components/home/guest-home-feeds").files.map((archivo) => `/_next/${archivo}`);
-  let llega: (si: boolean) => void = () => {};
-  const espera = new Promise<boolean>((listo) => { llega = listo; });
   await abrir(page, "/");
-  pasa = (ruta) => (suyos.includes(ruta) ? espera : true);
+  const llega = detener();
   await page.evaluate(() => { document.documentElement.dataset.misma = "pagina"; });
   await page.locator('a[href="/?feed=solicitudes"]:visible').first().click();
   await expect(page.getByText("Cargando publicaciones")).toBeVisible();
@@ -153,4 +164,28 @@ test("si el codigo de una pestaña no llega, se dice y se reintenta sin recargar
   await aviso.getByRole("button", { name: "Reintentar" }).click();
   await expect(page.locator('[data-guest-preview="solicitudes"]')).toBeVisible();
   await expect(page.locator("html[data-misma]")).toBeAttached();
+});
+
+test("al abrir directo una pestaña, lo que ya se ve se queda mientras baja su codigo", async ({ page }) => {
+  const llega = detener();
+  // El telefono en oscuro y la app en claro: al arrancar cambia el tema, y ahi se iba por el esqueleto.
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(`${sitio}/?feed=solicitudes`, { waitUntil: "commit" });
+  await expect(page.locator('[data-guest-preview="solicitudes"]')).toBeVisible();
+  // Que se vea, no solo que exista: React esconde lo anterior sin quitarlo. Y desde ya, por si se fue antes de llegar aqui.
+  await page.evaluate(() => {
+    const mirar = () => {
+      const seVe = [...document.querySelectorAll("[data-guest-preview]")].some((una) => una.getClientRects().length > 0);
+      if (!seVe) document.documentElement.dataset.seFue = "si";
+    };
+    mirar();
+    new MutationObserver(mirar).observe(document.body, { attributes: true, attributeFilter: ["style"], childList: true, subtree: true });
+  });
+  await page.waitForFunction(() => "__vicinoNavigationMetrics" in window);
+  await page.waitForTimeout(1_000);
+  await expect(page.locator("html[data-se-fue]")).toHaveCount(0);
+  llega(true);
+  // Con hora ya no es la del servidor, que lleva un cero.
+  await expect(page.locator('[data-navigation-kind="home"]')).toHaveAttribute("data-navigation-ready", /:[1-9]\d*$/);
+  await expect(page.locator("html[data-se-fue]")).toHaveCount(0);
 });

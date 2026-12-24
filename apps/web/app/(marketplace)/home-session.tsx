@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { HomeCategoryOrder } from "@/components/home/home-category-order";
@@ -14,7 +14,7 @@ import { LocationBar } from "@/components/shared/location-bar";
 import { LocationMapPreview } from "@/components/map/location-map-preview";
 import { CATEGORIES } from "@vicino/shared";
 import { HomeTabs, type HomeFeed } from "@/components/home/home-tabs";
-import { bajarPestana } from "@/components/home/pestana-diferida";
+import { bajarPestana, PestanaDelServidor, type Descarga } from "@/components/home/pestana-diferida";
 import { UNIVERSITY_COLORS, getContrastYIQ } from "@/lib/utils";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
@@ -31,7 +31,7 @@ import { RECIENTES_A_LA_VISTA } from "@/lib/publicaciones/repartir-por-cuenta";
 // Cada pestaña baja su codigo cuando toca: juntas pesaban 150 kB que «Para ti» no usa. Next solo puede
 // adelantar la que ya viene en el HTML si el import() esta escrito dentro de dynamic(); por eso cada
 // descarga se apunta ahi mismo, para poder empezarla al tocar la pestaña.
-type Descargas = Partial<Record<HomeFeed, () => Promise<unknown>>>;
+type Descargas = Partial<Record<HomeFeed, Descarga>>;
 const conCuenta: Descargas = {};
 const sinCuenta: Descargas = {};
 const SiguiendoFeed = dynamic(conCuenta.following = sinCuenta.following = bajarPestana(() => import("@/components/home/siguiendo-feed").then((m) => m.SiguiendoFeed)));
@@ -70,8 +70,12 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
   const { data, error, retry, updatedAt, userId } = useSessionData<HomeSessionValue>(key, seed);
   const activeFeed = data?.feed ?? feedDesdeParametro(search.get("feed"));
   const initial = data ?? seed?.value;
-  // La pestaña que el HTML ya traia pintada. Con una espera propia, React la mandaria detras de su esqueleto.
-  const [enElHtml] = useState(zone === "unhydrated" ? data?.feed : undefined);
+  const codigo = (userId ? conCuenta : sinCuenta)[activeFeed];
+  // Quien llega desde otra pantalla la ve antes si el codigo baja junto con los datos y no despues.
+  useEffect(() => { void codigo?.(); }, [codigo]);
+  // La pestaña que el HTML ya traia pintada, mientras no se salga de ella.
+  const [enElHtml, setEnElHtml] = useState(zone === "unhydrated" ? data?.feed : undefined);
+  if (enElHtml && enElHtml !== data?.feed) setEnElHtml(undefined);
   const esqueleto = <SkeletonRejilla etiqueta="Cargando publicaciones" />;
   // Keep the location controls at a stable keyed position while data is
   // invalidated/refetched. Auto-applying a zone must not unmount its open sheet.
@@ -97,7 +101,9 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
   const { feed, userLat, userLng, validRadius, hasLocation, viewerIsVendedor, viewerUniversity, universityProducts, universityFailure, universityCarousels, universityPoolTruncated, all, categoryCarousels, masProductosInitialCursor, feedRpcFailed, feedResultado, cercaDeTiResultado, showGeoEmptyState, comunidades, guestPreview, user } = data;
   const subTabComunidades = search.get("tab") === "mias" ? "mias" : search.get("tab") === "descubrir" ? "descubrir" : "muro";
   const firstSelectedCategory = (search.get("cats") ?? "").split(",").find(slug => categoryCarousels.some(([available]) => available === slug));
-  const pestana = feed === "solicitudes" ? (
+  // Con esta marca se mide cuanto tarda en verse: la de una pestaña que baja aparte va con ella, no con su esqueleto.
+  const marca = { "data-navigation-kind": "home", "data-navigation-ready": `home:${search.toString()}:${updatedAt}` };
+  const pestana = <div {...marca}>{feed === "solicitudes" ? (
     /* ─── SOLICITUDES FEED ─────────────────────────────── */
     <div className="pt-4">
       {!user ? <GuestRequestsFeed preview={guestPreview?.kind === "solicitudes" ? guestPreview : null} /> : <SolicitudesFeed
@@ -125,9 +131,9 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
         errores={comunidades?.errores}
       />}
     </div>
-  ) : feed === "following" ? <SiguiendoFeed data={data} /> : null;
+  ) : feed === "following" ? <SiguiendoFeed data={data} /> : null}</div>;
   return (
-    <div data-navigation-kind="home" data-navigation-ready={`home:${search.toString()}:${updatedAt}`} className="w-full min-w-0 min-h-screen">
+    <div {...(feed === "parati" ? marca : null)} className="w-full min-w-0 min-h-screen">
       <SessionScroll key="home-scroll" route="/" scope={`${key}:${search.toString()}`} />
       {tabs}
       {locationPreview}
@@ -353,7 +359,9 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
           )}
           />
         </>
-      ) : feed === enElHtml ? pestana : <Suspense key={feed} fallback={esqueleto}>{pestana}</Suspense>}
+      ) : feed === enElHtml
+        ? <PestanaDelServidor bajar={codigo}>{pestana}</PestanaDelServidor>
+        : <Suspense key={feed} fallback={esqueleto}>{pestana}</Suspense>}
     </div>
   );
 }

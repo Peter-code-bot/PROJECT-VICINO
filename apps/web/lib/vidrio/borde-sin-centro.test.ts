@@ -24,7 +24,8 @@ for (const archivo of ["index.js", "index.cjs"]) {
       for (const densidad of [1, 2.625, 3]) {
         const [salto, entero] = [conSalto!, sinSalto!].map((dibujar) => dibujar({ width, height, radius }, 0.3, densidad, [0, 0, 0, 0.08]).data);
         assert.ok(salto!.some(Boolean), "el borde se pinta");
-        assert.deepEqual(salto, entero, `${width}×${height} a ${densidad}×`);
+        // Por bytes: si difieren, comparar los arreglos escribe millones de líneas y se acaba la memoria.
+        assert.ok(Buffer.from(salto!.buffer).equals(Buffer.from(entero!.buffer)), `${width}×${height} a ${densidad}×`);
       }
     }
   });

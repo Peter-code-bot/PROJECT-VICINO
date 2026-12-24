@@ -13,7 +13,8 @@ import { test } from "node:test";
 import { createElement, type ComponentType, type ReactNode } from "react";
 import { renderToPipeableStream, renderToStaticMarkup } from "react-dom/server";
 import dynamic from "next/dist/shared/lib/app-dynamic";
-import { cargarReal } from "../../lib/pruebas/cargar-real";
+import { buscarElementos, cargarReal } from "../../lib/pruebas/cargar-real";
+import { conEfectos, pintorDeCliente } from "../../lib/pruebas/pintar-cliente";
 
 const datos = {
   feed: "parati", user: { id: "u1" }, categoryCarousels: [], universityCarousels: [], all: [],
@@ -94,7 +95,15 @@ test("el mapa se pide con la página cuando el servidor ya trae la zona, no desd
   ]);
 });
 
-/** Inicio con las piezas de las pestañas de mentira. `bajadas`: los archivos que se pidieron, en orden. */
+/** Las pestañas que bajan aparte, de mentira: se avisa de cada archivo que se pide. */
+const pestanas = (bajar: (archivo: string) => ComponentType) => ({
+  "@/components/home/siguiendo-feed": { get SiguiendoFeed() { return bajar("siguiendo"); } },
+  "@/components/solicitudes/solicitudes-feed": { get SolicitudesFeed() { return bajar("solicitudes"); } },
+  "@/components/comunidades/comunidades-feed": { get ComunidadesFeed() { return bajar("comunidades"); } },
+  "@/components/home/guest-home-feeds": { get GuestRequestsFeed() { return bajar("sin cuenta"); }, GuestCommunitiesFeed: () => null },
+});
+
+/** Inicio como sale del servidor. `bajadas`: los archivos que se pidieron, en orden. */
 async function inicio({ feed, conCuenta = true, zona }: { feed: string; conCuenta?: boolean; zona: string }) {
   const bajadas: string[] = [];
   const bajar = (archivo: string) => {
@@ -116,10 +125,7 @@ async function inicio({ feed, conCuenta = true, zona }: { feed: string; conCuent
         HapticLink: ({ href, onClick }: { href: string; onClick: () => void }) => { tocar.set(href, onClick); return null; },
       },
       "@/components/shared/loading-skeletons": { SkeletonRejilla: ({ etiqueta }: { etiqueta: string }) => createElement("p", null, etiqueta) },
-      "@/components/home/siguiendo-feed": { get SiguiendoFeed() { return bajar("siguiendo"); } },
-      "@/components/solicitudes/solicitudes-feed": { get SolicitudesFeed() { return bajar("solicitudes"); } },
-      "@/components/comunidades/comunidades-feed": { get ComunidadesFeed() { return bajar("comunidades"); } },
-      "@/components/home/guest-home-feeds": { get GuestRequestsFeed() { return bajar("sin cuenta"); }, GuestCommunitiesFeed: () => null },
+      ...pestanas(bajar),
     },
     aislarEntrada: { reales: ["react", "@vicino/shared", "@/lib/utils", "@/lib/session-scope", "@/lib/comunidades/tipos", "@/components/home/home-tabs", "@/components/home/pestana-diferida"] },
   });
@@ -153,4 +159,71 @@ test("«Para ti» no pide el código de las otras, y tocar una pide solo el suyo
     await new Promise((listo) => setImmediate(listo));
     assert.deepEqual(bajadas, [conCuenta ? "solicitudes" : "sin cuenta"]);
   }
+});
+
+/** Inicio como lo llama React en el navegador, sin pintar lo de adentro. `sesion` se puede cambiar entre pintadas. */
+async function enElNavegador(sesion: { feed: string; zona: string; llego: boolean }) {
+  const pintor = pintorDeCliente();
+  const { react, correr } = conEfectos(pintor.react);
+  const [DelServidor, Espera] = [() => null, () => null];
+  const bajadas: string[] = [];
+  const { HomeSession } = await cargarReal<{ HomeSession: (props: { ranking: ReactNode }) => unknown }>("app/(marketplace)/home-session.tsx", {
+    stubs: {
+      ...pestanas((archivo) => { bajadas.push(archivo); return () => null; }),
+      react: { ...react, Suspense: Espera },
+      "next/dynamic": { default: () => () => null },
+      "next/navigation": { useSearchParams: () => new URLSearchParams({ feed: sesion.feed }) },
+      "@/components/home/pestana-diferida": { bajarPestana: (bajar: unknown) => bajar, PestanaDelServidor: DelServidor },
+      "@/components/layout/session-data-provider": {
+        SessionScroll: () => null,
+        DataRetry: () => null,
+        useLocationScope: () => sesion.zona,
+        useSessionData: () => ({ data: sesion.llego ? { ...datos, feed: sesion.feed } : null, updatedAt: 7, userId: "u1" }),
+      },
+    },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/utils", "@/lib/session-scope", "@/lib/comunidades/tipos"] },
+  });
+  const pintada = pintor.montar(HomeSession, { ranking: null });
+  const listas = (nodo: unknown) => buscarElementos(nodo, "div").filter(({ props }) => props?.["data-navigation-ready"]).length;
+  /** De dónde sale la pestaña, y si la marca con que se mide cuándo se ve va en ella o en toda la página. */
+  const ver = () => {
+    const arbol = pintada.arbol();
+    const [delHtml, conEspera] = [buscarElementos(arbol, DelServidor), buscarElementos(arbol, Espera)];
+    const marca = listas([...delHtml, ...conEspera]) ? "en la pestaña" : listas(arbol) ? "en la página" : "sin marca";
+    return `${delHtml.length ? "del HTML" : conEspera.length ? "con su código" : "de la página"}, ${marca}`;
+  };
+  /** Con la misma, React se queda enseñando la pestaña de antes hasta tener el código de la nueva. */
+  const espera = () => buscarElementos(pintada.arbol(), Espera)[0]?.key;
+  return { ver, espera, bajadas, correr: async () => { correr(); await new Promise((listo) => setImmediate(listo)); } };
+}
+
+test("al llegar desde otra pantalla, el código de la pestaña baja mientras llegan sus datos", async () => {
+  for (const [feed, archivos] of [["solicitudes", ["solicitudes"]], ["parati", []]] as const) {
+    const { ver, correr, bajadas } = await enElNavegador({ feed, zona: "19.04,-98.2", llego: false });
+    assert.match(ver(), /sin marca/);
+    await correr();
+    assert.deepEqual(bajadas, archivos);
+  }
+});
+
+test("lo que pintó el servidor solo se usa al abrir: al salir de la pestaña o cambiar de zona ya va con su código", async () => {
+  for (const cambio of [{ feed: "parati" }, { llego: false }]) {
+    const sesion = { feed: "comunidades", zona: "unhydrated", llego: true };
+    const { ver } = await enElNavegador(sesion);
+    assert.equal(ver(), "del HTML, en la pestaña");
+    sesion.zona = "19.04,-98.2";
+    assert.equal(ver(), "del HTML, en la pestaña", "saber la zona no es salir");
+    Object.assign(sesion, cambio);
+    assert.equal(ver(), "feed" in cambio ? "de la página, en la página" : "de la página, sin marca");
+    Object.assign(sesion, { feed: "comunidades", llego: true });
+    assert.equal(ver(), "con su código, en la pestaña");
+  }
+});
+
+test("de una pestaña a otra la espera es nueva: la anterior se quita al tocar, no al llegar el código", async () => {
+  const sesion = { feed: "following", zona: "19.04,-98.2", llego: true };
+  const { espera } = await enElNavegador(sesion);
+  const antes = espera();
+  sesion.feed = "solicitudes";
+  assert.notEqual(espera(), antes);
 });
