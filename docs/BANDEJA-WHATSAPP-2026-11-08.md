@@ -538,3 +538,12 @@ Quien conserva la app WhatsApp Business en su teléfono contesta también desde 
 - **Migración `20261227000800_whatsapp_telefono_y_ediciones.sql`:** va después de `20261227000700`. Con el código da igual el orden: cada uno funciona sin el otro. Para regresar las dos, primero esta.
 - **Para recibirlo**, la app de Meta tiene que estar suscrita al campo `smb_message_echoes`, junto a `messages` (paso de Pedro; este cambio no lo activa). Lo que edita o elimina el cliente llega por `messages`.
 - **Pruebas:** `scripts/test-whatsapp-telefono-sql.ts` y el arnés.
+
+## Para detenerla
+
+- **Un negocio:** «Pausar» en `/admin/whatsapp`.
+- **Todo**, en este orden:
+  1. Que los teléfonos dejen de sonar: `ALTER TABLE public.conversaciones_whatsapp DISABLE TRIGGER push_on_unread_whatsapp_pgnet;`. Sin esto, cada mensaje nuevo sigue sonando y al tocarlo abre una página que ya no existe.
+  2. Quitar `NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP` en Vercel y volver a desplegar.
+
+Lo que llegue se sigue guardando. Para encenderla otra vez, al revés: la variable, el despliegue y `ENABLE TRIGGER`.

@@ -1,5 +1,5 @@
 -- Reversión de 20261226000200_decidir_verificacion_con_fotos.sql.
--- Antes hay que publicar una web que no use estas funciones y deshacer 20261226000300.
+-- Antes hay que publicar una web que no use estas funciones y deshacer, en este orden, 20261228000600 y 20261226000300.
 -- No toca ninguna verificación ni la bitácora. Se puede correr dos veces.
 
 BEGIN;
