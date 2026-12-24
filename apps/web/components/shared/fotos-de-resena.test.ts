@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 import { buscarElementos, cargarReal, sentryEspia } from "../../lib/pruebas/cargar-real";
-import { pintorDeCliente } from "../../lib/pruebas/pintar-cliente";
+import { pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
 import { crearSupabaseFalso } from "../../lib/pruebas/supabase-falso";
 import { leerResenas } from "../../lib/perfil/resenas";
 import { FotosDeResena } from "./fotos-de-resena";
@@ -18,7 +18,7 @@ const RESENA = {
   id: "r1", rating: 5, comentario: null, fotos: [FOTO], respuesta: null, respuesta_fecha: null, created_at: null,
   review_type: "buyer_to_seller", reviewer_id: "u2", profiles: { nombre: "Lupe", foto: null }, products_services: null,
 };
-const pintar = (fotos: string[] | null | undefined) => renderToStaticMarkup(FotosDeResena({ fotos }) as ReactElement);
+const pintar = (fotos: Array<string | null> | null | undefined) => renderToStaticMarkup(FotosDeResena({ fotos }) as ReactElement);
 
 test("enseña cada foto, y nada si no hay", () => {
   assert.equal(pintar([FOTO, FOTO.replace("1-0", "1-1")]).match(/<img/g)?.length, 2);
@@ -29,6 +29,11 @@ test("no carga imágenes de otro sitio en la pantalla de quien lee", () => {
   assert.equal(pintar(["https://otro.invalid/storage/v1/object/public/review-media/a.jpg", FOTO.replace("review-media", "otra")]), "");
 });
 
+test("un hueco en la lista no tumba la página: la base lo acepta", () => {
+  assert.equal(pintar([null, FOTO, null]).match(/<img/g)?.length, 1);
+  assert.equal(pintar([null]), "");
+});
+
 test("en el perfil y en la tienda, la tarjeta de la reseña lleva sus fotos", async () => {
   const Fotos = () => null;
   const { TarjetaDeResena } = await cargarReal<{ TarjetaDeResena: (props: object) => unknown }>("app/(marketplace)/perfil/profile-tabs.tsx", {
@@ -36,12 +41,16 @@ test("en el perfil y en la tienda, la tarjeta de la reseña lleva sus fotos", as
     aislarEntrada: { reales: ["@vicino/shared", "@/lib/perfil/inicial-de-nombre", "@/lib/cortar-texto"] },
   });
   assert.deepEqual(buscarElementos(TarjetaDeResena({ r: RESENA }), Fotos)[0]?.props?.fotos, [FOTO]);
+  // Y lo que contestó quien vende, que solo se leía en la publicación.
+  const conRespuesta = textoDe(TarjetaDeResena({ r: { ...RESENA, respuesta: "¡Gracias por venir!" } }));
+  assert.match(conRespuesta, /Respuesta del vendedor.*¡Gracias por venir!/);
+  assert.doesNotMatch(textoDe(TarjetaDeResena({ r: RESENA })), /Respuesta/);
 });
 
-test("la lectura del perfil las pide", async () => {
+test("la lectura del perfil pide las fotos y la respuesta", async () => {
   const { cliente, peticiones } = crearSupabaseFalso({ usuario: null, tablas: { reviews: [] } });
   await leerResenas(cliente as unknown as Parameters<typeof leerResenas>[0], { persona: "u1", lado: "buyer_to_seller" });
-  assert.match(new URL(peticiones[0]!.url).searchParams.get("select") ?? "", /(^|,)fotos(,|$)/);
+  assert.match(new URL(peticiones[0]!.url).searchParams.get("select") ?? "", /(^|,)fotos,respuesta(,|$)/);
 });
 
 test("en «Reseñas» de quien vende, las recibidas y las dejadas llevan sus fotos", async () => {

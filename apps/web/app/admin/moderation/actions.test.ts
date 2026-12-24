@@ -291,7 +291,7 @@ test("si otra persona del equipo ya lo resolvio, se dice y no cuenta como fallo"
     await mod.restoreReport(id, false),
     await mod.restoreReport(id, true),
   ]) {
-    assert.deepEqual(respuesta, { error: "Otra persona del equipo ya lo resolvió.", yaResuelto: true });
+    assert.deepEqual(respuesta, { error: "Este reporte ya estaba cerrado.", yaResuelto: true });
   }
   assert.equal(sentry.captureException.llamadas.length, 0);
 });

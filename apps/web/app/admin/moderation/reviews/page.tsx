@@ -6,6 +6,7 @@ import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderat
 import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
+import { FotosDeResena, fotosNuestras } from "@/components/shared/fotos-de-resena";
 import { ReportRowActions } from "../report-row-actions";
 import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
 import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
@@ -35,7 +36,7 @@ export default async function ReviewsModerationPage() {
     ? await supabase
         .from("reviews")
         .select(`
-          id, rating, comentario, is_hidden, visible, created_at,
+          id, rating, comentario, fotos, is_hidden, visible, created_at,
           reviewer:profiles!reviewer_id(nombre, user_id, es_vendedor, seller_type, nombre_negocio),
           reviewed:profiles!reviewed_id(nombre, user_id, es_vendedor, seller_type, nombre_negocio)
         `)
@@ -96,6 +97,13 @@ export default async function ReviewsModerationPage() {
                       <RatingStars rating={review.rating} size="sm" />
                     </div>
                     {review.comentario && <p className="text-sm">{review.comentario}</p>}
+                    {isAdmin || !deSeguridadInfantil.has(rep.target_id) ? (
+                      <FotosDeResena fotos={review.fotos} />
+                    ) : fotosNuestras(review.fotos).length > 0 && (
+                      <p className="text-xs italic text-muted-foreground">
+                        Trae fotos que no se muestran aquí: lo que se reportó por seguridad infantil solo lo ve un admin.
+                      </p>
+                    )}
                     <span
                       className={`inline-block text-xs px-2 py-0.5 rounded-full ${review.is_hidden ? "bg-red-50 text-red-500" : "bg-green-50 text-green-600"}`}
                     >

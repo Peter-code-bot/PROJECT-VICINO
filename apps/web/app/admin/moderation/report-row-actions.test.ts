@@ -202,7 +202,7 @@ test("si no se pudo restaurar se ve el motivo, y la fila se queda como estaba", 
 });
 
 test("si otra persona ya lo resolvio se dice y la fila se refresca, con cualquier boton", async () => {
-  const yaResuelto = { error: "Otra persona del equipo ya lo resolvió.", yaResuelto: true } as const;
+  const yaResuelto = { error: "Este reporte ya estaba cerrado.", yaResuelto: true } as const;
   for (const [targetHidden, boton, accion] of [
     [false, "Resolver y ocultar", "resolveReport"],
     [false, "Desestimar", "dismissReport"],

@@ -21,7 +21,7 @@ type ErrorPostgrest = { code?: string; message?: string };
 type ResultadoModeracion = { error?: string; success?: boolean; yaResuelto?: true };
 
 const NO_EXISTE = "El elemento no existe o ya fue procesado.";
-const YA_RESUELTO = "Otra persona del equipo ya lo resolvió.";
+const YA_RESUELTO = "Este reporte ya estaba cerrado.";
 
 const MODERATION_TARGET: Record<ReportTargetType, string> = {
   listing: "product",
