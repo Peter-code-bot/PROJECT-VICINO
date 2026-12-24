@@ -16,6 +16,10 @@ import { enlaceAlChat } from "@/lib/chat/entrada-chat";
 import { leerConfianza } from "@/lib/perfil/confianza";
 import { cn } from "@/lib/utils";
 import { urlPerfilVendedor } from "@/lib/navigation/url-perfil-vendedor";
+
+const BOTON_DE_LA_TIENDA =
+  "h-[46px] inline-flex items-center justify-center rounded-full bg-[#FBFAF6] border border-[rgba(17,22,45,0.05)] text-[#11162D] font-semibold text-[15px] shadow-[0_4px_14px_rgba(23,25,34,0.09),0_1px_4px_rgba(23,25,34,0.04)] active:translate-y-[1px] active:shadow-[0_2px_6px_rgba(23,25,34,0.08)] transition-[transform,box-shadow] duration-120 px-4 text-center leading-none";
+
 interface ProfileHeaderProps {
   profile: {
     id: string;
@@ -245,20 +249,19 @@ export function ProfileHeader({
               variant="profile"
             />
           )}
-          <Link
-            {...enlaceAlChat({ vendedorId: profile.id })}
-            data-interaccion="tienda_contactar"
-            className={cn(
-              "h-[46px] inline-flex items-center justify-center rounded-full bg-[#FBFAF6] border border-[rgba(17,22,45,0.05)] text-[#11162D] font-semibold text-[15px] shadow-[0_4px_14px_rgba(23,25,34,0.09),0_1px_4px_rgba(23,25,34,0.04)] active:translate-y-[1px] active:shadow-[0_2px_6px_rgba(23,25,34,0.08)] transition-[transform,box-shadow] duration-120 px-4 text-center leading-none",
-              currentUserId && currentUserId !== profile.id && profile.es_vendedor
-                ? "flex-[1.15]"
-                : "flex-1"
-            )}
-          >
-            {currentUserId && currentUserId !== profile.id && profile.es_vendedor
-              ? "Mensaje"
-              : "Contactar"}
-          </Link>
+          {currentUserId === profile.id ? (
+            <Link href="/perfil/editar" className={cn(BOTON_DE_LA_TIENDA, "flex-1")}>
+              Editar perfil
+            </Link>
+          ) : (
+            <Link
+              {...enlaceAlChat({ vendedorId: profile.id })}
+              data-interaccion="tienda_contactar"
+              className={cn(BOTON_DE_LA_TIENDA, currentUserId && profile.es_vendedor ? "flex-[1.15]" : "flex-1")}
+            >
+              {currentUserId && profile.es_vendedor ? "Mensaje" : "Contactar"}
+            </Link>
+          )}
           {(puedeModerar || compartirPerfil) && (
             <ReportMenuButton
               targetType="user"
