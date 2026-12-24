@@ -3,6 +3,7 @@ import test, { type TestContext } from "node:test";
 import { buscarElementos, buscarPorProp, cargarReal, espia } from "../pruebas/cargar-real";
 import { textoDe } from "../pruebas/pintar-cliente";
 import * as reconciliar from "../realtime/reconciliar-chat";
+import { crearAlmacenFalso } from "../cuentas/pruebas-entorno";
 
 type Modulo = typeof import("../../app/(marketplace)/chat/[id]/chat-window");
 type Props = Parameters<Modulo["ChatWindow"]>[0];
@@ -43,7 +44,7 @@ const asentar = async () => {
  * La pantalla del chat con su envio y su tiempo real de verdad, y memoria entre una
  * vuelta y otra. `servidor` es lo que hay guardado: lo que trae cualquier relectura.
  */
-async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = async () => {}, product: Props["product"] = null, vista?: object, rapidas: object[] = [], quien: Partial<Props> = {}) {
+async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = async () => {}, product: Props["product"] = null, vista?: object, rapidas: object[] = [], quien: Partial<Props> = {}, enLaPestana?: object) {
   const borradas: string[] = [];
   const subidas: string[] = [];
   /** El id del mensaje al que se fue el foco. */
@@ -116,6 +117,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
       },
       sonner: { toast: { error: avisos } },
       ...(vista ? { "@/lib/chat/view-state": vista } : {}),
+      ...(enLaPestana ? { "@/lib/chat/borrador-guardado": enLaPestana } : {}),
       "lucide-react": { Check: Palomita, CheckCheck: Palomita },
       "./ficha-de-cliente": { BotonDeFicha, HojaDeFicha },
       "@/components/shared/sello-verificado": { SelloVerificado },
@@ -243,6 +245,14 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
     lista,
     compositor,
     hueco,
+    /** La persona desliza la conversacion hasta ahi. */
+    deslizar: (a: number) => {
+      const [conversacion] = buscarElementos(pintar(), "div").filter((d) => /overflow-y-auto/.test(String(d.props?.className)));
+      lista.scrollTop = a;
+      (conversacion?.props?.onScroll as () => void)();
+    },
+    /** Corre lo que React hace despues de pintar. */
+    despuesDePintar: () => { pintar(); for (const efecto of efectos.splice(0)) efecto(); },
     /** Las veces que la conversacion se fue al final. */
     bajadas: () => bajadas,
     ver: () => ({ campo: campo().value, fotos: (buscarPorProp(pintar(), "ocupado", false)[0]?.fotos as File[]).length }),
@@ -727,6 +737,160 @@ test("si el mismo chat se rehace de golpe, como al cambiar de cuenta, lo escrito
   assert.equal(rehecho.ver().campo, TEXTO);
   rehecho.salir();
   assert.equal((await abrir()).ver().campo, TEXTO, "y tampoco se pierde despues");
+});
+
+/**
+ * Una pestaña: lo que guarda sigue ahi aunque la pagina se recargue, que es volver a cargar todos los modulos.
+ * Nadie llama a `salir`: al recargarse, la pantalla se va sin avisar.
+ */
+function pestana() {
+  const sessionStorage = crearAlmacenFalso();
+  return {
+    sessionStorage,
+    async cargarPagina() {
+      const globales = { window: { sessionStorage } };
+      const vista = await cargarReal<Vista>("lib/chat/view-state.ts", { globales });
+      const guardado = await cargarReal<typeof import("./borrador-guardado")>("lib/chat/borrador-guardado.ts", { globales });
+      return {
+        vista,
+        abrir: (enviar: Enviar = async () => ({ data: { id: "m9" } }), iniciales = [SALUDO], quien: Partial<Props> = {}, subir?: () => Promise<void>) =>
+          abrirChat(enviar, iniciales, subir, MESA, vista, [], quien, guardado),
+      };
+    },
+  };
+}
+
+test("si la pagina se recarga, lo que se estaba escribiendo vuelve a la caja; en otro chat o con otra cuenta, no", async () => {
+  const { cargarPagina } = pestana();
+  const antes = await (await cargarPagina()).abrir();
+  antes.escribir(LISTA);
+  antes.pintar();
+  const pagina = await cargarPagina();
+  assert.equal((await pagina.abrir()).ver().campo, LISTA);
+  assert.equal((await pagina.abrir(undefined, [SALUDO], { chatId: "c2" })).ver().campo, "");
+  assert.equal((await pagina.abrir(undefined, [SALUDO], { currentUserId: "u3" })).ver().campo, "");
+});
+
+test("la sesion se vence al enviar y la pagina se va a entrar: al volver, el mensaje esta en la caja, antes de lo que se seguia escribiendo", async () => {
+  const { cargarPagina } = pestana();
+  const antes = await (await cargarPagina()).abrir(() => new Promise(() => {}));
+  antes.escribir(TEXTO);
+  antes.enviar();
+  antes.escribir(OTRO);
+  antes.pintar();
+  await asentar();
+  const { abrir } = await cargarPagina();
+  assert.equal((await abrir()).ver().campo, `${TEXTO}\n${OTRO}`);
+  assert.equal((await abrir()).ver().campo, `${TEXTO}\n${OTRO}`, "una sola vez cada uno");
+});
+
+test("si no se supo pero si salio, al volver no esta en la caja: ya se ve en el chat", async () => {
+  const { cargarPagina, sessionStorage } = pestana();
+  const antes = await (await cargarPagina()).abrir(() => new Promise(() => {}));
+  antes.escribir(TEXTO);
+  antes.enviar();
+  antes.pintar();
+  await asentar();
+  const { abrir } = await cargarPagina();
+  assert.equal((await abrir(undefined, [SALUDO, guardado("m1", TEXTO)])).ver().campo, "");
+  assert.equal(sessionStorage.length, 0);
+});
+
+test("lo que se envio bien, o se borro de la caja, no deja nada guardado", async () => {
+  const { cargarPagina, sessionStorage } = pestana();
+  const chat = await (await cargarPagina()).abrir();
+  chat.escribir(TEXTO);
+  chat.pintar();
+  assert.equal(sessionStorage.length, 1);
+  chat.enviar();
+  chat.pintar();
+  await asentar();
+  assert.equal(sessionStorage.length, 0);
+  chat.escribir(OTRO);
+  chat.pintar();
+  chat.escribir("");
+  chat.pintar();
+  assert.equal(sessionStorage.length, 0);
+});
+
+test("un mensaje rechazado que se quedo en el chat vuelve a la caja la proxima vez; uno que sigue en camino, no", async () => {
+  const pagina = await pestana().cargarPagina();
+  const rechazo = await pagina.abrir(rechazado);
+  rechazo.escribir(TEXTO);
+  rechazo.enviar();
+  await asentar();
+  rechazo.salir();
+  assert.equal((await pagina.abrir()).ver().campo, TEXTO);
+
+  const otra = await pestana().cargarPagina();
+  const lento = await otra.abrir(() => new Promise(() => {}));
+  lento.escribir(TEXTO);
+  lento.enviar();
+  await asentar();
+  lento.salir();
+  assert.equal((await otra.abrir()).ver().campo, "");
+});
+
+test("si la pagina se recarga mientras suben las fotos, el texto no se pierde", async () => {
+  const { cargarPagina } = pestana();
+  const antes = await (await cargarPagina()).abrir(undefined, [SALUDO], {}, () => new Promise(() => {}));
+  antes.elegir([FOTO]);
+  antes.escribir(TEXTO);
+  antes.enviar();
+  antes.pintar();
+  await asentar();
+  assert.equal((await (await cargarPagina()).abrir()).ver().campo, TEXTO);
+});
+
+test("al cerrar la sesion, lo guardado de esa cuenta se borra de la pestaña", async () => {
+  const { cargarPagina, sessionStorage } = pestana();
+  const { vista, abrir } = await cargarPagina();
+  const chat = await abrir();
+  chat.escribir(TEXTO);
+  chat.pintar();
+  vista.olvidarChatsDeCuenta("u1");
+  chat.salir();
+  assert.equal(sessionStorage.length, 0);
+});
+
+test("si la cuenta sale mientras suben sus fotos, el mensaje no se vuelve a guardar", async () => {
+  const { cargarPagina, sessionStorage } = pestana();
+  const { vista, abrir } = await cargarPagina();
+  let subidas = () => {};
+  const chat = await abrir(rechazado, [SALUDO], {}, () => new Promise<void>((listo) => { subidas = listo; }));
+  chat.elegir([FOTO]);
+  chat.escribir(TEXTO);
+  chat.enviar();
+  chat.pintar();
+  await asentar();
+  assert.equal(sessionStorage.length, 1);
+  vista.olvidarChatsDeCuenta("u1");
+  chat.salir();
+  subidas();
+  await asentar();
+  assert.equal(sessionStorage.length, 0);
+});
+
+test("sin almacenamiento el chat se abre, se escribe y se envia igual", async () => {
+  const { cargarPagina, sessionStorage } = pestana();
+  sessionStorage.lanzar = true;
+  const chat = await (await cargarPagina()).abrir();
+  chat.escribir(TEXTO);
+  assert.equal(chat.ver().campo, TEXTO);
+  chat.enviar();
+  await asentar();
+  assert.deepEqual(chat.globos().map((g) => g.id), ["m0", "m9"]);
+});
+
+test("quien estaba leyendo arriba y manda un mensaje baja a verlo", async () => {
+  const chat = await abrirChat(async () => ({ data: { id: "m9" } }), [SALUDO]);
+  chat.deslizar(500);
+  chat.deslizar(100);
+  const antes = chat.bajadas();
+  chat.escribir(TEXTO);
+  chat.enviar();
+  chat.despuesDePintar();
+  assert.equal(chat.bajadas(), antes + 1);
 });
 
 for (const [caso, desde, queda] of [

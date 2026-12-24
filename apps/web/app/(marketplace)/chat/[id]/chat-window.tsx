@@ -36,7 +36,8 @@ import { useChatOperations } from "@/hooks/use-chat-operations";
 import { operationForMessage } from "@/lib/chat/operations";
 import type { ChatOperation, OperationCursor } from "@/lib/chat/operations";
 import { esAvisoDeVenta, sePuedeVolverAPedir, type VentaAnterior } from "@/lib/chat/venta-vencida";
-import { forgetChatViewState, readChatViewState, saveChatDraft, saveChatViewState } from "@/lib/chat/view-state";
+import { apuntarEnvio, recuperarEscrito, terminarEnvio } from "@/lib/chat/borrador-guardado";
+import { forgetChatViewState, guardarLoEscrito, readChatViewState, saveChatDraft, saveChatViewState } from "@/lib/chat/view-state";
 import { ChatSalesHistoryDrawer } from "./chat-sales-history-drawer";
 import { SaleConfirmationForm } from "./sale-confirmation-form";
 import { ChatProductSelector } from "./chat-product-selector";
@@ -359,10 +360,11 @@ export function ChatWindow({
   useLayoutEffect(() => () => saveChatDraft(currentUserId, chatId, borradorRef.current), [currentUserId, chatId]);
   // Las tarjetas de venta y de pago cargan despues que los mensajes: la lista sigue en lo ultimo mientras crecen.
   const contenidoRef = useRef<HTMLDivElement>(null);
-  const { alMover, alTocar, sigue, seguir, quedarse } = useSeguirLoUltimo({
+  const { alMover, alTocar, sigue, seguir, seguirSiEstaCerca, quedarse } = useSeguirLoUltimo({
     listaRef: scrollContainerRef, contenidoRef, mensajes: messages.length,
     dondeSeQuedo: () => readChatViewState(currentUserId, chatId)?.view?.scrollTop,
   });
+  const messagesRef = useRef(messages);
   const restoredViewRef = useRef(false);
   const saveView = () => saveChatViewState(currentUserId, chatId, {
     draft: input,
@@ -374,20 +376,28 @@ export function ChatWindow({
   });
   useLayoutEffect(() => {
     const saved = readChatViewState(currentUserId, chatId);
-    if (!saved) return;
-    const { view } = saved;
+    // Se lee aqui y no en el estado inicial: tras una recarga, el HTML del servidor trae la caja vacia.
+    const escrito = recuperarEscrito(currentUserId, chatId, (globo) => messagesRef.current.some((m) => esElEnvio(m, globo)));
+    if (!saved && !escrito) return;
+    const view = saved?.view;
     restoredViewRef.current = !!view;
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
       forgetChatViewState(currentUserId, chatId);
-      setInput(saved.draft);
+      setInput(escrito || (saved?.draft ?? ""));
       if (!view) return;
       setExpandedOperations(new Set(view.expanded)); setShowHistoryModal(view.historyOpen);
       setRestoredHistory(view.history);
     });
     return () => { active = false; };
   }, [currentUserId, chatId]);
+  const guardadoRef = useRef(input);
+  useLayoutEffect(() => {
+    if (guardadoRef.current === input) return;
+    guardadoRef.current = input;
+    guardarLoEscrito(currentUserId, chatId, input);
+  }, [input, currentUserId, chatId]);
   const topSentinelRef = useRef<HTMLDivElement>(null);
   const pendingScrollSnapshotRef = useRef<{ height: number; top: number } | null>(null);
   const lastMessageIdRef = useRef<string | null>(null);
@@ -417,7 +427,6 @@ export function ChatWindow({
   const ficha = useFichaDeCliente({ supabase, userId: currentUserId, clienteId });
 
   const router = useRouter();
-  const messagesRef = useRef(messages);
   const deletedAtRef = useRef(deletedAt);
   const recoveredCursorRef = useRef<Cursor | null>(ultimoConfirmado(initialMessages));
   const incompleteRef = useRef<Intervalo | null>(null);
@@ -440,6 +449,7 @@ export function ChatWindow({
 
   /** El globo pasa a ser el mensaje guardado. */
   function confirmar(tempId: string, id: string) {
+    terminarEnvio(currentUserId, chatId, tempId, true);
     setMessages((prev) => {
       const globo = prev.find((m) => m.id === tempId);
       const guardado = prev.find((m) => m.id === id);
@@ -502,7 +512,7 @@ export function ChatWindow({
   }
 
   const nombreDelOtro = cleanDisplayName(publicProfileName(otherUser));
-  // Los globos sin enviar se van con la pantalla y no se guardan en ningun lado:
+  // Los globos sin enviar se van con la pantalla (su texto vuelve a la caja la proxima vez):
   // al salir se dice a quien no le llego. Uno que falle ya fuera, tambien.
   const montadoRef = useRef(true);
   const despedidaRef = useRef<(sinEnviar: Array<{ attachments: unknown; fallo: Envio["fallo"] }>) => void>(() => {});
@@ -538,6 +548,7 @@ export function ChatWindow({
     {
       onMutate: ({ globo, otraVez }) => {
         inFlightSendsRef.current.add(globo.id);
+        apuntarEnvio(currentUserId, chatId, globo);
         // A5.1: appendLive does NOT consume the cursor (correct: this is
         // a NEW message arriving at the bottom, not an older-page item).
         if (otraVez) ponerFallo(globo.id, null);
@@ -557,6 +568,7 @@ export function ChatWindow({
       },
       onError: (err, { globo }) => {
         inFlightSendsRef.current.delete(globo.id);
+        terminarEnvio(currentUserId, chatId, globo.id, false);
         const fallo = { motivo: motivoDelRechazo(err) };
         // El globo se queda donde estaba, con sus fotos ya subidas, para reintentar.
         if (montadoRef.current) ponerFallo(globo.id, fallo);
@@ -704,6 +716,7 @@ export function ChatWindow({
           if (message.message_type && (esAvisoDePago(message.message_type) || message.message_type === "sale_confirmed")) refrescarPagosRef.current();
           changedMessages.set(message.id, message);
           if (message.autor_id === currentUserId && inFlightSendsRef.current.size > 0) return;
+          seguirSiEstaCerca();
           setMessages((prev) => sinLosQueSiSalieron(prev, fusionarMensajes(prev, [message], new Map(), deletedAtRef.current)));
         })
         .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages", filter: `chat_id=eq.${chatId}` }, (payload) => {
@@ -758,7 +771,7 @@ export function ChatWindow({
       refreshSales.cancelar();
       unregister();
     };
-  }, [chatId, currentUserId, deletedAt, supabase, router, setMessages, setSaleConfirmations, applySalesSnapshot, salesFailed, applyProduct, sigue]);
+  }, [chatId, currentUserId, deletedAt, supabase, router, setMessages, setSaleConfirmations, applySalesSnapshot, salesFailed, applyProduct, sigue, seguirSiEstaCerca]);
 
   // Lo que la reconciliacion ponga arriba no mueve lo que se esta leyendo. Se gasta con esa misma lectura,
   // traiga mensajes o no: guardado para la siguiente, mediria contra una pantalla que ya cambio.
@@ -814,9 +827,11 @@ export function ChatWindow({
       quedarse();
       return;
     }
+    // Quien subio a leer se queda donde esta, salvo que el nuevo sea el que acaba de mandar.
+    if (!sigue() && !(ultimo?.envio && !ultimo.envio.fallo)) return;
     seguir();
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, quedarse, seguir]);
+  }, [messages, quedarse, seguir, sigue]);
 
   // CODEX ts-M1 + H1 fix: ref-mirror of isLoadingOlder so the
   // IntersectionObserver callback can read the latest value without
@@ -928,24 +943,22 @@ export function ChatWindow({
     // multiple sends from a fast user.
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-    const mandarCon = (attachments: ChatAttachment[]) => sendMutation.mutate({
-      otraVez: false,
-      globo: {
-        id: tempId,
-        chat_id: chatId,
-        autor_id: currentUserId,
-        texto: text,
-        // El optimista lleva ya los adjuntos: si aqui fuera [], la foto
-        // desapareceria un instante y reapareceria al llegar el eco de
-        // realtime, que es justo el parpadeo que el optimista existe para
-        // evitar.
-        attachments,
-        created_at: new Date().toISOString(),
-        leido_por_comprador: isBuyer,
-        leido_por_vendedor: !isBuyer,
-        envio: { desde: recoveredCursorRef.current, inquiryProduct: inquiryProductId, replyMessageId, fallo: null },
-      },
+    const globoCon = (attachments: ChatAttachment[]): Message => ({
+      id: tempId,
+      chat_id: chatId,
+      autor_id: currentUserId,
+      texto: text,
+      // El optimista lleva ya los adjuntos: si aqui fuera [], la foto
+      // desapareceria un instante y reapareceria al llegar el eco de
+      // realtime, que es justo el parpadeo que el optimista existe para
+      // evitar.
+      attachments,
+      created_at: new Date().toISOString(),
+      leido_por_comprador: isBuyer,
+      leido_por_vendedor: !isBuyer,
+      envio: { desde: recoveredCursorRef.current, inquiryProduct: inquiryProductId, replyMessageId, fallo: null },
     });
+    const mandarCon = (attachments: ChatAttachment[]) => sendMutation.mutate({ otraVez: false, globo: globoCon(attachments) });
 
     if (porSubir.length === 0) {
       void mandarCon([]);
@@ -956,10 +969,13 @@ export function ChatWindow({
     // despues obligaria a deshacerlo en pantalla si la subida falla, y eso es
     // peor que esperar: el mensaje ya publicado con la foto sin llegar.
     void (async () => {
+      // Subirlas tarda: si la pagina se recarga a la mitad, vuelve el texto.
+      apuntarEnvio(currentUserId, chatId, globoCon([]));
       setSubiendo(true);
       try {
         await mandarCon(await subirAdjuntos(supabase, chatId, currentUserId, porSubir));
       } catch (error) {
+        terminarEnvio(currentUserId, chatId, tempId, montadoRef.current);
         if (!montadoRef.current) return despedidaRef.current([{ attachments: [], fallo: { motivo: AVISO_FOTOS } }]);
         // Vuelven el texto y las fotos para que reintentar sea un toque y no
         // volver a buscarlas en la galeria. Si ya se escribia otra cosa, detras.

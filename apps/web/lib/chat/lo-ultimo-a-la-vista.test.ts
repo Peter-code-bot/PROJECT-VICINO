@@ -307,7 +307,7 @@ test("el aviso de una venta vencida y su botón también son de la conversación
 test("un mensaje nuevo baja con su animación, y lo que cargue detrás de él no lo deja a medias", async () => {
   const chat = await abrirChat();
   chat.tocar("button");
-  chat.crece(500);
+  chat.crece(100);
   chat.movimientos.length = 0;
   await chat.llega(mensaje("m1", 1));
   assert.equal(chat.falta(), 0);
@@ -317,6 +317,25 @@ test("un mensaje nuevo baja con su animación, y lo que cargue detrás de él no
   chat.tocar("button");
   await chat.llega(mensaje("m2", 2), 480);
   assert.equal(chat.falta(), 0, "o a media bajada");
+});
+
+test("leyendo mensajes viejos, uno nuevo no se lleva la pantalla; ya abajo, otra vez se sigue", async () => {
+  const chat = await abrirChat();
+  chat.irA(300);
+  await chat.llega(mensaje("m1", 1));
+  assert.equal(chat.arriba(), 300);
+  chat.crece(168);
+  assert.equal(chat.arriba(), 300, "tampoco cuando carga su tarjeta");
+  chat.irA(5000);
+  await chat.llega(mensaje("m2", 2));
+  assert.equal(chat.falta(), 0);
+});
+
+test("a un par de renglones del final todavía se baja a ver el que llega", async () => {
+  const chat = await abrirChat();
+  chat.irA(1420);
+  await chat.llega(mensaje("m1", 1));
+  assert.equal(chat.falta(), 0);
 });
 
 test("al volver de otra pestaña se lee desde donde se iba: lo que llegó queda abajo", async () => {

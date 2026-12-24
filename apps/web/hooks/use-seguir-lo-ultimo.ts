@@ -4,6 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEv
 
 /** Con menos de esto por bajar (px), la lista cuenta como abajo del todo. */
 const CERCA = 24;
+/** Con menos de esto por bajar (px), un mensaje nuevo todavia se baja a ver: mas arriba, se esta leyendo. */
+const CERCA_DEL_FINAL = 120;
 
 export const enLoUltimo = ({ scrollHeight, scrollTop, clientHeight }: HTMLElement) => scrollHeight - scrollTop - clientHeight < CERCA;
 
@@ -63,9 +65,14 @@ export function useSeguirLoUltimo({ listaRef, contenidoRef, mensajes, dondeSeQue
     if ((toque.target as Element).closest("button, a, input, select, textarea, label, summary")) metaRef.current = null;
   }, []);
   const sigue = useCallback(() => metaRef.current === Infinity, []);
-  /** Llego un mensaje: lo que cargue detras de el tambien se ve. */
+  /** Se baja a ver un mensaje: lo que cargue detras de el tambien se ve. */
   const seguir = useCallback(() => { metaRef.current = Infinity; }, []);
+  /** Justo antes de poner un mensaje que llega: despues, la lista ya crecio y no se sabe donde se estaba. */
+  const seguirSiEstaCerca = useCallback(() => {
+    const lista = listaRef.current;
+    if (lista && lista.scrollHeight - lista.scrollTop - lista.clientHeight < CERCA_DEL_FINAL) metaRef.current = Infinity;
+  }, [listaRef]);
   /** Lo que llego mientras no se miraba queda debajo de donde se iba leyendo. */
   const quedarse = useCallback(() => { if (listaRef.current && !enLoUltimo(listaRef.current)) metaRef.current = null; }, [listaRef]);
-  return { alMover, alTocar, sigue, seguir, quedarse };
+  return { alMover, alTocar, sigue, seguir, seguirSiEstaCerca, quedarse };
 }
