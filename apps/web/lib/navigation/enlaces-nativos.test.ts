@@ -28,6 +28,8 @@ const VENCIDO = `${SITIO}/auth/callback-server?error=access_denied&error_code=ot
 const BUENO = `${SITIO}/auth/callback-server?code=uno&next=${RECUPERAR}`;
 /** El regreso de Google: Android pudo cerrar la app mientras esa ventana estaba abierta. */
 const GOOGLE = "vicino://auth/callback?code=google";
+/** El regreso de conectar una red, tambien desde el navegador del telefono. */
+const conexion = (comprobante: string) => `vicino://app/vender/redes#conexion=${comprobante}`;
 
 const EXPLICA_QUE_VENCIO = /^\/forgot-password\?(.*&)?error=enlace_vencido/;
 const CONTRASENA_NUEVA = /^\/reset-password\?next=%2F$/;
@@ -99,6 +101,7 @@ function almacen(sirve: boolean) {
     getItem: (clave: string) => abrir().get(clave) ?? null,
     setItem: (clave: string, valor: string) => void abrir().set(clave, valor),
     removeItem: (clave: string) => void abrir().delete(clave),
+    todo: () => JSON.stringify([...datos]),
   };
 }
 
@@ -130,6 +133,8 @@ function telefono(plataforma: Plataforma, { cuenta, guarda = true }: { cuenta?: 
     /** A donde la mandaron sin recargar. */
     saltos: [] as string[],
     canjes: [] as string[],
+    /** Cuantas veces se cerro el navegador que la app abrio encima. */
+    cierres: 0,
     tokens: [] as unknown[],
     /** Como acaba el canje de un codigo. */
     canje: "bien" as "bien" | "rechazado" | "cortado",
@@ -244,7 +249,8 @@ function telefono(plataforma: Plataforma, { cuenta, guarda = true }: { cuenta?: 
           SystemBarsStyle: {},
         },
         "@capacitor/app": { App: nativo.App },
-        "@capacitor/browser": { Browser: { close: async () => {} } },
+        // En iPhone lanza si no hay ninguno abierto.
+        "@capacitor/browser": { Browser: { close: async () => { app.cierres += 1; if (plataforma === "ios") throw new Error("No active window to close!"); } } },
         "@capacitor/splash-screen": { SplashScreen: { hide: async () => {} } },
         "@capacitor/status-bar": { StatusBar: { setStyle: async () => {}, setBackgroundColor: async () => {} }, Style: {} },
         "@capacitor/keyboard": { Keyboard: { addListener: async () => ({ remove: async () => {} }) } },
@@ -297,6 +303,8 @@ function telefono(plataforma: Plataforma, { cuenta, guarda = true }: { cuenta?: 
   return Object.assign(app, {
     cargar,
     recargar: () => cargar(app.ruta),
+    /** Todo lo que la web dejo guardado en el telefono. */
+    guardado: () => sessionStorage.todo() + localStorage.todo(),
     /**
      * El sistema crea la app desde cero. `creadaCon` es el enlace con el que la
      * creo: Android lo entrega otra vez si la recrea, y detras los que `tocan`.
@@ -414,6 +422,32 @@ test("al publicar esto, una app que sigue abierta no repite el enlace que ya abr
     assert.deepEqual(app.cargas, ["/chat"]);
     assert.deepEqual(app.saltos, []);
   }
+});
+
+test("de vuelta de conectar una red: se cierra el navegador, se abre una vez y su comprobante no se guarda", async () => {
+  for (const plataforma of ["android", "ios"] as const) {
+    const app = telefono(plataforma, { cuenta: "ana" });
+    await app.nacer();
+    // Tambien el segundo viaje: su enlace es otro aunque lleve a la misma pantalla.
+    for (const [viaje, comprobante] of ["primer-comprobante", "segundo-comprobante"].entries()) {
+      await app.tocar(conexion(comprobante));
+      assert.equal(app.ruta, `/vender/redes#conexion=${comprobante}`, plataforma);
+      assert.equal(app.cierres, viaje + 1, plataforma);
+    }
+
+    // El telefono mato la app durante el viaje: el enlace la crea, y al recargar no se repite.
+    await app.nacer({ creadaCon: conexion("tercer-comprobante") });
+    assert.equal(app.ruta, "/vender/redes#conexion=tercer-comprobante", plataforma);
+    await app.cargar("/chat");
+    assert.equal(app.ruta, "/chat", plataforma);
+    assert.doesNotMatch(app.guardado(), /comprobante/, plataforma);
+  }
+});
+
+test("un enlace a una pagina no cierra nada", async () => {
+  const app = telefono("android");
+  await app.nacer({ creadaCon: PRIVACIDAD, tocan: TERMINOS });
+  assert.equal(app.cierres, 0);
 });
 
 test("sin almacenamiento, el enlace que abre la app no la deja recargando", async () => {

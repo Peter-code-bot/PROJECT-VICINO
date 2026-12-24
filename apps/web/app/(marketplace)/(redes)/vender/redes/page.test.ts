@@ -82,7 +82,8 @@ test("si no se puede leer el perfil, falla en vez de decir que la página no exi
 });
 
 test("quien vende ve sus tres redes sin conectar, y cómo volver a Configuración", async () => {
-  const { Pagina, MisRedes, peticiones } = await cargar({ bandera: "1" });
+  const perfil = [{ es_vendedor: true, nombre: "Ana Pérez", seller_type: "business", nombre_negocio: "Panadería Ana" }];
+  const { Pagina, MisRedes, peticiones } = await cargar({ bandera: "1", perfil });
   const arbol = await Pagina();
 
   const [lista] = buscarElementos(arbol, MisRedes);
@@ -92,6 +93,8 @@ test("quien vende ve sus tres redes sin conectar, y cómo volver a Configuració
   ]);
   // Al cambiar de cuenta no puede quedarse en pantalla el error de la anterior.
   assert.equal(lista.key, ANA);
+  // La pregunta de a qué tienda se conecta una cuenta usa el nombre que ven los demás.
+  assert.equal(lista.props?.tienda, "Panadería Ana");
 
   assert.equal(textoDe(buscarElementos(arbol, "h1")), "Mis redes");
   assert.equal(buscarPorProp(arbol, "href", "/configuracion").length, 1);

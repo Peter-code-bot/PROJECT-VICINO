@@ -39,6 +39,9 @@ const FOTOS_DE_IDENTIDAD = { selfie: { ruta: `${ID_FILA}/selfie-sintetica`, vers
 /** Lo que la gente escribe para otros, con un telefono y una calle inventados. */
 const TEXTO_LIBRE = "Texto sintetico: escribeme al 000 000 0000 o ven a Calle Inventada 000";
 
+/** Con la forma de la huella de un pase (64 hexadecimales), inventadas: no son de ningun pase. */
+const [HUELLA_DE_ESTADO, HUELLA_DE_INICIO, HUELLA_DE_NAVEGADOR, HUELLA_DE_COMPROBANTE] = ["1e57", "a1b0", "0e8a", "c0b4"].map((trozo) => trozo.repeat(16));
+
 type CasoRpc = { tachar: Readonly<Record<string, unknown>>; dejar: Readonly<Record<string, unknown>> };
 
 /**
@@ -258,6 +261,22 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
   conectar_canal_meta: {
     tachar: { p_nombre_mostrado: NEGOCIO },
     dejar: { p_negocio_id: ID_FILA, p_plataforma: "instagram", p_cuenta_id: "000000000000000", p_pagina_id: "000000000000000" },
+  },
+  // Conectar una red desde «Mis redes»: las huellas de los pases y la cuenta de Meta.
+  empezar_conexion_de_red: {
+    tachar: { p_estado_hash: HUELLA_DE_ESTADO, p_inicio_hash: HUELLA_DE_INICIO },
+    dejar: { p_negocio_id: ID_FILA, p_red: "instagram", p_superficie: "web" },
+  },
+  abrir_conexion_de_red: {
+    tachar: { p_estado_hash: HUELLA_DE_ESTADO, p_navegador_hash: HUELLA_DE_NAVEGADOR, p_inicio_hash: HUELLA_DE_INICIO },
+    dejar: {},
+  },
+  recibir_vuelta_de_red: { tachar: { p_estado_hash: HUELLA_DE_ESTADO, p_navegador_hash: HUELLA_DE_NAVEGADOR }, dejar: {} },
+  cancelar_conexion_de_red: { tachar: { p_navegador_hash: HUELLA_DE_NAVEGADOR }, dejar: {} },
+  ver_conexion_de_red: { tachar: { p_comprobante_hash: HUELLA_DE_COMPROBANTE }, dejar: {} },
+  terminar_conexion_de_red: {
+    tachar: { p_comprobante_hash: HUELLA_DE_COMPROBANTE, p_cuenta_id: "17840000000000000" },
+    dejar: { p_negocio_id: ID_FILA },
   },
 };
 

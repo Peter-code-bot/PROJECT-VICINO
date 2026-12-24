@@ -1,7 +1,8 @@
 // La página REAL «Mis redes» y su entrada en Configuración, en Chrome: los ocho
-// estados de las tres redes, a 375 y a 1280, en claro y en oscuro. Sesión, rutas
-// y lo que contesta el servidor son de mentira.
-// No comprueba ninguna conexión de verdad: todavía no hay servidor detrás.
+// estados de las tres redes y la pregunta con la que se confirma una cuenta, a 375 y
+// a 1280, en claro y en oscuro. Sesión, rutas y lo que contesta el servidor son de
+// mentira.
+// No comprueba ninguna conexión de verdad: eso es de scripts/test-viaje-de-redes.ts.
 //
 //   pnpm exec tsx scripts/test-mis-redes-ui.mjs [carpeta de las capturas]
 //
@@ -36,12 +37,17 @@ const dobles = {
   'next/link': `export default function Link({href,children,prefetch,...p}){return <a {...p} href={href}>{children}</a>;}`,
   '@sentry/nextjs': `export const getClient=()=>undefined;export const captureException=()=>{};export const captureMessage=()=>{};`,
   '@/lib/supabase/server': `
-    const perfil={data:{es_vendedor:true},error:null};
+    const perfil={data:{es_vendedor:true,nombre:'Ana',seller_type:'business',nombre_negocio:'Panadería de Ejemplo de San Andrés Cholula'},error:null};
     const leer=()=>Object.assign(Promise.resolve(perfil),{throwOnError:()=>Promise.resolve(perfil)});
     export const createClient=async()=>({
       auth:{getUser:async()=>({data:{user:{id:'ana',email:'ana@correo-de-prueba.example'}}})},
       from:()=>({select:()=>({eq:()=>({maybeSingle:leer})})}),
     });`,
+  './actions': `
+    const pedir=accion=>(...datos)=>new Promise(contestar=>{window.pedidos.push([accion,...datos]);window.contestar=contestar;});
+    export const empezarConexion=pedir('empezar');
+    export const verConexion=pedir('ver');
+    export const confirmarConexion=pedir('confirmar');`,
   '@/lib/supabase/client': `export const createClient=()=>({auth:{}});`,
   '@/lib/pagos/flag': `export const pagosHabilitado=()=>true;`,
   '@/hooks/use-logout': `export const useLogout=()=>async()=>({});`,
@@ -66,7 +72,9 @@ const paquete = await build({
     window.estados=ESTADOS_DE_CONEXION;
     window.conexion=(red,estado)=>({red,estado,cuenta:estado==='no_conectado'?null:CUENTAS[red],permisos:PERMISOS[estado]??['ver_cuenta','mensajes']});
     window.configuracion=async()=>pintar(await ConfiguracionPage({searchParams:Promise.resolve({})}));
-    window.hoy=async()=>pintar(await MisRedesPage());
+    window.hoy=async()=>{window.pedidos=[];pintar(await MisRedesPage());};
+    // Se carga con el comprobante en la dirección. Así no avisa a la pantalla del caso anterior.
+    window.volver=async comprobante=>{history.replaceState(null,'','#conexion='+comprobante);await window.hoy();};
     // La misma página, con lo que le darán las siguientes entregas.
     window.conEstado=async (estado,avisos={})=>{
       window.pedidos=[];
@@ -102,6 +110,8 @@ await new Promise((listo) => servidor.listen(0, '127.0.0.1', listo));
 const base = `http://127.0.0.1:${servidor.address().port}`;
 
 const LISTA = 'main ul';
+/** La que confirma qué cuenta se conecta a qué tienda. */
+const POR_CONFIRMAR = 'main section';
 const PREGUNTA = '[role=dialog]';
 /** La raya de inicio del teléfono de prueba tapa lo de más abajo. La barra de navegación no sale en /vender. */
 const ZONA_SEGURA = 34;
@@ -167,6 +177,16 @@ async function avisoALaVista(pagina, red) {
   return alerta.textContent();
 }
 const contestar = (pagina, respuesta) => pagina.evaluate((r) => window.contestar(r), respuesta);
+/** Vuelve de Meta y el servidor contesta qué cuentas se compartieron. */
+async function volverCon(pagina, red, cuentas) {
+  await pagina.evaluate(() => window.volver('comprobante-de-prueba'));
+  await pagina.getByRole('status').filter({ hasText: 'Buscando lo que compartiste…' }).waitFor();
+  await pagina.waitForFunction(() => window.pedidos.length > 0);
+  assert.deepEqual(await pagina.evaluate(() => window.pedidos), [['ver', 'comprobante-de-prueba']]);
+  assert.equal(new URL(pagina.url()).hash, '', 'el comprobante se quedó en la barra');
+  await contestar(pagina, { red, cuentas });
+  await pagina.locator(POR_CONFIRMAR).waitFor();
+}
 const contestarCon = (pagina, red, estado) => pagina.evaluate(([r, e]) => window.contestar({ conexion: window.conexion(r, e) }), [red, estado]);
 
 async function seVeBien(pagina, caso, donde = LISTA) {
@@ -208,13 +228,16 @@ const casos = {
     assert.equal(await pagina.getByRole('link', { name: 'Mis redes', exact: true }).getAttribute('href'), '/vender/redes');
     await foto('configuracion');
   },
-  async 'hoy: las tres sin conectar, y Conectar contesta debajo de esa red'({ pagina, foto }) {
+  async 'las tres sin conectar: si no se puede abrir el viaje, se dice debajo de esa red'({ pagina, foto }) {
     await pagina.evaluate(() => window.hoy());
     await seVeBien(pagina, 'hoy');
     assert.equal(await pagina.getByRole('status').filter({ hasText: 'No conectado' }).count(), 3);
     await foto('hoy');
+    const motivo = 'Conectar redes todavía no está disponible en tu cuenta.';
     await boton(pagina, 'Conectar WhatsApp').click();
-    assert.match(await avisoALaVista(pagina, 'WhatsApp'), /^Todavía no se puede conectar WhatsApp\./);
+    assert.deepEqual(await pagina.evaluate(() => window.pedidos), [['empezar', 'whatsapp']]);
+    await contestar(pagina, { error: motivo });
+    assert.equal(await avisoALaVista(pagina, 'WhatsApp'), motivo);
     await conFoco(pagina, 'Conectar WhatsApp', 'tras el aviso');
     await foto('hoy-conectar');
   },
@@ -224,6 +247,50 @@ const casos = {
     assert.equal(await avisoALaVista(pagina, 'WhatsApp'), aviso);
     await seVeBien(pagina, 'al volver');
     await foto('al-volver', { fullPage: false });
+  },
+  async 'de vuelta de Meta: pregunta qué cuenta va a qué tienda, y al confirmar cambia su fila'({ pagina, foto }) {
+    await volverCon(pagina, 'instagram', [{ id: '17840000000004321', nombre: '@panaderia.de.ejemplo.cholula' }]);
+    const pregunta = 'Vas a conectar tu cuenta de Instagram @panaderia.de.ejemplo.cholula a tu tienda Panadería de Ejemplo de San Andrés Cholula';
+    await conFoco(pagina, pregunta, 'al preguntar');
+    await seVeBien(pagina, 'por confirmar', POR_CONFIRMAR);
+    await foto('por-confirmar');
+    await boton(pagina, 'Confirmar').press('Enter');
+    await boton(pagina, 'Confirmando…').waitFor();
+    await seVeBien(pagina, 'confirmando', POR_CONFIRMAR);
+    await contestar(pagina, { error: 'Ya tienes otra cuenta conectada. Quita esa primero.' });
+    await pagina.locator(POR_CONFIRMAR).getByRole('alert').waitFor();
+    await conFoco(pagina, 'Confirmar', 'tras el fallo');
+    await seVeBien(pagina, 'sin confirmar', POR_CONFIRMAR);
+    await foto('por-confirmar-error');
+
+    await boton(pagina, 'Confirmar').press('Enter');
+    assert.deepEqual((await pagina.evaluate(() => window.pedidos)).at(-1), ['confirmar', 'comprobante-de-prueba', '17840000000004321']);
+    await contestarCon(pagina, 'instagram', 'conectando');
+    await pagina.locator(POR_CONFIRMAR).waitFor({ state: 'detached' });
+    assert.equal(await pagina.getByRole('status').filter({ hasText: 'Instagram: Conectando…' }).count(), 1);
+    await pagina.waitForFunction((lista) => document.activeElement?.matches(lista), LISTA, { timeout: 5_000 })
+      .catch(() => assert.fail('al confirmar, el foco no pasa a la lista'));
+  },
+  async 'con varias cuentas se elige una, y No conectar lo dice'({ pagina, foto }) {
+    await volverCon(pagina, 'messenger', [
+      { id: '1001', nombre: 'Panadería de Ejemplo' }, { id: '1002', nombre: 'Panadería de Ejemplo' }, { id: '1003', nombre: null },
+    ]);
+    const opciones = pagina.locator(POR_CONFIRMAR).getByRole('radio');
+    assert.equal(await opciones.count(), 3);
+    for (const { height } of await Promise.all((await pagina.locator(`${POR_CONFIRMAR} label`).all()).map((opcion) => opcion.boundingBox()))) {
+      assert.ok(height >= 44, `una opción mide ${height} px de alto`);
+    }
+    await boton(pagina, 'Confirmar').click();
+    await pagina.locator(POR_CONFIRMAR).getByRole('alert').filter({ hasText: 'Elige una para continuar.' }).waitFor();
+    await pagina.getByText('Panadería de Ejemplo (id que termina en 1002)', { exact: true }).click();
+    assert.deepEqual(await opciones.evaluateAll((todas) => todas.map((opcion) => opcion.checked)), [false, true, false]);
+    await seVeBien(pagina, 'varias cuentas', POR_CONFIRMAR);
+    await foto('por-confirmar-varias');
+
+    await boton(pagina, 'No conectar').press('Enter');
+    await conFoco(pagina, 'No se conectó nada. Puedes intentarlo cuando quieras.', 'al decir que no');
+    assert.equal((await pagina.evaluate(() => window.pedidos)).length, 1, 'decir que no conecta nada');
+    await foto('no-conectar');
   },
   async 'los ocho estados, en las tres redes'({ pagina, foto }) {
     for (const estado of await pagina.evaluate(() => window.estados)) {
@@ -375,6 +442,12 @@ const casosDelTelefono = {
       for (const una of await pagina.getByRole('button', { name: /^Opciones/ }).all()) await una.click();
       await alDoble(estado, estado === 'mensajes_apagados');
     }
+    await volverCon(pagina, 'messenger', [{ id: '1001', nombre: 'Panadería de Ejemplo' }, { id: '1002', nombre: 'Panadería de Ejemplo' }]);
+    await boton(pagina, 'Confirmar').click();
+    await conLetraAlDoble(pagina, 'main', async (modo) => {
+      await seVeBien(pagina, `por confirmar, ${modo}`, POR_CONFIRMAR);
+      await foto(`${modo}-por-confirmar`);
+    });
     await pagina.evaluate(() => window.conEstado('conectado'));
     await boton(pagina, 'Opciones de Messenger').click();
     await boton(pagina, 'Comprobar de nuevo Messenger').click();

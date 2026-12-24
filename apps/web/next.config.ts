@@ -378,6 +378,22 @@ const cspDirectives = [
   ...(cspReportUri ? [`report-uri ${cspReportUri}`] : []),
 ].join("; ");
 
+/**
+ * La de conectar.vicinomarket.com («Mis redes»): solo su guion, su formulario y sus
+ * estilos en linea. Nada de otro sitio, ni siquiera lo que la app usa. No avisa a
+ * Sentry de lo bloqueado: ahi casi todo lo mete el navegador interno de otra app.
+ */
+const cspDelViaje = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'unsafe-inline'",
+  "img-src data:",
+  "connect-src 'self'",
+  "form-action 'self'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+].join("; ");
+
 const securityHeaders = [
   {
     key: "Strict-Transport-Security",
@@ -466,6 +482,20 @@ const nextConfig: NextConfig = {
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
         ],
+      },
+      {
+        source: "/conectar/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: cspDelViaje },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
+      // Su «Cancelar» es un formulario. Con no-referrer mandaria Origin: null, y un
+      // Safari sin Sec-Fetch-Site no tendria como decir que sale de esta pagina.
+      {
+        source: "/conectar/listo",
+        headers: [{ key: "Referrer-Policy", value: "same-origin" }],
       },
     ];
   },

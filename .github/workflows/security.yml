@@ -715,6 +715,11 @@ jobs:
       - name: Conexiones de Mis redes
         run: pnpm exec tsx scripts/test-redes-del-vendedor-sql.ts
 
+      # El viaje para dar el permiso, de punta a punta con un Meta fingido: el dominio
+      # aparte, el boleto y la cookie de una sola vez, la vuelta, cancelar y confirmar.
+      - name: Viaje para conectar una red
+        run: pnpm exec tsx scripts/test-viaje-de-redes.ts
+
       # Las mismas conexiones cuando dos cosas pasan a la vez, que PGlite no puede ver. En el PostgreSQL que ya encendio
       # el paso de metricas con dos conexiones, en su propia base.
       - name: Conexiones de Mis redes con dos conexiones a la vez

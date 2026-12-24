@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
+import { publicProfileName } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
 import { SIN_CONEXIONES } from "@/lib/redes/estados-de-conexion";
@@ -25,7 +26,7 @@ export default async function MisRedesPage() {
   // Un fallo se lanza (app/error.tsx deja reintentar): un 404 diría que la pantalla no existe.
   const { data: perfil } = await supabase
     .from("profiles")
-    .select("es_vendedor")
+    .select("es_vendedor, nombre, seller_type, nombre_negocio")
     .eq("id", user.id)
     .maybeSingle()
     .throwOnError();
@@ -46,7 +47,7 @@ export default async function MisRedesPage() {
           Recibe y contesta en Mensajes lo que te escriben en otras redes.
         </p>
       </div>
-      <MisRedes key={user.id} redes={SIN_CONEXIONES} />
+      <MisRedes key={user.id} redes={SIN_CONEXIONES} tienda={publicProfileName(perfil)} />
     </div>
   );
 }
