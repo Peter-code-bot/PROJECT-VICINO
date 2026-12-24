@@ -53,6 +53,14 @@ test("paginaConLimite: el home, /buscar y /comunidades van en el cubo pagina", (
   assert.equal(paginaConLimite("/comunidade%73"), "pagina");
 });
 
+test("paginaConLimite: la de una solicitud de borrado va en el cubo pagina, tambien en sus formas RSC", () => {
+  const solicitud = `/borrado-de-datos/${"0a".repeat(16)}`;
+  for (const ruta of [solicitud, `${solicitud}/`, `${solicitud}.rsc`, `${solicitud}.segments/_tree.segment`, `//borrado-de-datos//${"0a".repeat(16)}`, "/borrado-de-dato%73/x"]) {
+    assert.equal(paginaConLimite(ruta), "pagina", ruta);
+  }
+  for (const ruta of ["/borrado-de-datos", "/borrado-de-datos/", `${solicitud}/x`, `/x${solicitud}`, "/borrado-de-datosx/1"]) assert.equal(paginaConLimite(ruta), null, ruta);
+});
+
 test("paginaConLimite: las paginas legales no gastan el cupo del home", () => {
   // El pie de cada pagina y la pantalla de entrar las piden por adelantado: con
   // ellas dentro, abrir /login gastaria cuatro de las cargas de esa IP.
@@ -95,6 +103,7 @@ test("paginaConLimite: una ruta enorme no la cuelga", () => {
   paginaConLimite(`${"/".repeat(200_000)}x`);
   paginaConLimite(`/comunidades/unirse/${".segments".repeat(20_000)}/`);
   paginaConLimite(`/comunidades/unirse/${"%61".repeat(60_000)}/x`);
+  paginaConLimite(`/borrado-de-datos/${".segments".repeat(20_000)}/x`);
   assert.ok(Date.now() - inicio < 2_000, "paginaConLimite tardo demasiado");
 });
 

@@ -8,7 +8,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import { inspect } from "node:util";
 import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
-import { TAREAS, deCuentaPersonal, errorDeMeta, metaFalso, relojDeMentira, type EnSuLugar, type OpcionesDeMeta } from "../pruebas/meta-falso";
+import {
+  TAREAS, USUARIO_DE_SISTEMA, deCuentaPersonal, errorDeMeta, metaFalso, relojDeMentira, type EnSuLugar, type OpcionesDeMeta,
+} from "../pruebas/meta-falso";
 
 type MetaLogin = typeof import("./meta-login");
 type Cofre = typeof import("./cofre");
@@ -40,11 +42,21 @@ const SU_INSTAGRAM = { id: "17841400000000001", username: "panaderia.ana" };
 
 type DeLaBase = { error: { code: string; message: string } | null };
 
-async function cargar(base: DeLaBase = { error: null }) {
+async function cargar(base: DeLaBase = { error: null }, alAnotar: DeLaBase | Error = { error: null }) {
   const sentry = sentryEspia();
   const guardadas: Argumentos[] = [];
+  /** De quién dijo Meta que es cada llave, si ya estaba guardada. */
+  const anotadas: Argumentos[] = [];
   const createAdminClient = () => ({
     rpc: async (funcion: string, argumentos: Argumentos) => {
+      if (funcion === "anotar_usuario_de_llave") {
+        // La base tarda: si no se espera, se termina de conectar sin que esté anotada.
+        await new Promise((seguir) => setImmediate(seguir));
+        if (alAnotar instanceof Error) throw alAnotar;
+        const yaEsta = guardadas.some(({ p_llave_id }) => p_llave_id === argumentos.p_llave_id);
+        if (yaEsta) anotadas.push(argumentos);
+        return { data: yaEsta, ...alAnotar };
+      }
       assert.equal(funcion, "guardar_llave_de_red");
       guardadas.push(argumentos);
       return { data: null, ...base };
@@ -53,16 +65,16 @@ async function cargar(base: DeLaBase = { error: null }) {
   const modulo = await cargarReal<MetaLogin>("lib/redes/meta-login.ts", {
     stubs: { "@sentry/nextjs": sentry, "@/lib/supabase/admin": { createAdminClient } },
   });
-  return { ...modulo, sentry, guardadas, avisos: () => sentry.captureException.llamadas.map(([, que]) => que?.tags as Record<string, string>) };
+  return { ...modulo, sentry, guardadas, anotadas, avisos: () => sentry.captureException.llamadas.map(([, que]) => que?.tags as Record<string, string>) };
 }
 
 /** Una persona aceptó en la ventana, y Meta la regresa con su código. */
-async function canjear({ base, env = ENTORNO, codigo, vuelta = VUELTA, ...opciones }: Partial<OpcionesDeMeta> & {
-  base?: DeLaBase; env?: Record<string, string | undefined>; codigo?: string; vuelta?: typeof VUELTA | typeof DE_INSTAGRAM;
+async function canjear({ base, alAnotar, env = ENTORNO, codigo, vuelta = VUELTA, ...opciones }: Partial<OpcionesDeMeta> & {
+  base?: DeLaBase; alAnotar?: DeLaBase | Error; env?: Record<string, string | undefined>; codigo?: string; vuelta?: typeof VUELTA | typeof DE_INSTAGRAM;
 } = {}) {
   const suyas = vuelta.red === "instagram" ? { instagram: [SU_INSTAGRAM] } : { paginas: [PANADERIA] };
   const meta = metaFalso({ app: APP, secreto: SECRETO, regreso: REGRESO, ...suyas, ...opciones });
-  const modulo = await cargar(base);
+  const modulo = await cargar(base, alAnotar);
   const pedir = () => modulo.canjearEnMeta(vuelta, codigo ?? meta.nuevoCodigo(), { vicino: VICINO, env, fetch: meta.fetch });
   return { ...modulo, meta, pedir };
 }
@@ -448,13 +460,39 @@ test("el portafolio se guarda si Meta lo dice; si no, se conecta igual", async (
   }
 });
 
+test("se anota de quién es la llave que se acaba de guardar: con ese número avisa Meta", async () => {
+  for (const vuelta of [VUELTA, DE_INSTAGRAM]) {
+    const { pedir, guardadas, anotadas, avisos } = await canjear({ vuelta, portafolio: PORTAFOLIO });
+    assert.ok("comprobante" in await pedir());
+    assert.deepEqual(anotadas, [{ p_llave_id: guardadas[0]!.p_llave_id, p_usuario_meta_id: USUARIO_DE_SISTEMA }]);
+    assert.deepEqual(avisos(), []);
+  }
+});
+
+test("si Meta no dice de quién es, o no se puede anotar, se conecta igual y el equipo se entera", async () => {
+  // Como número ya perdió cifras: sería otra persona.
+  for (const usuario of [null, "", 122000000000001, "la-persona", "1234", { id: USUARIO_DE_SISTEMA }]) {
+    const { pedir, guardadas, anotadas, avisos } = await canjear({ usuario });
+    assert.ok("comprobante" in await pedir(), inspect(usuario));
+    assert.deepEqual([guardadas.length, anotadas], [1, []], inspect(usuario));
+    assert.deepEqual(avisos(), [{ action: "viaje-de-redes", paso: "de_quien", codigo: "sin_usuario" }], inspect(usuario));
+  }
+  // Que la base diga que no, o que ni conteste.
+  for (const [alAnotar, codigo] of [[{ error: { code: "PGRST202", message: "Could not find the function" } }, "PGRST202"], [new TypeError("fetch failed"), "TypeError"]] as const) {
+    const { pedir, avisos } = await canjear({ alAnotar });
+    assert.ok("comprobante" in await pedir(), codigo);
+    assert.deepEqual(avisos(), [{ action: "viaje-de-redes", paso: "de_quien", codigo }]);
+  }
+});
+
 test("si no se sabe si la llave se guardó, lanza con el código de la base y sin su texto", async () => {
-  const { pedir } = await canjear({ base: { error: { code: "23514", message: "Failing row contains (…)" } } });
+  const { pedir, anotadas } = await canjear({ base: { error: { code: "23514", message: "Failing row contains (…)" } } });
   await assert.rejects(pedir(), (error: Error) => {
     assert.equal(error.name, "guardar_23514");
     assert.ok(!inspect(error).includes("Failing row"));
     return true;
   });
+  assert.deepEqual(anotadas, []);
 });
 
 test("la llave no sale en un aviso, en la consola, en lo que se contesta ni en una dirección", async (t) => {
@@ -480,7 +518,7 @@ test("la llave no sale en un aviso, en la consola, en lo que se contesta ni en u
     llave = viaje.meta.llave;
     const contestado = await viaje.pedir().catch((error: unknown) => error);
     // La llave se reconoce hasta por un trozo.
-    for (const [donde, que] of Object.entries({ contestado, sentry: viaje.sentry.captureException.llamadas, consola, base: viaje.guardadas, direcciones: viaje.meta.peticiones.map(({ url }) => decodeURIComponent(url.href)) })) {
+    for (const [donde, que] of Object.entries({ contestado, sentry: viaje.sentry.captureException.llamadas, consola, base: [viaje.guardadas, viaje.anotadas], direcciones: viaje.meta.peticiones.map(({ url }) => decodeURIComponent(url.href)) })) {
       for (const texto of [inspect(que, { depth: 12, showHidden: true }), JSON.stringify(que) ?? ""]) {
         for (let i = 0; i + 12 <= llave.length; i += 4) assert.ok(!texto.includes(llave.slice(i, i + 12)), donde);
         if (donde !== "direcciones") assert.ok(!texto.includes(SECRETO), donde);

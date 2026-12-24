@@ -258,7 +258,8 @@ PT09 es conciliación de antecedentes; PT10 no bloquea.
 
 ## PT09 — Seguridad/backend heredado (conciliar, no reabrir por antigüedad)
 - [ ] Rate limiting: Vercel sin `UPSTASH_*` (todos los limitadores son no-op).
-- [ ] Repo PÚBLICO + claves legacy encendidas (service_role de `8416eee` viva). Decisión del titular.
+- [x] Repo PÚBLICO + claves legacy encendidas (service_role de `8416eee` viva). Decisión del titular.
+      **Cerrado el 22-nov-2026:** claves legacy apagadas y secreto HS256 revocado.
 - [x] `delete-account` desplegada **v14** el 27-sep (`5874496`, verify_jwt=true; humo 401
       sin sesión). Además la migración `20260927100000` (sin FK de `audit_log.actor_id`)
       aplicada en prod: borrar una cuenta que dejó filas en `audit_log` fallaba a medias.

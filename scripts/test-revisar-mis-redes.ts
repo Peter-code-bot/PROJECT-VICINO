@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { errorDeMeta } from "../apps/web/lib/pruebas/meta-falso";
-import { entorno, nuevaTienda, pagina, pasosEn, telefono, type Fila } from "./lib/pglite-redes";
+import { ADMIN, entorno, idDeMeta, nuevaTienda, pagina, pasosEn, telefono, type Fila } from "./lib/pglite-redes";
 import {
   CON_META, DE_LOS_AVISOS, abrirBase, cerrarBase, cofre, db, filas, llavesDe, preparar, type Escena, type Preparada,
 } from "./lib/tienda-con-meta";
@@ -396,23 +396,100 @@ test("un WhatsApp todavía no se sabe revisar: se cuenta aparte y no se anota na
   assert.deepEqual(await suya(), antes);
 });
 
+const canalDe = async (tienda: string) =>
+  (await filas<{ id: string; cuenta: string }>("select id, cuenta_id as cuenta from public.canales_meta where negocio_id = $1", [tienda]))[0]!;
+const SE_VA: ReadonlyArray<readonly [caso: string, hacer: (tienda: string, red: Red) => Promise<unknown>]> = [
+  ["la soltó", async (tienda, red) => assert.equal(await pasosEn(db, cofre).desconectar(tienda, red, (await canalDe(tienda)).id), true)],
+  ["se dio de baja", (tienda) => db.query("delete from public.profiles where id = $1", [tienda])],
+];
+
 test("si la soltó o se dio de baja mientras tanto, a Meta ya no se le pide nada", async () => {
   for (const red of CON_META) {
-    for (const [caso, hacer] of [
-      ["la soltó", async (tienda: string) => {
-        const [canal] = await filas<{ id: string }>("select id from public.canales_meta where negocio_id = $1", [tienda]);
-        assert.equal(await pasosEn(db, cofre).desconectar(tienda, red, canal!.id), true);
-      }],
-      ["se dio de baja", (tienda: string) => db.query("delete from public.profiles where id = $1", [tienda])],
-    ] as const) {
+    for (const [caso, hacer] of SE_VA) {
       const ana = await deHaceDias({ red });
       // Ya estaba en la lista de hoy: pasa justo antes de que le toque.
       const servidor = await encender(db, cofre, { meta: ana.meta, env: entorno(2), alLlamar: async (que) => {
-        if (que === "canales_meta") await hacer(ana.tienda);
+        if (que === "canales_meta") await hacer(ana.tienda, red);
       } });
       assert.deepEqual(await corrida(servidor), CEROS, caso);
       assert.deepEqual(ana.meta.peticiones, [], caso);
       assert.deepEqual(enSentry(servidor), NADA, caso);
+    }
+  }
+});
+
+/**
+ * Una corrida que se encuentra los avisos apagados, porque la tienda acaba de pedir soltar su cuenta o darse de baja. Los
+ * vuelve a prender, y entonces la tienda termina de irse.
+ */
+async function seVaAMedias(red: Red, hacer: (typeof SE_VA)[number][1], { antes, luego, alLlamar }: {
+  antes?: (ana: DeHaceDias) => Promise<unknown>;
+  /** Lo que contesta Meta cuando ya se fue. */
+  luego?: EnSuLugar;
+  alLlamar?: OpcionesDelServidor["alLlamar"];
+} = {}) {
+  const ana = await deHaceDias({ red });
+  await antes?.(ana);
+  ana.meta.avisos.delete(ana.cuenta);
+  const servidor = await encender(db, cofre, { alLlamar, meta: { fetch: async (entrada, opciones) => {
+    const contesta = await ana.meta.fetch(entrada, opciones);
+    if (opciones?.method === "POST") {
+      assert.ok(ana.meta.avisos.has(ana.cuenta));
+      await hacer(ana.tienda, red);
+      ana.enVivo.enSuLugar = luego;
+    }
+    return contesta;
+  } } });
+  const cuerpo = await corrida(servidor);
+  const quitados = ana.meta.pedidas().filter((pedida) => pedida.startsWith("DELETE"));
+  return { ana, servidor, cuerpo, quitados, siguen: ana.meta.avisos.has(ana.cuenta) };
+}
+
+test("si la suelta o se da de baja cuando ya se volvieron a prender, se apagan otra vez", async () => {
+  for (const red of CON_META) {
+    for (const [caso, hacer] of SE_VA) {
+      // También si Meta ya no contesta cómo quedaron.
+      for (const luego of [undefined, ({ metodo }) => (metodo === "GET" ? CAIDO() : undefined)] satisfies Array<EnSuLugar | undefined>) {
+        const { ana, servidor, cuerpo, quitados, siguen } = await seVaAMedias(red, hacer, { luego });
+        assert.deepEqual([quitados, siguen], [[`DELETE /${ana.cuenta}/subscribed_apps`], false], caso);
+        assert.deepEqual(cuerpo, CEROS, "ya no es de nadie: ni se prendió ni queda pendiente");
+        assert.deepEqual(enSentry(servidor), NADA, caso);
+        ana.sinRastro(servidor);
+      }
+    }
+  }
+});
+
+test("si por esa página recibe otra cuenta, o su tienda la volvió a conectar, los avisos se quedan", async () => {
+  const deBeto = async (ana: DeHaceDias) => db.query(
+    "insert into public.canales_meta (negocio_id, plataforma, cuenta_id, pagina_id, conectado_por) values ($1, 'instagram', $2, $3, $4)",
+    [await nuevaTienda(db, { nombre: "Beto" }), idDeMeta(), ana.cuenta, ADMIN]);
+  for (const [caso, hacer] of SE_VA) {
+    const { quitados, siguen, cuerpo } = await seVaAMedias("messenger", hacer, { antes: deBeto });
+    assert.deepEqual([quitados, siguen], [[], true], caso);
+    assert.deepEqual(cuerpo, { ...CEROS, pendientes: 1, prendidas: 1 }, caso);
+  }
+  for (const red of CON_META) {
+    const { quitados, siguen, servidor } = await seVaAMedias(red, async (tienda) => {
+      const { id, cuenta } = await canalDe(tienda);
+      await pasosEn(db, cofre).desconectar(tienda, red, id);
+      await pasosEn(db, cofre).conectar(tienda, red, { cuenta_id: cuenta, nombre: "Ana", ...(red === "messenger" ? { pagina_id: cuenta } : {}) });
+    });
+    assert.deepEqual([quitados, siguen, enSentry(servidor).fallos], [[], true, []], red);
+  }
+});
+
+test("si Meta no quiere apagarlos queda de qué cuenta quitarlos a mano; si no se sabe de quién es, se dejan", async () => {
+  for (const red of CON_META) {
+    for (const [caso, hacer] of SE_VA) {
+      const noQuiere = await seVaAMedias(red, hacer, { luego: ({ metodo }) => (metodo === "DELETE" ? errorDeMeta(100) : undefined) });
+      assert.deepEqual(noQuiere.servidor.sentry.captureMessage.llamadas.map(([, contexto]) => contexto), [
+        { level: "warning", tags: { action: "apagarAvisos", red, paso: "quitar", codigo: "100" }, extra: { cuentaEnMeta: noQuiere.ana.cuenta } }], caso);
+
+      let leidas = 0;
+      const sinSaber = await seVaAMedias(red, hacer, { alLlamar: (que) => (que === "canales_meta" && ++leidas === 2 ? sinBase() : undefined) });
+      assert.deepEqual([leidas, sinSaber.quitados, sinSaber.siguen], [2, [], true], caso);
+      assert.deepEqual(enSentry(sinSaber.servidor).fallos, [{ action: "apagarAvisos", red, paso: "releer" }], caso);
     }
   }
 });

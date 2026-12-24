@@ -101,8 +101,7 @@ export default async function VendedorPage({ params }: Props) {
     { data: products, error: errorProductos },
     resenas,
     { data: followData },
-    { count: followersCount },
-    { count: followingCount },
+    { data: conteo },
     { count: comprasAlNegocio },
     { programa: programaLealtad, membresia: membresiaLealtad },
   ] = await Promise.all([
@@ -134,14 +133,7 @@ export default async function VendedorPage({ params }: Props) {
           .match({ follower_id: currentUserId, store_id: id })
           .maybeSingle()
       : { data: null },
-    supabase
-      .from("store_follows")
-      .select("id", { count: "exact", head: true })
-      .eq("store_id", id),
-    supabase
-      .from("store_follows")
-      .select("id", { count: "exact", head: true })
-      .eq("follower_id", id),
+    supabase.rpc("contar_seguidores", { p_cuenta: id }).maybeSingle(),
     compradorId
       ? supabase
           .from("sale_confirmations")
@@ -166,8 +158,8 @@ export default async function VendedorPage({ params }: Props) {
         isPublic
         currentUserId={currentUserId}
         isFollowing={isFollowing}
-        followersCount={followersCount ?? "—"}
-        followingCount={followingCount ?? "—"}
+        followersCount={conteo?.seguidores ?? "—"}
+        followingCount={conteo?.siguiendo ?? "—"}
         enlacesNegocio={
           publicProfile.es_vendedor && tieneEnlacesNegocio(publicProfile) ? (
             <EnlacesNegocio

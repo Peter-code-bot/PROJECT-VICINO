@@ -730,6 +730,10 @@ jobs:
       - name: Avisos de una venta por confirmar
         run: pnpm exec tsx scripts/test-avisos-de-venta-por-confirmar-sql.ts
 
+      # Cuantas personas siguen a una tienda y a cuantas sigue (20261229000500): solo los numeros, a quien sea que la visite.
+      - name: Conteo de seguidores
+        run: pnpm exec tsx scripts/test-contar-seguidores-sql.ts
+
       # Recordatorios de los eventos de comunidades (20261229000200): la vispera y dos horas antes, una vez por fecha,
       # solo a quien marco «Asistire» y todavia puede abrir el evento.
       - name: Recordatorios de los eventos de comunidades
@@ -759,6 +763,11 @@ jobs:
       # conectara. Lo que borra el cliente si se borra, y las cuentas del equipo reciben igual que antes.
       - name: Lo que llega de una cuenta soltada
         run: pnpm exec tsx scripts/test-soltar-una-red-sql.ts
+
+      # Lo que Meta avisa (20261229000300): quien conecto una cuenta quita el permiso o pide que se borre lo suyo. Se tiran
+      # sus llaves y las de nadie mas, ni la que dio despues, y con el codigo de su solicitud no se sabe de quien es.
+      - name: Avisos de Meta sobre quien conecto una red
+        run: pnpm exec tsx scripts/test-avisos-de-meta-sql.ts
 
       # El viaje para dar el permiso, de punta a punta con un Meta fingido: el dominio
       # aparte, el boleto y la cookie de una sola vez, la vuelta, cancelar y confirmar.

@@ -7,7 +7,7 @@ import { mock } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { TAREAS, metaFalso, type InstagramFalso, type OpcionesDeMeta, type PaginaFalsa, type PeticionAMeta } from "../../apps/web/lib/pruebas/meta-falso";
 import { aplicar } from "./pglite-moderacion";
-import { MIGRACION, SOLTAR, cargarCofre, crearBaseDeRedes, entorno, idDeMeta, nuevaTienda, type Cofre, type Fila } from "./pglite-redes";
+import { AVISOS, MIGRACION, SOLTAR, cargarCofre, crearBaseDeRedes, entorno, idDeMeta, nuevaTienda, type Cofre, type Fila } from "./pglite-redes";
 import {
   CONECTAR, CONFIGURADO, Navegador, boletoDe, comprobanteDe, encender, type OpcionesDelServidor, type Servidor,
 } from "./viaje-de-redes";
@@ -23,7 +23,7 @@ const escribir = (algo: unknown): string => JSON.stringify(algo, (_clave, valor:
 export async function abrirBase(): Promise<void> {
   for (const nivel of ["log", "info", "warn", "error", "debug"] as const) mock.method(console, nivel, (...que: unknown[]) => { consola.push(que); });
   db = await crearBaseDeRedes();
-  for (const migracion of [MIGRACION, SOLTAR]) await aplicar(db, migracion);
+  for (const migracion of [MIGRACION, SOLTAR, AVISOS]) await aplicar(db, migracion);
   cofre = await cargarCofre();
 }
 export async function cerrarBase(): Promise<void> {

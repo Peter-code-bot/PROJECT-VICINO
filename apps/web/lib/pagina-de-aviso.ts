@@ -1,20 +1,25 @@
 import { escaparAtributoHtml } from "./auth/callback-html";
 import { destinoSeguro } from "./auth/destino-seguro";
 
+const enlace = (adonde: string, dice: string): string => `<a href="${escaparAtributoHtml(adonde)}">${dice}</a>`;
+
 /**
  * La pagina de lo que el proxy responde por su cuenta, sin la app alrededor: el
- * 503 de lib/supabase/middleware.ts y el 429 de proxy.ts. Mismo diseno que
+ * 503 de lib/supabase/middleware.ts, y el 429 y el 404 de proxy.ts. Mismo diseno que
  * public/offline.html, pero sin JavaScript: «Reintentar» es un enlace. Los
  * estilos van en linea, que la CSP del sitio permite.
  *
  * Claro u oscuro lo decide el SISTEMA: el tema de VICINO vive en localStorage y
  * sin JavaScript no se puede leer.
  *
- * `titulo` y `texto` los escribe el codigo, nunca la peticion. `reintentar` es la
- * direccion que se pidio; sin ella no hay boton.
+ * `titulo`, `texto` y `volver` los escribe el codigo, nunca la peticion. `reintentar`
+ * es la direccion que se pidio, y `volver`, el inicio de VICINO. Sin ellas no hay boton.
  */
-export function paginaDeAviso({ titulo, texto, reintentar }: { titulo: string; texto: string; reintentar?: string }): string {
-  const boton = reintentar === undefined ? "" : `<a href="${escaparAtributoHtml(destinoSeguro(reintentar.replaceAll("\\", "%5C")))}">Reintentar</a>`;
+export function paginaDeAviso({ titulo, texto, reintentar, volver }: { titulo: string; texto: string; reintentar?: string; volver?: string }): string {
+  const boton = [
+    reintentar === undefined ? "" : enlace(destinoSeguro(reintentar.replaceAll("\\", "%5C")), "Reintentar"),
+    volver === undefined ? "" : enlace(volver, "Volver a VICINO"),
+  ].join("");
   return `<!doctype html>
 <html lang="es">
 <head>

@@ -6,6 +6,9 @@ import "server-only";
  * de servicio para esto. La tienda se recibe como el User de auth.getUser(), no como
  * un id suelto: así no puede venir del navegador.
  *
+ * De 20261229000300_avisos_de_meta aquí solo se anota de quién es cada llave: los avisos
+ * los atienden sus rutas (app/api/redes/meta).
+ *
  * De un pase, a la base solo le llega la huella. Un paso que la base no acepta
  * contesta "no_vale", sin decir por qué; uno que no se pudo dar, "sin_base".
  */
@@ -43,7 +46,7 @@ export const NO_LA_ENCONTRAMOS = "No encontramos esta conexión. Empieza de nuev
 
 export type Paso =
   | "empezar" | "abrir" | "volver" | "canjear" | "permisos" | "cuentas" | "portafolio" | "fallar" | "cancelar" | "ver" | "terminar"
-  | "comprobar" | "desconectar";
+  | "comprobar" | "desconectar" | "de_quien";
 
 /**
  * A Sentry va qué paso falló y un código, en un error hecho aquí. El de Postgres no:
@@ -155,6 +158,15 @@ export async function guardarLlaveDelViaje(
     p_vence_at: llave.vence?.toISOString(),
   });
   if (error) throw Object.assign(new Error("No se sabe si la llave se guardó"), { name: `guardar_${error.code || "sin_respuesta"}` });
+}
+
+/**
+ * Anota de quién es, según Meta, una llave ya guardada: con ese número avisa si la persona quita
+ * el permiso o pide que se borre lo suyo. Sin él se conecta igual, y el equipo se entera.
+ */
+export async function anotarDeQuienEs(fila: string, usuario: string | undefined): Promise<void> {
+  if (usuario === undefined) return reportarPaso("de_quien", "sin_usuario");
+  await dar("de_quien", () => createAdminClient().rpc("anotar_usuario_de_llave", { p_llave_id: fila, p_usuario_meta_id: usuario }));
 }
 
 /** Cierra un intento que no conectó nada. Si no se puede, se vence solo. */

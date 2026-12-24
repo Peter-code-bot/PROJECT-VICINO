@@ -1,6 +1,6 @@
 /**
- * Abrir «Editar publicación» de quien da citas: el formulario recibe los días que atiende y cuántas citas tiene por
- * venir cada día. Se leen aparte de la publicación: si fallan, el formulario abre igual y no los da por «todos».
+ * Abrir «Editar publicación» de quien da citas: el formulario recibe los días que atiende y las citas que tiene por
+ * venir. Se leen aparte de la publicación: si fallan, el formulario abre igual y no los da por «todos».
  */
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
@@ -62,11 +62,11 @@ async function abrir({ servicio = SERVICIO, dias = null, citas = [] }: Escena, h
   mock.timers.enable({ apis: ["Date"], now: new Date(`2026-12-22T${hora}:00-06:00`) });
   try {
     const arbol = await Pagina({ params: Promise.resolve({ id: PUBLICACION }) });
-    const props = buscarElementos(arbol, ProductForm)[0]?.props as { initialValues: Record<string, unknown>; citasPorDia?: unknown };
+    const props = buscarElementos(arbol, ProductForm)[0]?.props as { initialValues: Record<string, unknown>; citasPorVenir?: unknown };
     return {
       titulo: props.initialValues.titulo,
       dias: props.initialValues.appointment_days,
-      citasPorDia: props.citasPorDia,
+      citasPorVenir: props.citasPorVenir,
       avisos: reportarError.llamadas.length,
       consultaDeCitas: peticiones.filter(({ recurso }) => recurso === "appointments").map(({ url }) => new URL(url).searchParams),
     };
@@ -90,7 +90,7 @@ test("si los días no se pueden leer abre igual, sin darlos por «todos», y se 
   assert.deepEqual([titulo, dias, avisos], ["Clases de prueba", undefined, 1]);
 });
 
-test("cuenta por día las citas confirmadas de esa publicación que no han terminado", async () => {
+test("recibe las citas confirmadas de esa publicación que no han terminado: su día y sus horas", async () => {
   const citas = [
     cita("2026-12-22", "09:00", "10:00"), // Hoy martes, y ya terminó a las 10:30.
     cita("2026-12-22", "10:00", "11:00"),
@@ -98,28 +98,33 @@ test("cuenta por día las citas confirmadas de esa publicación que no han termi
     cita("2026-12-27", "09:00", "10:00"),
     cita("2027-01-03", "17:00", "18:00"),
   ];
-  const { citasPorDia, consultaDeCitas } = await abrir({ citas }, "10:30");
-  assert.deepEqual(citasPorDia, { 2: 1, 6: 1, 7: 2 });
+  const { citasPorVenir, consultaDeCitas } = await abrir({ citas }, "10:30");
+  assert.deepEqual(citasPorVenir, [
+    { dia: 2, empieza: "10:00", termina: "11:00" },
+    { dia: 6, empieza: "09:00", termina: "10:00" },
+    { dia: 7, empieza: "09:00", termina: "10:00" },
+    { dia: 7, empieza: "17:00", termina: "18:00" },
+  ]);
   assert.equal(consultaDeCitas.length, 1);
   const [consulta] = consultaDeCitas;
   assert.deepEqual(["product_id", "status", "appointment_date"].map((filtro) => consulta?.get(filtro)), [`eq.${PUBLICACION}`, "eq.confirmed", "gte.2026-12-21"]);
-  // Quién agendó no hace falta para contar.
+  // Quién agendó no hace falta.
   assert.equal(consulta?.get("select"), "appointment_date,appointment_start,appointment_end");
 });
 
 test("una cita de madrugada cuenta en el día en que empezó la jornada", async () => {
   const servicio = { ...SERVICIO, appointment_start_time: "20:00:00", appointment_end_time: "02:00:00" };
   // La 1:00 del domingo es de la noche del sábado.
-  const { citasPorDia } = await abrir({ servicio, citas: [cita("2026-12-27", "01:00", "02:00"), cita("2026-12-27", "20:00", "21:00")] });
-  assert.deepEqual(citasPorDia, { 6: 1, 7: 1 });
+  const { citasPorVenir } = await abrir({ servicio, citas: [cita("2026-12-27", "01:00", "02:00"), cita("2026-12-27", "20:00", "21:00")] });
+  assert.deepEqual(citasPorVenir, [{ dia: 6, empieza: "01:00", termina: "02:00" }, { dia: 7, empieza: "20:00", termina: "21:00" }]);
 });
 
-test("si las citas no se pueden contar abre igual, lo dice el formulario y se reporta", async () => {
-  const { titulo, citasPorDia, avisos } = await abrir({ dias: [1], citas: FALLO });
-  assert.deepEqual([titulo, citasPorDia, avisos], ["Clases de prueba", null, 1]);
+test("si las citas no se pueden leer abre igual, lo dice el formulario y se reporta", async () => {
+  const { titulo, citasPorVenir, avisos } = await abrir({ dias: [1], citas: FALLO });
+  assert.deepEqual([titulo, citasPorVenir, avisos], ["Clases de prueba", null, 1]);
 });
 
 test("en un producto no se pregunta por días ni por citas", async () => {
-  const { dias, citasPorDia, consultaDeCitas } = await abrir({ servicio: { ...SERVICIO, tipo: "producto", allow_appointments: false }, dias: FALLO });
-  assert.deepEqual([dias, citasPorDia, consultaDeCitas], [undefined, undefined, []]);
+  const { dias, citasPorVenir, consultaDeCitas } = await abrir({ servicio: { ...SERVICIO, tipo: "producto", allow_appointments: false }, dias: FALLO });
+  assert.deepEqual([dias, citasPorVenir, consultaDeCitas], [undefined, undefined, []]);
 });

@@ -28,7 +28,7 @@ const SLUG = "publicacion-de-prueba-0a1b2c";
 const ATAJOS_DEL_MATCHER = ["sentry-tunnel", "apix", "api", "icons", "faviconXico", "sw.jsx", "theme-init.jsx", "manifest.jsonx", "workbox-x.js", "robots.txt", "sitemap.xml"];
 const ATAJOS_DE_RUTAS_ABIERTAS = [
   "_next", "login", "register", "forgot-password", "reset-password", "centro-de-ayuda", "cuenta-eliminada",
-  "auth", "callback", ".well-known", "terminos", "privacidad", "eliminar-cuenta",
+  "auth", "callback", ".well-known", "terminos", "privacidad", "eliminar-cuenta", "borrado-de-datos",
 ];
 const ATAJOS = [...ATAJOS_DEL_MATCHER, ...ATAJOS_DE_RUTAS_ABIERTAS];
 

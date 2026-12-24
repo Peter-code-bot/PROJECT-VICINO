@@ -114,14 +114,14 @@ export default async function EditarPublicacionPage({ params }: Props) {
     initialCategories = [{ slug: product.categoria, is_primary: true }];
   }
 
-  const [diasDeAtencion, citasPorDia] = (await agenda) ?? [];
+  const [diasDeAtencion, citas] = (await agenda) ?? [];
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-6 md:py-10">
       <ProductForm
         userId={user.id}
         mode="edit"
-        citasPorDia={citasPorDia}
+        citasPorVenir={citas}
         decimalesAproximada={decimalesRejillaAproximada(process.env.VICINO_MAPA_RPC)}
         initialValues={{
           id: product.id,

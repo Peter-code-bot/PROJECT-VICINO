@@ -1,8 +1,8 @@
 import "server-only";
 
 /**
- * Lo que se le pregunta a Meta cuando la persona regresa de su ventana: la llave, qué
- * permisos trae, qué cuentas deja usar y de qué portafolio es.
+ * Lo que se le pregunta a Meta cuando la persona regresa de su ventana: la llave, de quién
+ * es, qué permisos trae, qué cuentas deja usar y de qué portafolio es.
  *
  * Fuentes (Graph v27.0, developers.facebook.com, consultadas el 23-dic-2026):
  *   - canje: GET /oauth/access_token con client_id, client_secret, redirect_uri y code
@@ -10,7 +10,7 @@ import "server-only";
  *     forma: por eso el App Secret va en la dirección, y observability/saneo-url.ts lo
  *     quita de lo que llega a Sentry. El ejemplo de Instagram no trae redirect_uri; se
  *     manda igual, porque la ventana es la misma y lo llevaba.
- *   - permisos: GET /debug_token con la llave de la app, «{id}|{App Secret}»
+ *   - permisos y de quién es: GET /debug_token con la llave de la app, «{id}|{App Secret}»
  *     (docs/graph-api/reference/debug_token). Pide la otra llave en la dirección; dentro
  *     de un lote, esa dirección va en el cuerpo (docs/graph-api/batch-requests).
  *   - páginas: GET /me/assigned_pages. Es una lista del usuario de sistema, que es de
@@ -76,7 +76,10 @@ const canjeSchema = z.looseObject({
 });
 const loteSchema = z.tuple([z.looseObject({ body: z.string() })]);
 const permisosSchema = z.looseObject({
-  data: z.looseObject({ app_id: z.string(), is_valid: z.literal(true), scopes: z.array(z.string()), expires_at: z.number().optional().catch(undefined) }),
+  data: z.looseObject({
+    app_id: z.string(), is_valid: z.literal(true), scopes: z.array(z.string()), expires_at: z.number().optional().catch(undefined),
+    user_id: z.string().regex(RE_ID_DE_META).optional().catch(undefined),
+  }),
 });
 const siguienteSchema = z.looseObject({ next: z.string().optional(), cursors: z.looseObject({ after: z.string().optional() }).optional() }).optional();
 const paginaSchema = z.looseObject({ id: z.string(), name: z.string().optional().catch(undefined), tasks: z.array(z.string()).optional() });
@@ -131,8 +134,11 @@ export async function cambiarCodigo(app: AppDeMeta, codigo: string, regreso: str
   return { motivo: yaNoVale ? "codigo_vencido" : motivo };
 }
 
-/** Los permisos que dio de verdad, y cuándo vence la llave. Null: Meta no puso fecha. */
-export async function permisosDeLaLlave(app: AppDeMeta, llave: Llave): Promise<DeMeta<{ permisos: string[]; vence: Date | null }>> {
+/** Los permisos que dio de verdad, cuándo vence la llave (null: Meta no puso fecha) y de quién es, si lo dice. */
+export async function permisosDeLaLlave(
+  app: AppDeMeta,
+  llave: Llave,
+): Promise<DeMeta<{ permisos: string[]; vence: Date | null; usuario: string | undefined }>> {
   const deLaApp = new Llave(`${app.id}|${app.secreto}`);
   const cuerpo = new URLSearchParams({
     access_token: deLaApp.revelar(),
@@ -144,9 +150,9 @@ export async function permisosDeLaLlave(app: AppDeMeta, llave: Llave): Promise<D
   const lote = loteSchema.safeParse(r?.json);
   const leidos = permisosSchema.safeParse(lote.success ? leerJson(lote.data[0].body) : null);
   if (!esBuena(r) || !leidos.success) return sinEntender("permisos", numerosDe(r));
-  const { app_id: suApp, scopes: permisos, expires_at: vence } = leidos.data.data;
+  const { app_id: suApp, scopes: permisos, expires_at: vence, user_id: usuario } = leidos.data.data;
   if (suApp !== app.id) return sinEntender("permisos", "de_otra_app");
-  return { dio: { permisos, vence: vence ? new Date(vence * 1000) : null } };
+  return { dio: { permisos, vence: vence ? new Date(vence * 1000) : null, usuario } };
 }
 
 /** Quien pregunta con la llave recién dada. Si Meta la rechaza, todavía no hay cuenta donde anotarlo. */
