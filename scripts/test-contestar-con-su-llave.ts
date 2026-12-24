@@ -12,7 +12,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { contestarEnElChat } from "./lib/contestar-en-el-chat";
 import { aplicar } from "./lib/pglite-moderacion";
 import {
-  ADMIN, MIGRACION, cargarCofre, crearBaseDeRedes, entorno, idDeMeta, llamar, nuevaLlave, nuevaTienda, pagina, pasosEn, telefono,
+  ADMIN, MIGRACION, SOLTAR, cargarCofre, crearBaseDeRedes, entorno, idDeMeta, llamar, nuevaLlave, nuevaTienda, pagina, pasosEn, telefono,
   type Cuenta, type Fila, type Red,
 } from "./lib/pglite-redes";
 
@@ -113,7 +113,7 @@ before(async () => {
     assert.ok(resultado.ok, `${red}: se contesta sin la migracion`);
     equipo.push({ donde, antes });
   }
-  await aplicar(db, MIGRACION);
+  for (const migracion of [MIGRACION, SOLTAR]) await aplicar(db, migracion);
 });
 after(() => db?.close());
 
@@ -202,6 +202,18 @@ test("si el vendedor vuelve a conectar mientras Meta rechaza la llave de antes, 
     assert.match(avisos.join(), /^\S+ rechazo un envio \(-4\)$/);
     const [antes, ahora] = await conexionDe(ana);
     assert.deepEqual([antes?.estado, ahora?.estado, ahora?.conexion], ["retirada", "activa", "conectando"], red);
+    assert.ok((await contestar(ana.tienda, ana)).resultado.ok);
+  }
+});
+
+test("en la que su tienda solto no se contesta, y al volver a conectarla si", async () => {
+  for (const red of ["instagram", "messenger"] as const) {
+    const ana = await conectadaPorSuTienda(red);
+    assert.equal(await llamar(db, "authenticated", ana.tienda, "desconectar_mi_red", { p_red: red, p_canal_id: ana.canal }), true);
+    const error = `Tu ${NOMBRE[red]} ya no está conectado a VICINO. Puedes leer esta conversación, pero no contestarla aquí.`;
+    assert.deepEqual(await contestar(ana.tienda, ana), { resultado: { ok: false, error }, pedidas: [], avisos: [] });
+    assert.deepEqual(await mensajesDe(ana), []);
+    await r.conectar(ana.tienda, red, ana.cuenta);
     assert.ok((await contestar(ana.tienda, ana)).resultado.ok);
   }
 });

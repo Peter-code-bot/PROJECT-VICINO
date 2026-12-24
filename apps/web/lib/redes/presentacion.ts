@@ -77,6 +77,10 @@ export function etiquetaVentanaDeRed(red: Red, ventana: EstadoVentana): string {
     : `La ventana de 24 horas cerró. ${nombre} solo permite responder dentro de las 24 horas siguientes al último mensaje del cliente; cuando te vuelva a escribir podrás contestar.`;
 }
 
+/** La que su tienda soltó desde «Mis redes». No es un fallo: lo que ya estaba escrito se queda. */
+export const yaNoEstaConectada = (red: Red): string =>
+  `Tu ${NOMBRE_DE_RED[red]} ya no está conectado a VICINO. Puedes leer esta conversación, pero no contestarla aquí.`;
+
 export type MotivoDeMeta = "ventana" | "persona" | "otra_app" | "permiso" | "ritmo" | "temporal" | "sancion" | "otro";
 
 /** Codigos y subcodigos de Meta. El subcodigo importa: 10 y 100 solos juntan causas distintas. */
@@ -85,7 +89,9 @@ const MOTIVOS: ReadonlyMap<number, MotivoDeMeta> = new Map<number, MotivoDeMeta>
   [551, "persona"], [1545041, "persona"], [2018108, "persona"], [2018001, "persona"], [230, "persona"],
   [2018300, "otra_app"], [2534037, "otra_app"],
   [0, "permiso"], [3, "permiso"], [10, "permiso"], [190, "permiso"], [2018028, "permiso"],
-  [4, "ritmo"], [17, "ritmo"], [32, "ritmo"], [613, "ritmo"], [2534040, "ritmo"],
+  [4, "ritmo"], [17, "ritmo"], [32, "ritmo"], [341, "ritmo"], [613, "ritmo"], [2534040, "ritmo"],
+  // Los de una página, los de Instagram y los de Messenger (docs/graph-api/overview/rate-limiting, 23-dic-2026).
+  [80001, "ritmo"], [80002, "ritmo"], [80006, "ritmo"],
   [1, "temporal"], [2, "temporal"], [1200, "temporal"],
   [368, "sancion"],
 ]);
@@ -106,8 +112,9 @@ const POR_SU_TEXTO: ReadonlyArray<readonly [texto: RegExp, codigo: number]> = [
   [/account type is not business or creator/i, CODIGO_CUENTA_PERSONAL],
 ];
 
-/** El codigo propio de ese rechazo, o null si es otro. */
-export const codigoPorElTexto = (texto: string): number | null => POR_SU_TEXTO.find(([este]) => este.test(texto))?.[1] ?? null;
+/** El codigo propio de ese rechazo, o null si es otro. En Messenger esas palabras no dicen nada de la cuenta. */
+export const codigoPorElTexto = (red: Red, texto: string): number | null =>
+  red === "instagram" ? (POR_SU_TEXTO.find(([este]) => este.test(texto))?.[1] ?? null) : null;
 
 /**
  * Por que no salio un mensaje, dicho para la persona. Es lo UNICO de un fallo que

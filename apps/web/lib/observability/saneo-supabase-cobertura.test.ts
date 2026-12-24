@@ -198,6 +198,12 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   // Conectar una red: el id del intento y un motivo de una lista cerrada. Las
   // demas de «Mis redes» llevan huellas de pases y tienen su linea.
   "fallar_conexion_de_red",
+  // Soltarla: la red y el id de su fila.
+  "desconectar_mi_red",
+  "habilitar_redes_de_vendedor",
+  // La revision de cada dia: un limite, y nada.
+  "llaves_de_red_por_revisar",
+  "vencer_conexiones_de_red",
 ]);
 
 /**

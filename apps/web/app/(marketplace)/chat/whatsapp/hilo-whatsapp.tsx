@@ -37,7 +37,8 @@ export interface MensajeHilo {
   eliminado_at?: string | null;
 }
 
-export type EstadoCanal = "activo" | "pausado" | "desconocido";
+/** `desconectado`: su tienda la solto desde «Mis redes». Por ahora solo pasa en Instagram y Messenger. */
+export type EstadoCanal = "activo" | "pausado" | "desconectado" | "desconocido";
 
 /** Lo que cambia de una red a otra. Instagram y Messenger lo dan en ../redes/hilo-redes.tsx. */
 export interface CanalDeHilo {
@@ -124,6 +125,7 @@ const WHATSAPP: CanalDeHilo = {
   mensajeParaUsuario,
   avisos: {
     pausado: "Tu número está pausado: no puedes responder hasta que el equipo de VICINO lo reactive. Los mensajes que te lleguen se siguen guardando.",
+    desconectado: "Tu WhatsApp ya no está conectado a VICINO. Puedes leer esta conversación, pero no contestarla aquí.",
     desconocido: "No se pudo comprobar el estado de tu número. Recarga la página; si sigue así, avisa al equipo de VICINO.",
   },
   burbuja: "bg-emerald-600",
@@ -323,6 +325,11 @@ export function HiloWhatsApp({
           {estadoCanal !== "activo" ? canal.avisos[estadoCanal] : ultimoEntranteAt ? canal.etiquetaVentana(ventana) : SIN_ESCRIBIR}
         </p>
       )}
+      {estadoCanal === "desconectado" && !viendoAnteriores ? (
+        <Link href="/vender/redes" prefetch={false} className={ENLACE}>
+          Ir a Mis redes
+        </Link>
+      ) : null}
 
       {errorCarga ? (
         <p className="text-sm text-[color:var(--danger)]">No se pudieron cargar los mensajes. Intenta de nuevo.</p>

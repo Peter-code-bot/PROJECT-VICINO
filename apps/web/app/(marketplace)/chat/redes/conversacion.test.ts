@@ -17,7 +17,7 @@ interface Opciones {
   apagada?: boolean;
   sinSesion?: boolean;
   conversacion?: Partial<typeof CONVERSACION> | null;
-  canal?: { estado: string } | null;
+  canal?: { estado: string; conexion?: string } | null;
   filas?: number;
   sinMensajes?: boolean;
   antes?: string;
@@ -101,4 +101,15 @@ test("lo que falta por leer va con su fecha; si los mensajes no cargaron no hay 
 test("si no se pudo leer la cuenta se dice, y no se confunde con una pausa", async () => {
   assert.equal((await abrir({ canal: { estado: "pausado" } })).props.estadoCanal, "pausado");
   assert.equal((await abrir({ canal: null })).props.estadoCanal, "desconocido");
+});
+
+test("la que su tienda soltó se distingue de una con un fallo, y de una en pausa", async () => {
+  for (const estado of ["activo", "pausado"]) {
+    assert.equal((await abrir({ canal: { estado, conexion: "desconectada" } })).props.estadoCanal, "desconectado");
+  }
+  for (const conexion of ["bien", "reconectar", "falta_permiso", "mensajes_apagados", "conectando", undefined]) {
+    assert.equal((await abrir({ canal: { estado: "activo", conexion } })).props.estadoCanal, "activo", conexion);
+  }
+  // Por nombre fallaría en una base que todavía no tiene esa columna.
+  assert.ok((await abrir()).pasos.includes("canales_meta select *"));
 });

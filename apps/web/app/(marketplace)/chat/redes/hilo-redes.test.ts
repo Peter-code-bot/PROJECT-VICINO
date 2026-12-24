@@ -82,6 +82,19 @@ test("los mensajes sin texto, los que fallaron y la pausa se explican con las pa
   assert.doesNotMatch(sinSaber, /recarga/i, "dentro de la app no se puede recargar");
 });
 
+test("la que su tienda soltó se lee y no se contesta: lo dice y lleva a «Mis redes»", async () => {
+  for (const [red, nombre] of [["instagram", "Instagram"], ["messenger", "Messenger"]] as const) {
+    const html = await pintar(red, { estadoCanal: "desconectado" });
+    assert.match(html, new RegExp(`Tu ${nombre} ya no está conectado a VICINO\\. Puedes leer esta conversación, pero no contestarla aquí\\.`));
+    assert.match(html, /<a [^>]*href="\/vender\/redes"[^>]*>Ir a Mis redes<\/a>/);
+    assert.match(html, /<textarea[^>]* disabled=""/);
+    assert.match(html, /Hola/, "lo que ya estaba escrito se sigue leyendo");
+    assert.doesNotMatch(html, /Puedes responder|volver a conectar|en pausa/);
+  }
+  for (const estadoCanal of ["activo", "pausado", "desconocido"] as const) assert.doesNotMatch(await pintar("instagram", { estadoCanal }), /vender\/redes/);
+  assert.doesNotMatch(await pintar("instagram", { estadoCanal: "desconectado", viendoAnteriores: true }), /vender\/redes/, "ahí no hay caja que explicar");
+});
+
 /** El hilo con los hooks de React de mentira y lo que haya escrito en la caja. */
 async function abrir(red: Props["red"], escrito = "", react: object = {}, stubs: Record<string, object> = {}) {
   const suyas = acciones();

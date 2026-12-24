@@ -57,6 +57,14 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     tachar: { p_llave_id: "00000000-0000-4000-8000-0000000000a2" },
     dejar: { p_conexion: "reconectar" },
   },
+  recifrar_llave_de_red: {
+    tachar: {
+      p_llave_id: "00000000-0000-4000-8000-0000000000a2",
+      p_anterior: `v1.1.${"A".repeat(16)}.${"B".repeat(22)}.${"C".repeat(40)}`,
+      p_nueva: `v1.2.${"D".repeat(16)}.${"E".repeat(22)}.${"F".repeat(40)}`,
+    },
+    dejar: {},
+  },
   registration_email_exists: { tachar: { p_email: CORREO }, dejar: {} },
   update_profile_and_pause_products: {
     tachar: {

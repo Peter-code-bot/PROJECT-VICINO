@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { escucharComprobantes } from "@/lib/redes/comprobante";
-import { todaviaNoSeDesconecta, type AccionesDeRedes, type ConexionDeRed, type RedConectable, type RespuestaDeRed } from "@/lib/redes/estados-de-conexion";
+import type { AccionesDeRedes, ConexionDeRed, RedConectable, RespuestaDeRed } from "@/lib/redes/estados-de-conexion";
 import { alCerrarElNavegador, irAlViaje } from "@/lib/redes/ir-al-viaje";
-import { comprobarConexion, empezarConexion } from "./actions";
+import { comprobarConexion, desconectarConexion, empezarConexion } from "./actions";
 import { ConfirmarConexion } from "./confirmar-conexion";
 import { FilaDeRed } from "./fila-de-red";
 
@@ -17,16 +17,13 @@ async function conectar(red: RedConectable): Promise<RespuestaDeRed> {
   return { abierta: true };
 }
 
-/** Desconectar aún no tiene servidor detrás, y se dice debajo de la red que se tocó. */
-const ACCIONES_DE_HOY: AccionesDeRedes = {
-  conectar,
-  comprobar: comprobarConexion,
-  desconectar: async (red) => ({ error: todaviaNoSeDesconecta(red) }),
-};
+const ACCIONES: AccionesDeRedes = { conectar, comprobar: comprobarConexion, desconectar: desconectarConexion };
 
-export function MisRedes({ redes, tienda, acciones = ACCIONES_DE_HOY }: {
+export function MisRedes({ redes, tienda, sePuedeConectar, acciones = ACCIONES }: {
   redes: readonly ConexionDeRed[];
   tienda: string;
+  /** Si no, solo se ven, se comprueban y se sueltan las que ya conectó. */
+  sePuedeConectar: boolean;
   acciones?: AccionesDeRedes;
 }) {
   const router = useRouter();
@@ -46,12 +43,12 @@ export function MisRedes({ redes, tienda, acciones = ACCIONES_DE_HOY }: {
 
   return (
     <div className="space-y-4">
-      {comprobante && (
+      {sePuedeConectar && comprobante && (
         <ConfirmarConexion key={comprobante} comprobante={comprobante} tienda={tienda}
           alConfirmar={(conexion) => { setComprobante(null); setConfirmada({ conexion, sobre: redes }); }} />
       )}
       <ul ref={listaRef} tabIndex={-1} className="divide-y divide-[color:var(--border)] overflow-hidden rounded-2xl bg-[color:var(--sidebar-bg)] text-[color:var(--fg)]">
-        {redes.map((conexion) => <FilaDeRed key={conexion.red} conexion={alDia(conexion)} acciones={acciones} />)}
+        {redes.map((conexion) => <FilaDeRed key={conexion.red} conexion={alDia(conexion)} acciones={acciones} sePuedeConectar={sePuedeConectar} />)}
       </ul>
     </div>
   );

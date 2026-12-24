@@ -268,6 +268,7 @@ export type Database = {
       }
       canales_meta: {
         Row: {
+          conectada_at: string | null
           conectado_por: string | null
           conexion: string
           conexion_at: string | null
@@ -284,6 +285,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          conectada_at?: string | null
           conectado_por?: string | null
           conexion?: string
           conexion_at?: string | null
@@ -299,6 +301,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          conectada_at?: string | null
           conectado_por?: string | null
           conexion?: string
           conexion_at?: string | null

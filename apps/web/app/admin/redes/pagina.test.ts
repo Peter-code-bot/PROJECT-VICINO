@@ -4,16 +4,38 @@ import { buscarElementos, cargarReal, espia } from "../../../lib/pruebas/cargar-
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 const ANA = { nombre: "Ana", nombre_negocio: "Panaderia Ana", username: "ana", es_vendedor: true, seller_type: "negocio" };
-const CANAL = { id: "c1", plataforma: "instagram", pagina_id: "100200300400500", nombre_mostrado: "@panaderia.ana", estado: "activo", created_at: "2026-12-22T15:00:00Z", negocio: ANA };
+/** Como estaban todas antes de que las tiendas conectaran las suyas: sin `origen` ni `conexion`. */
+const CANAL = {
+  id: "c1", plataforma: "instagram", cuenta_id: "17841400000000001", pagina_id: "100200300400500", nombre_mostrado: "@panaderia.ana",
+  estado: "activo", created_at: "2026-12-22T15:00:00Z", negocio: ANA,
+};
 
-async function abrir({ activa = true, respuesta }: { activa?: boolean; respuesta: { data: unknown; error: unknown } }) {
+interface Escena {
+  activa?: boolean;
+  /** «Mis redes» deja conectar. */
+  conectar?: boolean;
+  respuesta?: { data: unknown; error: unknown };
+  habilitadas?: unknown[] | Error;
+}
+
+async function abrir({ activa = true, conectar = false, respuesta = { data: [], error: null }, habilitadas = [] }: Escena) {
   const AccionesCanal = () => null;
+  const QuienPuedeConectar = () => null;
   const acciones = { cambiarEstadoCanalMeta: async () => {}, eliminarCanalMeta: async () => {} };
   const tablas: string[] = [];
   const { default: Pagina } = await cargarReal<{ default: () => Promise<unknown> }>("app/admin/redes/page.tsx", {
-    aislarEntrada: { reales: ["@/lib/redes/presentacion"] },
+    aislarEntrada: { reales: ["@/lib/redes/presentacion", "@/lib/redes/conexiones", "@/lib/redes/estados-de-conexion"] },
     stubs: {
       "@/lib/redes/bandera": { BANDEJA_META_ACTIVA: activa },
+      "@/lib/redes/bandera-conectar": { CONECTAR_REDES_ACTIVO: conectar },
+      "./tiendas-habilitadas": {
+        tiendasHabilitadas: async () => {
+          tablas.push("habilitadas");
+          if (habilitadas instanceof Error) throw habilitadas;
+          return habilitadas;
+        },
+      },
+      "./quien-puede-conectar": { QuienPuedeConectar },
       "next/navigation": {
         notFound: () => {
           throw new Error("NEXT_NOT_FOUND");
@@ -24,16 +46,16 @@ async function abrir({ activa = true, respuesta }: { activa?: boolean; respuesta
           supabase: { from: (tabla: string) => (tablas.push(tabla), { select: () => ({ order: async () => respuesta }) }) },
         }),
       },
-      "@vicino/shared": { cleanDisplayName: (t: string) => t, publicProfileName: (p: typeof ANA) => p.nombre_negocio, formatDate: () => "22 de diciembre" },
+      "@vicino/shared": { cleanDisplayName: (t: string) => t, publicProfileName: (p: typeof ANA) => p.nombre_negocio, formatDate: (fecha: string) => fecha.slice(0, 10) },
       "../whatsapp/conectar-form": { AccionesCanal },
       "./actions": acciones,
     },
   });
-  return { arbol: await Pagina(), AccionesCanal, acciones, tablas };
+  return { arbol: await Pagina(), AccionesCanal, QuienPuedeConectar, acciones, tablas };
 }
 
 test("con la bandeja apagada la página no existe, tampoco para un admin", async () => {
-  await assert.rejects(abrir({ activa: false, respuesta: { data: [], error: null } }), /NEXT_NOT_FOUND/);
+  await assert.rejects(abrir({ activa: false, conectar: true }), /NEXT_NOT_FOUND/);
 });
 
 test("cada cuenta dice de qué red es y de quién, y sus botones son los de su red", async () => {
@@ -42,13 +64,43 @@ test("cada cuenta dice de qué red es y de quién, y sus botones son los de su r
   });
   assert.deepEqual(tablas, ["canales_meta"]);
   const texto = textoDe(arbol);
-  for (const parte of ["Panaderia Ana", "@ana", "Instagram", "@panaderia.ana", "Messenger", "pausado"]) assert.ok(texto.includes(parte), parte);
+  for (const parte of ["Panaderia Ana", "@ana", "Instagram", "@panaderia.ana", "Messenger", "Conectado", "En pausa por el equipo de VICINO", "la conectó el equipo el 2026-12-22"]) assert.ok(texto.includes(parte), parte);
   const [instagram, messenger] = buscarElementos(arbol, AccionesCanal).map((e) => e.props as Record<string, unknown>);
   assert.deepEqual([instagram?.canalId, instagram?.activo, messenger?.canalId, messenger?.activo], ["c1", true, "c2", false]);
   for (const props of [instagram, messenger]) {
     assert.equal(props?.cambiarEstado, acciones.cambiarEstadoCanalMeta);
     assert.equal(props?.eliminar, acciones.eliminarCanalMeta);
   }
+});
+
+test("la que conectó su tienda lo dice, con las palabras de «Mis redes», y solo se puede pausar", async () => {
+  const deSuTienda = (conexion: string, mas: object = {}) => ({ ...CANAL, origen: "vendedor", conexion, conectada_at: "2026-12-28T15:00:00Z", ...mas });
+  for (const [conexion, etiqueta] of [
+    ["bien", "Conectado"], ["conectando", "Conectando…"], ["falta_permiso", "Falta un permiso"],
+    ["mensajes_apagados", "Mensajes apagados en Instagram"], ["reconectar", "Hay que volver a conectarlo"],
+  ] as const) {
+    const { arbol, AccionesCanal, acciones } = await abrir({ respuesta: { data: [deSuTienda(conexion)], error: null } });
+    const texto = textoDe(arbol);
+    for (const parte of [etiqueta, "la conectó su tienda el 2026-12-28", "página 100200300400500"]) assert.ok(texto.includes(parte), `${conexion}: ${parte}`);
+    const props = buscarElementos(arbol, AccionesCanal)[0]?.props;
+    assert.deepEqual([props?.cambiarEstado, props?.eliminar], [acciones.cambiarEstadoCanalMeta, null]);
+  }
+  // Un Instagram que se conecto sin pagina, y una que ya se solto: a esa no le llega nada que pausar.
+  const { arbol, AccionesCanal } = await abrir({ respuesta: { data: [deSuTienda("desconectada", { pagina_id: CANAL.cuenta_id })], error: null } });
+  assert.match(textoDe(arbol), /Desconectado.*cuenta 17841400000000001/);
+  assert.deepEqual(buscarElementos(arbol, AccionesCanal), []);
+});
+
+test("quién puede conectar sus redes sale solo cuando se puede conectar, y si no se pudo leer se dice", async () => {
+  const lista = async (escena: Escena) => {
+    const { arbol, QuienPuedeConectar, tablas } = await abrir(escena);
+    return { tablas, ...buscarElementos(arbol, QuienPuedeConectar)[0]?.props as { tiendas?: unknown } };
+  };
+  assert.deepEqual(await lista({}), { tablas: ["canales_meta"] });
+  assert.deepEqual(await lista({ conectar: true, habilitadas: [ANA] }), { tablas: ["canales_meta", "habilitadas"], tiendas: [ANA] });
+  const conFallo = await abrir({ conectar: true, habilitadas: new Error("sin base"), respuesta: { data: [CANAL], error: null } });
+  assert.equal((buscarElementos(conFallo.arbol, conFallo.QuienPuedeConectar)[0]!.props as { tiendas: unknown }).tiendas, null);
+  assert.match(textoDe(conFallo.arbol), /Panaderia Ana/, "las cuentas se ven igual");
 });
 
 test("si no se pudo leer la lista se dice, y no se confunde con una lista vacía", async () => {
@@ -105,4 +157,5 @@ test("los botones de una cuenta llaman a las acciones que recibe y preguntan por
   resultado = { ok: false, mensaje: "No se pudo." };
   await botones.tocar("Desconectar");
   assert.deepEqual([textoDe(botones.arbol()).includes("No se pudo."), avisos.llamadas.length], [true, 1]);
+  assert.deepEqual(pintor.montar(AccionesCanal, { canalId: "c1", activo: true, etiqueta: "@ana", eliminar: null }).botones(), ["Pausar"]);
 });

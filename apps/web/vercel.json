@@ -18,6 +18,7 @@
   "crons": [
     { "path": "/api/cron/recompute-rankings", "schedule": "0 9 * * *" },
     { "path": "/api/cron/wallet-sync", "schedule": "15 9 * * *" },
+    { "path": "/api/cron/redes-revision", "schedule": "15 11 * * *" },
     { "path": "/api/cron/whatsapp-latido", "schedule": "30 15 * * *" }
   ]
 }

@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "../../apps/web/node_modules/next/server";
-import { cargarReal, sentryEspia } from "../../apps/web/lib/pruebas/cargar-real";
+import { cargarReal, espia, sentryEspia } from "../../apps/web/lib/pruebas/cargar-real";
 import { correElProxy } from "../../apps/web/lib/pruebas/matcher-de-proxy";
 import { crearSupabaseFalso } from "../../apps/web/lib/pruebas/supabase-falso";
 import type { ConexionDeRed } from "../../apps/web/lib/redes/estados-de-conexion";
@@ -18,6 +18,7 @@ import { como, entorno, idDeMeta, llamar, nuevaLlave, type Base, type Cofre, typ
 export const VICINO = "https://vicinomarket.com";
 export const CONECTAR = "https://conectar.vicinomarket.com";
 const BANDERA = "NEXT_PUBLIC_VICINO_CONECTAR_REDES";
+const BANDEJA = "NEXT_PUBLIC_VICINO_BANDEJA_META";
 const DE_LA_APP = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36 VICINO-Android";
 const DE_LA_WEB = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1";
 
@@ -25,7 +26,7 @@ type Entorno = Record<string, string | undefined>;
 /** Lo que el servidor tiene configurado para hablar con Meta, inventado en cada corrida. */
 export const CONFIGURADO = {
   META_APP_ID: idDeMeta(), META_APP_SECRET: randomBytes(16).toString("hex"),
-  META_LOGIN_CONFIG_MESSENGER: idDeMeta(), META_LOGIN_CONFIG_INSTAGRAM: idDeMeta(), ...entorno(1),
+  META_LOGIN_CONFIG_MESSENGER: idDeMeta(), META_LOGIN_CONFIG_INSTAGRAM: idDeMeta(), CRON_SECRET: randomBytes(16).toString("hex"), ...entorno(1),
 };
 
 /** Corre algo con ese entorno, y despues lo deja como estaba. */
@@ -155,14 +156,48 @@ function metaQueDiceQueSi(): typeof fetch {
 
 // --- El servidor ---
 
+const OPERADORES: Record<string, (columna: string, n: number) => string> = {
+  eq: (columna, n) => `${columna}::text = $${n}`,
+  ilike: (columna, n) => `${columna}::text ilike $${n}`,
+  in: (columna, n) => `${columna}::text = any($${n})`,
+};
+
+/** Lo que pide supabase-js de una tabla, en SQL. Solo lo que usa la app aqui: con otra cosa truena, en vez de no filtrar. */
+function consulta(tabla: string, url: string): { sql: string; valores: unknown[] } {
+  const donde: string[] = [];
+  const valores: unknown[] = [];
+  let orden = "";
+  for (const [columna, valor] of new URL(url).searchParams) {
+    if (columna === "select") continue;
+    if (columna === "order") {
+      orden = ` order by ${valor.replace(".", " ")}`;
+      continue;
+    }
+    const [, operador = "", contra = ""] = /^(\w+)\.(.*)$/.exec(valor) ?? [];
+    const comparar = OPERADORES[operador] ?? assert.fail(`${tabla}: este arnes no sabe filtrar ${columna}=${valor}`);
+    valores.push(operador === "in" ? contra.slice(1, -1).split(",") : contra);
+    donde.push(comparar(columna, valores.length));
+  }
+  return { sql: `select * from public.${tabla}${donde.length > 0 ? ` where ${donde.join(" and ")}` : ""}${orden}`, valores };
+}
+
+/** Una sesion de quien acaba de entrar: es lo que pide borrar la cuenta. */
+function recienIdentificada(): string {
+  const parte = (algo: unknown) => Buffer.from(JSON.stringify(algo)).toString("base64url");
+  return `${parte({})}.${parte({ amr: [{ method: "password", timestamp: Math.floor(Date.now() / 1000) }] })}.firma`;
+}
+
 type Ruta = (peticion: NextRequest, contexto: { params: Promise<Record<string, string>> }) => Promise<Response>;
 export interface Acciones {
   empezarConexion(red: unknown): Promise<{ irA: string } | { error: string }>;
   verConexion(comprobante: unknown): Promise<{ red: Red; cuentas: Array<{ id: string; nombre: string }> } | { error: string }>;
   confirmarConexion(comprobante: unknown, cuenta: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
   comprobarConexion(red: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
+  desconectarConexion(red: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
 }
 type Conexiones = typeof import("../../apps/web/lib/redes/conexiones");
+type AccionesDelPanel = typeof import("../../apps/web/app/admin/redes/actions");
+type Habilitadas = typeof import("../../apps/web/app/admin/redes/tiendas-habilitadas");
 const RUTAS = {
   "/api/redes/boleto": ["app/api/redes/boleto/route.ts", {}],
   "/api/redes/vuelta": ["app/api/redes/vuelta/route.ts", {}],
@@ -183,14 +218,14 @@ export interface OpcionesDelServidor {
   sinProxy?: boolean;
   /** El freno contesta que no. */
   frenado?: () => boolean;
-  /** Antes de cada llamada a la base, con el nombre de la funcion o de la tabla: si lanza, falla; si devuelve algo, eso es lo que contesta. */
-  alLlamar?: (funcion: string) => unknown;
+  /** Antes de cada llamada a la base, con el nombre de la funcion o de la tabla y quien la pide: si lanza, falla; si devuelve algo (o una promesa de algo), eso es lo que contesta. */
+  alLlamar?: (funcion: string, papel: Papel) => unknown;
 }
 
 /** VICINO encendido, sobre esa base. */
 export async function encender(db: Base, cofre: Cofre, { bandera = "1", env = {}, meta, sinProxy = false, frenado = () => false, alLlamar = () => {} }: OpcionesDelServidor = {}) {
   const suEntorno: Entorno = { ...CONFIGURADO, ...env };
-  const sentry = sentryEspia();
+  const sentry = { ...sentryEspia(), flush: espia<[number]>() };
   /** Todo lo que no puede salir en un aviso, en la consola ni en una direccion. */
   const pases: string[] = [];
   const argumentos: Fila[] = [];
@@ -203,7 +238,7 @@ export async function encender(db: Base, cofre: Cofre, { bandera = "1", env = {}
   const rpc = (papel: Papel, persona: () => string | null) => async (funcion: string, args: Fila = {}) => {
     argumentos.push(args);
     try {
-      const otraCosa = alLlamar(funcion);
+      const otraCosa = await alLlamar(funcion, papel);
       if (otraCosa !== undefined) return { data: otraCosa, error: null };
       return { data: await llamar<unknown>(db, papel, persona(), funcion, args), error: null };
     } catch (error) {
@@ -212,28 +247,31 @@ export async function encender(db: Base, cofre: Cofre, { bandera = "1", env = {}
     }
   };
   const sesion = () => enCurso?.navegador.para(new URL(VICINO).host, "/").find(({ nombre }) => nombre.startsWith("sb-"))?.valor ?? null;
-  /** Leer una tabla con esa sesion, como lo pide supabase-js: quien decide que filas salen es la RLS de la base. */
-  const { cliente: tablas } = crearSupabaseFalso({ usuario: null, alPedir: async ({ recurso, url }) => {
-    const filtros = [...new URL(url).searchParams].filter(([columna]) => columna !== "select");
-    const donde = filtros.map(([columna], i) => `${columna}::text = $${i + 1}`).join(" and ") || "true";
+  /** Leer una tabla, como lo pide supabase-js: quien decide que filas salen es la RLS de la base. */
+  const tablasDe = (papel: Papel, persona: () => string | null) => crearSupabaseFalso({ usuario: null, alPedir: async ({ recurso, url }) => {
+    const { sql, valores } = consulta(recurso, url);
     try {
-      const otraCosa = alLlamar(recurso);
-      const filas = otraCosa ?? await como(db, "authenticated", sesion(), `select * from public.${recurso} where ${donde}`, filtros.map(([, valor]) => valor.replace(/^eq\./, "")));
-      return { status: 200, body: filas };
+      const otraCosa = await alLlamar(recurso, papel);
+      return { status: 200, body: otraCosa ?? await como(db, papel, persona(), sql, valores) };
     } catch (error) {
       const { code = "", message } = error as ErrorDeLaBase;
       return { status: 500, body: { code, message, details: null, hint: null } };
     }
-  } });
+  } }).cliente;
   const createClient = async () => ({
-    auth: { getUser: async () => ({ data: { user: sesion() === null ? null : { id: sesion() } } }) },
+    auth: {
+      getUser: async () => ({ data: { user: sesion() === null ? null : { id: sesion() } } }),
+      getSession: async () => ({ data: { session: sesion() === null ? null : { access_token: recienIdentificada(), user: { id: sesion() } } } }),
+      signOut: async () => ({ error: null }),
+    },
     rpc: rpc("authenticated", sesion),
-    from: tablas.from,
+    from: tablasDe("authenticated", sesion).from,
   });
+  const nadie = () => null;
 
   const stubs = {
     "@sentry/nextjs": sentry,
-    "@/lib/supabase/admin": { createAdminClient: () => ({ rpc: rpc("service_role", () => null) }) },
+    "@/lib/supabase/admin": { createAdminClient: () => ({ rpc: rpc("service_role", nadie), from: tablasDe("service_role", nadie).from }) },
     "@/lib/supabase/server": { createClient },
     "@/lib/supabase/middleware": { updateSession: async () => NextResponse.next() },
     "@/lib/rate-limit": {
@@ -321,11 +359,51 @@ export async function encender(db: Base, cofre: Cofre, { bandera = "1", env = {}
     }
   }
 
+  /**
+   * Borra su cuenta de VICINO con la ruta de verdad. `funcion` es la que borra los datos, que corre en Supabase.
+   * `despues` corre lo que la ruta deja para cuando ya contesto.
+   */
+  async function darDeBaja(navegador: Navegador, funcion: () => Promise<Response>, { bandeja = "1" } = {}) {
+    const pendientes: Array<() => unknown> = [];
+    const { POST } = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: bandeja }, () => cargarReal<{ POST: (peticion: Request) => Promise<Response> }>("app/api/account/delete/route.ts", {
+      stubs: { ...stubs, "next/server": { NextResponse, after: (tarea: () => unknown) => { pendientes.push(tarea); } } },
+      globales: { fetch: (async (entrada, init) => (String(entrada).endsWith("/functions/v1/delete-account") ? funcion() : opciones.globales.fetch(entrada, init))) as typeof fetch },
+    }));
+    enCurso = { navegador, cabeceras: new Headers(), puestas: new Headers() };
+    try {
+      const cuerpo = JSON.stringify({ confirmText: "ELIMINAR", userId: sesion() });
+      const respuesta = await conEntorno(suEntorno, () => POST(new Request(`${VICINO}/api/account/delete`, { method: "POST", body: cuerpo })));
+      navegador.recibidas.push(JSON.stringify([...respuesta.headers]), await respuesta.clone().text());
+      return { respuesta, despues: () => conEntorno(suEntorno, async () => { await Promise.all(pendientes.splice(0).map((tarea) => tarea())); }) };
+    } finally {
+      enCurso = null;
+    }
+  }
+
+  /** El panel del equipo, con las dos bandejas encendidas y la sesion de ese navegador. */
+  async function enElPanel<T>(navegador: Navegador, hacer: (panel: AccionesDelPanel & { habilitadas: () => ReturnType<Habilitadas["tiendasHabilitadas"]> }) => Promise<T>): Promise<T> {
+    const [acciones, { tiendasHabilitadas }] = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: "1" }, () => Promise.all([
+      cargarReal<AccionesDelPanel>("app/admin/redes/actions.ts", opciones),
+      cargarReal<Habilitadas>("app/admin/redes/tiendas-habilitadas.ts", opciones),
+    ]));
+    return enMisRedes(navegador, async () => hacer({ ...acciones, habilitadas: async () => tiendasHabilitadas((await createClient()) as never) }));
+  }
+
+  /** La revision de cada dia, como la pide el reloj de Vercel. `aLaVez`: cuantas corridas empiezan juntas. */
+  async function revisar({ aLaVez = 1, bandeja = "1" } = {}): Promise<Array<{ status: number; cuerpo: Fila }>> {
+    const { GET } = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: bandeja }, () =>
+      cargarReal<{ GET: (peticion: NextRequest) => Promise<Response> }>("app/api/cron/redes-revision/route.ts", opciones));
+    return conEntorno(suEntorno, () => Promise.all(Array.from({ length: aLaVez }, async () => {
+      const respuesta = await GET(new NextRequest(`${VICINO}/api/cron/redes-revision`, { headers: { authorization: `Bearer ${suEntorno.CRON_SECRET}` } }));
+      return { status: respuesta.status, cuerpo: (await respuesta.json()) as Fila };
+    })));
+  }
+
   /** Las tres redes como las ensena la pagina a quien tiene esa sesion. */
   const verMisRedes = (navegador: Navegador): Promise<ConexionDeRed[]> => enMisRedes(navegador, async () =>
     conexiones.conexionesDe(await conexiones.leerCanales((await createClient()) as never, sesion()!)));
 
-  return { pedir, visitar, enMisRedes, verMisRedes, sentry, pases, argumentos, peticiones, revalidadas };
+  return { pedir, visitar, enMisRedes, enElPanel, verMisRedes, darDeBaja, revisar, sentry, pases, argumentos, peticiones, revalidadas };
 }
 export type Servidor = Awaited<ReturnType<typeof encender>>;
 

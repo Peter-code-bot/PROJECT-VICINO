@@ -10,9 +10,9 @@ import { pintorDeCliente, textoDe } from "../../../../../lib/pruebas/pintar-clie
 
 const hueco = () => () => null;
 
-async function pintarPregunta() {
+async function pintarPregunta({ sePuedeConectar = true } = {}) {
   const pintor = pintorDeCliente();
-  const [Dialog, DialogContent] = [hueco(), hueco()];
+  const [Dialog, DialogContent, DialogDescription] = [hueco(), hueco(), hueco()];
   const reloj = { ahora: 0 };
   const llamadas: string[] = [];
   const { PreguntaDesconectar } = await cargarReal<typeof import("./pregunta-desconectar")>("app/(marketplace)/(redes)/vender/redes/pregunta-desconectar.tsx", {
@@ -20,14 +20,14 @@ async function pintarPregunta() {
       react: pintor.react,
       "@/components/ui/button": { Button: "button" },
       "@/components/ui/dialog": {
-        Dialog, DialogContent, DialogDescription: hueco(), DialogFooter: hueco(), DialogHeader: hueco(), DialogTitle: hueco(),
+        Dialog, DialogContent, DialogDescription, DialogFooter: hueco(), DialogHeader: hueco(), DialogTitle: hueco(),
       },
     },
     globales: { performance: { now: () => reloj.ahora } },
   });
   let desconectando = false;
   const pregunta = pintor.montar(() => PreguntaDesconectar({
-    red: "instagram", abierta: true, desconectando, restaurarFoco: () => {},
+    red: "instagram", abierta: true, desconectando, sePuedeConectar, restaurarFoco: () => {},
     onCerrar: () => { llamadas.push("cerrar"); },
     onConfirmar: () => { llamadas.push("confirmar"); },
   }), null);
@@ -35,6 +35,7 @@ async function pintarPregunta() {
   return {
     llamadas,
     tocar: pregunta.tocar,
+    dice: () => textoDe(propsDe<{ children: unknown }>(DialogDescription).children),
     /** Sale la pregunta: el diálogo pide dónde poner el foco. */
     saleEn: (ms: number) => {
       reloj.ahora = ms;
@@ -65,6 +66,12 @@ test("el segundo toque de un doble toque no desconecta; uno aparte, sí", async 
     await pregunta.tocar("Desconectar");
     assert.deepEqual(pregunta.llamadas, ["confirmar"]);
   }
+});
+
+test("dice qué se pierde y qué se queda, y si después no se va a poder volver", async () => {
+  const conPoder = "Dejarás de recibir y contestar en VICINO los mensajes de Instagram. Tus conversaciones se quedan en Mensajes.";
+  assert.equal((await pintarPregunta()).dice(), conPoder);
+  assert.equal((await pintarPregunta({ sePuedeConectar: false })).dice(), `${conPoder} Por ahora no podrás volver a conectarlo.`);
 });
 
 test("Cancelar contesta desde el primer momento", async () => {

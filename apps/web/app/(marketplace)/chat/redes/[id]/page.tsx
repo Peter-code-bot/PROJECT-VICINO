@@ -4,7 +4,7 @@ import { z } from "zod";
 import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
 import { NOMBRE_DE_RED, nombreDeContacto, redDe } from "@/lib/redes/presentacion";
 import { createClient } from "@/lib/supabase/server";
-import type { MensajeHilo } from "../../whatsapp/hilo-whatsapp";
+import type { EstadoCanal, MensajeHilo } from "../../whatsapp/hilo-whatsapp";
 import { HiloRedes } from "../hilo-redes";
 
 export const metadata = { title: "Conversación" };
@@ -15,6 +15,13 @@ interface Props {
 }
 
 const MENSAJES_POR_HILO = 300;
+
+/** Soltada va antes que en pausa: aunque el equipo quite la pausa, por ahi ya no se contesta. */
+function estadoDe(canal: { estado: string; conexion?: string } | null): EstadoCanal {
+  if (!canal) return "desconocido";
+  if (canal.conexion === "desconectada") return "desconectado";
+  return canal.estado === "activo" ? "activo" : "pausado";
+}
 
 /** Se carga igual que la de WhatsApp (../../whatsapp/[id]/page.tsx), que explica cada decision. */
 export default async function ConversacionDeRedPage({ params, searchParams }: Props) {
@@ -45,7 +52,8 @@ export default async function ConversacionDeRedPage({ params, searchParams }: Pr
     .order("created_at", { ascending: false })
     .limit(MENSAJES_POR_HILO + 1);
   const [{ data: canal }, mensajes] = await Promise.all([
-    supabase.from("canales_meta").select("estado").eq("id", conversacion.canal_id).maybeSingle(),
+    // Con «*»: `conexion` llega con la migracion 20261228000000.
+    supabase.from("canales_meta").select("*").eq("id", conversacion.canal_id).maybeSingle(),
     antes ? recientes.lte("marca_tiempo", antes) : recientes,
   ]);
 
@@ -62,7 +70,7 @@ export default async function ConversacionDeRedPage({ params, searchParams }: Pr
       nombre={nombreDeContacto(conversacion)}
       numero={usuario ? `${NOMBRE_DE_RED[red]} · @${usuario}` : NOMBRE_DE_RED[red]}
       ultimoEntranteAt={conversacion.ultimo_entrante_at}
-      estadoCanal={!canal ? "desconocido" : canal.estado === "activo" ? "activo" : "pausado"}
+      estadoCanal={estadoDe(canal)}
       mensajes={filas.slice(0, MENSAJES_POR_HILO).reverse()}
       errorCarga={Boolean(mensajes.error)}
       anterioresDesde={filas[MENSAJES_POR_HILO]?.marca_tiempo ?? null}

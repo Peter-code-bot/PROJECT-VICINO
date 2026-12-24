@@ -69,7 +69,8 @@ interface AccionesCanalProps {
   /** Lo que se borra al desconectar, ademas de sus conversaciones. */
   que?: string;
   cambiarEstado?: (canalId: string, activo: boolean) => Promise<EstadoConexion>;
-  eliminar?: (canalId: string) => Promise<EstadoConexion>;
+  /** Null cuando no se desconecta desde aqui: la conecto su tienda, y solo se puede pausar. */
+  eliminar?: ((canalId: string) => Promise<EstadoConexion>) | null;
 }
 
 /** Sin acciones propias son las de un numero de WhatsApp; /admin/redes pasa las suyas. */
@@ -109,23 +110,25 @@ export function AccionesCanal({
         >
           {activo ? "Pausar" : "Reactivar"}
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="danger"
-          loading={pendiente}
-          onClick={() => {
-            if (!window.confirm(`Desconectar ${etiqueta}: se borran ${que}, sus conversaciones y sus mensajes. No se puede deshacer. ¿Continuar?`)) return;
-            start(async () => {
-              const r = await sinCorte(eliminar(canalId));
-              // Al desconectar, esta fila desaparece con todo lo que diga.
-              if (r.ok) toast.success(r.mensaje);
-              else setResultado(r);
-            });
-          }}
-        >
-          Desconectar
-        </Button>
+        {eliminar ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="danger"
+            loading={pendiente}
+            onClick={() => {
+              if (!window.confirm(`Desconectar ${etiqueta}: se borran ${que}, sus conversaciones y sus mensajes. No se puede deshacer. ¿Continuar?`)) return;
+              start(async () => {
+                const r = await sinCorte(eliminar(canalId));
+                // Al desconectar, esta fila desaparece con todo lo que diga.
+                if (r.ok) toast.success(r.mensaje);
+                else setResultado(r);
+              });
+            }}
+          >
+            Desconectar
+          </Button>
+        ) : null}
       </div>
       {resultado?.mensaje ? (
         <p className={resultado.ok ? "text-xs text-emerald-700 dark:text-emerald-300" : "text-xs text-[color:var(--danger)]"} aria-live="polite">
