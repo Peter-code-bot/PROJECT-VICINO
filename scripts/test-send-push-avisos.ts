@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { destinoSeguro } from "../apps/web/lib/auth/destino-seguro.ts";
+import { CLAVES_NOTIFICACION, esClaveNotificacion } from "../apps/web/lib/notificaciones/claves.ts";
 import { getNotificationHref } from "../apps/web/lib/notificaciones/destino.ts";
 import { nombreSinCorreo } from "../packages/shared/src/validators/profile.ts";
 import {
@@ -295,38 +296,49 @@ const campana = (tipo: string, data: object | null) => ({
 const unTelefono: Resp = { data: [{ token: "t1" }] };
 const bien = () => new Response("{}");
 
+/** Lo de la campana que suena: con que interruptor se calla y como acaba lo que abre. */
+const SUENAN: Record<string, [interruptor: string, abre: string]> = {
+  recordatorio_cita_1d: ["ventas", uuid(7)],
+  recordatorio_cita_1h: ["ventas", uuid(7)],
+  solicitud_oferta: ["ventas", uuid(8)],
+  comunidad_evento_recordatorio: ["comunidades", `${uuid(10)}/eventos/${uuid(11)}`],
+};
+
 test("la campana suena en el telefono con su texto y abre lo mismo que al tocarla", async () => {
-  const datos = { appointment_id: uuid(7), request_id: uuid(8), seller_id: uuid(9) };
-  assert.deepEqual([...AVISOS_DE_LA_CAMPANA.keys()].sort(), ["recordatorio_cita_1d", "recordatorio_cita_1h", "solicitud_oferta"]);
-  for (const tipo of AVISOS_DE_LA_CAMPANA.keys()) {
+  const datos = { appointment_id: uuid(7), request_id: uuid(8), seller_id: uuid(9), community_id: uuid(10), event_id: uuid(11) };
+  assert.deepEqual([...AVISOS_DE_LA_CAMPANA.keys()].sort(), Object.keys(SUENAN).sort());
+  for (const [tipo, [interruptor, abre]] of Object.entries(SUENAN)) {
     const { status, avisos, llamadas, preguntas } = await mensajeNuevo(unTelefono, bien, campana(tipo, datos));
     assert.equal(status, 200, tipo);
     assert.deepEqual(avisos.t1.notification, { title: "Titulo", body: "Cuerpo" }, tipo);
     assert.deepEqual(avisos.t1.data, { url: getNotificationHref(tipo, datos), recordId: "n1" }, tipo);
-    assert.match(avisos.t1.data.url, new RegExp(`/(${uuid(7)}|${uuid(8)})$`), tipo);
-    assert.deepEqual(preguntas, [{ p_user_id: "clara", p_tipo: "ventas" }], tipo);
+    assert.ok(avisos.t1.data.url.endsWith(`/${abre}`), tipo);
+    assert.deepEqual(preguntas, [{ p_user_id: "clara", p_tipo: interruptor }], tipo);
     assert.deepEqual(llamadas.find((l) => l.tabla === "dispositivos_push")?.filtros[0], "user_id=clara", tipo);
   }
 });
 
-test("la campana sin id en sus datos abre la misma lista que al tocarla", async () => {
-  for (const tipo of AVISOS_DE_LA_CAMPANA.keys()) {
-    const { avisos } = await mensajeNuevo(unTelefono, bien, campana(tipo, null));
-    assert.equal(avisos.t1.data.url, getNotificationHref(tipo, {}), tipo);
-    // La app solo abre lo que pasa esta guarda (hooks/usePushNotifications.ts).
-    assert.equal(destinoSeguro(avisos.t1.data.url), avisos.t1.data.url, tipo);
+test("a la campana le falta un id o no es un id: abre lo mismo que al tocarla", async () => {
+  const suelto = "no-es-un-id";
+  for (const datos of [null, { community_id: uuid(10) }, { community_id: uuid(10), event_id: suelto }, { community_id: suelto, event_id: uuid(11) }]) {
+    for (const tipo of AVISOS_DE_LA_CAMPANA.keys()) {
+      const { avisos } = await mensajeNuevo(unTelefono, bien, campana(tipo, datos));
+      assert.equal(avisos.t1.data.url, getNotificationHref(tipo, datos ?? {}), tipo);
+      // La app solo abre lo que pasa esta guarda (hooks/usePushNotifications.ts).
+      assert.equal(destinoSeguro(avisos.t1.data.url), avisos.t1.data.url, tipo);
+    }
   }
 });
 
-test("quien apago «Ventas y citas» no recibe en el telefono ni el recordatorio ni la oferta", async () => {
-  for (const tipo of AVISOS_DE_LA_CAMPANA.keys()) {
-    const { status, cuerpo, avisos } = await mensajeNuevo(unTelefono, bien, campana(tipo, {}), () => false);
+test("quien apago el interruptor de un aviso de la campana no lo recibe en el telefono", async () => {
+  for (const [tipo, [apagado]] of Object.entries(SUENAN)) {
+    const { status, cuerpo, avisos } = await mensajeNuevo(unTelefono, bien, campana(tipo, {}), (interruptor) => interruptor !== apagado);
     assert.deepEqual([status, cuerpo.ignored, avisos], [200, true, {}], tipo);
   }
 });
 
-test("un tipo de la campana que ya suena por otro lado no se manda aqui", async () => {
-  for (const tipo of ["cita_agendada", "cita_cancelada", "message", "constructor"]) {
+test("un tipo que solo va en la campana, o que ya suena por otro lado, no se manda aqui", async () => {
+  for (const tipo of ["cita_agendada", "cita_cancelada", "message", "comunidad_evento", "constructor"]) {
     const { status, avisos } = await mensajeNuevo(unTelefono, bien, campana(tipo, {}));
     assert.deepEqual([status, avisos], [400, {}], tipo);
   }
@@ -444,6 +456,7 @@ const HECHOS: Array<[hecho: string, filas: object[], aviso: [quien: string, inte
   ["cita cancelada", [constancia("vendedor", 'Cancelé la cita para "Corte de cabello" del sáb 26 dic a las 4:00 p. m..')], ["comprador", "ventas", "/chat/c1"]],
   ["recordatorio de una cita", [campana("recordatorio_cita_1h", {})], ["clara", "ventas", "/citas"]],
   ["oferta a una solicitud", [campana("solicitud_oferta", {})], ["clara", "ventas", "/?feed=solicitudes"]],
+  ["recordatorio de un evento", [campana("comunidad_evento_recordatorio", { community_id: uuid(10), event_id: uuid(11) })], ["clara", "comunidades", `/comunidades/${uuid(10)}/eventos/${uuid(11)}`]],
 ];
 
 /** Los avisos que suenan con esas filas, una por una como las manda la base. */
@@ -463,7 +476,8 @@ test("cada hecho suena una sola vez, a quien toca y con su interruptor", async (
 });
 
 test("apagar un interruptor calla lo suyo y nada mas", async () => {
-  for (const apagado of ["chat", "ventas"]) {
+  assert.deepEqual(HECHOS.filter(([, , [, interruptor]]) => !esClaveNotificacion(interruptor)), [], "su interruptor no esta en la app");
+  for (const apagado of CLAVES_NOTIFICACION) {
     for (const [hecho, filas, aviso] of HECHOS) {
       const esperado = aviso[1] === apagado ? [] : [aviso];
       assert.deepEqual(await loQueSuena(filas, (interruptor) => interruptor !== apagado), esperado, `${hecho}, sin «${apagado}»`);

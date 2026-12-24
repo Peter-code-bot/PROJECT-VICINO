@@ -74,6 +74,13 @@ test("no promete lo que todavía no está abierto ni da por revisada a una perso
   assert.match(respuesta("como-se-paga"), /VICINO no procesa pagos ni cobra comisión/);
 });
 
+test("los recordatorios de un evento también suenan, y se encienden en «Comunidades»", () => {
+  assert.match(respuesta("ir-a-un-evento"), /«Asistiré».*un día antes y dos horas antes/);
+  assert.match(respuesta("no-suenan-los-avisos"), /enciende .*«Comunidades»/);
+  assert.match(respuesta("no-suenan-los-avisos"), /recordatorios de los eventos a los que vas/);
+  assert.doesNotMatch(respuesta("no-suenan-los-avisos"), /todavía no suenan/);
+});
+
 test("los textos se leen también dentro de la app de iPhone: no nombran otra plataforma", () => {
   assert.doesNotMatch(TODO, /Android|Google Play|App Store/);
 });

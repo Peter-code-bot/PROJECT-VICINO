@@ -635,9 +635,9 @@ jobs:
       - name: El aviso de una oferta recibida
         run: pnpm exec tsx scripts/test-aviso-de-oferta-sql.ts
 
-      # Los recordatorios de cita y las ofertas recibidas tambien suenan en el telefono
-      # (20261222224103), y ningun otro aviso de la campana. Vault y pg_net son de mentira:
-      # se anota lo que saldria.
+      # Los recordatorios de cita y de eventos y las ofertas recibidas tambien suenan en el
+      # telefono (20261222224103 y 20261229000200), y ningun otro aviso de la campana. Vault y
+      # pg_net son de mentira: se anota lo que saldria.
       - name: Avisos de la campana que suenan en el telefono
         run: pnpm exec tsx scripts/test-avisos-al-telefono-sql.ts
 
@@ -717,6 +717,11 @@ jobs:
       # Avisos de una venta por confirmar (20261227000300): recordatorio a quien falta y aviso de vencida a las dos, una vez.
       - name: Avisos de una venta por confirmar
         run: pnpm exec tsx scripts/test-avisos-de-venta-por-confirmar-sql.ts
+
+      # Recordatorios de los eventos de comunidades (20261229000200): la vispera y dos horas antes, una vez por fecha,
+      # solo a quien marco «Asistire» y todavia puede abrir el evento.
+      - name: Recordatorios de los eventos de comunidades
+        run: pnpm exec tsx scripts/test-recordatorios-de-eventos-sql.ts
 
       # Clientes de WhatsApp que no ensenan su numero (20261227000700): una conversacion por persona
       # aunque cambie de numero o de identificador, sin mensajes repetidos ni perdidos, y se les contesta.
