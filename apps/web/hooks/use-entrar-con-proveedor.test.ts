@@ -17,6 +17,8 @@ interface Opciones {
   archivo: string;
   exporta: string;
   app?: boolean;
+  /** Con qué navegador; sin él, el de Node, que no es el de otra app. */
+  userAgent?: string;
   direccion?: string;
   google?: Entrar;
   apple?: Entrar;
@@ -27,16 +29,22 @@ const REGISTRO = { archivo: "app/(auth)/register/register-form.tsx", exporta: "R
 const CANCELADO = "/login?error=access_denied&next=%2Fbuscar";
 const CANCELASTE = "Cancelaste el inicio de sesión o el proveedor denegó el acceso.";
 const entra: Entrar = async () => ({});
+/** El navegador interno de Android. También es el de la app de VICINO. */
+const INTERNO = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A.240905.003; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/130.0.6723.58 Mobile Safari/537.36";
+const INSTAGRAM = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_5_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/23F84 Instagram 444.0.0.31.65 (iPhone18,3; iOS 26_5_2; en_US; en; scale=3.00; 1206x2622; IABMV/1; 1047335181) NW/7 Safari/604.1";
 
 /** Monta la pantalla. `regresar` hace lo que el oyente de la app: cambiar la dirección sin desmontarla. */
-async function abrir({ archivo, exporta, app = false, direccion = "/login", google = entra, apple = entra }: Opciones) {
+async function abrir({ archivo, exporta, app = false, userAgent, direccion = "/login", google = entra, apple = entra }: Opciones) {
   const pintor = pintorDeCliente();
   const oyentes = new Map<string, (evento: { persisted: boolean }) => void>();
   let actual = new URL(direccion, "https://vicino.invalid");
   const proveedores = await cargarReal<Proveedores>("components/auth/botones-de-proveedor.tsx");
   const modulo = await cargarReal<Record<string, () => unknown>>(archivo, {
     aislarEntrada: {
-      reales: ["@/hooks/use-entrar-con-proveedor", "@/lib/auth/mensaje-error-login", "@/lib/auth/destino-seguro", "@/lib/auth/con-tope", "@/lib/cuentas/agregando-cuenta"],
+      reales: [
+        "@/hooks/use-entrar-con-proveedor", "@/lib/auth/mensaje-error-login", "@/lib/auth/destino-seguro", "@/lib/auth/con-tope",
+        "@/lib/cuentas/agregando-cuenta", "@/lib/traer-a-la-vista",
+      ],
     },
     stubs: {
       react: {
@@ -59,6 +67,7 @@ async function abrir({ archivo, exporta, app = false, direccion = "/login", goog
     globales: {
       // Sin `unref`, los 10 s de espera retienen el proceso de pruebas.
       setTimeout: (tarea: () => void, ms: number) => setTimeout(tarea, ms).unref(),
+      ...(userAgent && { navigator: { userAgent } }),
       window: {
         history: { replaceState: (_estado: unknown, _titulo: string, ruta: string) => { actual = new URL(ruta, actual); } },
         addEventListener: (nombre: string, atender: (evento: { persisted: boolean }) => void) => oyentes.set(nombre, atender),
@@ -81,6 +90,10 @@ async function abrir({ archivo, exporta, app = false, direccion = "/login", goog
     regresar: (ruta: string) => { actual = new URL(ruta, actual); },
     direccion: () => `${actual.pathname}${actual.search}`,
     aviso: () => buscarPorProp(pantalla.arbol(), "role", "alert").map((props) => textoDe(props.children)).join(" "),
+    /** Lo que React llama cuando el aviso ya está en la pantalla. */
+    alSalirElAviso: (recuadro: object) => (buscarPorProp(pantalla.arbol(), "role", "alert")[0]?.ref as ((recuadro: object) => void) | undefined)?.(recuadro),
+    /** Con la misma llave, React no pone otro recuadro: solo le cambia el texto. */
+    llaveDelAviso: () => buscarElementos(pantalla.arbol(), "div").find((div) => div.props?.role === "alert")?.key,
     escribir: (campo: string, valor: string) => {
       const [props] = buscarPorProp(pantalla.arbol(), "id", campo);
       (props?.onChange as (evento: object) => void)({ target: { value: valor } });
@@ -134,12 +147,39 @@ test("en la web, la espera de un intento que ya terminó no suelta el siguiente"
   assert.deepEqual(pantalla.apagados(), [], "a los 10 s la página sigue aquí: se puede repetir");
 });
 
+test("en la app de VICINO Google sí se abre, aunque su navegador también sea interno", async () => {
+  const google = espia<[string?]>();
+  const pantalla = await abrir({
+    ...LOGIN, app: true, userAgent: `${INTERNO} VICINO-Android`,
+    google: async (destino) => { google(destino); return {}; },
+  });
+  await pantalla.tocar("Google");
+  assert.equal(google.llamadas.length, 1);
+  assert.equal(pantalla.aviso(), "");
+});
+
+test("si no se sabe qué app es, Google tampoco se abre y se dice sin nombrarla", async () => {
+  const pantalla = await abrir({ ...LOGIN, userAgent: INTERNO, google: async () => assert.fail("no debe abrir Google") });
+  await pantalla.tocar("Google");
+  assert.equal(pantalla.aviso(), "Google no deja entrar desde el navegador de otra app. Abre VICINO en tu navegador para seguir.");
+});
+
 test("al escribir se quita el motivo, sin perder a dónde iba la persona", async () => {
   const pantalla = await abrir({ ...LOGIN, direccion: CANCELADO });
   assert.equal(pantalla.aviso(), CANCELASTE);
   pantalla.escribir("password", "x");
   assert.equal(pantalla.aviso(), "");
   assert.equal(pantalla.direccion(), "/login?next=%2Fbuscar");
+});
+
+test("dentro de otra app, el motivo sale en otro recuadro aunque el anterior viniera en la dirección", async () => {
+  const pantalla = await abrir({ ...LOGIN, userAgent: INSTAGRAM, direccion: CANCELADO });
+  assert.equal(pantalla.aviso(), CANCELASTE);
+  const anterior = pantalla.llaveDelAviso();
+  await pantalla.tocar("Google");
+  assert.equal(pantalla.aviso(), "Google no deja entrar desde Instagram. Abre VICINO en tu navegador para seguir.");
+  // Next tarda en quitar `?error=`: cuando llega el motivo, el recuadro anterior sigue en la pantalla.
+  assert.notEqual(pantalla.llaveDelAviso(), anterior);
 });
 
 for (const [donde, formulario] of [["Iniciar sesión", LOGIN], ["Crear cuenta", REGISTRO]] as const) {
@@ -162,6 +202,42 @@ for (const [donde, formulario] of [["Iniciar sesión", LOGIN], ["Crear cuenta", 
     abrio({});
     await primero;
     assert.deepEqual(pantalla.apagados(), []);
+  });
+
+  test(`${donde}: dentro de otra app Google no se abre, lo dice y deja repetir; Apple sí se abre`, async () => {
+    const google = espia<[string?]>();
+    const apple = espia<[string?]>();
+    const pantalla = await abrir({
+      ...formulario, userAgent: INSTAGRAM,
+      google: async (destino) => { google(destino); return {}; },
+      apple: async (destino) => { apple(destino); return {}; },
+    });
+    for (const vez of ["primera", "segunda"]) {
+      await pantalla.tocar("Google");
+      assert.equal(pantalla.aviso(), "Google no deja entrar desde Instagram. Abre VICINO en tu navegador para seguir.", `${vez} vez`);
+      assert.deepEqual(pantalla.apagados(), [], `${vez} vez`);
+    }
+    await pantalla.tocar("Continuar con Apple");
+    assert.deepEqual([google.llamadas.length, apple.llamadas.length], [0, 1]);
+    assert.equal(pantalla.aviso(), "", "el aviso de Google no se queda");
+  });
+
+  test(`${donde}: el motivo sale arriba y los botones están abajo, así que se trae a la vista`, async () => {
+    const pantalla = await abrir({ ...formulario, userAgent: INSTAGRAM });
+    await pantalla.tocar("Google");
+    const traido = espia();
+    pantalla.alSalirElAviso({ scrollIntoView: traido });
+    assert.deepEqual(traido.llamadas, [[{ block: "nearest" }]], "y si ya se ve, no se mueve nada");
+  });
+
+  test(`${donde}: dentro de otra app, el aviso que ya estaba se quita antes de decir el motivo`, async () => {
+    const pantalla = await abrir({ ...formulario, userAgent: INSTAGRAM });
+    await pantalla.tocar("Google");
+    const otraVez = pantalla.tocar("Google");
+    // React pinta junto lo que cambia en el mismo toque: sería el mismo recuadro, y no se trae a la vista ni se vuelve a leer.
+    assert.equal(pantalla.aviso(), "");
+    await otraVez;
+    assert.equal(pantalla.aviso(), "Google no deja entrar desde Instagram. Abre VICINO en tu navegador para seguir.");
   });
 
   test(`${donde}: si no se pudo abrir, lo dice y deja repetir`, async () => {

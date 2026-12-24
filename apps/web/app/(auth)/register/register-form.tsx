@@ -19,14 +19,29 @@ import {
 } from "@/lib/auth/verificacion-pendiente";
 import { VerificarCodigo } from "./verificar-codigo";
 import { ArrowRight, Loader2 } from "lucide-react";
+import { AvisoNavegadorDeOtraApp } from "@/components/auth/aviso-navegador-de-otra-app";
 import { BotonesDeProveedor } from "@/components/auth/botones-de-proveedor";
 import { LegalFooter } from "@/components/auth/legal-footer";
 import { PARAM_AGREGANDO, hrefAgregarCuenta } from "@/lib/cuentas/agregando-cuenta";
+import { traerALaVista } from "@/lib/traer-a-la-vista";
 import { AvisoAgregandoCuenta } from "@/components/cuentas/aviso-agregando-cuenta";
 
 const suscribirInicio = () => () => {};
 const inicioCliente = () => true;
 const inicioServidor = () => false;
+
+function Separador({ children }: { children: string }) {
+  return (
+    <div className="relative py-2">
+      <div className="absolute inset-0 flex items-center">
+        <span className="w-full border-t border-border/50" />
+      </div>
+      <div className="relative flex justify-center text-xs uppercase">
+        <span className="bg-auth-card px-3 text-muted-foreground font-medium tracking-wider">{children}</span>
+      </div>
+    </div>
+  );
+}
 
 export function RegisterForm() {
   // Los campos controlados no deben aceptar escritura antes de hidratar:
@@ -267,9 +282,11 @@ export function RegisterForm() {
     );
   }
 
+  // A quien llega a vender se le enseñan primero Google y Apple: por correo salen pocos códigos por hora.
+  const vende = !agregando && vieneAVender(destino);
   const encabezado = agregando
     ? { titulo: "Otra cuenta en VICINO", texto: "Crea la cuenta nueva; la actual sigue guardada" }
-    : vieneAVender(destino)
+    : vende
       ? { titulo: "Vende en VICINO", texto: "Crea tu cuenta y publica gratis" }
       : { titulo: "Únete a VICINO", texto: "Crea tu cuenta para empezar" };
 
@@ -287,10 +304,13 @@ export function RegisterForm() {
         <p className="text-sm text-muted-foreground">{encabezado.texto}</p>
       </div>
 
+      <AvisoNavegadorDeOtraApp />
+
       {agregando && <AvisoAgregandoCuenta />}
 
       {error && (
         <div
+          ref={traerALaVista}
           role="alert"
           className="rounded-xl bg-[rgba(255,59,48,0.08)] p-3 text-sm text-[color:var(--danger)] shadow-[inset_0_0_0_1px_rgba(255,59,48,0.25)]"
         >
@@ -302,6 +322,13 @@ export function RegisterForm() {
         <>
           <p className="text-center text-sm text-muted-foreground">También puedes entrar con Google o con Apple.</p>
           {botonesDeProveedor}
+        </>
+      )}
+
+      {vende && !atorado && (
+        <>
+          {botonesDeProveedor}
+          <Separador>o con tu correo</Separador>
         </>
       )}
 
@@ -369,16 +396,9 @@ export function RegisterForm() {
         )}
       </button>
 
-      {!atorado && (
+      {!vende && !atorado && (
         <>
-          <div className="relative py-2">
-            <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t border-border/50" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-auth-card px-3 text-muted-foreground font-medium tracking-wider">o continuar con</span>
-            </div>
-          </div>
+          <Separador>o continuar con</Separador>
           {botonesDeProveedor}
         </>
       )}

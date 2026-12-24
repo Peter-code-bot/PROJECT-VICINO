@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buscarElementos, cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal, espia, sentryEspia } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 type Proveedores = typeof import("../../../components/auth/botones-de-proveedor");
@@ -31,6 +31,8 @@ interface Opciones {
   enviadoHace?: number;
   /** A dónde va al terminar. */
   destino?: string;
+  /** Ya tiene sesión y agrega otra cuenta. */
+  agregando?: boolean;
 }
 
 async function abrir(pantalla: "registro" | "codigo" | "entrar", opciones: Opciones = {}) {
@@ -70,7 +72,7 @@ async function abrir(pantalla: "registro" | "codigo" | "entrar", opciones: Opcio
   }[pantalla] as [string, string];
   const modulo = await cargarReal<Record<string, (props: object) => unknown>>(archivo, {
     aislarEntrada: {
-      reales: ["@/hooks/use-entrar-con-proveedor", "@/lib/auth/con-tope", "@/lib/auth/destino-seguro", "@/lib/auth/otp-formato", "@/lib/auth/mensaje-error-login", "@/lib/auth/viene-a-vender", "@/lib/cuentas/agregando-cuenta"],
+      reales: ["@/hooks/use-entrar-con-proveedor", "@/lib/auth/con-tope", "@/lib/auth/destino-seguro", "@/lib/auth/otp-formato", "@/lib/auth/mensaje-error-login", "@/lib/auth/viene-a-vender", "@/lib/cuentas/agregando-cuenta", "@/lib/traer-a-la-vista"],
     },
     stubs: {
       react: { ...pintor.react, useCallback: (fn: unknown) => fn, useSyncExternalStore: (_suscribir: unknown, leer: () => unknown) => leer() },
@@ -92,7 +94,7 @@ async function abrir(pantalla: "registro" | "codigo" | "entrar", opciones: Opcio
       },
       "next/navigation": {
         useRouter: () => ({ push: () => undefined, refresh: () => undefined }),
-        useSearchParams: () => new URLSearchParams({ next: opciones.destino ?? DESTINO }),
+        useSearchParams: () => new URLSearchParams({ next: opciones.destino ?? DESTINO, ...(opciones.agregando && { agregar: "1" }) }),
       },
     },
     globales: {
@@ -116,6 +118,8 @@ async function abrir(pantalla: "registro" | "codigo" | "entrar", opciones: Opcio
   return {
     enOrden: () => leer(pintada.arbol()),
     texto: () => textoDe(pintada.arbol()),
+    /** Lo que React llama cuando el recuadro del error ya está en la pantalla. */
+    alSalirElError: (recuadro: object) => (buscarPorProp(pintada.arbol(), "role", "alert")[0]?.ref as ((recuadro: object) => void) | undefined)?.(recuadro),
     async enviar() {
       for (const { props } of buscarElementos(pintada.arbol(), "input")) {
         (props?.onChange as (evento: object) => void)({ target: { value: ESCRITO[props?.id as keyof typeof ESCRITO] } });
@@ -202,6 +206,14 @@ test("código: si pedir otro llega al tope, dice cuánto esperar y sigue ofrecie
   assert.deepEqual(pantalla.enOrden(), ["error", "código", "Google y Apple"]);
 });
 
+test("código: el error sale arriba y Google y Apple quedan abajo, así que se trae a la vista", async () => {
+  const pantalla = await abrir("codigo", { enviadoHace: 60, contador: () => TOPE });
+  await pantalla.pedirOtro();
+  const traido = espia();
+  pantalla.alSalirElError({ scrollIntoView: traido });
+  assert.deepEqual(traido.llamadas, [[{ block: "nearest" }]]);
+});
+
 test("código: después de pedir otro se siguen ofreciendo, aunque haya salido bien", async () => {
   const pantalla = await abrir("codigo", { enviadoHace: 60 });
   await pantalla.pedirOtro();
@@ -235,4 +247,42 @@ test("a quien llega a vender, el registro le dice que publicar es gratis; a los 
   const compra = (await abrir("registro")).texto();
   assert.match(compra, /Únete a VICINO/);
   assert.doesNotMatch(compra, /Vende en VICINO|publica gratis/);
+});
+
+test("a quien llega a vender se le enseñan primero Google y Apple, y después su correo", async () => {
+  for (const destino of ["/empezar-a-vender", "/vender"]) {
+    const pantalla = await abrir("registro", { destino });
+    assert.deepEqual(pantalla.enOrden(), ["Google y Apple", ...CAMPOS], destino);
+    assert.match(pantalla.texto(), /o con tu correo\s*Nombre completo/);
+    assert.doesNotMatch(pantalla.texto(), /o continuar con/);
+    assert.deepEqual(await pantalla.tocarLosDos(), [["google", destino], ["apple", destino]]);
+  }
+});
+
+for (const [quien, opciones] of [
+  ["a los demás", {}],
+  ["a quien agrega otra cuenta, aunque vaya a vender", { destino: "/empezar-a-vender", agregando: true }],
+] satisfies Array<[string, Opciones]>) {
+  test(`${quien} se le enseña primero el correo, como siempre`, async () => {
+    const pantalla = await abrir("registro", opciones);
+    assert.deepEqual(pantalla.enOrden(), [...CAMPOS, "Google y Apple"]);
+    assert.match(pantalla.texto(), /Crear cuenta\s*o continuar con/);
+    assert.doesNotMatch(pantalla.texto(), /o con tu correo/);
+  });
+}
+
+test("si se atora quien llega a vender, ve lo mismo que los demás; si falla por otra cosa, los botones siguen arriba", async () => {
+  const opciones: Opciones = { destino: "/empezar-a-vender", contador: () => TOPE };
+  const pantalla = await abrir("registro", opciones);
+  await pantalla.enviar();
+  assert.deepEqual(pantalla.enOrden(), ["error", "Google y Apple", ...CAMPOS], "una sola vez cada botón");
+  assert.ok(pantalla.texto().includes(OFRECE));
+  assert.doesNotMatch(pantalla.texto(), /o con tu correo|o continuar con/);
+
+  opciones.contador = undefined;
+  opciones.falla = { status: 422, message: "Signups not allowed" };
+  await pantalla.enviar();
+  assert.deepEqual(pantalla.enOrden(), ["error", "Google y Apple", ...CAMPOS]);
+  assert.ok(!pantalla.texto().includes(OFRECE));
+  assert.match(pantalla.texto(), /o con tu correo\s*Nombre completo/);
 });
