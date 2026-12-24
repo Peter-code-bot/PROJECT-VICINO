@@ -4,8 +4,9 @@ import type { PostgrestError } from "@supabase/supabase-js";
 import type { createClient } from "@/lib/supabase/server";
 import { conAutoresVerificados } from "../autores-verificados";
 import { esErrorDePermiso, esErrorNoDisponible } from "../errores";
+import { leerComentarios, type ComentariosDelHilo } from "../leer-comentarios";
 import { firmarImagenesComunidad } from "../media";
-import type { ComentarioComunidad, CursorComunidad, PostComunidad } from "../tipos";
+import type { PostComunidad } from "../tipos";
 import type { EventoConFoto, EventoLeido } from "./vista-evento";
 
 type ClienteServidor = Awaited<ReturnType<typeof createClient>>;
@@ -13,17 +14,12 @@ type ClienteServidor = Awaited<ReturnType<typeof createClient>>;
 /** Lo mismo que pide la base por omision (eventos_de_comunidad acota de 1 a 50). */
 export const PAGINA_EVENTOS = 30;
 
-/** La misma pagina que HiloPublicacion: el cursor solo vale si la pagina vino llena. */
-const PAGINA_COMENTARIOS = 30;
-
 /** El uuid mas alto: con el created_at del hilo, la primera fila DESC del muro es el hilo. */
 const UUID_MAXIMO = "ffffffff-ffff-ffff-ffff-ffffffffffff";
 
 /** Lo que HiloPublicacion necesita para pintar los comentarios de un evento. */
-export interface HiloDeEvento {
+export interface HiloDeEvento extends ComentariosDelHilo {
   post: PostComunidad;
-  comentarios: ComentarioComunidad[];
-  cursor: CursorComunidad | null;
 }
 
 /**
@@ -45,6 +41,16 @@ export async function conFotosFirmadas<T extends Pick<EventoLeido, "foto_path">>
     ...f,
     foto_url: typeof f.foto_path === "string" ? (firmas.get(f.foto_path) ?? null) : null,
   }));
+}
+
+/** El evento de una publicacion, o undefined si no es de un evento. Si no se pudo leer, la publicacion se queda en su titulo. */
+export async function leerEventoDePublicacion(supabase: ClienteServidor, postId: string): Promise<EventoConFoto | undefined> {
+  const { data, error } = await supabase.rpc("eventos_de_publicaciones", { p_post_ids: [postId] });
+  if (error && !esErrorNoDisponible(error) && !esErrorDePermiso(error)) {
+    Sentry.captureException(error, { tags: { action: "eventos_de_publicaciones@hilo" } });
+  }
+  const filas: EventoLeido[] = data ?? [];
+  return (await conFotosFirmadas(supabase, filas.slice(0, 1)))[0];
 }
 
 /**
@@ -94,32 +100,26 @@ export async function leerHiloDeEvento(
   // Un hilo es una publicacion raiz; un comentario no es hilo de nada.
   if (!fila || fila.parent_post_id) return null;
 
-  const [postR, comentariosR] = await Promise.all([
+  const [postR, { error: errorComentarios, ...hilo }] = await Promise.all([
     supabase.rpc("feed_muro_comunidad", {
       p_community_id: communityId,
       cursor_time: fila.created_at,
       cursor_id: UUID_MAXIMO,
       result_limit: 1,
     }),
-    supabase.rpc("comentarios_de_publicacion", { p_post_id: postId, result_limit: PAGINA_COMENTARIOS }),
+    leerComentarios(supabase, postId),
   ]);
   // P0002 (comunidad archivada u oculta entre una lectura y otra) y 42501
   // (dejo de poder verla) son estados esperados, no incidentes.
   if (postR.error && !esErrorNoDisponible(postR.error) && !esErrorDePermiso(postR.error)) {
     Sentry.captureException(postR.error, { tags: { action: "feed_muro_comunidad@evento" } });
   }
-  if (comentariosR.error && !esErrorNoDisponible(comentariosR.error) && !esErrorDePermiso(comentariosR.error)) {
-    Sentry.captureException(comentariosR.error, { tags: { action: "comentarios_de_publicacion@evento" } });
+  if (errorComentarios && !esErrorNoDisponible(errorComentarios) && !esErrorDePermiso(errorComentarios)) {
+    Sentry.captureException(errorComentarios, { tags: { action: "comentarios_de_publicacion@evento" } });
   }
 
   const [post] = await conAutoresVerificados(supabase, postR.data ?? []);
   if (!post || post.id !== postId) return null;
 
-  const comentarios = comentariosR.data ?? [];
-  const ultimo = comentarios[comentarios.length - 1];
-  return {
-    post,
-    comentarios,
-    cursor: comentarios.length === PAGINA_COMENTARIOS && ultimo ? { time: ultimo.created_at, id: ultimo.id } : null,
-  };
+  return { post, ...hilo };
 }

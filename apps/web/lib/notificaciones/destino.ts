@@ -35,11 +35,11 @@ export function getNotificationHref(
       return "/perfil";
     case "dispute":
       return "/historial";
-    // Deep link al hilo (decision 11): data.post_id es la publicacion madre,
-    // no el comentario; el hilo ya carga los comentarios.
+    // Deep link al hilo (decision 11): data.post_id es la publicacion madre, no
+    // el comentario; el hilo baja hasta el que dice el enlace (hilo-publicacion.tsx).
     case "comunidad_comentario":
       return esUuid(data.community_id) && esUuid(data.post_id)
-        ? `/comunidades/${data.community_id}/publicacion/${data.post_id}`
+        ? `/comunidades/${data.community_id}/publicacion/${data.post_id}${esUuid(data.comentario_id) ? `#comentario-${data.comentario_id}` : ""}`
         : esUuid(data.community_id)
           ? `/comunidades/${data.community_id}`
           : "/?feed=comunidades";

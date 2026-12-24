@@ -39,6 +39,11 @@ test("los otros avisos de comunidades no cambian", () => {
     getNotificationHref("comunidad_comentario", { community_id: C, post_id: P }),
     `/comunidades/${C}/publicacion/${P}`,
   );
+  assert.equal(
+    getNotificationHref("comunidad_comentario", { community_id: C, post_id: P, comentario_id: E }),
+    `/comunidades/${C}/publicacion/${P}#comentario-${E}`,
+    "abre el hilo en ese comentario",
+  );
   assert.equal(getNotificationHref("comunidad_comentario", { community_id: C }), `/comunidades/${C}`);
   assert.equal(getNotificationHref("comunidad_comentario", {}), "/?feed=comunidades");
   assert.equal(getNotificationHref("comunidad_solicitud", { community_id: C }), `/comunidades/${C}/administrar`);

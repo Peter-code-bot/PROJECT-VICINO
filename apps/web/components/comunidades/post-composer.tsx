@@ -11,6 +11,7 @@ import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 import { mensajeDeSubida, type TextosDeSubida } from "@/lib/comunidades/fallo-de-subida";
+import { leerBorradorMuro, recordarBorradorMuro } from "@/lib/comunidades/borrador-muro";
 import { nuevoUuid } from "@/lib/nuevo-uuid";
 import { avisoDeCorte } from "@/lib/sin-lanzar";
 import { createClient } from "@/lib/supabase/client";
@@ -41,6 +42,8 @@ interface PostComposerProps {
    */
   communityId: string;
   autorId: string;
+  /** La publicación que se comenta. Sin ella se escribe en el muro: es donde queda guardado el borrador. */
+  hiloId?: string;
   /** Devuelve un error legible o null si se envio. */
   onEnviar: (envio: EnvioDeMuro) => Promise<string | null>;
   autor?: { nombre: string; foto: string | null } | null;
@@ -81,6 +84,7 @@ export function PostComposer({
   placeholder,
   communityId,
   autorId,
+  hiloId,
   onEnviar,
   autor,
   compacto = false,
@@ -93,6 +97,8 @@ export function PostComposer({
   const [previews, setPreviews] = useState<string[]>([]);
   const [fase, setFase] = useState<Fase>("libre");
   const [error, setError] = useState<string | null>(null);
+  /** El aviso de que se recupero un borrador, hasta que se sigue escribiendo. */
+  const [recuperado, setRecuperado] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // Lo que se subio en un intento que luego fallo al publicar. Sin esto, cada
   // reintento sube otra copia de las mismas fotos y deja la anterior huerfana.
@@ -100,6 +106,22 @@ export function PostComposer({
   // El ultimo envio sin confirmar. Repetir el mismo contenido lleva la misma clave.
   const intentoRef = useRef<{ contenido: string; clave: string } | null>(null);
   const enviandoRef = useRef(false);
+
+  useEffect(() => {
+    const previo = leerBorradorMuro({ communityId, userId: autorId, hiloId: hiloId ?? null });
+    if (!previo) return;
+    intentoRef.current = previo.intento;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage solo existe en el navegador: leerlo al pintar descuadraria la hidratacion
+    setTexto(previo.texto);
+    setRecuperado(`Recuperamos lo que estabas escribiendo.${previo.fotos ? " Vuelve a elegir las fotos." : ""}`);
+  }, [communityId, autorId, hiloId]);
+
+  function recordar(siguiente: string | null, fotos: boolean) {
+    recordarBorradorMuro(
+      { communityId, userId: autorId, hiloId: hiloId ?? null },
+      siguiente === null ? null : { texto: siguiente, fotos, intento: intentoRef.current },
+    );
+  }
 
   useEffect(() => {
     const urls = imagenes.map((f) => URL.createObjectURL(f));
@@ -128,6 +150,8 @@ export function PostComposer({
     subidaRef.current = null;
     setImagenes(siguientes);
     setError(aviso === "" ? null : aviso);
+    setRecuperado(null);
+    recordar(texto, siguientes.length > 0);
     if (previa && !previa.quizaPublicadas) void borrarImagenesComunidad(createClient(), previa.rutas);
   }
 
@@ -159,6 +183,7 @@ export function PostComposer({
     if (!listo || enviandoRef.current) return;
     enviandoRef.current = true;
     setError(null);
+    setRecuperado(null);
     const elegidas = imagenes;
 
     try {
@@ -183,6 +208,7 @@ export function PostComposer({
       setFase("enviando");
       const contenido = JSON.stringify([recortado, rutas]);
       if (intentoRef.current?.contenido !== contenido) intentoRef.current = { contenido, clave: nuevoUuid() };
+      recordar(texto, elegidas.length > 0);
       const fallo = await onEnviar({ texto: recortado, imagenes: rutas, clave: intentoRef.current.clave });
       if (fallo) {
         // Ni el texto ni las imagenes se pierden: el siguiente toque reintenta
@@ -194,6 +220,7 @@ export function PostComposer({
       }
       intentoRef.current = null;
       subidaRef.current = null;
+      recordar(null, false);
       setTexto("");
       setImagenes([]);
     } catch (error) {
@@ -250,7 +277,12 @@ export function PostComposer({
   const areaDeTexto = (
     <textarea
       value={texto}
-      onChange={(e) => setTexto(e.target.value.slice(0, COMMUNITY_POST_MAX))}
+      onChange={(e) => {
+        const siguiente = e.target.value.slice(0, COMMUNITY_POST_MAX);
+        setTexto(siguiente);
+        setRecuperado(null);
+        recordar(siguiente, imagenes.length > 0);
+      }}
       onKeyDown={(e) => {
         // Enter con Ctrl/Cmd envia; Enter solo hace salto de linea, como
         // en cualquier muro. En el hilo compacto, Enter envia y Shift+Enter
@@ -317,6 +349,11 @@ export function PostComposer({
     : undefined;
   const avisos = (
     <>
+      {recuperado && (
+        <p role="status" className={cn("text-xs text-[color:var(--fg-muted)]", pastilla)}>
+          {recuperado}
+        </p>
+      )}
       {ocupado && (
         <p role="status" aria-live="polite" className={cn("text-xs text-[color:var(--fg-muted)]", pastilla)}>
           {fase === "subiendo" ? "Subiendo imágenes…" : "Publicando…"}

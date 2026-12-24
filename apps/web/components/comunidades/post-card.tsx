@@ -249,9 +249,8 @@ interface PostCardProps {
   onCambio?: (postId: string, cambios: Partial<PostComunidad>) => void;
   onGuardada?: (postId: string, guardada: boolean) => void;
   /**
-   * El evento de esta publicacion (eventos_de_publicaciones), solo en el muro
-   * de una comunidad: la tarjeta compacta toma el lugar del texto, que es el
-   * titulo del evento. Lleva los NULL reales y la foto firmada (EventoConFoto);
+   * El evento de esta publicacion (eventos_de_publicaciones): la tarjeta
+   * compacta toma el lugar del texto, que es el titulo del evento. Lleva los NULL reales y la foto firmada (EventoConFoto);
    * una fila de EventoDePublicacion cabe tal cual.
    */
   evento?: EventoConFoto;
@@ -297,12 +296,12 @@ export function PostCard({
     onCambio?.(local.id, cambios);
   }
 
-  const like = useOptimisticMutation(() => alternarLike(local.id), {
-    onMutate: () => {
+  const like = useOptimisticMutation((quiere: boolean) => alternarLike(local.id, quiere), {
+    onMutate: (quiere) => {
       const previo = { le_di_like: local.le_di_like, likes_count: local.likes_count };
       aplicar({
-        le_di_like: !previo.le_di_like,
-        likes_count: Math.max(0, previo.likes_count + (previo.le_di_like ? -1 : 1)),
+        le_di_like: quiere,
+        likes_count: Math.max(0, previo.likes_count + (quiere ? 1 : -1)),
       });
       return () => aplicar(previo);
     },
@@ -424,9 +423,9 @@ export function PostCard({
             )}
           </div>
           {conComunidad && (
-            <Link href={`/comunidades/${local.community_id}`} className="inline-flex items-center gap-1 text-xs font-medium text-[#3D3D48] hover:underline dark:text-fg-muted">
+            <Link href={`/comunidades/${local.community_id}`} className="flex w-fit max-w-full items-center gap-1 text-xs font-medium text-[#3D3D48] hover:underline dark:text-fg-muted">
               {local.community_es_privada && <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
-              {local.community_nombre}
+              <span className="truncate">{local.community_nombre}</span>
             </Link>
           )}
         </div>
@@ -458,7 +457,7 @@ export function PostCard({
               toast.info(`Únete a ${nombreComunidad ?? "la comunidad"} para reaccionar`);
               return;
             }
-            void like.mutate(undefined);
+            void like.mutate(!local.le_di_like);
           }}
           disabled={guardar.isPending}
           aria-disabled={!puedeReaccionar || undefined}
