@@ -13,6 +13,7 @@ import { ChevronLeft, ChevronRight, Star } from "lucide-react";
 import { parseRadiusCookie } from "@/lib/geo/radius";
 import { parseCoordinates } from "@/lib/geo/location-storage";
 import { ordenDeBusqueda } from "@/lib/geo/orden-por-cercania";
+import { buscarPublicaciones } from "@/lib/catalogo/buscar-publicaciones";
 import { catalogFailure, type CatalogFailure } from "@/lib/catalogo/estado-consulta";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { SelloVerificado } from "@/components/shared/sello-verificado";
@@ -119,7 +120,7 @@ export default async function SearchPage({ searchParams }: Props) {
   const validRadius = parseRadiusCookie(ubicacionDeUrl ? params.radio : radiusCookie);
   const orden = ordenDeBusqueda(params.sort, userLocation !== null);
 
-  const currentPage = Math.max(1, Number(params.page) || 1);
+  const currentPage = Math.max(1, Math.trunc(Number(params.page)) || 1);
   const offset = (currentPage - 1) * PAGE_SIZE;
 
   // MP#08 #5c-3: incluimos created_at + ventas_count en el SELECT para que
@@ -213,8 +214,35 @@ export default async function SearchPage({ searchParams }: Props) {
   let totalCount: number | null = null;
   let searchFailure: CatalogFailure | null = null;
   let categoriaMedida: string | undefined;
+  let unidadesEnCamino: ReturnType<typeof leerUnidadesDePrecio> | undefined;
   try {
   if (universityOnly && universityFailure) throw universityFailure;
+  // La base filtra, ordena y corta la pagina: con los filtros aplicados aqui, sobre
+  // las primeras 300 o 500 de la zona, una que si cumplia podia no salir.
+  const [pagina, { data: cat }] = await Promise.all([
+    buscarPublicaciones(supabase, params, {
+      categoria: categoriaFiltro,
+      soloDe: universityOnly ? universitySellerIds : undefined,
+      zona: userLocation && { ...userLocation, radio: validRadius },
+      orden,
+      desde: offset,
+      cuantas: PAGE_SIZE,
+    }),
+    categoriaFiltro
+      ? supabase.from("categories").select("id, activo").throwOnError().eq("slug", categoriaFiltro).maybeSingle()
+      : { data: null },
+  ]);
+  if (cat?.activo) categoriaMedida = categoriaFiltro;
+
+  if (pagina) {
+    totalCount = pagina.total;
+    if (pagina.ids.length > 0) {
+      unidadesEnCamino = leerUnidadesDePrecio(supabase, pagina.ids);
+      const { data } = await consultaProductosBase().in("id", pagina.ids);
+      products = (data ?? []).sort((a, b) => pagina.ids.indexOf(a.id) - pagina.ids.indexOf(b.id));
+    }
+  } else {
+  // El camino de antes, para una base que todavia no tiene buscar_publicaciones.
   if (userLocation) {
     query = supabase
       .rpc(
@@ -288,15 +316,8 @@ export default async function SearchPage({ searchParams }: Props) {
     // Plan Mode #5c D6: 2 round-trips paralelos en lugar de 1 con embed
     // ordering (PostgREST tiene quirks documentados ordenando por columna
     // de join). El validator enum (4036993) garantiza que un slug del form
-    // es canonico; el maybeSingle defiende del caso de URL manipulada.
-    const { data: cat } = await supabase
-      .from("categories")
-      .select("id, activo").throwOnError()
-      .eq("slug", categoriaFiltro)
-      .maybeSingle();
-
+    // es canonico; el maybeSingle de arriba defiende del caso de URL manipulada.
     if (cat) {
-      if (cat.activo) categoriaMedida = categoriaFiltro;
       const [primariesRes, secondariesRes] = await Promise.all([
         supabase
           .from("product_categories")
@@ -462,6 +483,9 @@ export default async function SearchPage({ searchParams }: Props) {
     totalCount = fullRanking.length;
     products = fullRanking.slice(offset, offset + PAGE_SIZE);
   }
+  // La búsqueda por zona no dice quién tiene la identidad aprobada.
+  if (userLocation && products) products = conIdentidad(products, await leerCuentas(supabase, products.map(({ id }) => id)));
+  }
   } catch (error) {
     // PGRST103: la pagina pedida queda mas alla del total (un enlace viejo, o la
     // lista se acorto). No fallo nada: ahi no hay resultados.
@@ -470,12 +494,12 @@ export default async function SearchPage({ searchParams }: Props) {
       Sentry.captureException(error, { tags: { surface: "buscar", query: "products" } });
     }
   }
-  // La búsqueda por zona no dice quién tiene la identidad aprobada.
-  if (userLocation && products) products = conIdentidad(products, await leerCuentas(supabase, products.map(({ id }) => id)));
 
-  const unidades = await leerUnidadesDePrecio(supabase, (products ?? []).map(({ id }) => id));
+  const unidades = await (unidadesEnCamino ?? leerUnidadesDePrecio(supabase, (products ?? []).map(({ id }) => id)));
 
   const totalPages = searchFailure ? 0 : Math.ceil((totalCount ?? 0) / PAGE_SIZE);
+  // Mas alla de la ultima no hay entre que moverse: SinResultados ofrece volver al principio.
+  const conPaginas = totalPages > 1 && currentPage <= totalPages;
   const categoryName = universityOnly
     ? subcategoriaUniversidad
       ? `${CATEGORIES.find((c) => c.slug === subcategoriaUniversidad)?.name ?? subcategoriaUniversidad} de ${viewerUniversity ?? "tu universidad"}`
@@ -545,7 +569,7 @@ export default async function SearchPage({ searchParams }: Props) {
             </>
           )}
         </p>
-        {totalPages > 1 && (
+        {conPaginas && (
           <p className="text-xs text-[color:var(--fg-dim)]">
             Página {currentPage} de {totalPages}
           </p>
@@ -638,7 +662,7 @@ export default async function SearchPage({ searchParams }: Props) {
       )}
 
       {/* Pagination */}
-      {totalPages > 1 && (
+      {conPaginas && (
         <div className="flex items-center justify-center gap-2 pt-4">
           {currentPage > 1 ? (
             <Link

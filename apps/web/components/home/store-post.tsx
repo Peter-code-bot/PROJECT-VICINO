@@ -186,9 +186,9 @@ export function StorePost({
         )}
       </div>
 
-      {/* 5. Footer de acciones */}
+      {/* 5. Footer de acciones. A 320 px los tres botones solo caben juntos, y «Ver», sin su flecha y con menos margen. */}
       <footer className="flex items-center justify-between px-4 pb-4 pt-1">
-        <div className="flex gap-2">
+        <div className="flex items-center min-[360px]:gap-2">
           <FavoriteButton productId={id} initialFavorite={heart} variant="standalone" showLabel />
           <Link
             {...enlaceAlChat({ vendedorId: storeId, productoId: id })}
@@ -204,10 +204,10 @@ export function StorePost({
             data-interaccion="siguiendo_abrir_ficha"
             data-interaccion-publicacion={id}
             aria-label={`Ver ${title}`}
-            className="flex shrink-0 items-center justify-center whitespace-nowrap h-9 px-4 rounded-full product-card-btn text-[13.5px] font-medium hover:opacity-90 transition-colors"
+            className="flex shrink-0 items-center justify-center whitespace-nowrap h-9 px-3 min-[360px]:px-4 rounded-full product-card-btn text-[13.5px] font-medium hover:opacity-90 transition-colors"
           >
             Ver
-            <ArrowRight className="w-4 h-4 ml-1.5" />
+            <ArrowRight className="hidden min-[360px]:block w-4 h-4 ml-1.5" />
           </Link>
         )}
       </footer>

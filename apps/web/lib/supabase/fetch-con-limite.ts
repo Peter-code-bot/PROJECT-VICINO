@@ -31,11 +31,12 @@ function vigilarSuspension(): { huboSuspension: () => boolean; parar: () => void
 // auth.uid y PostGIS; no mutaciones. Las demas RPC quedan excluidas.
 // La confirmacion legal es la de 20261011120000: solo SELECT y RAISE. Las de la
 // lista de chats son las de 20261227000600: STABLE y solo SELECT.
-// unidades_de_precio es la de 20261228000200: un SELECT.
+// unidades_de_precio es la de 20261228000200: un SELECT. buscar_publicaciones,
+// la de 20261229000100: STABLE y solo SELECT.
 const RPC_CONFIRMACION = "/rest/v1/rpc/estado_confirmacion_legal";
 const RPC_UNIDADES = "/rest/v1/rpc/unidades_de_precio";
 const LIMITE_PROPIO_MS = new Map([[RPC_CONFIRMACION, LIMITE_CONFIRMACION_MS], [RPC_UNIDADES, LIMITE_UNIDADES_MS]]);
-const RPC_LECTURA = new Set([RPC_CONFIRMACION, RPC_UNIDADES, "/rest/v1/rpc/search_nearby_products_v4", "/rest/v1/rpc/search_map_publications_v1", "/rest/v1/rpc/search_map_publications_v2", "/rest/v1/rpc/registration_email_exists", "/rest/v1/rpc/home_guest_requests_preview", "/rest/v1/rpc/home_guest_communities_preview", "/rest/v1/rpc/home_guest_posts_preview", "/rest/v1/rpc/mi_perfil", "/rest/v1/rpc/mis_chats", "/rest/v1/rpc/mis_chats_sin_leer"]);
+const RPC_LECTURA = new Set([RPC_CONFIRMACION, RPC_UNIDADES, "/rest/v1/rpc/buscar_publicaciones", "/rest/v1/rpc/search_nearby_products_v4", "/rest/v1/rpc/search_map_publications_v1", "/rest/v1/rpc/search_map_publications_v2", "/rest/v1/rpc/registration_email_exists", "/rest/v1/rpc/home_guest_requests_preview", "/rest/v1/rpc/home_guest_communities_preview", "/rest/v1/rpc/home_guest_posts_preview", "/rest/v1/rpc/mi_perfil", "/rest/v1/rpc/mis_chats", "/rest/v1/rpc/mis_chats_sin_leer"]);
 
 /** Adaptador PostgREST: bufferiza JSON, no sirve para Storage ni streaming.
  * El presupuesto incluye cuerpo y cabeceras, pero no la obtencion previa del

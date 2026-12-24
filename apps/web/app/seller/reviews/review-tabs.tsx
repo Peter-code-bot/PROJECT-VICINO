@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { ReviewProductLink } from "@/components/shared/review-product-link";
 import { formatDate } from "@vicino/shared";
+import { tituloAcordado } from "@/lib/historial/titulo-acordado";
+import type { Json } from "@/types/database.types";
 import { RespondForm } from "./respond-form";
 
 interface ReviewTabsProps {
@@ -41,7 +43,10 @@ interface ReviewTabsProps {
   }>;
   pending: Array<{
     id: string;
-    products_services: { id: string; titulo: string } | { id: string; titulo: string }[] | null;
+    product_id: string;
+    /** Trae el nombre con que se vendió. */
+    terms_snapshot: Json | null;
+    products_services: { titulo: string } | { titulo: string }[] | null;
     buyer: { nombre: string } | { nombre: string }[] | null;
   }>;
   currentUserId: string;
@@ -147,11 +152,11 @@ export function ReviewTabs({ received, given, pending }: ReviewTabsProps) {
               return (
                 <div key={s.id} className="rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)] p-4 flex items-center justify-between gap-3 overflow-hidden min-w-0">
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium text-sm truncate">{product?.titulo ?? "Producto"}</p>
+                    <p className="font-medium text-sm truncate">{tituloAcordado(s.terms_snapshot) ?? product?.titulo ?? "Producto"}</p>
                     <p className="text-xs text-[color:var(--fg-muted)] truncate">Comprador: {publicProfileName(buyer, "Usuario")}</p>
                   </div>
                   <Link
-                    href={`/historial/review?sale=${s.id}&type=seller_to_buyer&product=${product?.id ?? ""}`}
+                    href={`/historial/review?sale=${s.id}&type=seller_to_buyer&product=${s.product_id}`}
                     className="text-xs font-medium text-[color:var(--fg)] hover:opacity-80 underline shrink-0 whitespace-nowrap"
                   >
                     Evaluar →

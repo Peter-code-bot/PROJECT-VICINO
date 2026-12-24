@@ -15,7 +15,7 @@ const SinResultados = () => null;
 
 type Pagina = { default: (props: { searchParams: Promise<Record<string, string>> }) => Promise<unknown> };
 
-const REALES = ["@vicino/shared", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/university", "@/lib/perfil/cuentas-de-publicaciones", "@/lib/precio/leer-unidades"];
+const REALES = ["@vicino/shared", "@/lib/catalogo/buscar-publicaciones", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/university", "@/lib/perfil/cuentas-de-publicaciones", "@/lib/precio/leer-unidades"];
 
 const fila = (id: string, cambios: Fila = {}): Fila => ({
   id, titulo: id, precio: 10, imagen_principal: null, categoria: "comida", slug: id, precio_negociable: false, modo_precio: "fijo",
@@ -47,7 +47,7 @@ async function buscar(params: Record<string, string>, base: Omit<OpcionesSupabas
   };
   return {
     parametro,
-    cuerpo: peticiones.find((p) => p.recurso.startsWith("rpc/"))?.cuerpo as { seller_ids?: string[] } | undefined,
+    cuerpo: peticiones.find((p) => p.recurso === "rpc/search_nearby_products_v4")?.cuerpo as { seller_ids?: string[] } | undefined,
     avisos: captureException.llamadas.length,
     fallos: buscarPorProp(pantalla, "section", "los resultados de búsqueda").length,
     tarjetas: buscarPorProp(pantalla, "metricSurface", params.category ? "categoria" : "buscar").map(({ id }) => id),

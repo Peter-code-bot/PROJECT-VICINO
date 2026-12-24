@@ -87,6 +87,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "verificar_comunidad_organizador",
   "vetados_de_comunidad",
   // Busqueda, mapa y rankings. El texto que se busca se deja, como el q del mapa.
+  "buscar_publicaciones",
   "count_nearby_vendors",
   "feed_nearby_requests_v2",
   "get_available_ranking_periods",

@@ -231,6 +231,17 @@ test("una cuenta suspendida solo se restaura con la clave, y solo la ve un admin
   assert.deepEqual(reportada.fila.botones(), ["Marcar resuelto", "Desestimar"], "una cuenta no se oculta por un reporte");
 });
 
+test("una cuenta a la vista solo se suspende con la clave: resolver su reporte no la toca", async () => {
+  const { fila, llamadas, avisos } = await pintarFila({ targetType: "user", targetHidden: false, isAdmin: true });
+  assert.deepEqual(fila.botones(), ["Resolver sin suspender", "Desestimar", "Suspender autor"]);
+  await fila.tocar("Resolver sin suspender");
+  assert.deepEqual(llamadas, [["resolveReport", REPORTE, { hideTarget: false }]]);
+  assert.deepEqual(avisos, [["bien", "Reporte resuelto. La cuenta sigue activa."]]);
+
+  const moderador = await pintarFila({ targetType: "user", targetHidden: false, isAdmin: false });
+  assert.deepEqual(moderador.fila.botones(), ["Resolver sin suspender", "Desestimar"]);
+});
+
 test("el reporte de una cuenta que ya se suspendio se puede marcar resuelto", async () => {
   const { fila, llamadas } = await pintarFila({ targetType: "user", targetHidden: true, isAdmin: true });
   await fila.tocar("Marcar resuelto");

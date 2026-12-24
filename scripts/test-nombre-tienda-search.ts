@@ -16,7 +16,8 @@ type Profile = Omit<typeof store, "nombre_negocio"> & { nombre_negocio: string |
 type Params = { q?: string; category?: string; page?: string; tipo?: string; price_min?: string; price_max?: string; sort?: string; lat?: string; lng?: string; radio?: string };
 type Call = { table: string; rpc: boolean; input?: Record<string, unknown>; select: string; filters: [string, unknown][]; orders: [string, unknown][]; range?: [number, number]; executed: boolean };
 
-function fixture(profile: Profile, canonicalRpcName = "Zafiro") {
+/** `paginas`: with the database function that filters and pages; without it, a database that does not have it yet. */
+function fixture(profile: Profile, canonicalRpcName = "Zafiro", paginas = false) {
   const calls: Call[] = [];
   const products = Array.from({ length: 21 }, (_, index) => ({ id: `synthetic-${index}`, titulo: "Playera lisa", precio: 350, imagen_principal: null, categoria: "ropa", slug: `playera-${index}`, precio_negociable: false, modo_precio: "fijo", created_at: "2026-10-03T12:00:00Z", ventas_count: 0, product_categories: [] }));
   function query(table: string, rpc = false, input?: Record<string, unknown>) {
@@ -34,6 +35,10 @@ function fixture(profile: Profile, canonicalRpcName = "Zafiro") {
       order(column: string, options: unknown) { call.orders.push([column, options]); return builder; },
       range(first: number, last: number) { call.range = [first, last]; return builder; },
       maybeSingle() { call.executed = true; return Promise.resolve({ data: { id: "synthetic-category" }, error: null }); },
+      single() {
+        assert.equal(table, "buscar_publicaciones");
+        return Promise.resolve(paginas ? { data: { total: products.length, ids: products.slice(0, 20).map(product => product.id) }, error: null } : { data: null, error: { code: "PGRST202" } });
+      },
       then(resolve: (value: unknown) => unknown, reject?: (error: unknown) => unknown) {
         call.executed = true;
         if (table === "profiles") return Promise.resolve({ data: [], error: null }).then(resolve, reject);
@@ -56,8 +61,8 @@ function fixture(profile: Profile, canonicalRpcName = "Zafiro") {
 const external = ["@/lib/supabase/server", "next/headers", "@/lib/session-auth", "@/lib/university-data", "./search-filters", "@sentry/nextjs", "@/hooks/use-favorite", "next/link", "next/image"];
 const bundled = esbuild.build({ entryPoints: [path.join(web, "app/(marketplace)/buscar/page.tsx")], bundle: true, write: false, platform: "node", format: "cjs", jsx: "automatic", tsconfig: path.join(web, "tsconfig.json"), packages: "external", external, logLevel: "silent" });
 
-async function renderSearch(profile: Profile, params: Params = {}, canonicalRpcName = "Zafiro") {
-  const f = fixture(profile, canonicalRpcName);
+async function renderSearch(profile: Profile, params: Params = {}, canonicalRpcName = "Zafiro", paginas = false) {
+  const f = fixture(profile, canonicalRpcName, paginas);
   const anchor = ({ children, href, prefetch: _prefetch, ...props }: any) => React.createElement("a", { ...props, href }, children);
   const image = ({ fill: _fill, priority: _priority, ...props }: any) => React.createElement("img", props);
   const mocks: Record<string, unknown> = {
@@ -78,7 +83,7 @@ async function renderSearch(profile: Profile, params: Params = {}, canonicalRpcN
 }
 
 test("SearchPage without location projects store identity into the real product cards", async () => {
-  for (const [profile, expected] of [
+  for (const paginas of [false, true]) for (const [profile, expected] of [
     [store, "Zafiro"],
     [{ ...store, nombre_negocio: "Zafiro Nueva" }, "Zafiro Nueva"],
     [{ ...store, es_vendedor: false }, "Marta Prueba"],
@@ -86,13 +91,14 @@ test("SearchPage without location projects store identity into the real product 
     [{ ...store, nombre_negocio: null }, "Tienda"],
     [{ ...store, nombre_negocio: " \t\n " }, "Tienda"],
   ] as const) {
-    const result = await renderSearch(profile);
+    const result = await renderSearch(profile, {}, "Zafiro", paginas);
     assert.ok(result.html.includes(expected), `Visible card must show ${expected}`);
     if (expected !== "Marta Prueba") assert.ok(!result.html.includes("Marta Prueba"));
     const query = result.calls.find(call => call.executed && call.table === "products_services")!;
     assert.ok(query && !query.rpc);
     for (const column of ["es_vendedor", "seller_type", "nombre_negocio"]) assert.ok(query.select.includes(column));
-    assert.deepEqual(query.range, [0, 19]);
+    if (paginas) assert.equal((query.filters.find(([column]) => column === "id")?.[1] as string[]).length, 20);
+    else assert.deepEqual(query.range, [0, 19]);
   }
 });
 

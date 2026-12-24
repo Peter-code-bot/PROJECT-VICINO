@@ -710,6 +710,12 @@ jobs:
       - name: La lista de chats por paginas
         run: pnpm exec tsx --tsconfig apps/web/tsconfig.json scripts/test-chats-por-paginas-sql.ts
 
+      # El buscador por paginas (20261229000100): con 600 publicaciones en la zona, la unica que cumple sale; ninguna se
+      # repite ni se salta entre dos paginas; salen las mismas que daba la funcion de siempre y, sin zona, las que la
+      # tabla le deja leer a cada quien; y la zona se mide sobre la celda publica, no sobre el punto exacto.
+      - name: Buscador por paginas
+        run: pnpm exec tsx scripts/test-buscar-por-paginas-sql.ts
+
       # Etiquetas y recordatorio por cliente (20261226000100): solo los ve quien vende, y el recordatorio avisa una vez.
       - name: Etiquetas y recordatorio por cliente
         run: pnpm exec tsx scripts/test-fichas-de-cliente-sql.ts
