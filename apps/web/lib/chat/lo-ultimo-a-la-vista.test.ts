@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buscarElementos, buscarPorProp, cargarReal } from "../pruebas/cargar-real";
+import { textoDe } from "../pruebas/pintar-cliente";
 import * as reconciliar from "../realtime/reconciliar-chat";
 
 type Modulo = typeof import("../../app/(marketplace)/chat/[id]/chat-window");
@@ -29,9 +30,12 @@ const PROPS: Props = {
 };
 const ROUTER = { refresh: nada, push: nada };
 
-/** `nuevos`: lo que llegó entre que el servidor armó la página y se abrió. `vista`: donde se quedó al ir a la publicación. */
-async function abrirChat({ iniciales = PROPS.initialMessages, operaciones = [], nuevos = [], vista }: {
-  iniciales?: Mensaje[]; operaciones?: object[]; nuevos?: Mensaje[]; vista?: { scrollTop: number };
+/**
+ * `nuevos`: lo que llegó entre que el servidor armó la página y se abrió. `vista`: donde se quedó al ir a la publicación.
+ * `mide`: el alto de la conversación.
+ */
+async function abrirChat({ iniciales = PROPS.initialMessages, operaciones = [], nuevos = [], vista, mide = 2000 }: {
+  iniciales?: Mensaje[]; operaciones?: object[]; nuevos?: Mensaje[]; vista?: { scrollTop: number }; mide?: number;
 } = {}) {
   const servidor = { mensajes: [...iniciales, ...nuevos] };
   let mensajes = iniciales;
@@ -52,7 +56,7 @@ async function abrirChat({ iniciales = PROPS.initialMessages, operaciones = [], 
   };
   const lista = {
     style: {} as { scrollPaddingBottom?: string },
-    scrollHeight: 2000,
+    scrollHeight: mide,
     clientHeight: 500,
     get scrollTop() { return arriba; },
     set scrollTop(a: number) { animacion = null; mover(a, "de golpe"); },
@@ -68,6 +72,10 @@ async function abrirChat({ iniciales = PROPS.initialMessages, operaciones = [], 
     },
   };
   const contenido = {};
+  /** Hasta qué mensaje se le ha dicho a la otra persona que se leyó. */
+  let leido = "";
+  /** Con qué se piden los mensajes de antes. */
+  let paginacion: { prepend?: boolean; getKey?: (m: Mensaje) => string } = {};
   const compositor = { getBoundingClientRect: () => ({ height: 64 }) };
   const medidos: Array<{ avisar: () => void; cosas: unknown[] }> = [];
 
@@ -127,8 +135,9 @@ async function abrirChat({ iniciales = PROPS.initialMessages, operaciones = [], 
         readChatViewState: () => vista && { draft: "", view: { expanded: [], historyOpen: false, history: { ids: [], cursor: null }, ...vista } },
         forgetChatViewState: nada, saveChatDraft: nada, saveChatViewState: nada,
       },
+      "@/hooks/use-visible-chat-read": { useVisibleChatRead: (_chat: string, _yo: string, hasta: string) => { leido = hasta; } },
       "@/hooks/use-respuestas-rapidas": { useRespuestasRapidas: () => ({ sugeridas: [], indice: 0 }) },
-      "@/hooks/use-infinite-cursor": { useInfiniteCursor: () => ({ items: mensajes, appendLive: nada, removeItem: nada, setItems: ponerMensajes, loadMore: nada }) },
+      "@/hooks/use-infinite-cursor": { useInfiniteCursor: (con: typeof paginacion) => { paginacion = con; return { items: mensajes, appendLive: nada, removeItem: nada, setItems: ponerMensajes, loadMore: nada }; } },
       "@/hooks/use-deferred-sales": { useDeferredSales: () => ({ sales: [], status: "ready", updateLive: nada, applySnapshot: nada, failed: nada }) },
       "@/hooks/use-chat-operations": { useChatOperations: () => ({ operations: operaciones, history: [], nextCursor: null, error: null, refresh: nada }) },
       "@/hooks/use-pagos-de-operaciones": { usePagosDeOperaciones: () => ({ porVenta: new Map(), refrescar: nada }) },
@@ -230,6 +239,10 @@ async function abrirChat({ iniciales = PROPS.initialMessages, operaciones = [], 
     falta: () => lista.scrollHeight - lista.clientHeight - arriba,
     /** La fila de un mensaje, si es parte de lo que se mide. */
     medida: (id: string) => buscarPorProp(loQueSeMide(pintar())?.props?.children, "data-message-id", id)[0],
+    /** El botón «Mensaje nuevo», si se ofrece. */
+    avisoDeNuevo: () => (buscarElementos(pintar(), "button") as Nodo[]).find((b) => textoDe(b).includes("Mensaje nuevo")),
+    leidoHasta: () => { pintar(); pintar(); return leido; },
+    paginacion,
     /** Algo de la conversación termina de cargar. */
     crece: (cuanto: number) => { lista.scrollHeight += cuanto; pintar(); cuadro(); },
     /** Se abre el teclado del teléfono, o se cierra. */
@@ -266,6 +279,13 @@ test("el chat se abre en lo último, y ahí sigue cuando las tarjetas terminan d
   assert.equal(chat.falta(), 0, "la venta");
   chat.crece(168);
   assert.equal(chat.falta(), 0, "y su pago, que llega después");
+});
+
+test("al subir por los anteriores, el que ya estaba en la pantalla se reconoce y no se pinta otra vez", async () => {
+  // El tiempo real puede traer de golpe mensajes que la página de antes también trae.
+  const { paginacion } = await abrirChat();
+  assert.equal(paginacion.prepend, true);
+  assert.equal(paginacion.getKey?.(mensaje("m0", 0)), "m0");
 });
 
 test("a quien ya subió a leer no se le mueve la pantalla; si vuelve abajo, otra vez sigue lo último", async () => {
@@ -307,7 +327,7 @@ test("el aviso de una venta vencida y su botón también son de la conversación
 test("un mensaje nuevo baja con su animación, y lo que cargue detrás de él no lo deja a medias", async () => {
   const chat = await abrirChat();
   chat.tocar("button");
-  chat.crece(100);
+  chat.crece(500);
   chat.movimientos.length = 0;
   await chat.llega(mensaje("m1", 1));
   assert.equal(chat.falta(), 0);
@@ -326,9 +346,49 @@ test("leyendo mensajes viejos, uno nuevo no se lleva la pantalla; ya abajo, otra
   assert.equal(chat.arriba(), 300);
   chat.crece(168);
   assert.equal(chat.arriba(), 300, "tampoco cuando carga su tarjeta");
+  assert.ok(chat.avisoDeNuevo(), "se le avisa que hay uno nuevo");
+  assert.equal(chat.leidoHasta(), "m0", "y todavía no cuenta como leído");
   chat.irA(5000);
+  assert.equal(chat.avisoDeNuevo(), undefined, "ya lo vio");
+  assert.equal(chat.leidoHasta(), "m1");
   await chat.llega(mensaje("m2", 2));
   assert.equal(chat.falta(), 0);
+  assert.equal(chat.avisoDeNuevo(), undefined);
+});
+
+test("tocar «Mensaje nuevo» baja a verlo, con todo lo que cargue detrás", async () => {
+  const chat = await abrirChat();
+  chat.irA(300);
+  await chat.llega(mensaje("m1", 1));
+  chat.movimientos.length = 0;
+  (chat.avisoDeNuevo()!.props!.onClick as () => void)();
+  chat.crece(0);
+  assert.equal(chat.falta(), 0);
+  assert.deepEqual([...new Set(chat.movimientos.map((m) => m.como))], ["animado"]);
+  assert.equal(chat.avisoDeNuevo(), undefined);
+  chat.crece(168);
+  assert.equal(chat.falta(), 0, "y su tarjeta, que carga cuando ya se bajó");
+});
+
+test("lo que uno mismo escribe desde otro teléfono no se anuncia como mensaje nuevo", async () => {
+  const chat = await abrirChat();
+  chat.irA(300);
+  await chat.llega({ ...mensaje("m1", 1), autor_id: "u1" });
+  assert.equal(chat.arriba(), 300);
+  assert.equal(chat.avisoDeNuevo(), undefined);
+});
+
+test("quien volvió a donde iba leyendo, de la publicación o de otra pestaña, tampoco es llevado al final", async () => {
+  const deLaPublicacion = await abrirChat({ vista: { scrollTop: 300 } });
+  await deLaPublicacion.llega(mensaje("m1", 1));
+  assert.equal(deLaPublicacion.arriba(), 300);
+  assert.ok(deLaPublicacion.avisoDeNuevo());
+
+  const deOtraPestana = await abrirChat();
+  const antes = deOtraPestana.arriba();
+  await deOtraPestana.vuelve(mensaje("m1", 1), mensaje("m2", 2), mensaje("m3", 3));
+  await deOtraPestana.llega(mensaje("m4", 4));
+  assert.equal(deOtraPestana.arriba(), antes);
 });
 
 test("a un par de renglones del final todavía se baja a ver el que llega", async () => {
@@ -343,8 +403,16 @@ test("al volver de otra pestaña se lee desde donde se iba: lo que llegó queda 
   const antes = chat.arriba();
   await chat.vuelve(mensaje("m1", 1), mensaje("m2", 2));
   assert.equal(chat.arriba(), antes);
+  assert.ok(chat.avisoDeNuevo(), "se le avisa que hay algo abajo");
   chat.crece(168);
   assert.equal(chat.arriba(), antes, "tampoco cuando carga lo demás");
+});
+
+test("si la conversación cabe en la pantalla, lo que llegó mientras tanto ya se ve: no se anuncia", async () => {
+  const chat = await abrirChat({ mide: 300 });
+  await chat.vuelve(mensaje("m1", 1));
+  assert.equal(chat.avisoDeNuevo(), undefined);
+  assert.equal(chat.leidoHasta(), "m1");
 });
 
 test("al volver sin nada nuevo sigue en lo último, y el siguiente mensaje no da un brinco", async () => {
@@ -352,6 +420,7 @@ test("al volver sin nada nuevo sigue en lo último, y el siguiente mensaje no da
   await chat.vuelve();
   chat.crece(480);
   assert.equal(chat.falta(), 0);
+  assert.equal(chat.avisoDeNuevo(), undefined);
   const antes = chat.arriba();
   chat.movimientos.length = 0;
   await chat.llega(mensaje("m1", 1));

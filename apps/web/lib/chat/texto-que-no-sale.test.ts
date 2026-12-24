@@ -831,6 +831,19 @@ test("un mensaje rechazado que se quedo en el chat vuelve a la caja la proxima v
   assert.equal((await otra.abrir()).ver().campo, "");
 });
 
+test("si el globo que fallo se quito porque si habia salido, no vuelve a la caja aunque despues ya no se vea entre los ultimos", async () => {
+  const pagina = await pestana().cargarPagina();
+  const chat = await pagina.abrir(sinRed);
+  chat.escribir(TEXTO);
+  chat.enviar();
+  await asentar();
+  assert.equal(chat.sinSalir().length, 1);
+  await chat.llega(guardado("m1", TEXTO));
+  assert.deepEqual(chat.globos().map((g) => g.id), ["m0", "m1"]);
+  chat.salir();
+  assert.equal((await pagina.abrir()).ver().campo, "");
+});
+
 test("si la pagina se recarga mientras suben las fotos, el texto no se pierde", async () => {
   const { cargarPagina } = pestana();
   const antes = await (await cargarPagina()).abrir(undefined, [SALUDO], {}, () => new Promise(() => {}));
@@ -1012,6 +1025,13 @@ test("la cabecera dice si la otra persona tiene la identidad aprobada, y su nive
   };
   assert.deepEqual(await cabecera({ is_verified: true }), { nombre: "Ver perfil verificado de Ana", sellos: 1 });
   assert.deepEqual(await cabecera({ is_verified: false, trust_level: "verificado" }), { nombre: "Ver perfil de Ana", sellos: 0 });
+});
+
+test("con la otra cuenta cerrada o suspendida, la cabecera no lleva a un perfil que no existe", async () => {
+  const chat = await abrirChat(rechazado, [], undefined, null, undefined, [], { otherUser: null });
+  const arbol = chat.pintar();
+  assert.deepEqual(buscarPorProp(arbol, "href", "/vendedor/"), []);
+  assert.equal(buscarElementos(arbol, "textarea").length, 1, "el chat se sigue abriendo");
 });
 
 test("la hoja de etiquetas nombra a quien compra como el chat: a una tienda, por su negocio", async (contexto) => {

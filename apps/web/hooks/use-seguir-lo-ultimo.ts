@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEv
 
 /** Con menos de esto por bajar (px), la lista cuenta como abajo del todo. */
 const CERCA = 24;
-/** Con menos de esto por bajar (px), un mensaje nuevo todavia se baja a ver: mas arriba, se esta leyendo. */
+/** A quien subio menos de esto (px), un mensaje nuevo todavia lo baja a verlo: mas arriba, esta leyendo. */
 const CERCA_DEL_FINAL = 120;
 
 export const enLoUltimo = ({ scrollHeight, scrollTop, clientHeight }: HTMLElement) => scrollHeight - scrollTop - clientHeight < CERCA;
@@ -33,6 +33,8 @@ export function useSeguirLoUltimo({ listaRef, contenidoRef, mensajes, dondeSeQue
   const [alEntrar] = useState(dondeSeQuedo);
   /** El final (Infinity), donde se quedo la vez pasada (solo mientras no quepa) o ninguna. */
   const metaRef = useRef<number | null>(alEntrar ?? Infinity);
+  /** Subio a leer, o volvio a donde iba: hasta que regrese abajo. Tocar algo de una tarjeta no cuenta. */
+  const leyendoRef = useRef(alEntrar !== undefined);
   const alturaRef = useRef(0);
   const mensajesRef = useRef(mensajes);
 
@@ -58,8 +60,8 @@ export function useSeguirLoUltimo({ listaRef, contenidoRef, mensajes, dondeSeQue
     if (!lista) return;
     const subio = lista.scrollTop < alturaRef.current;
     alturaRef.current = lista.scrollTop;
-    if (enLoUltimo(lista)) metaRef.current ??= Infinity;
-    else if (subio) metaRef.current = null;
+    if (enLoUltimo(lista)) { metaRef.current ??= Infinity; leyendoRef.current = false; }
+    else if (subio) { metaRef.current = null; leyendoRef.current = true; }
   }, [listaRef]);
   const alTocar = useCallback((toque: MouseEvent) => {
     if ((toque.target as Element).closest("button, a, input, select, textarea, label, summary")) metaRef.current = null;
@@ -68,11 +70,17 @@ export function useSeguirLoUltimo({ listaRef, contenidoRef, mensajes, dondeSeQue
   /** Se baja a ver un mensaje: lo que cargue detras de el tambien se ve. */
   const seguir = useCallback(() => { metaRef.current = Infinity; }, []);
   /** Justo antes de poner un mensaje que llega: despues, la lista ya crecio y no se sabe donde se estaba. */
-  const seguirSiEstaCerca = useCallback(() => {
+  const seguirSiNoLee = useCallback(() => {
     const lista = listaRef.current;
-    if (lista && lista.scrollHeight - lista.scrollTop - lista.clientHeight < CERCA_DEL_FINAL) metaRef.current = Infinity;
+    if (!lista) return;
+    if (!leyendoRef.current || lista.scrollHeight - lista.scrollTop - lista.clientHeight < CERCA_DEL_FINAL) metaRef.current = Infinity;
   }, [listaRef]);
-  /** Lo que llego mientras no se miraba queda debajo de donde se iba leyendo. */
-  const quedarse = useCallback(() => { if (listaRef.current && !enLoUltimo(listaRef.current)) metaRef.current = null; }, [listaRef]);
-  return { alMover, alTocar, sigue, seguir, seguirSiEstaCerca, quedarse };
+  /** Lo que llego mientras no se miraba queda debajo de donde se iba leyendo. Falso si cupo: ya se ve. */
+  const quedarse = useCallback((): boolean => {
+    if (!listaRef.current || enLoUltimo(listaRef.current)) return false;
+    metaRef.current = null;
+    leyendoRef.current = true;
+    return true;
+  }, [listaRef]);
+  return { alMover, alTocar, sigue, seguir, seguirSiNoLee, quedarse };
 }

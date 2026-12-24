@@ -19,7 +19,7 @@ import { recuperacionConexion } from "@/lib/realtime/recuperacion-conexion";
 import { reconciliarChat, recuperarVentasChat, fusionarMensajes, ultimoConfirmado, ultimosMensajesPropios, type Cursor, type Intervalo } from "@/lib/realtime/reconciliar-chat";
 import { formatPrice, formatRelativeTime, cleanDisplayName } from "@vicino/shared";
 import { priceFallbackLabel } from "@/lib/price-mode";
-import { ArrowUp, ChevronLeft, Handshake, Check, CheckCheck, Loader2, Clock, MoreVertical } from "lucide-react";
+import { ArrowUp, ChevronDown, ChevronLeft, Handshake, Check, CheckCheck, Loader2, Clock, MoreVertical } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { sendMessage, getMessagesBefore, selectChatProduct } from "../actions";
 import { attributionCaptureEnabled } from "@/lib/atribucion/flags";
@@ -110,6 +110,8 @@ interface Message {
   /** Solo en los globos que aun no son un mensaje guardado (id temp-). */
   envio?: Envio;
 }
+
+const idDelMensaje = (mensaje: Message): string => mensaje.id;
 
 
 export interface ChatWindowProps {
@@ -207,13 +209,13 @@ export function ChatWindow({
         : null,
     limit: LOAD_OLDER_PAGE_SIZE,
     prepend: true,
+    // Lo que ya trajo el tiempo real no se pinta otra vez al subir.
+    getKey: idDelMensaje,
   });
 
   const { sales: saleConfirmations, status: salesStatus, updateLive: setSaleConfirmations,
     applySnapshot: applySalesSnapshot, failed: salesFailed } = useDeferredSales(initialSaleConfirmations, salesSeed);
   const [retryingSales, setRetryingSales] = useState(false);
-  const lastIncomingId = messages.findLast((message) => message.autor_id !== currentUserId)?.id ?? "";
-  useVisibleChatRead(chatId, currentUserId, lastIncomingId, cuenta?.leer);
   // Lo que quedo a medias la ultima vez. En el servidor nunca hay nada guardado.
   const [input, setInput] = useState(() => readChatViewState(currentUserId, chatId)?.draft ?? "");
   const [sendError, setSendError] = useState("");
@@ -360,10 +362,21 @@ export function ChatWindow({
   useLayoutEffect(() => () => saveChatDraft(currentUserId, chatId, borradorRef.current), [currentUserId, chatId]);
   // Las tarjetas de venta y de pago cargan despues que los mensajes: la lista sigue en lo ultimo mientras crecen.
   const contenidoRef = useRef<HTMLDivElement>(null);
-  const { alMover, alTocar, sigue, seguir, seguirSiEstaCerca, quedarse } = useSeguirLoUltimo({
+  const { alMover, alTocar, sigue, seguir, seguirSiNoLee, quedarse } = useSeguirLoUltimo({
     listaRef: scrollContainerRef, contenidoRef, mensajes: messages.length,
     dondeSeQuedo: () => readChatViewState(currentUserId, chatId)?.view?.scrollTop,
   });
+  /** Le escribieron mientras leia mas arriba: se le avisa sin moverle la pantalla, y aun no cuenta como leido. */
+  const [nuevoAbajo, setNuevoAbajo] = useState(false);
+  const ultimoRecibido = messages.findLast((message) => message.autor_id !== currentUserId)?.id ?? "";
+  const [leidoHasta, setLeidoHasta] = useState(ultimoRecibido);
+  if (!nuevoAbajo && leidoHasta !== ultimoRecibido) setLeidoHasta(ultimoRecibido);
+  useVisibleChatRead(chatId, currentUserId, leidoHasta, cuenta?.leer);
+  const bajarAlNuevo = () => {
+    setNuevoAbajo(false);
+    seguir();
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  };
   const messagesRef = useRef(messages);
   const restoredViewRef = useRef(false);
   const saveView = () => saveChatViewState(currentUserId, chatId, {
@@ -439,7 +452,13 @@ export function ChatWindow({
   // SSR ya entrego una lectura autorizada. La primera conciliacion es silenciosa.
   const [recovery, setRecovery] = useState<"recovering" | "pending" | "more" | "synced" | "denied">("synced");
   const [liveConnection, setLiveConnection] = useState<"connecting" | "connected" | "pending">("connecting");
-  useLayoutEffect(() => { messagesRef.current = messages; }, [messages]);
+  useLayoutEffect(() => {
+    // Un «No se envió» que se cambio por su mensaje si habia salido: que no vuelva a la caja.
+    for (const { id, envio } of messages.length > 0 ? messagesRef.current : []) {
+      if (envio?.fallo && !messages.some((m) => m.id === id)) terminarEnvio(currentUserId, chatId, id, true);
+    }
+    messagesRef.current = messages;
+  }, [messages, currentUserId, chatId]);
 
   /** Las llamadas de envio que aun no contestan, tambien las que ya pasaron el tope. */
   const enCaminoRef = useRef(new Set<Promise<unknown>>());
@@ -716,7 +735,8 @@ export function ChatWindow({
           if (message.message_type && (esAvisoDePago(message.message_type) || message.message_type === "sale_confirmed")) refrescarPagosRef.current();
           changedMessages.set(message.id, message);
           if (message.autor_id === currentUserId && inFlightSendsRef.current.size > 0) return;
-          seguirSiEstaCerca();
+          seguirSiNoLee();
+          if (!sigue() && message.autor_id !== currentUserId) setNuevoAbajo(true);
           setMessages((prev) => sinLosQueSiSalieron(prev, fusionarMensajes(prev, [message], new Map(), deletedAtRef.current)));
         })
         .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages", filter: `chat_id=eq.${chatId}` }, (payload) => {
@@ -771,7 +791,7 @@ export function ChatWindow({
       refreshSales.cancelar();
       unregister();
     };
-  }, [chatId, currentUserId, deletedAt, supabase, router, setMessages, setSaleConfirmations, applySalesSnapshot, salesFailed, applyProduct, sigue, seguirSiEstaCerca]);
+  }, [chatId, currentUserId, deletedAt, supabase, router, setMessages, setSaleConfirmations, applySalesSnapshot, salesFailed, applyProduct, sigue, seguirSiNoLee]);
 
   // Lo que la reconciliacion ponga arriba no mueve lo que se esta leyendo. Se gasta con esa misma lectura,
   // traiga mensajes o no: guardado para la siguiente, mediria contra una pantalla que ya cambio.
@@ -824,14 +844,15 @@ export function ChatWindow({
     lastMessageIdRef.current = lastId;
     if (preserveRecoveryScrollRef.current) {
       preserveRecoveryScrollRef.current = false;
-      quedarse();
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- hasta aqui no se sabe si lo que llego quedo fuera de la vista
+      if (quedarse() && ultimo && ultimo.autor_id !== currentUserId) setNuevoAbajo(true);
       return;
     }
     // Quien subio a leer se queda donde esta, salvo que el nuevo sea el que acaba de mandar.
     if (!sigue() && !(ultimo?.envio && !ultimo.envio.fallo)) return;
     seguir();
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, quedarse, seguir, sigue]);
+  }, [messages, currentUserId, quedarse, seguir, sigue]);
 
   // CODEX ts-M1 + H1 fix: ref-mirror of isLoadingOlder so the
   // IntersectionObserver callback can read the latest value without
@@ -1042,14 +1063,17 @@ export function ChatWindow({
             >
               {contacto}
             </button>
-          ) : (
+          ) : otherUser ? (
             <Link
-              href={`/vendedor/${otherUser?.id ?? ""}`}
+              href={`/vendedor/${otherUser.id}`}
               className="flex min-w-0 flex-1 items-center gap-2.5 rounded-full py-1 pl-1 pr-4"
               aria-label={etiquetaDelPerfil}
             >
               {contacto}
             </Link>
+          ) : (
+            // Con la cuenta cerrada o suspendida no hay perfil que abrir.
+            <div className="flex min-w-0 flex-1 items-center gap-2.5 py-1 pl-1 pr-4">{contacto}</div>
           )}
         </Glass>
         {(hayQueVender || pendingOperation) && (
@@ -1228,7 +1252,7 @@ export function ChatWindow({
           composer (vidrio que si desenfoca); el hueco final las deja asomar
           completas cuando se baja del todo. */}
       <div className="relative min-h-0 flex-1">
-      <div ref={scrollContainerRef} onScroll={alMover} onClick={alTocar} className="absolute inset-0 overflow-y-auto px-4 py-3 space-y-2">
+      <div ref={scrollContainerRef} onScroll={() => { alMover(); if (nuevoAbajo && sigue()) setNuevoAbajo(false); }} onClick={alTocar} className="absolute inset-0 overflow-y-auto px-4 py-3 space-y-2">
         {/* A5.1: top sentinel + load-older indicator. The sentinel is a
             1px target the IntersectionObserver watches; when the user
             scrolls up far enough, loadOlder fires and the spinner shows
@@ -1431,6 +1455,16 @@ export function ChatWindow({
           circulo y, aparte, la capsula de escribir con el enviar (↑) dentro.
           Sin fondo propio: entre los dos se ven los mensajes. */}
       <div ref={composerRef} className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col">
+        {nuevoAbajo && recovery !== "denied" && (
+          <button
+            type="button"
+            onClick={bajarAlNuevo}
+            className="pointer-events-auto absolute bottom-full left-1/2 mb-2 inline-flex min-h-11 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-card px-4 text-sm font-semibold text-brand-texto shadow-[var(--shadow-sm)] focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <ChevronDown className="size-4" aria-hidden="true" />
+            Mensaje nuevo
+          </button>
+        )}
         {attributionCaptureEnabled() && inquiryProduct && !replyTo && inquiryProduct.id !== product?.id && (
           <p className="mx-3 truncate rounded-xl border border-border bg-card px-3 py-2 text-sm">Consulta sobre {inquiryProduct.titulo}</p>
         )}
