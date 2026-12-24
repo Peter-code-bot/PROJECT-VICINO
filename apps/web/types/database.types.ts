@@ -6548,6 +6548,23 @@ export type Database = {
           username: string
         }[]
       }
+      mis_chats: {
+        Args: {
+          p_antes_de?: string
+          p_antes_de_id?: string
+          p_clientes?: string[]
+          p_desde?: string
+          p_limite?: number
+        }
+        Returns: Json
+      }
+      mis_chats_sin_leer: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          chats: number
+          mensajes: number
+        }[]
+      }
       mis_comunidades: {
         Args: Record<PropertyKey, never>
         Returns: {

@@ -13,6 +13,8 @@
  *     si el reintento adelantado falla la espera siguiente es el siguiente paso
  *     (1, 2 y 5 min) y no vuelve a 30 s con cada revision;
  *   - sin nada de eso, carga ya.
+ * Un `pedido` (la persona toco «Ver más») no espera a ningun reintento: carga ya
+ * o, con una carga en vuelo, cuando acabe.
  * El intento vuelve a 0 solo con ok. Con `vencida` o `fuera` la cuenta no
  * aporta filas: ni reintento ni la lectura marcada.
  */
@@ -35,6 +37,8 @@ export interface CicloDeCarga {
 export type EventoDeCarga =
   /** `restanteMs`: lo que falta del reintento programado; solo cuenta durante una espera. */
   | { tipo: "revision"; restanteMs?: number }
+  /** La persona pidio mas chats. */
+  | { tipo: "pedido" }
   /** La carga en vuelo contesto. */
   | { tipo: "terminada"; estado: EstadoLista }
   /** Se cumplio la espera del reintento programado. */
@@ -66,6 +70,8 @@ export function pasoDeCarga(ciclo: CicloDeCarga, evento: EventoDeCarga): PasoDeC
       if (ciclo.cargando) return { ciclo: { ...ciclo, recargar: true }, accion: NADA };
       if (ciclo.esperando) return adelantar(ciclo, evento.restanteMs);
       return cargarCon(ciclo.intento);
+    case "pedido":
+      return ciclo.cargando ? { ciclo: { ...ciclo, recargar: true }, accion: NADA } : cargarCon(ciclo.intento);
     case "reintento":
       return ciclo.esperando ? cargarCon(ciclo.intento) : { ciclo, accion: NADA };
     case "terminada":

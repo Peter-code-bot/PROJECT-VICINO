@@ -659,8 +659,8 @@ test("ocultar solo cambia su lado", async () => {
     const cambio = estado.peticiones[2];
     assert.equal(cambio?.url.searchParams.get("id"), `eq.${CHAT}`);
     const cuerpo = cuerpoDe(cambio);
-    assert.deepEqual(Object.keys(cuerpo).sort(), [`deleted_at_${lado}`, `oculto_para_${lado}`]);
-    assert.equal(cuerpo[`oculto_para_${lado}`], true);
+    assert.deepEqual(Object.keys(cuerpo).sort(), [`deleted_at_${lado}`, `no_leidos_${lado}`, `oculto_para_${lado}`]);
+    assert.deepEqual([cuerpo[`oculto_para_${lado}`], cuerpo[`no_leidos_${lado}`]], [true, 0]);
   }
 
   // Sin ser parte del chat, o sin chat: 422 con el texto de la accion y sin PATCH.

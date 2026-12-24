@@ -685,6 +685,13 @@ jobs:
       - name: Respuestas rapidas del chat
         run: pnpm exec tsx scripts/test-respuestas-rapidas-sql.ts
 
+      # La lista de chats por paginas (20261227000600): lo que esta sin leer va siempre en la primera, ningun chat
+      # se repite ni se salta entre dos paginas, la web ensena la misma lista con las funciones que sin ellas, y el
+      # globo y el icono del telefono dicen lo que suman sus renglones.
+      # Importa la lista de apps/web, que usa el alias @/: por eso --tsconfig.
+      - name: La lista de chats por paginas
+        run: pnpm exec tsx --tsconfig apps/web/tsconfig.json scripts/test-chats-por-paginas-sql.ts
+
       # Etiquetas y recordatorio por cliente (20261226000100): solo los ve quien vende, y el recordatorio avisa una vez.
       - name: Etiquetas y recordatorio por cliente
         run: pnpm exec tsx scripts/test-fichas-de-cliente-sql.ts

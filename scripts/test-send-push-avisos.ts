@@ -56,6 +56,7 @@ function dbFalsa(respuestas: Record<string, Resp | ((filtros: string[]) => Resp)
       for (const m of ["select", "neq", "single", "maybeSingle", "abortSignal"]) b[m] = (..._: unknown[]) => b;
       b.delete = () => { filtros.push("borrar"); return b; };
       b.order = (col: string, { ascending }: { ascending: boolean }) => { filtros.push(`${col} ${ascending ? "asc" : "desc"}`); return b; };
+      b.not = (col: string, op: string, val: unknown) => { filtros.push(`${col} not ${op} ${String(val)}`); return b; };
       b.limit = (filas: number) => { filtros.push(`${filas} filas`); return b; };
       b.eq = (col: string, val: unknown) => { filtros.push(`${col}=${String(val)}`); return b; };
       b.then = (ok: (r: Resp) => unknown, ko: (e: unknown) => unknown) => {
@@ -117,6 +118,16 @@ test("contarNoLeidos: un error en cualquier consulta da null", async () => {
     base[rota] = { error: { message: "boom" } };
     assert.equal(await contarNoLeidos(dbFalsa(base), "u1"), null, rota);
   }
+});
+
+// Que diga lo mismo que el globo de la app se comprueba en scripts/test-chats-por-paginas-sql.ts.
+test("contarNoLeidos: cuenta los chats que se ven en la lista de esa persona", async () => {
+  const db = dbFalsa({ notifications: { count: 0 }, "chats:comprador": { data: [] }, "chats:vendedor": { data: [] } });
+  await contarNoLeidos(db, "u1");
+  assert.deepEqual(db.llamadas.filter((l) => l.tabla === "chats").map((l) => l.filtros), [
+    ["comprador_id=u1", "oculto_para_comprador not is true"],
+    ["vendedor_id=u1", "oculto_para_vendedor not is true"],
+  ]);
 });
 
 test("construirAps: badge null omite la clave; numeros se recortan", () => {

@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { ChatItemCard } from "./chat-item-card";
 import { WhatsAppEnVivo } from "./whatsapp/whatsapp-en-vivo";
 import { AvisoDeCuenta, BandejaUnificada, useVencidas } from "@/components/chat/bandeja-unificada";
+import { VerMasChats } from "@/components/chat/ver-mas-chats";
 import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
 import { clienteDelChat, filaDeChat } from "@/lib/chat/fila-de-chat";
 import { filaDeWhatsApp } from "@/lib/chat/fila-de-whatsapp";
@@ -16,9 +17,11 @@ import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import { SessionScroll, useSessionData, DataRetry, type SessionSeed } from "@/components/layout/session-data-provider";
 import { SkeletonLista } from "@/components/shared/loading-skeletons";
 import type { getChatList } from "@/lib/chat-list-data";
-import { mezclarPorFecha } from "@/lib/chat/mezclar-whatsapp";
+import { CHATS_POR_PAGINA, rutaDeChats, unirChats, type ChatDeLista } from "@/lib/chat/lista-core";
+import { mezclarPorFecha, yaToca } from "@/lib/chat/mezclar-whatsapp";
 import { conEsaEtiqueta, etiquetasSugeridas } from "@/lib/chat/ficha-de-cliente";
 import { useFichasDeClientes } from "@/hooks/use-fichas-de-clientes";
+import { useChatsDeClientes, useMasChats } from "@/hooks/use-mas-chats";
 import { FICHAS_DE_CLIENTE_ACTIVAS } from "@/lib/chat/bandera-fichas";
 type Data = NonNullable<Awaited<ReturnType<typeof getChatList>>>["value"];
 export interface ChatListProps {
@@ -27,16 +30,22 @@ export interface ChatListProps {
 }
 export function ChatList({ seed }: ChatListProps) {
   const params = useSearchParams();
-  const { data, error, retry, userId, updatedAt, mutate } = useSessionData<Data>("/api/session/chats", seed);
+  const { data, error, retry, userId, updatedAt, mutate, extend } = useSessionData<Data>(rutaDeChats(CHATS_POR_PAGINA), seed);
+  // Desde donde sigue la lista; null si ya esta entera.
+  const siguiente = data?.siguiente ?? null;
+  const mas = useMasChats({ data, userId, extend, retry });
   // La bandeja de todas las cuentas del telefono: solo con el interruptor
   // encendido y alguna cuenta dormida en la boveda. Si no, la lista de hoy.
   const unificable = bandejaUnificadaActiva();
   const cuentas = useCuentas();
   const { vencidas, avisar } = useVencidas(unificable, cuentas);
   // Las etiquetas que quien vende les pone a sus clientes, y por cual se esta filtrando.
-  const vende = FICHAS_DE_CLIENTE_ACTIVAS && (data?.visibleChats.some((chat) => clienteDelChat(chat, userId) !== null) ?? false);
+  // Si vende puede no saberse todavia: sus ventas pueden estar entre los chats que faltan.
+  const vende = FICHAS_DE_CLIENTE_ACTIVAS && (siguiente !== null || (data?.visibleChats.some((chat) => clienteDelChat(chat, userId) !== null) ?? false));
   const fichas = useFichasDeClientes(userId, vende);
   const [etiqueta, setEtiqueta] = useState<string | null>(null);
+  const conLaEtiqueta = etiqueta === null || siguiente === null ? [] : conEsaEtiqueta([...fichas], etiqueta, ([, ficha]) => ficha.etiquetas);
+  const buscados = useChatsDeClientes(userId, conLaEtiqueta.map(([cliente]) => cliente), data);
   if (!data) {
     // Sin datos utilizables ni error se pinta la FORMA de la lista, no una
     // frase: es el mismo esqueleto que master pintaba desde loading.tsx y lo
@@ -62,13 +71,18 @@ export function ChatList({ seed }: ChatListProps) {
   const externas = [...(whatsapp?.conversaciones ?? []).map(filaDeWhatsApp), ...(redes?.conversaciones ?? []).map(filaDeRed)];
   // La lista de una sola cuenta: sus chats de VICINO y sus conversaciones de
   // otras redes en una lista, la mas reciente arriba.
-  const filas = mezclarPorFecha(visibleChats, externas);
+  const cortes = siguiente ? [siguiente.fecha] : [];
+  const conSusRedes = (chats: readonly ChatDeLista[]) => mezclarPorFecha(chats, externas.filter((fila) => yaToca(fila, cortes)));
+  const filas = conSusRedes(visibleChats);
   const etiquetasDe = (fila: (typeof filas)[number]) =>
     fila.tipo === "externa" ? [] : fichas.get(clienteDelChat(fila.chat, userId) ?? "")?.etiquetas ?? [];
-  const usadas = etiquetasSugeridas(filas.map(etiquetasDe), []);
+  // Con la lista a medias salen de todas sus fichas: el chat puede estar entre los que faltan.
+  const usadas = etiquetasSugeridas(siguiente ? [...fichas.values()].map((ficha) => ficha.etiquetas) : filas.map(etiquetasDe), []);
   // Si se quito la ultima con esa etiqueta, vuelven todas.
   const filtro = etiqueta !== null && usadas.includes(etiqueta) ? etiqueta : null;
-  const filasVisibles = conEsaEtiqueta(filas, filtro, etiquetasDe);
+  const filasVisibles = conEsaEtiqueta(filtro === null ? filas : conSusRedes(unirChats(buscados.chats, visibleChats)), filtro, etiquetasDe);
+  // Lo que falta por traer: la pagina que sigue o, con un filtro, los chats de esa etiqueta.
+  const porTraer = filtro === null ? siguiente && mas : (buscados.cargando || buscados.error) && buscados;
   const vacio = (
     <div className="rounded-3xl product-card-custom px-4 py-20 text-center">
       <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-3xl product-card-btn">
@@ -135,6 +149,7 @@ export function ChatList({ seed }: ChatListProps) {
         <BandejaUnificada
           activa={userId}
           chatsDeActiva={visibleChats}
+          masDeActiva={siguiente && { siguiente, ...mas }}
           externasDeActiva={externas}
           alOcultarDeActiva={quitarDeActiva}
           alVencida={avisar}
@@ -167,13 +182,17 @@ export function ChatList({ seed }: ChatListProps) {
             return (
               <ChatItemCard
                 key={chat.id}
-                onHidden={() => quitarDeActiva(chat.id)}
+                onHidden={() => { quitarDeActiva(chat.id); buscados.quitar(chat.id); }}
                 chat={filaDeChat(chat, userId)}
                 etiquetas={etiquetasDe(fila)}
               />
             );
           })}
         </div>
+        {filasVisibles.length === 0 && !porTraer && (
+          <p role="status" className="py-8 text-center text-sm text-[color:var(--fg-muted)]">No tienes chats con esta etiqueta.</p>
+        )}
+        {porTraer && <VerMasChats cargando={porTraer.cargando} error={porTraer.error} verMas={porTraer.verMas} />}
         </>
       ) : (
         vacio

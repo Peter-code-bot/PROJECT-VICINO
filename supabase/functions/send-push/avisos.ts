@@ -68,8 +68,9 @@ export async function contarNoLeidos(db: Db, userId: string): Promise<number | n
         .eq("user_id", userId)
         .eq("leida", false)
         .neq("tipo", "message"),
-      db.from("chats").select("no_leidos_comprador").eq("comprador_id", userId),
-      db.from("chats").select("no_leidos_vendedor").eq("vendedor_id", userId),
+      // De los chats, los que ve en su lista: los mismos que lib/chat/nucleos/no-leidos.ts.
+      db.from("chats").select("no_leidos_comprador").eq("comprador_id", userId).not("oculto_para_comprador", "is", true),
+      db.from("chats").select("no_leidos_vendedor").eq("vendedor_id", userId).not("oculto_para_vendedor", "is", true),
     ]);
     if (notificaciones.error || comoComprador.error || comoVendedor.error) return null;
     return (notificaciones.count ?? 0) +

@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
+import { sinFunciones } from "../pruebas/supabase-falso";
 
 type ModuloLista = typeof import("../chat-list-data");
 type Acciones = typeof import("../../app/(marketplace)/chat/actions");
@@ -42,6 +43,7 @@ function base(tablas: Record<string, Fila[]>) {
       throwOnError: () => consulta,
       eq: (columna: string, valor: unknown) => (filtros.push((f) => f[columna] === valor), consulta),
       gt: (columna: string, valor: number) => (filtros.push((f) => Number(f[columna]) > valor), consulta),
+      not: (columna: string, _es: "is", valor: unknown) => (filtros.push((f) => f[columna] !== valor), consulta),
       order: (columna: string) => ((orden = columna), consulta),
       limit: (cuantas: number) => ((tope = cuantas), consulta),
       maybeSingle: () => ((una = true), consulta),
@@ -55,7 +57,7 @@ function base(tablas: Record<string, Fila[]>) {
     };
     return consulta;
   };
-  const supabase = { auth: { getUser: async () => ({ data: { user: { id: NEGOCIO } }, error: null }) }, from };
+  const supabase = { auth: { getUser: async () => ({ data: { user: { id: NEGOCIO } }, error: null }) }, rpc: sinFunciones, from };
   return { supabase, consultadas };
 }
 
