@@ -46,8 +46,9 @@ export function getNotificationHref(
     case "comunidad_solicitud_resuelta":
     case "comunidad_moderador":
       return esUuid(data.community_id) ? `/comunidades/${data.community_id}` : "/?feed=comunidades";
-    // Avisos de eventos (nuevo, cambio, cancelado): abren la pagina del evento.
+    // Avisos de eventos (nuevo, cambio, cancelado) y sus recordatorios: abren la pagina del evento.
     case "comunidad_evento":
+    case "comunidad_evento_recordatorio":
       return esUuid(data.community_id) && esUuid(data.event_id)
         ? `/comunidades/${data.community_id}/eventos/${data.event_id}`
         : esUuid(data.community_id)

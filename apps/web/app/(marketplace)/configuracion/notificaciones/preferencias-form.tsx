@@ -81,15 +81,13 @@ const TIPOS: readonly TipoNotificacion[] = [
     Icono: ShoppingBag,
   },
   {
-    // Nada empuja esto al telefono todavia: el disparador de push de
-    // notifications, que es donde escriben las comunidades, solo manda
-    // recordatorios de cita y ofertas recibidas (20261222224103).
+    // De las comunidades, el disparador de push de notifications solo manda los
+    // recordatorios de los eventos (20261229000200).
     clave: "comunidades",
     titulo: "Comunidades",
     descripcion:
-      "Solicitudes para entrar, respuestas a la tuya y comentarios en tus publicaciones.",
+      "Recordatorios de los eventos a los que vas. Las solicitudes, los comentarios y los avisos de eventos nuevos, cambiados o cancelados solo aparecen en la campana de la app.",
     Icono: Users,
-    soloCampana: true,
   },
   {
     clave: "novedades",
@@ -346,20 +344,21 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
           El texto anterior ("lo que se apaga es que suene el teléfono") prometia
           un control que el servidor no ejercia: send-push no consultaba la
           preferencia de nadie. Ya lo hace, pero solo para lo que de verdad
-          manda push — mensajes de chat, confirmaciones de venta y citas. Los
-          otros dos tipos no tienen quien los empuje al telefono todavia
-          (docs/AUDITORIA-push-2026-09-16.md, seccion 3), y eso se dice en cada
-          uno de sus interruptores en vez de insinuar lo contrario aqui.
+          manda push — mensajes de chat, ventas, citas y recordatorios de
+          eventos. Las novedades no tienen quien las empuje al telefono todavia
+          (docs/AUDITORIA-push-2026-09-16.md, seccion 3), y eso se dice en su
+          interruptor en vez de insinuar lo contrario aqui.
 
           Y no dice "sigue en la campana" a secas, que tambien era falso: un
           mensaje de chat NO deja fila en notifications (su trigger se borro en
           20260511000001 y la campana filtra .neq("tipo","message")), asi que lo
           que espera es el chat, no la campana. */}
       <p className="px-1 text-xs text-[color:var(--fg-muted)]">
-        Mensajes, ventas y citas son los avisos que suenan en tu teléfono. Si
-        los apagas, el teléfono se queda callado y nada más: los mensajes te
-        siguen esperando en tu chat, y las ventas y citas en la campana de la
-        app. Apagar un aviso no cancela ni borra nada.
+        En tu teléfono suenan los mensajes, las ventas, las citas y los
+        recordatorios de los eventos a los que vas. Si los apagas, el teléfono
+        se queda callado y nada más: los mensajes te siguen esperando en tu
+        chat, y lo demás en la campana de la app. Apagar un aviso no cancela ni
+        borra nada.
       </p>
     </div>
   );

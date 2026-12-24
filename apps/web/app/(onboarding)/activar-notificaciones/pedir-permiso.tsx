@@ -28,11 +28,11 @@ interface PedirPermisoProps {
   progressComplete?: boolean;
 }
 
-// These are the events currently delivered by the push pipeline. Community
-// notices remain in the in-app bell and are not promised as phone alerts.
+// Lo que hoy suena en el teléfono. De las comunidades, solo los recordatorios
+// de los eventos (20261229000200): lo demás se queda en la campana.
 const MOTIVOS = [
   { Icono: MessageCircle, texto: "Mensajes de personas que quieren comprarte." },
-  { Icono: CalendarDays, texto: "Citas y confirmaciones de venta." },
+  { Icono: CalendarDays, texto: "Citas, confirmaciones de venta y recordatorios de los eventos a los que vas." },
   { Icono: Bell, texto: "Los demás avisos te esperan en la campana de la app." },
 ] as const;
 

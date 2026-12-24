@@ -8,19 +8,33 @@ const ruta = (base: string, id: unknown, lista: string): string =>
   typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id) ? `${base}/${id}` : lista;
 
 const abrirCita = (data: Datos): string => ruta("/citas", data.appointment_id, "/citas");
+const abrirSolicitud = (data: Datos): string => ruta("/solicitudes", data.request_id, "/?feed=solicitudes");
+
+/** La pagina del evento; si falta su id, la de su comunidad. */
+const abrirEvento = (data: Datos): string => {
+  const comunidad = ruta("/comunidades", data.community_id, "");
+  return comunidad ? ruta(`${comunidad}/eventos`, data.event_id, comunidad) : "/?feed=comunidades";
+};
+
+interface AvisoDeLaCampana {
+  /** El interruptor de la app que lo calla (apps/web/lib/notificaciones/claves.ts). */
+  readonly interruptor: "ventas" | "comunidades";
+  readonly abre: (data: Datos) => string;
+}
 
 /**
- * Los avisos de la campana que tambien suenan en el telefono, y lo que abre cada uno.
+ * Los avisos de la campana que tambien suenan en el telefono.
  *
- * Los tipos son los del disparador push_on_notification_pgnet (20261222224103) y las rutas,
- * las de getNotificationHref (apps/web/lib/notificaciones/destino.ts), que desde aqui no se
- * puede importar. scripts/test-avisos-al-telefono-sql.ts y scripts/test-send-push-avisos.ts
- * fallan si alguna de las copias cambia sola.
+ * Los tipos son los del disparador push_on_notification_pgnet, en la ultima migracion que lo
+ * define, y las rutas, las de getNotificationHref (apps/web/lib/notificaciones/destino.ts), que
+ * desde aqui no se puede importar. scripts/test-avisos-al-telefono-sql.ts y
+ * scripts/test-send-push-avisos.ts fallan si alguna de las copias cambia sola.
  */
-export const AVISOS_DE_LA_CAMPANA: ReadonlyMap<string, (data: Datos) => string> = new Map([
-  ["recordatorio_cita_1d", abrirCita],
-  ["recordatorio_cita_1h", abrirCita],
-  ["solicitud_oferta", (data: Datos) => ruta("/solicitudes", data.request_id, "/?feed=solicitudes")],
+export const AVISOS_DE_LA_CAMPANA: ReadonlyMap<string, AvisoDeLaCampana> = new Map<string, AvisoDeLaCampana>([
+  ["recordatorio_cita_1d", { interruptor: "ventas", abre: abrirCita }],
+  ["recordatorio_cita_1h", { interruptor: "ventas", abre: abrirCita }],
+  ["solicitud_oferta", { interruptor: "ventas", abre: abrirSolicitud }],
+  ["comunidad_evento_recordatorio", { interruptor: "comunidades", abre: abrirEvento }],
 ]);
 
 /**

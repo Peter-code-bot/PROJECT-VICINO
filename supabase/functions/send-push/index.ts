@@ -57,9 +57,9 @@ const EVENTOS: ReadonlyMap<string, WebhookPayload["type"]> = new Map([
 ]);
 
 /**
- * De que tabla sale cada grupo de preferencia. Los mensajes no estan: el suyo
- * depende de quien los escribe (interruptorDelMensaje, en avisos.ts). Lo de otra
- * red lo escribe siempre una persona.
+ * De que tabla sale cada grupo de preferencia. Faltan dos, que lo deciden fila por
+ * fila (grupoDe): los mensajes, por quien los escribe, y la campana, por su tipo. Lo
+ * de otra red lo escribe siempre una persona.
  *
  * Los grupos son los del catalogo de la app
  * (apps/web/lib/notificaciones/claves.ts). Esta es la TERCERA copia de esas
@@ -67,19 +67,23 @@ const EVENTOS: ReadonlyMap<string, WebhookPayload["type"]> = new Map([
  * Deno, no comparte tsconfig ni alias con apps/web, asi que un renombre alla no
  * rompe nada aqui — solo deja de casar. Al tocar los grupos hay que venir.
  *
- * Solo hay dos grupos porque nada mas manda push. De notifications solo salen
- * recordatorios de cita y ofertas recibidas (AVISOS_DE_LA_CAMPANA), y los tres son
- * de «ventas». Los otros dos del catalogo —comunidades y novedades— todavia no
- * tienen quien empuje nada: su preferencia se guarda y vale el dia que exista el
- * emisor (docs/AUDITORIA-push-2026-09-16.md, secciones 3 y 6).
+ * Del catalogo solo falta «novedades», que todavia no tiene quien empuje nada: su
+ * preferencia se guarda y vale el dia que exista el emisor
+ * (docs/AUDITORIA-push-2026-09-16.md, secciones 3 y 6).
  */
 const GRUPOS_DE_PREFERENCIA: Record<string, string> = {
   appointments: "ventas",
   sale_confirmations: "ventas",
-  notifications: "ventas",
   conversaciones_whatsapp: "chat",
   conversaciones_meta: "chat",
 };
+
+/** El grupo que calla este aviso. */
+function grupoDe({ table, record }: WebhookPayload): string | undefined {
+  if (table === "messages") return interruptorDelMensaje(record);
+  if (table === "notifications") return AVISOS_DE_LA_CAMPANA.get(record.tipo)?.interruptor;
+  return GRUPOS_DE_PREFERENCIA[table];
+}
 
 /** Lo mas que tarda el envio con sus reintentos, y lo que se le guarda a FCM si Google se atora. */
 const TOPE_DE_ENVIO_MS = 10_000;
@@ -202,15 +206,15 @@ serve(async (req) => {
     } else if (payload.table === "notifications") {
         // La fila de la campana ya trae para quien es.
         const aviso = payload.record;
-        const abrir = AVISOS_DE_LA_CAMPANA.get(aviso.tipo);
-        if (!abrir) {
+        const campana = AVISOS_DE_LA_CAMPANA.get(aviso.tipo);
+        if (!campana) {
             return new Response(JSON.stringify({ error: "Unsupported notification type" }), {
                 headers: { ...corsHeaders, "Content-Type": "application/json" },
                 status: 400,
             });
         }
         receiverId = aviso.user_id;
-        pushUrl = abrir(aviso.data ?? {});
+        pushUrl = campana.abre(aviso.data ?? {});
 
     } else if (payload.table === "conversaciones_whatsapp" || payload.table === "conversaciones_meta") {
         // Le escribieron a la cuenta que esta tienda tiene conectada.
@@ -237,9 +241,7 @@ serve(async (req) => {
     //
     // Se pregunta ANTES de leer sus telefonos: si la persona lo tiene apagado
     // no hacen falta.
-    const grupo = payload.table === "messages"
-      ? interruptorDelMensaje(payload.record)
-      : GRUPOS_DE_PREFERENCIA[payload.table];
+    const grupo = grupoDe(payload);
     if (!grupo) {
       // Hoy no puede pasar: las demas tablas de EVENTOS estan en el mapa.
       // Si alguien anade otra y se olvida del mapa, el push sale sin

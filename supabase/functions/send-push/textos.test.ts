@@ -263,10 +263,11 @@ test("título y cuerpo caben en la pantalla de bloqueo, sin partir un carácter"
 });
 
 test("el recordatorio más largo cabe con todo y su hora", async () => {
-  const titulo = "x".repeat(120); // el tope de una publicación
+  const titulo = "x".repeat(120); // el tope de una publicación, y el del lugar de un evento
   for (const mensaje of [
     `Recordatorio: "${titulo}" mañana, miércoles 23, a las 15:30`,
     `Tu cita "${titulo}" es en menos de 1 hora (16:00)`,
+    `Mañana, miércoles 23, a las 12:30 p.m. en ${titulo}`,
   ]) {
     assert.equal((await textoDelAviso(base({}), "notifications", { titulo: "Cita mañana", mensaje })).cuerpo, mensaje);
   }
