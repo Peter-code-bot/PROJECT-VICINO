@@ -95,8 +95,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   const [intento, setIntento] = useState(0);
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
-  // Dia y hora de la cita recien guardada; vacio si no hay.
-  const [success, setSuccess] = useState("");
+  // La cita recien guardada: su dia y hora y, si no termina a la hora que se ofrecio, a cual. null si no hay.
+  const [success, setSuccess] = useState<{ cuando: string; cambio: string } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // El mes al que se movio el calendario; null si no se ha movido.
   const [mesElegido, setMonth] = useState<Date | null>(null);
@@ -207,7 +207,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   // al volver sigue en «Agendando...» y no se manda dos veces.
   function cerrar() {
     if (success) {
-      setSuccess("");
+      setSuccess(null);
       vaciar();
     }
     // Sin un dia elegido, al volver se abre otra vez en el primero con lugar, que pudo cambiar.
@@ -216,9 +216,10 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     onClose();
   }
 
-  // Se cierra sola a los 2 segundos de verse. Si se cierra antes, no cierra la que se abra despues.
+  // Se cierra sola a los 2 segundos de verse, menos cuando hay un cambio que leer. Si se cierra antes, no cierra la que se
+  // abra despues.
   useEffect(() => {
-    if (!open || !success) return;
+    if (!open || !success || success.cambio) return;
     const cierre = setTimeout(cerrar, 2000);
     return () => clearTimeout(cierre);
     // cerrar es una funcion nueva en cada pintada: con ella aqui, el plazo empezaria de cero.
@@ -292,7 +293,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
       noSeAgendo("No pudimos comprobar tu sesión. Revisa tu conexión o vuelve a entrar.");
       return;
     }
-    const error = await aTiempo(
+    const { data: guardada, error } = await aTiempo(
       supabase
         .from("appointments")
         .insert({
@@ -304,30 +305,31 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
           appointment_end: elegido.end,
           notes: notes.trim() || null,
         })
-        .select("id")
+        .select("appointment_end")
         .single(),
-    ).then((respuesta) => respuesta.error, (motivo: unknown) => ({ code: "", motivo }));
+    ).then((respuesta) => respuesta, (motivo: unknown) => ({ data: null, error: { code: "", motivo } }));
 
     // La cita pudo guardarse y perderse la respuesta. Antes de decir que no, se
     // mira si ese turno ya es suyo: null si tampoco eso se pudo leer.
-    const yaEsSuya = error && await aTiempo(
+    const suyas = error && await aTiempo(
       supabase
         .from("appointments")
-        .select("id")
+        .select("appointment_end")
         .eq("product_id", product.id)
         .eq("buyer_id", user.id)
         .eq("appointment_date", elegido.fecha)
         .eq("appointment_start", elegido.start)
         .eq("status", "confirmed")
         .limit(1),
-    ).then(({ data }) => data && data.length > 0, () => null);
+    ).then(({ data }) => data, () => null);
+    const cita = guardada ?? suyas?.[0];
 
     // Antes era `if (error) return;`: el spinner se apagaba y no pasaba nada
     // mas. La persona pulsaba Confirmar, no veia ni exito ni fallo, y se
     // quedaba sin saber si tenia cita.
-    if (error && !yaEsSuya) {
+    if (error && !cita) {
       console.error("[citas] no se pudo agendar:", error);
-      if (error.code === "23505" && yaEsSuya === false) {
+      if (error.code === "23505" && suyas) {
         noSeAgendo("Ese horario acaba de ocuparse. Elige otro.");
         setSelectedSlot(null);
         // Sale ocupado desde ya, y se vuelve a pedir la lista: pudo ocuparse mas de uno.
@@ -356,12 +358,18 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     setLoading(false);
     setErrorMsg(null);
     const cuando = `${nombreDelDia(elegido.fecha)} a las ${hora12(elegido.start)}`;
+    // La base pone la hora de fin con lo que dura ahora. Si quien vende lo cambio con la hoja abierta, no es la que se
+    // ofrecio: se dice, y la proxima vez salen ya sus horas de ahora.
+    const termina = cita?.appointment_end;
+    const cambio = termina && hora12(termina) !== hora12(elegido.end)
+      ? `El vendedor cambió cuánto dura la cita: termina a las ${hora12(termina)}.` : "";
+    if (cambio) void releerLoQueAtiende();
     if (aLaVista.current) {
-      setSuccess(cuando);
+      setSuccess({ cuando, cambio });
     } else {
       // Ya se dice aqui: al volver a abrirla, la hoja no lo repite ni se cierra sola.
       vaciar();
-      toast.success("¡Cita agendada!", { description: cuando });
+      toast.success("¡Cita agendada!", { description: cambio ? `${cuando}. ${cambio}` : cuando });
     }
 
     // Item 99: dejar constancia en el chat. Va DESPUES y aparte a proposito.
@@ -432,7 +440,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
           <div className="p-8 text-center space-y-3">
             <span className="text-4xl">✅</span>
             <h3 className="font-heading font-bold text-lg">¡Cita agendada!</h3>
-            <p className="text-sm text-muted-foreground">{success}</p>
+            <p className="text-sm text-muted-foreground">{success.cuando}</p>
+            {success.cambio && <p className="text-sm text-foreground">{success.cambio}</p>}
           </div>
         ) : (
           <>

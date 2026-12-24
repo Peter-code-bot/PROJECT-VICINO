@@ -63,7 +63,10 @@ async function hoja({ momento, dias, horario = ["09:00", "18:00", 60], lleno = (
       "@/lib/observability/reportar": {
         reportarError: (_error: unknown, { tags }: { tags: { query: string } }) => { reportados.push(tags.query); },
       },
-      sonner: { toast: { success: () => {}, error: (aviso: string) => { fuera.push(aviso); } } },
+      sonner: { toast: {
+        success: (aviso: string, { description }: { description: string }) => { fuera.push(`${aviso} ${description}`); },
+        error: (aviso: string) => { fuera.push(aviso); },
+      } },
     },
     globales: { console: { ...console, error: () => {}, warn: () => {} } },
   });
@@ -386,6 +389,59 @@ test("si ahora atiende de noche, la madrugada que ya no atiende es del dia en qu
   await cal.tocar(cal.horarios().find((nombre) => /^12:30 AM.*\(viernes/.test(nombre)) ?? "la madrugada del viernes");
   await cal.tocar("Confirmar y Agendar");
   assert.equal(cal.alerta(), "Ya no atiende los jueves. Elige otro día.");
+});
+
+const DURA_MENOS = "El vendedor cambió cuánto dura la cita: termina a las 9:30 AM.";
+/** El jueves 24 a las 9:00, ofrecida hasta las 10:00. Lo que contesta la base al guardarla y, si hace falta, al buscarla. */
+async function alasNueve(alGuardar: () => RespuestaFalsa | Promise<RespuestaFalsa>, alBuscar: RespuestaFalsa = { status: 200, body: [] }) {
+  const cal = await hoja({
+    momento: "2026-12-22 10:00", dias: null,
+    alPedir: ({ metodo, recurso }) => {
+      if (recurso === "products_services") return { status: 200, body: [{ ...DE_AHORA, appointment_duration_minutes: 30, appointment_days: null }] };
+      return recurso !== "appointments" ? undefined : metodo === "POST" ? alGuardar() : alBuscar;
+    },
+  });
+  await cal.tocar("24");
+  await cal.tocar("9:00 AM - 10:00 AM");
+  void cal.soloTocar("Confirmar y Agendar");
+  await cal.asentar();
+  return cal;
+}
+const guardadaHasta = (fin: string): RespuestaFalsa => ({ status: 201, body: { appointment_end: fin } });
+
+test("si solo cambio cuanto dura, al agendar se dice a que hora termina y la hoja no se cierra sola", async () => {
+  // Tambien si la respuesta se perdio y la cita aparece al buscarla.
+  for (const [alGuardar, alBuscar] of [
+    [guardadaHasta("09:30:00"), undefined], [FALLO, { status: 200, body: [{ appointment_end: "09:30:00" }] }],
+  ] as const) {
+    const cal = await alasNueve(() => alGuardar, alBuscar);
+    assert.match(cal.texto(), new RegExp(`¡Cita agendada!jueves,? 24 a las 9:00 AM${DURA_MENOS}`));
+    await cal.esperar();
+    assert.equal(cal.props.open, true, "se queda hasta que la lea");
+    // Al volver a abrirla ya salen sus horas de ahora, sin la cita de antes.
+    await cal.cerrarYAbrir();
+    assert.doesNotMatch(cal.texto(), /¡Cita agendada!|cambió/);
+    await cal.tocar("24");
+    assert.deepEqual(cal.horarios().slice(0, 2), ["9:00 AM - 9:30 AM", "9:30 AM - 10:00 AM"]);
+  }
+});
+
+test("si termina a la hora que se ofrecio, no se dice nada mas y se cierra a los 2 segundos", async () => {
+  const cal = await alasNueve(() => guardadaHasta("10:00:00"));
+  assert.match(cal.texto(), /¡Cita agendada!jueves,? 24 a las 9:00 AM$/);
+  assert.deepEqual(cal.leidas(), [], "no hace falta volver a leer su horario");
+  mock.timers.tick(2_000);
+  assert.equal(cal.props.open, false);
+});
+
+test("si cambio cuanto dura y la hoja ya se cerro, se dice fuera de ella", async () => {
+  let contestar = () => {};
+  const espera = new Promise<RespuestaFalsa>((listo) => { contestar = () => listo(guardadaHasta("09:30:00")); });
+  const cal = await alasNueve(() => espera);
+  await cal.cerrar();
+  contestar();
+  await cal.asentar();
+  assert.match(cal.fuera().join("|"), new RegExp(`^¡Cita agendada! jueves,? 24 a las 9:00 AM\\. ${DURA_MENOS}$`));
 });
 
 test("con la hora ya elegida, el dia no se mueve solo aunque esa hora pase", async () => {
