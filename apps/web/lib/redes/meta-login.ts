@@ -25,7 +25,7 @@ import {
   type AppDeMeta, type CuentaDeMeta, type DeMeta,
 } from "./meta-canje";
 import { fetchHasta } from "./topes";
-import { guardarLlaveDelViaje, reportarPaso } from "./viaje";
+import { anotarDeQuienEs, guardarLlaveDelViaje, reportarPaso } from "./viaje";
 
 type Entorno = Record<string, string | undefined>;
 
@@ -132,7 +132,7 @@ export async function canjearEnMeta(
 
   const dados = await permisosDeLaLlave(app, llave);
   if ("motivo" in dados) return dados;
-  const { permisos, vence } = dados.dio;
+  const { permisos, vence, usuario } = dados.dio;
   if (!conectable.permisos.every((permiso) => permisos.includes(permiso))) return { motivo: "falta_permiso" };
 
   const cliente = conSuLlave(app, llave);
@@ -151,5 +151,6 @@ export async function canjearEnMeta(
     configuracion: con.configuracion,
     vence: vence ?? canje.dio.vence,
   });
+  await anotarDeQuienEs(fila, usuario);
   return { comprobante, cuentas: cuentas.dio.map(({ nombre }) => nombre ?? "") };
 }

@@ -489,6 +489,14 @@ const nextConfig: NextConfig = {
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
         ],
       },
+      // Lo mismo con la de una solicitud de borrado: lleva su codigo.
+      {
+        source: "/borrado-de-datos/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
       {
         source: "/conectar/:path*",
         headers: [

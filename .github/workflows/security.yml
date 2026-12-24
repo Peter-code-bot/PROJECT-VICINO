@@ -749,6 +749,11 @@ jobs:
       - name: Lo que llega de una cuenta soltada
         run: pnpm exec tsx scripts/test-soltar-una-red-sql.ts
 
+      # Lo que Meta avisa (20261229000300): quien conecto una cuenta quita el permiso o pide que se borre lo suyo. Se tiran
+      # sus llaves y las de nadie mas, ni la que dio despues, y con el codigo de su solicitud no se sabe de quien es.
+      - name: Avisos de Meta sobre quien conecto una red
+        run: pnpm exec tsx scripts/test-avisos-de-meta-sql.ts
+
       # El viaje para dar el permiso, de punta a punta con un Meta fingido: el dominio
       # aparte, el boleto y la cookie de una sola vez, la vuelta, cancelar y confirmar.
       - name: Viaje para conectar una red

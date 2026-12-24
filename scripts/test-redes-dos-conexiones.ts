@@ -1,5 +1,6 @@
-// Las conexiones de «Mis redes» (20261228000000 y 20261228001000) cuando dos cosas pasan a la vez: abrir, confirmar, cancelar, desconectar,
-// revisar y vencer. La primera hace lo suyo y todavia no guarda; la segunda tiene que esperarla y decidir con lo que quedo.
+// Las conexiones de «Mis redes» (20261228000000, 20261228001000 y 20261229000300) cuando dos cosas pasan a la vez: abrir, confirmar,
+// cancelar, desconectar, revisar, vencer y lo que Meta avisa. La primera hace lo suyo y todavia no guarda; la segunda tiene que esperarla
+// y decidir con lo que quedo.
 //
 // Corre en un PostgreSQL de verdad. Con un servidor encendido, una base vacia y las variables PG* puestas:
 //   pnpm exec tsx scripts/test-redes-dos-conexiones.ts
@@ -7,7 +8,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { Conexion, correrGuion } from "./lib/conexion-psql";
 import {
-  MIGRACION, SOLTAR, TEXTOS, cargarCofre, leerMigracion, nuevaTienda, pagina, pasosDeLaBase, pasosEn, rechaza, telefono,
+  AVISOS, MIGRACION, SOLTAR, TEXTOS, cargarCofre, idDeMeta, leerMigracion, nuevaTienda, pagina, pasosDeLaBase, pasosEn, rechaza, telefono,
   type Cofre, type Cuenta, type Red,
 } from "./lib/pglite-redes";
 
@@ -20,7 +21,7 @@ let otra: Conexion;
 let r: Pasos;
 
 before(async () => {
-  correrGuion([...(await pasosDeLaBase()), await leerMigracion(MIGRACION), await leerMigracion(SOLTAR)].join("\n"));
+  correrGuion([...(await pasosDeLaBase()), ...(await Promise.all([MIGRACION, SOLTAR, AVISOS].map(leerMigracion)))].join("\n"));
   cofre = await cargarCofre();
   [vigia, una, otra] = [new Conexion("vigia"), new Conexion("una"), new Conexion("otra")];
   r = pasosEn(vigia, cofre);
@@ -162,6 +163,69 @@ test("lo que Meta diga de la llave vieja mientras se vuelve a conectar no toca a
     await volver;
     assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "conectando", llave: ultima.id }]);
   }
+});
+
+// --- Lo que Meta avisa de quien dio el permiso ---
+
+const AVISAR = ["quitar_permiso_de_meta", "pedir_borrado_de_meta"] as const;
+const avisa = <T = number>(r: Pasos, funcion: (typeof AVISAR)[number], persona: string) =>
+  r.servidor<T>(funcion, { p_usuario_meta_id: persona, p_firmada_at: new Date().toISOString() });
+/** Hasta donde la tienda confirma, con la llave ya anotada a nombre de esa persona. */
+async function conSuPermiso(persona: string, tienda: string, red: Red, cuenta: Cuenta) {
+  const lista = await r.hastaConfirmar(tienda, red, [cuenta]);
+  assert.equal(await r.servidor("anotar_usuario_de_llave", { p_llave_id: lista.llave.id, p_usuario_meta_id: persona }), true);
+  return lista;
+}
+
+test("quitar el permiso mientras se confirma: la llave no queda en uso, llegue quien llegue primero", async () => {
+  for (const [red, cuenta] of POR_RED) {
+    const [tienda, a, ana] = [await nuevaTienda(vigia), cuenta(), idDeMeta()];
+    const { viaje: primero } = await conSuPermiso(ana, tienda, red, a);
+    const [, quitar] = await aLaVez((r) => r.terminar(primero, a.cuenta_id), (r) => avisa(r, "quitar_permiso_de_meta", ana));
+    assert.equal(await quitar, 1);
+    assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "reconectar", llave: null }]);
+
+    const { viaje: segundo, llave: tirada } = await conSuPermiso(ana, tienda, red, a);
+    const [quitadas, confirmar] = await aLaVez((r) => avisa(r, "quitar_permiso_de_meta", ana), (r) => r.terminar(segundo, a.cuenta_id));
+    assert.equal(quitadas, 1);
+    await rechaza(confirmar, "55000", TEXTOS.yaNoVale);
+    assert.deepEqual(await llave(tirada.id), CANCELADA);
+  }
+});
+
+test("quien quita el permiso mientras otra persona conecta la misma cuenta no tira la llave de la otra", async () => {
+  for (const [red, cuenta] of POR_RED) {
+    const [tienda, a, ana, beto, carla] = [await nuevaTienda(vigia), cuenta(), idDeMeta(), idDeMeta(), idDeMeta()];
+    const { viaje: deAna } = await conSuPermiso(ana, tienda, red, a);
+    await r.terminar(deAna, a.cuenta_id);
+    const { viaje: deBeto, llave: suya } = await conSuPermiso(beto, tienda, red, a);
+    const [, quitar] = await aLaVez((r) => r.terminar(deBeto, a.cuenta_id), (r) => avisa(r, "quitar_permiso_de_meta", ana));
+    assert.equal(await quitar, 0);
+    assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "conectando", llave: suya.id }]);
+
+    const { viaje: deCarla, llave: ultima } = await conSuPermiso(carla, tienda, red, a);
+    const [quitadas, confirmar] = await aLaVez((r) => avisa(r, "quitar_permiso_de_meta", beto), (r) => r.terminar(deCarla, a.cuenta_id));
+    assert.equal(quitadas, 1);
+    await confirmar;
+    assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "conectando", llave: ultima.id }]);
+  }
+});
+
+test("los dos avisos de Meta a la vez: la cuenta queda desconectada, y repetir el borrado da el mismo codigo", async () => {
+  const [quitar, borrar] = AVISAR;
+  for (const [red, cuenta] of POR_RED) {
+    for (const [uno, otro] of [[quitar, borrar], [borrar, quitar]] as const) {
+      const [tienda, a, ana] = [await nuevaTienda(vigia), cuenta(), idDeMeta()];
+      const { viaje } = await conSuPermiso(ana, tienda, red, a);
+      await r.terminar(viaje, a.cuenta_id);
+      const [, segundo] = await aLaVez((r) => avisa(r, uno, ana), (r) => avisa(r, otro, ana));
+      await segundo;
+      assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "desconectada", llave: null }]);
+    }
+  }
+  const nadie = idDeMeta();
+  const [codigo, repetido] = await aLaVez((r) => avisa<string>(r, borrar, nadie), (r) => avisa<string>(r, borrar, nadie));
+  assert.equal(await repetido, codigo);
 });
 
 test("el viaje que se confirma justo antes de vencer no lo cierra la limpieza", async () => {

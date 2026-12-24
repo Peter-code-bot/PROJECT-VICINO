@@ -237,6 +237,12 @@ export const COLUMNAS_REDACTADAS = {
   leer_llave_de_red: ["p_negocio_id"],
   anotar_conexion_de_red: ["p_llave_id"],
   recifrar_llave_de_red: ["p_llave_id", "p_anterior", "p_nueva"],
+  // Los avisos de Meta sobre una persona: su numero para esta app es un dato personal.
+  // El codigo es con el que ve como va su solicitud. Queda cuando lo firmo Meta.
+  anotar_usuario_de_llave: ["p_llave_id", "p_usuario_meta_id"],
+  quitar_permiso_de_meta: ["p_usuario_meta_id"],
+  pedir_borrado_de_meta: ["p_usuario_meta_id"],
+  ver_solicitud_de_borrado: ["p_codigo"],
 } as const satisfies ReglasDeRedaccion;
 
 /**

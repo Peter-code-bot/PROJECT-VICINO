@@ -5132,6 +5132,10 @@ export type Database = {
         Args: { p_conexion: string; p_llave_id: string }
         Returns: boolean
       }
+      anotar_usuario_de_llave: {
+        Args: { p_llave_id: string; p_usuario_meta_id: string }
+        Returns: boolean
+      }
       aparecer_en_directorio_comunidad: {
         Args: { p_aparecer: boolean; p_community_id: string }
         Returns: Json
@@ -7059,6 +7063,10 @@ export type Database = {
         Args: { p_sale_id: string }
         Returns: boolean
       }
+      pedir_borrado_de_meta: {
+        Args: { p_firmada_at: string; p_usuario_meta_id: string }
+        Returns: string
+      }
       populate_geometry_columns:
         | { Args: { tbl_oid: unknown; use_typmod?: boolean }; Returns: number }
         | { Args: { use_typmod?: boolean }; Returns: string }
@@ -7267,6 +7275,10 @@ export type Database = {
       quitar_moderador_comunidad: {
         Args: { p_community_id: string; p_user_id: string }
         Returns: Json
+      }
+      quitar_permiso_de_meta: {
+        Args: { p_firmada_at: string; p_usuario_meta_id: string }
+        Returns: number
       }
       quitar_veto_comunidad: {
         Args: { p_community_id: string; p_user_id: string }
@@ -8178,6 +8190,7 @@ export type Database = {
         Args: { p_comprobante_hash: string }
         Returns: Json
       }
+      ver_solicitud_de_borrado: { Args: { p_codigo: string }; Returns: Json }
       verificar_comunidad_organizador: {
         Args: { p_community_id: string; p_verificar: boolean }
         Returns: Json
