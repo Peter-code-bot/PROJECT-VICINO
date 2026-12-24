@@ -96,3 +96,32 @@ test("updateSession continua con x-vicino-legal-confirmed cuando confirmed es tr
   assert.equal(res.status, 200);
   assert.match(res.headers.get("set-cookie") ?? "", /sb-refreshed=token-renovado/);
 });
+
+test("con sesión y sin términos aceptados, después de aceptarlos se vuelve a donde se iba y no a la portada", async () => {
+  const { updateSession } = await cargarUpdateSession({
+    data: {
+      confirmed: false,
+      documents: [
+        { documento: "terminos", version: "1.1", confirmada: false },
+        { documento: "aviso", version: "2.3", confirmada: false },
+      ],
+    },
+    error: null,
+  });
+  for (const [abre, vuelve] of [
+    // Es lo que abre vicinomarket.com/vende.
+    ["/register?next=%2Fempezar-a-vender", "/empezar-a-vender"],
+    ["/login?next=%2Fbuscar%3Fq%3Dmesa", "/buscar?q=mesa"],
+    ["/register", "/"],
+    ["/register?next=https%3A%2F%2Fotro.example", "/"],
+    ["/register?next=%2F%2Fotro.example", "/"],
+    ["/login?next=%2Flogin%3Fnext%3D%2Fvender", "/"],
+    // En lo demás el destino es la propia página: su next no cuenta.
+    ["/vender?next=%2Fbuscar", "/vender?next=%2Fbuscar"],
+  ] as const) {
+    const res = await updateSession(new NextRequest(`https://vicinomarket.com${abre}`));
+    const destino = new URL(res.headers.get("location") ?? "/sin-location", "https://vicinomarket.com");
+    assert.equal(destino.pathname, "/confirmar-cuenta", abre);
+    assert.equal(destino.searchParams.get("next") ?? "/", vuelve, abre);
+  }
+});

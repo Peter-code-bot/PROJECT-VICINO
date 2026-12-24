@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { fetchConLimite } from "./fetch-con-limite";
 import type { Database } from "@/types/database.types";
 import { NextResponse, type NextRequest } from "next/server";
-import { destinoAutenticadoSeguro } from "../auth/destino-seguro";
+import { destinoAutenticadoSeguro, esRutaAuth } from "../auth/destino-seguro";
 import { usuarioOInvitado } from "../session-auth";
 import { CABECERA_RUTA } from "../navigation/rutas-legales";
 import { requiereSesion, loginPara, COOKIE_DESTINO_ONBOARDING } from "../auth/acceso-invitado";
@@ -96,7 +96,8 @@ export async function updateSession(request: NextRequest, nonce?: string) {
     if (legalError) return noDisponible("No pudimos comprobar tu cuenta");
     const legal = legalStateSchema.safeParse(legalData);
     if (!legal.success || !legal.data.confirmed) {
-      const destino = destinoAutenticadoSeguro(pathname + request.nextUrl.search);
+      // El registro y el inicio de sesion no son destino: se vuelve a donde llevaban.
+      const destino = destinoAutenticadoSeguro(esRutaAuth(pathname) ? request.nextUrl.searchParams.get("next") : pathname + request.nextUrl.search);
       const response = NextResponse.redirect(new URL(rutaConfirmacionCuenta(destino), request.url));
       for (const cookie of supabaseResponse.cookies.getAll()) response.cookies.set(cookie);
       return conCacheAdmin(response);
