@@ -8,7 +8,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import { inspect } from "node:util";
 import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
-import { TAREAS, deCuentaPersonal, errorDeMeta, metaFalso, type EnSuLugar, type OpcionesDeMeta } from "../pruebas/meta-falso";
+import { TAREAS, deCuentaPersonal, errorDeMeta, metaFalso, relojDeMentira, type EnSuLugar, type OpcionesDeMeta } from "../pruebas/meta-falso";
 
 type MetaLogin = typeof import("./meta-login");
 type Cofre = typeof import("./cofre");
@@ -362,6 +362,41 @@ test("sigue pidiendo páginas hasta cien, y si una parte de la lista falla no se
   assert.equal(sinFin.meta.pedidas().filter((ruta) => ruta === "GET /me/assigned_pages").length, 10);
 });
 
+test("entre todas las preguntas Meta tiene un tope: si se pasa no se guarda nada, y cabe en lo que dura la ruta", async (t) => {
+  const { maxDuration } = await cargarReal<{ maxDuration?: number }>("app/api/redes/vuelta/route.ts", {
+    stubs: { "@sentry/nextjs": sentryEspia(), "@/lib/supabase/admin": { createAdminClient: () => assert.fail("no tocaba la base") } },
+  });
+  const veinte = Array.from({ length: 20 }, (_, i) => ({ ...PANADERIA, id: String(700000000000000 + i) }));
+  for (const [vuelta, suyas, lista] of [
+    [VUELTA, { paginas: veinte }, "GET /me/assigned_pages"], [DE_INSTAGRAM, { instagram: veinte }, "GET /me/assigned_instagram_accounts"],
+  ] as const) {
+    // Cada respuesta llega a tiempo, y siempre dice que hay más.
+    const reloj = relojDeMentira(t.mock);
+    const lento = await canjear({ vuelta, ...suyas, porRespuesta: 1, enSuLugar: () => reloj.pasar(5_000) });
+    assert.deepEqual(await lento.pedir(), { motivo: "meta_no_responde" }, lista);
+    assert.equal(lento.guardadas.length, 0, "no se queda con media lista");
+    assert.deepEqual([lento.meta.pedidas().at(-1), lento.avisos()], [lista, [{ action: "viaje-de-redes", paso: "cuentas", codigo: "sin_respuesta" }]]);
+    // Después falta guardar la llave, o cerrar el intento.
+    assert.ok(maxDuration !== undefined && reloj.ahora() + 15_000 <= maxDuration * 1000, `${reloj.ahora()} ms en una ruta de ${maxDuration} s`);
+    t.mock.restoreAll();
+  }
+});
+
+test("si el tiempo se acaba en el portafolio, la llave se guarda sin él: lo demás ya se sabe", async (t) => {
+  const dos = [PANADERIA, { ...PANADERIA, id: "700000000000001" }];
+  // Por lo que tarda él solo, o porque entre las demás ya se había gastado casi todo.
+  for (const [cadaUna, elPortafolio, quedaSin] of [[1_000, 11_000, true], [9_000, 5_000, true], [1_000, 9_000, false]] as const) {
+    const reloj = relojDeMentira(t.mock);
+    const { pedir, guardadas, meta } = await canjear({
+      paginas: dos, porRespuesta: 1, portafolio: PORTAFOLIO, enSuLugar: ({ url }) => reloj.pasar(url.pathname.endsWith("/me") ? elPortafolio : cadaUna),
+    });
+    assert.ok("comprobante" in await pedir());
+    assert.equal(meta.pedidas().at(-1), "GET /me");
+    assert.deepEqual([guardadas.length, guardadas[0]!.p_negocio_meta_id], [1, quedaSin ? undefined : PORTAFOLIO], `${cadaUna} y ${elPortafolio}`);
+    t.mock.restoreAll();
+  }
+});
+
 test("de Instagram también lee hasta cien, y no se queda con media lista", async () => {
   const muchas = Array.from({ length: 130 }, (_, i) => ({ id: `1784140000${String(i).padStart(7, "0")}`, username: `tienda.${i}` }));
   const { pedir, guardadas, meta } = await canjear({ vuelta: DE_INSTAGRAM, instagram: [{ id: "no-es-un-id", username: "rara" }, ...muchas], porRespuesta: 40 });
@@ -397,6 +432,9 @@ test("si Meta dice que falta un permiso al leer las cuentas, es eso y no que no 
       assert.equal(guardadas.length, 0);
     }
   }
+  // Lo de una cuenta personal solo lo dice Instagram: con esas palabras, en Messenger sigue siendo un permiso.
+  const deMessenger = await canjear({ enSuLugar: en("me/assigned_pages", deCuentaPersonal) });
+  assert.deepEqual(await deMessenger.pedir(), { motivo: "falta_permiso" });
   // Una llave recién dada que Meta no reconoce no es un permiso que la persona pueda prender.
   const { pedir } = await canjear({ enSuLugar: en("me/assigned_pages", () => errorDeMeta(190, { status: 401 })) });
   assert.deepEqual(await pedir(), { motivo: "meta_no_responde" });

@@ -28,6 +28,13 @@ import { guardarLlaveDelViaje, reportarPaso } from "./viaje";
 
 type Entorno = Record<string, string | undefined>;
 
+/** Lo que se le espera a Meta entre todas las preguntas de una vuelta. La ruta dura más, porque después falta guardar. */
+const TOPE_CON_META_MS = 40_000;
+
+/** El mismo fetch, que además deja de esperar cuando se cumple el tope. */
+const conTope = (tope: AbortSignal, hacerFetch: typeof fetch): typeof fetch => (direccion, opciones) =>
+  hacerFetch(direccion, { ...opciones, signal: opciones?.signal ? AbortSignal.any([opciones.signal, tope]) : tope });
+
 /** Un intento cuya vuelta la base ya dio por buena. */
 export interface IntentoDeVuelta {
   intento: string;
@@ -104,7 +111,8 @@ export function direccionEnMeta(red: RedConectable, estado: string, vicino: stri
 
 /**
  * Cambia el código de la vuelta por la llave y la guarda. Puede lanzar, si no se sabe si
- * quedó guardada: quien la llama cierra el intento.
+ * quedó guardada: quien la llama cierra el intento. Si Meta agota el tope no se guarda
+ * nada, salvo que solo faltara el portafolio.
  *
  * La llave se cifra con la fila, la tienda y la red, que es con lo que se abre.
  */
@@ -119,7 +127,7 @@ export async function canjearEnMeta(
     reportarPaso("canjear", "sin_configurar");
     return { motivo: "meta_no_responde" };
   }
-  const app: AppDeMeta = { ...con.app, fetch: hacerFetch };
+  const app: AppDeMeta = { ...con.app, fetch: conTope(AbortSignal.timeout(TOPE_CON_META_MS), hacerFetch) };
 
   const canje = await cambiarCodigo(app, codigo, con.regreso);
   if ("motivo" in canje) return canje;

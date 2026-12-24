@@ -88,6 +88,7 @@ const PASOS_DE_INSTAGRAM = {
   comprobar: ({ url }: PeticionAMeta) => url.pathname.endsWith("/conversations"),
 };
 const PASOS_DE_INSTAGRAM_EN_ORDEN = Object.entries(PASOS_DE_INSTAGRAM);
+const deCuentaPersonalPeroCaido = () => errorDeMeta(10, { status: 500, mensaje: "(#10) Access is denied because the instagram account type is not business or creator." });
 const enInstagram = (esEste: (peticion: PeticionAMeta) => boolean, contesta: () => Response | Error) =>
   preparar({ red: "instagram", enSuLugar: (peticion) => esEste(peticion) ? contesta() : undefined });
 
@@ -149,11 +150,37 @@ test("en Instagram, un permiso que falta y quedarse sin respuesta son lo mismo q
       [() => new Response("<html>", { status: 503 }), "sin_codigo", "sin_respuesta"],
       [() => errorDeMeta(2, { status: 500 }), "2", "sin_respuesta"],
       [() => errorDeMeta(4), "4", "sin_respuesta"],
+      // Un 5xx no dice nada de la cuenta, traiga el número que traiga.
+      [() => errorDeMeta(100, { status: 500 }), "100", "sin_respuesta"],
+      [() => errorDeMeta(200, { status: 503 }), "200", "sin_respuesta"],
+      [() => errorDeMeta(190, { status: 500 }), "-4", "sin_respuesta"],
+      [deCuentaPersonalPeroCaido, "-6", "sin_respuesta"],
+      [() => errorDeMeta(80002, { status: 429 }), "80002", "sin_respuesta"],
+      [() => errorDeMeta(80006), "80006", "sin_respuesta"],
+      [() => errorDeMeta(341), "341", "sin_respuesta"],
     ] as const) {
       const { prender, anotadas, avisos } = await enInstagram(esEste, contesta);
       assert.equal(await prender(), quedo, `${paso}: ${codigo}`);
       assert.deepEqual(anotadas, quedo === "sin_respuesta" ? [] : [quedo]);
       assert.deepEqual(avisos(), [{ action: "prenderAvisos", red: "instagram", paso, codigo }]);
+    }
+  }
+});
+
+test("un 200 que no trae la lista de mensajes no es que los deje leer", async () => {
+  for (const contesta of [() => Response.json({}), () => Response.json({ data: "x" }), () => new Response("<html>"), () => new Response(null, { status: 204 })]) {
+    const { prender, anotadas, avisos } = await enInstagram(PASOS_DE_INSTAGRAM.comprobar, contesta);
+    assert.equal(await prender(), "sin_respuesta");
+    assert.deepEqual([anotadas, avisos()], [[], [{ action: "prenderAvisos", red: "instagram", paso: "comprobar", codigo: "sin_codigo" }]]);
+  }
+});
+
+test("en Messenger, que Meta hable de una cuenta personal o de mensajes apagados es un permiso, y la llave se queda", async () => {
+  for (const [paso, esEste] of PASOS_EN_ORDEN) {
+    for (const contesta of [deCuentaPersonal, conMensajesApagados]) {
+      const { prender, anotadas } = await preparar({ enSuLugar: (peticion) => esEste(peticion) ? contesta() : undefined });
+      assert.equal(await prender(), "falta_permiso", paso);
+      assert.deepEqual(anotadas, ["falta_permiso"]);
     }
   }
 });
@@ -185,6 +212,7 @@ test("si Meta no contesta en algún paso, la cuenta se queda como estaba y el eq
     [() => new Response("<html>", { status: 503 }), "sin_codigo"],
     [() => errorDeMeta(2, { status: 500 }), "2"],
     [() => errorDeMeta(4, { status: 400 }), "4"],
+    [() => errorDeMeta(200, { status: 500 }), "200"],
     // La pregunta de la página sí está documentada: si no la entiende, no se sabe si quedaron.
     [() => errorDeMeta(100), "100"],
   ];

@@ -336,6 +336,12 @@ test("para saber si Instagram deja leer los mensajes se pide una sola conversaci
   assert.equal((await g.dejaLeerSusMensajes(t.cliente, "me")).ok, false);
   assert.equal(t.llamadas.length, 3);
 
+  // Un 200 que no trae la lista no contesta la pregunta.
+  for (const json of [{}, null, { data: null }, { data: { id: "1" } }, { success: true }, "<html>"]) {
+    const rara = await g.dejaLeerSusMensajes((await deUnaTienda({ json })).cliente, IG);
+    assert.deepEqual([rara.ok, rara.ok ? 0 : rara.codigo], [false, null], JSON.stringify(json));
+  }
+
   // Que Meta rechace la llave en esta pregunta no basta para tirarla.
   const rechazada = { status: 401, json: errorDeMeta(190) };
   const dudosa = await deUnaTienda(rechazada, rechazada);
@@ -361,7 +367,7 @@ test("en un Instagram sin pagina, que Meta rechace la llave al pedir el visto o 
   }
 });
 
-test("en la cuenta de una tienda, los mensajes apagados y la cuenta personal tienen su codigo; en las del equipo sigue el de Meta", async () => {
+test("en el Instagram de una tienda, los mensajes apagados y la cuenta personal tienen su codigo; en los demas sigue el de Meta", async () => {
   const g = await cargar();
   for (const [numero, texto, propio, dice] of [
     [200, "(#200) The account owner has disabled access to Instagram Direct Messaging Outside of Instagram App.", CODIGO_MENSAJES_APAGADOS, /tiene apagado el acceso a mensajes/],
@@ -377,6 +383,19 @@ test("en la cuenta de una tienda, los mensajes apagados y la cuenta personal tie
     const delEquipo = await g.enviarTextoDeRed(meta(respuesta).cliente, envio);
     assert.ok(!delEquipo.ok);
     assert.deepEqual([delEquipo.codigo, delEquipo.mensajeUsuario], [numero, "VICINO no tiene permiso para contestar en tu cuenta de Instagram. Avisa al equipo de VICINO."]);
+
+    // En su Messenger esas palabras no dicen nada de la cuenta: es el numero que mande Meta.
+    for (const pedir of [
+      (c: Parameters<Graph["enviarTextoDeRed"]>[0]) => g.enviarTextoDeRed(c, { ...envio, red: "messenger" }),
+      (c: Parameters<Graph["marcarVistoEnRed"]>[0]) => g.marcarVistoEnRed(c, { ...envio, red: "messenger" }),
+      (c: Parameters<Graph["leerPerfilDeRed"]>[0]) => g.leerPerfilDeRed(c, { ...envio, red: "messenger" }),
+      (c: Parameters<Graph["suscribirPagina"]>[0]) => g.suscribirPagina(c, PAGINA),
+      (c: Parameters<Graph["estanSusAvisos"]>[0]) => g.estanSusAvisos(c, PAGINA, "1"),
+      (c: Parameters<Graph["clienteDePagina"]>[0]) => g.clienteDePagina(c, PAGINA),
+    ]) {
+      const r = await pedir((await deUnaTienda(respuesta)).cliente);
+      assert.equal(r.ok ? null : r.codigo, numero, String(pedir));
+    }
   }
 });
 

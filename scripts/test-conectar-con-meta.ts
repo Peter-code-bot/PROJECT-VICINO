@@ -10,7 +10,8 @@ import assert from "node:assert/strict";
 import { after, before, mock, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
-  PERMISOS_DE_MESSENGER, TAREAS, deCuentaPersonal, errorDeMeta, metaFalso, type InstagramFalso, type OpcionesDeMeta, type PaginaFalsa, type PeticionAMeta,
+  PERMISOS_DE_MESSENGER, TAREAS, deCuentaPersonal, errorDeMeta, metaFalso, relojDeMentira,
+  type InstagramFalso, type OpcionesDeMeta, type PaginaFalsa, type PeticionAMeta,
 } from "../apps/web/lib/pruebas/meta-falso";
 import { contestarEnElChat } from "./lib/contestar-en-el-chat";
 import { aplicar } from "./lib/pglite-moderacion";
@@ -323,6 +324,24 @@ test("cada final malo se explica, se guarda con su motivo y no deja llave", asyn
     assert.match(textoDe(html), dice, caso);
     assert.doesNotMatch(html, /conexion=|<form/, caso);
     assert.deepEqual([await finalDe(ana.tienda), await llavesDe(ana.tienda), await canalesDe(ana.tienda)], [{ paso: "fallido", motivo }, [], []], caso);
+    ana.sinRastro();
+  }
+});
+
+test("si Meta contesta despacio la vuelta termina sola: el intento queda cerrado, sin llave, y se puede empezar otro", async (t) => {
+  for (const [red, deMeta] of [
+    ["messenger", { paginas: Array.from({ length: 12 }, () => nuevaPagina()) }], ["instagram", { instagram: Array.from({ length: 12 }, () => nuevoInstagram()) }],
+  ] as const) {
+    const ana = await preparar({ red, deMeta: { ...deMeta, porRespuesta: 1 } });
+    const reloj = relojDeMentira(t.mock);
+    ana.enVivo.enSuLugar = () => { reloj.pasar(5_000); return undefined; };
+    const { html } = await ana.volver((await ana.hastaMeta()).estado);
+    t.mock.restoreAll();
+    assert.match(textoDe(html), /Meta no contestó/, red);
+    assert.deepEqual([await finalDe(ana.tienda), await llavesDe(ana.tienda), await canalesDe(ana.tienda)], [{ paso: "fallido", motivo: "meta_no_responde" }, [], []]);
+
+    ana.enVivo.enSuLugar = undefined;
+    assert.equal((await ana.conectada()).estado, "conectado", red);
     ana.sinRastro();
   }
 });

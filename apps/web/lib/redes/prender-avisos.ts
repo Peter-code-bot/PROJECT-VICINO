@@ -10,7 +10,7 @@ import * as Sentry from "@sentry/nextjs";
 import type { ClienteDeTienda } from "@/lib/whatsapp/graph";
 import { CODIGO_CUENTA_PERSONAL, CODIGO_HAY_QUE_RECONECTAR, CODIGO_MENSAJES_APAGADOS } from "@/lib/whatsapp/presentacion";
 import { idDeAppMeta } from "./config";
-import { clienteDePagina, dejaLeerSusMensajes, estanSusAvisos, suscribirInstagram, suscribirPagina } from "./graph";
+import { clienteDePagina, dejaLeerSusMensajes, estanSusAvisos, suscribirInstagram, suscribirPagina, type FalloDeMeta } from "./graph";
 import { llaveDeCanal } from "./llave-de-canal";
 import { motivoDeMeta, type Red } from "./presentacion";
 
@@ -29,16 +29,20 @@ interface NoSePudo {
   paso: Paso;
   /** El de Meta o uno propio; null si no dio ninguno. */
   codigo: number | null | "incompletos";
+  /** Contestó un 5xx: el número que traiga no dice nada de la cuenta. */
+  caido?: boolean;
 }
+
+const fallo = (paso: Paso, { codigo, status = 0 }: FalloDeMeta): NoSePudo => ({ paso, codigo, caido: status >= 500 });
 
 /** Null: están prendidos. */
 async function prenderEnLaPagina(cliente: ClienteDeTienda, pagina: string, app: string): Promise<NoSePudo | null> {
   const suya = await clienteDePagina(cliente, pagina);
-  if (!suya.ok) return { paso: "llave_de_pagina", codigo: suya.codigo };
+  if (!suya.ok) return fallo("llave_de_pagina", suya);
   const prendidos = await suscribirPagina(suya.cliente, pagina);
-  if (!prendidos.ok) return { paso: "prender", codigo: prendidos.codigo };
+  if (!prendidos.ok) return fallo("prender", prendidos);
   const quedaron = await estanSusAvisos(suya.cliente, pagina, app);
-  if (!quedaron.ok) return { paso: "comprobar", codigo: quedaron.codigo };
+  if (!quedaron.ok) return fallo("comprobar", quedaron);
   return quedaron.todos ? null : { paso: "comprobar", codigo: "incompletos" };
 }
 
@@ -48,13 +52,13 @@ async function prenderEnLaPagina(cliente: ClienteDeTienda, pagina: string, app: 
  */
 async function prenderEnInstagram(cliente: ClienteDeTienda, cuenta: string): Promise<NoSePudo | null> {
   const prendidos = await suscribirInstagram(cliente, cuenta);
-  if (!prendidos.ok) return { paso: "prender", codigo: prendidos.codigo };
+  if (!prendidos.ok) return fallo("prender", prendidos);
   const deja = await dejaLeerSusMensajes(cliente, cuenta);
-  return deja.ok ? null : { paso: "comprobar", codigo: deja.codigo };
+  return deja.ok ? null : fallo("comprobar", deja);
 }
 
-function comoQuedo({ paso, codigo }: NoSePudo, red: Red): Exclude<ComoQuedo, "fallo"> {
-  if (codigo === "incompletos" || codigo === null) return "sin_respuesta";
+function comoQuedo({ paso, codigo, caido }: NoSePudo, red: Red): Exclude<ComoQuedo, "fallo"> {
+  if (caido || codigo === "incompletos" || codigo === null) return "sin_respuesta";
   if (codigo === CODIGO_HAY_QUE_RECONECTAR) return "reconectar";
   if (codigo === CODIGO_MENSAJES_APAGADOS) return "mensajes_apagados";
   if (codigo === CODIGO_CUENTA_PERSONAL) return "cuenta_personal";

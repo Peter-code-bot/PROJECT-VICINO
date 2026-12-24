@@ -240,6 +240,11 @@ test("si su Instagram tiene los mensajes apagados o ya es personal, lee que hace
     assert.deepEqual([f.cierre()?.p_error_codigo, f.meta.length, f.avisos()], [codigo, 1, []]);
     assert.deepEqual(f.rechazos(), [{ p_llave_id: FILA, p_conexion: anotado }]);
 
+    // En su Messenger, con las mismas palabras, no se anota nada y la llave se queda.
+    const messenger = await deAna("messenger", { meta: [{}, queja] });
+    assert.deepEqual(await messenger.responder(), { ok: false, error: "VICINO no tiene permiso para contestar en tu cuenta de Messenger. Avisa al equipo de VICINO." });
+    assert.deepEqual([messenger.rechazos(), messenger.meta.length], [[], 2]);
+
     // En una del equipo es como siempre: el codigo de Meta, y el equipo se entera.
     const delEquipo = await deAna("instagram", { cuenta: { origen: "equipo" }, meta: [{}, queja] });
     assert.deepEqual(await delEquipo.responder(), { ok: false, error: "VICINO no tiene permiso para contestar en tu cuenta de Instagram. Avisa al equipo de VICINO." });

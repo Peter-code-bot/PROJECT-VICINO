@@ -8,6 +8,8 @@ import { cancelarViaje, cerrarSinConectar, recibirVuelta, reportarPaso } from "@
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+/** Meta tiene su propio tope (TOPE_CON_META_MS, en meta-login.ts); lo que sobra es para la base. */
+export const maxDuration = 60;
 
 type Vuelta = Exclude<Awaited<ReturnType<typeof recibirVuelta>>, string>;
 

@@ -61,6 +61,27 @@ const AVISOS_DE_INSTAGRAM = ["messages", "message_reactions", "messaging_postbac
 
 export const nuevaLlaveDeMeta = (): string => `EAAfalsa${randomBytes(24).toString("hex")}`;
 
+/**
+ * Un reloj que solo avanza cuando se le dice, y corta las esperas de AbortSignal.timeout que ya
+ * se cumplieron. Con él, «Meta tardó cinco segundos» no tarda nada ni depende de la máquina.
+ */
+export function relojDeMentira(mock: { method: (objeto: typeof AbortSignal, metodo: "timeout", hacer: typeof AbortSignal.timeout) => unknown }) {
+  let ahora = 0;
+  const esperas: Array<{ hasta: number; corte: AbortController }> = [];
+  mock.method(AbortSignal, "timeout", (ms: number) => {
+    const corte = new AbortController();
+    esperas.push({ hasta: ahora + ms, corte });
+    return corte.signal;
+  });
+  return {
+    ahora: () => ahora,
+    pasar(ms: number): void {
+      ahora += ms;
+      for (const { hasta, corte } of esperas) if (hasta <= ahora) corte.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+    },
+  };
+}
+
 export function errorDeMeta(code: number, { subcodigo, status = 400, mensaje = "(#) error de prueba" }: { subcodigo?: number; status?: number; mensaje?: string } = {}): Response {
   const error = { message: mensaje, type: "OAuthException", code, ...(subcodigo ? { error_subcode: subcodigo } : {}), fbtrace_id: "AbCdEf" };
   return Response.json({ error }, { status });
@@ -190,6 +211,7 @@ export function metaFalso({
   }
 
   const hacerFetch: typeof fetch = async (entrada, opciones) => {
+    opciones?.signal?.throwIfAborted();
     const autorizacion = new Headers(opciones?.headers).get("authorization");
     const peticion: PeticionAMeta = {
       metodo: opciones?.method ?? "GET",
@@ -201,6 +223,8 @@ export function metaFalso({
     };
     peticiones.push(peticion);
     const otra = enSuLugar?.(peticion);
+    // Como fetch: si mientras tanto dejaron de esperar, no llega nada.
+    opciones?.signal?.throwIfAborted();
     if (otra instanceof Error) throw otra;
     return otra ?? contestar(peticion);
   };
