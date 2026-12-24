@@ -435,6 +435,10 @@ test("WhatsApp todavía no se comprueba, y apagada no existe", async () => {
   const respuesta = await ana.comprobar(ana.navegador, "whatsapp");
   assert.match("error" in respuesta ? respuesta.error : "", /^Todavía no se puede conectar WhatsApp/);
   const apagada = await preparar({ servidor: { bandera: "" } });
-  await assert.rejects(apagada.comprobar(), /NEXT_HTTP_ERROR_FALLBACK;404/);
+  for (const red of ["messenger", "whatsapp", "x"]) {
+    for (const accion of ["comprobarConexion", "desconectarConexion"] as const) {
+      await assert.rejects(apagada.vicino.enMisRedes(apagada.navegador, (a) => a[accion](red)), /NEXT_HTTP_ERROR_FALLBACK;404/, `${accion}, ${red}`);
+    }
+  }
   assert.deepEqual([ana.vicino.argumentos, apagada.vicino.argumentos], [[], []]);
 });

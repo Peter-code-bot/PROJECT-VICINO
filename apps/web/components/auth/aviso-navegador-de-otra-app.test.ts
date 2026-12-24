@@ -142,15 +142,16 @@ test("el HTML del servidor no lo trae", async () => {
 });
 
 /** El HTML de la pantalla, con «AVISO» donde va el aviso y sin lo demás que trae de fuera. */
-async function pantalla(archivo: string, exporta: string) {
-  const modulo = await cargarReal<Record<string, () => ReactElement>>(archivo, {
+async function pantalla(archivo: string, exporta: string, props: object = {}, stubs: Record<string, object> = {}) {
+  const modulo = await cargarReal<Record<string, (props: object) => ReactElement>>(archivo, {
     stubs: {
       "next/navigation": { useRouter: () => ({}), useSearchParams: () => new URL(REGISTRO, SITIO).searchParams },
       "@/components/auth/aviso-navegador-de-otra-app": { AvisoNavegadorDeOtraApp: () => "AVISO" },
+      ...stubs,
     },
-    aislarEntrada: { reales: ["react", "@/hooks/use-entrar-con-proveedor", "@/lib/auth/contexto-temporal", "@/lib/auth/viene-a-vender"] },
+    aislarEntrada: { reales: ["react", "@/hooks/use-entrar-con-proveedor", "@/lib/auth/contexto-temporal", "@/lib/auth/otp-formato", "@/lib/auth/viene-a-vender"] },
   });
-  return renderToStaticMarkup(createElement(modulo[exporta]!));
+  return renderToStaticMarkup(createElement(modulo[exporta]!, props));
 }
 
 test("en «Crear cuenta» va debajo del encabezado y arriba de lo demás", async () => {
@@ -159,4 +160,13 @@ test("en «Crear cuenta» va debajo del encabezado y arriba de lo demás", async
 
 test("en «Iniciar sesión» va arriba del formulario: el encabezado lo pone la página", async () => {
   assert.match(await pantalla("app/(auth)/login/login-form.tsx", "LoginForm"), /^<form[^>]*>AVISO<div/);
+});
+
+test("en la pantalla del código sale con los botones de Google y Apple, no antes", async () => {
+  const delCodigo = (desde: number) => pantalla("app/(auth)/register/verificar-codigo.tsx", "VerificarCodigo", { email: "ana@ejemplo.com", destino: null }, {
+    "@/lib/auth/verificacion-pendiente": { leerPendienteDesde: () => desde, guardarPendiente: () => undefined },
+    "@/components/auth/botones-de-proveedor": { BotonesDeProveedor: () => "BOTONES" },
+  });
+  assert.match(await delCodigo(0), /También puedes entrar con Google o con Apple\.<\/p>AVISOBOTONES/);
+  assert.doesNotMatch(await delCodigo(Date.now()), /AVISO|BOTONES/, "todavía no se ofrecen");
 });

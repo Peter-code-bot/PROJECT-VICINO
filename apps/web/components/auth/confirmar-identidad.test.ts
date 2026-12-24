@@ -10,6 +10,7 @@ import { pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
 
 const ANA = "00000000-0000-4000-8000-00000000000a";
 type Entrar = (...datos: unknown[]) => Promise<{ error?: string }>;
+const Aviso = () => null;
 
 async function abrir(proveedor: "google" | "apple", contesta: Entrar) {
   const pintor = pintorDeCliente();
@@ -23,6 +24,7 @@ async function abrir(proveedor: "google" | "apple", contesta: Entrar) {
       react: { ...pintor.react, useId: () => "id" },
       "@capacitor/core": { Capacitor: { isNativePlatform: () => true } },
       "@/lib/auth/native-oauth": { signInWithGoogle: entrar, signInWithApple: entrar },
+      "@/components/auth/aviso-navegador-de-otra-app": { AvisoNavegadorDeOtraApp: Aviso },
     },
     globales: { setTimeout: (tarea: () => void, ms: number) => { esperas.push({ tarea, ms }); return esperas.length; } },
   });
@@ -39,6 +41,7 @@ async function abrir(proveedor: "google" | "apple", contesta: Entrar) {
     },
     pasan: (ms: number) => esperas.filter((espera) => espera.ms <= ms).forEach(({ tarea }) => tarea()),
     botones: () => buscarElementos(pantalla.arbol(), "button").map((b) => [textoDe(b), b.props?.disabled === true]),
+    avisa: () => buscarElementos(pantalla.arbol(), Aviso).length === 1,
     error: () => buscarPorProp(pantalla.arbol(), "role", "alert").map(({ children }) => textoDe(children)).join(""),
   };
 }
@@ -90,4 +93,9 @@ test("un error se dice y se puede repetir, aunque lo lance", async () => {
   await unMomento();
   assert.match(lanzando.error(), /No pudimos abrir Apple/);
   assert.deepEqual(lanzando.botones(), [["Continuar con Apple", false], ["Cancelar", false]]);
+});
+
+test("con Google lleva el aviso para quien abrió VICINO dentro de otra app, donde Google no deja entrar", async () => {
+  const nunca: Entrar = () => new Promise(() => undefined);
+  assert.deepEqual([(await abrir("google", nunca)).avisa(), (await abrir("apple", nunca)).avisa()], [true, false]);
 });

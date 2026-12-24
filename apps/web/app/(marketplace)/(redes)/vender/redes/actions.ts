@@ -154,6 +154,7 @@ export async function comprobarConexion(red: unknown): Promise<{ conexion: Conex
   const quien = await quienPide({ aunApagada: true });
   if ("error" in quien) return quien;
   const pedida = redSchema.safeParse(red);
+  if (!CONECTAR_REDES_ACTIVO && (!pedida.success || pedida.data === "whatsapp")) notFound();
   if (!pedida.success) return { error: "Esa red no se puede comprobar." };
   if (pedida.data === "whatsapp") return { error: todaviaNoSePuede(pedida.data) };
   const quedo = await ponerAlDia(quien, pedida.data);
@@ -189,6 +190,7 @@ export async function desconectarConexion(red: unknown): Promise<{ conexion: Con
   const quien = await quienPide({ aunApagada: true });
   if ("error" in quien) return quien;
   const pedida = redSchema.safeParse(red);
+  if (!CONECTAR_REDES_ACTIVO && (!pedida.success || pedida.data === "whatsapp")) notFound();
   if (!pedida.success) return { error: "Esa red no se puede desconectar." };
   if (pedida.data === "whatsapp") return { error: todaviaNoSeDesconecta(pedida.data) };
   const quedo = await soltar(quien, pedida.data);

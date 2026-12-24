@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { guardarCorreoAuth } from "@/lib/auth/contexto-temporal";
 import { ArrowLeft, Check, Loader2 } from "lucide-react";
+import { AvisoNavegadorDeOtraApp } from "@/components/auth/aviso-navegador-de-otra-app";
 import { BotonesDeProveedor } from "@/components/auth/botones-de-proveedor";
 import { CodigoInput } from "@/components/auth/codigo-input";
 import { useEntrarConProveedor, type ProveedorDeEntrada } from "@/hooks/use-entrar-con-proveedor";
@@ -313,6 +314,7 @@ export function VerificarCodigo({
         {(atorado || segundos <= 0) && (
           <div className="space-y-3">
             <p className="text-muted-foreground">También puedes entrar con Google o con Apple.</p>
+            <AvisoNavegadorDeOtraApp />
             <BotonesDeProveedor alElegir={entrarCon} desactivados={proveedor.ocupado || verificando || reenviando} />
           </div>
         )}

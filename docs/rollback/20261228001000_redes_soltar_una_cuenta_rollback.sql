@@ -3,8 +3,12 @@
 -- Devuelve meta_ingerir_evento al cuerpo de 20261223235800 y terminar_conexion_de_red al de 20261228000000. La web funciona
 -- igual: no hay orden.
 --
--- No se pierde nada. La columna conectada_at se queda con sus fechas, que ya nadie lee: si se vuelve a aplicar la migracion
--- siguen valiendo. Lo que Meta mande de una cuenta desconectada se vuelve a guardar: antes conviene quitarle sus avisos.
+-- No se pierde nada. La columna conectada_at se queda con sus fechas, que ya solo lee /admin/redes. Si se vuelve a aplicar la
+-- migracion siguen valiendo, menos en una cuenta que mientras tanto se haya soltado y vuelto a conectar (se queda la vieja) o
+-- conectado por primera vez (se queda vacia): en esas puede entrar lo que Meta repita de antes, hasta que su tienda la suelte
+-- y la conecte otra vez.
+--
+-- Lo que Meta mande de una cuenta desconectada se vuelve a guardar: antes conviene quitarle sus avisos.
 --
 -- Para quitar tambien 20261228000000, esta va primero.
 -- Se corre a mano como postgres, entera. Se puede correr dos veces.

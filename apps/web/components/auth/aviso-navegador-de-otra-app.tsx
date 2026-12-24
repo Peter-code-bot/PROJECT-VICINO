@@ -38,7 +38,7 @@ export function AvisoNavegadorDeOtraApp() {
   }
 
   return (
-    <div className="space-y-3 rounded-xl bg-[color:var(--brand-tint)] p-4 text-sm text-foreground shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
+    <div className="space-y-3 rounded-xl bg-[color:var(--brand-tint)] p-4 text-left text-sm text-foreground shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
       <div role="status" className="space-y-1">
         <p className="font-semibold">Abre VICINO en tu navegador</p>
         <p>
