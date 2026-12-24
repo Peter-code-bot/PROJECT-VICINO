@@ -5,6 +5,9 @@ import { publicProfileName, unificarSaltosDeLinea } from "@vicino/shared";
 import { useState, useRef, useEffect } from "react";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
 import { useRouter } from "next/navigation";
+import { useSalirSinGuardar } from "@/hooks/use-salir-sin-guardar";
+import { irAEntrar, seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
+import { SIN_SESION } from "@/lib/perfil/sin-sesion";
 import Link from "next/link";
 import { updateProfile, setUsername } from "./actions";
 import { invalidateSessionData } from "@/lib/session-events";
@@ -54,6 +57,9 @@ interface ProfileFormProps {
   activeProductCount: number;
 }
 
+/** Lo que se guardaría ahora mismo, para saber si algo cambió. */
+const loEscrito = (form: HTMLFormElement) => JSON.stringify(Array.from(new FormData(form).entries()));
+
 export function ProfileForm({
   profile,
   activeProductCount,
@@ -88,11 +94,17 @@ export function ProfileForm({
   const negocioRef = useRef<HTMLTextAreaElement>(null);
   const avisoRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
+  const alAbrir = useRef<string | null>(null);
+  const preguntaAlSalir = useSalirSinGuardar(
+    () => !saving.current && !!formRef.current && alAbrir.current !== null && loEscrito(formRef.current) !== alAbrir.current,
+    "Lo que cambiaste en tu perfil se va a perder.",
+  );
 
   // Lo que se toca antes de que cargue la página se queda en el campo sin pasar por
   // `onChange`, y al volver a pintar React pondría lo de antes.
   useEffect(() => {
     if (!formRef.current) return;
+    alAbrir.current = loEscrito(formRef.current);
     const escrito = new FormData(formRef.current);
     setUsernameLocal(String(escrito.get("username") ?? ""));
     setEsVendedor(escrito.has("es_vendedor"));
@@ -129,6 +141,11 @@ export function ProfileForm({
 
   async function runUpdate(formData: FormData) {
     if (saving.current) return;
+    // `required` deja pasar los espacios, y sin letras quedaría con el nombre «Usuario».
+    if (!String(formData.get("nombre") ?? "").trim()) {
+      setError("Escribe tu nombre.");
+      return;
+    }
     saving.current = true;
     setLoading(true);
     setUsernameError(false);
@@ -138,14 +155,15 @@ export function ProfileForm({
     const describeFailure = (message: string) => usernameUpdated
       ? `Tu nombre de usuario se guardó, pero faltan los demás cambios. ${message}`
       : message;
+    const motivo = (contestado: string) => (contestado === "No autenticado" ? SIN_SESION : contestado);
     try {
       if (requestedUsername !== usernameGuardado) {
         const usernameData = new FormData();
         usernameData.set("username", requestedUsername);
         const result = await setUsername(usernameData);
         if (result.error) {
-          setError(result.error);
-          setUsernameError(true);
+          setError(motivo(result.error));
+          setUsernameError(motivo(result.error) !== SIN_SESION);
           return;
         }
         if (result.username) {
@@ -157,7 +175,7 @@ export function ProfileForm({
       const result = await updateProfile(formData);
       if (result?.error) {
         if ("perfilGuardado" in result) setInitialEsVendedor(formData.get("es_vendedor") === "on");
-        setError(describeFailure(result.error));
+        setError(describeFailure(motivo(result.error)));
         return;
       }
       invalidateSessionData();
@@ -165,7 +183,9 @@ export function ProfileForm({
       router.refresh();
       navigating = true;
     } catch {
-      setError(describeFailure("No pudimos confirmar el guardado. Revisa tu conexión e inténtalo de nuevo."));
+      setError(describeFailure(
+        await seCerroLaSesion() ? SIN_SESION : "No pudimos confirmar el guardado. Revisa tu conexión e inténtalo de nuevo.",
+      ));
     } finally {
       // Keep duplicate submission blocked until navigation after success;
       // every error restores the form and preserves the user's draft.
@@ -261,6 +281,11 @@ export function ProfileForm({
           <div className="space-y-1">
             {error && <p>{error}</p>}
             {errorFoto && <p>{errorFoto}</p>}
+            {(error.includes(SIN_SESION) || errorFoto === SIN_SESION) && (
+              <button type="button" onClick={irAEntrar} className="min-h-11 pr-4 font-semibold underline underline-offset-4">
+                Entrar
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -642,6 +667,7 @@ export function ProfileForm({
           </div>
         </div>
       )}
+      {preguntaAlSalir}
     </form>
   );
 }

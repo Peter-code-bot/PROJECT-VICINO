@@ -19,8 +19,10 @@ export function getNotificationHref(
     case "sale_confirmation":
     case "venta_cancelada":
       return data.chat_id ? `/chat/${data.chat_id}` : "/chat";
+    // Pide la reseña, así que abre esa venta. Lo reciben las dos partes y no dice de qué
+    // lado va: lo resuelve la página.
     case "sale_completed":
-      return "/historial";
+      return esUuid(data.sale_id) ? `/historial/review?sale=${data.sale_id}` : "/historial";
     // Quien vende la abre en su panel, que es donde puede responderla. El panel solo enseña
     // las de sus clientes, y a el no entra quien no vende: el perfil enseña las que ha
     // recibido de los dos lados, las 10 más recientes de cada uno. Los avisos guardados

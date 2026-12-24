@@ -10,7 +10,7 @@ export interface CursorDeResena { created_at: string; id: string }
 export const RESENAS_POR_PAGINA = 10;
 
 const COLUMNAS =
-  "id, rating, comentario, created_at, review_type, reviewer_id, profiles!reviewer_id(nombre, foto, es_vendedor, seller_type, nombre_negocio), products_services!product_id(id, titulo, categoria, slug, imagen_principal, product_categories(is_primary, categories(slug)))";
+  "id, rating, comentario, fotos, created_at, review_type, reviewer_id, profiles!reviewer_id(nombre, foto, es_vendedor, seller_type, nombre_negocio), products_services!product_id(id, titulo, categoria, slug, imagen_principal, product_categories(is_primary, categories(slug)))";
 
 /**
  * Una pagina de las reseñas que recibio `persona`, de la mas nueva a la mas vieja.

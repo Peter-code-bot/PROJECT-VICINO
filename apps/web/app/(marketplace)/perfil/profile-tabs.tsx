@@ -8,6 +8,7 @@ import Image from "next/image";
 import { useSessionUI } from "@/components/layout/session-data-provider";
 import { cn } from "@/lib/utils";
 import { FotoPublicacion } from "@/components/product/foto-publicacion";
+import { FotosDeResena } from "@/components/shared/fotos-de-resena";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { ReviewProductLink } from "@/components/shared/review-product-link";
 import { formatDate, primaryCategorySlug } from "@vicino/shared";
@@ -145,6 +146,7 @@ export interface ProfileTabsProps {
     id: string;
     rating: number;
     comentario: string | null;
+    fotos?: string[] | null;
     // created_at admite nulo (tiene DEFAULT now(), asi que en la practica nunca
     // lo es, pero el tipo no puede afirmar lo que la base no garantiza). Nulo
     // se pinta como nada: `new Date(null)` es la epoca, o sea que sin el guard
@@ -162,6 +164,7 @@ export interface ProfileTabsProps {
     id: string;
     rating: number;
     comentario: string | null;
+    fotos?: string[] | null;
     created_at: string | null;
     review_type: string;
     reviewer_id?: string;
@@ -474,6 +477,7 @@ export function TarjetaDeResena({ r, currentUserId }: { r: Resena; currentUserId
       {r.comentario && (
         <p className="text-sm text-[color:var(--fg-muted)]">{r.comentario}</p>
       )}
+      <FotosDeResena fotos={r.fotos} />
       <div className="flex items-center justify-between gap-2 pt-1">
         <span className="shrink-0 text-[10px] uppercase tracking-wide text-[color:var(--fg-dim)]">
           {r.review_type === "buyer_to_seller" ? "Como vendedor" : "Como comprador"}

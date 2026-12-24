@@ -28,6 +28,12 @@ for (const tipo of ["comunidad_evento", "comunidad_evento_recordatorio"]) {
   });
 }
 
+test("«¡Venta completada!» abre la reseña de esa venta; uno viejo sin la venta, el historial", () => {
+  assert.equal(getNotificationHref("sale_completed", { sale_id: P, product_id: C }), `/historial/review?sale=${P}`);
+  assert.equal(getNotificationHref("sale_completed", {}), "/historial");
+  assert.equal(getNotificationHref("sale_completed", { sale_id: "x&type=otro" }), "/historial");
+});
+
 test("los otros avisos de comunidades no cambian", () => {
   assert.equal(
     getNotificationHref("comunidad_comentario", { community_id: C, post_id: P }),

@@ -3,7 +3,9 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import dynamic from "next/dynamic";
 import { Loader2 } from "lucide-react";
+import { esFaltaDeSesion } from "@/lib/auth/falta-de-sesion";
 import { reportarError } from "@/lib/observability/reportar";
+import { SIN_SESION } from "@/lib/perfil/sin-sesion";
 import { CACHE_INMUTABLE } from "@/lib/storage/cache";
 import { fileToDataURL } from "@/lib/crop-image";
 import type { CropResult } from "@/components/product/product-media-cropper";
@@ -138,9 +140,12 @@ export function AvatarInlineUpload({
         const supabase = (await import("@/lib/supabase/client")).createClient();
         const {
           data: { user },
+          error: authError,
         } = await supabase.auth.getUser();
+        // Sin señal tampoco llega el usuario, y la sesión sigue abierta.
+        if (authError && !esFaltaDeSesion(authError)) throw authError;
         if (!user) {
-          avisar("Tu sesión expiró. Vuelve a entrar y reinténtalo.");
+          avisar(SIN_SESION);
           setAvatarUploading(false);
           return;
         }
