@@ -68,7 +68,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     .eq("slug", slug)
     .single();
 
-  if (!product) return { title: "Producto no encontrado" };
+  if (!product) return { title: "Publicación no disponible" };
 
   const primarySlugMeta = primaryCategorySlug(
     (product as { product_categories?: unknown }).product_categories,
@@ -303,7 +303,7 @@ export default async function ProductDetailPage({ params }: Props) {
   };
 
   return (
-    <div data-navigation-kind="product" data-navigation-ready={crypto.randomUUID()} className="max-w-4xl mx-auto md:py-8">
+    <div data-navigation-kind="product" data-navigation-ready={crypto.randomUUID()} className="max-w-4xl mx-auto break-words md:py-8">
       <ProductView productId={product.id} />
       {isOwner && (
         <AvisoRecienPublicada titulo={product.titulo} seVe={product.estatus === "disponible" && !enRevision} enRevision={enRevision} />

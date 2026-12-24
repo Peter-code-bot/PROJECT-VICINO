@@ -151,7 +151,7 @@ export default async function VendedorPage({ params }: Props) {
   const puedeResenarEnGoogle = (comprasAlNegocio ?? 0) > 0;
 
   return (
-    <div data-interaccion-tienda={id} className="max-w-3xl mx-auto px-4 py-6 pb-24 md:pb-8 animate-fade-in-up">
+    <div data-interaccion-tienda={id} className="max-w-3xl mx-auto break-words px-4 py-6 pb-24 md:pb-8 animate-fade-in-up">
       <ProfileHeader
         profile={publicProfile}
         productCount={products?.length ?? "—"}

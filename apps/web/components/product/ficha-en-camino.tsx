@@ -38,14 +38,14 @@ export function FichaEnCamino({ children }: { children: ReactNode }): ReactNode 
             </>
           )}
         </div>
-        <div className="flex flex-col gap-5 px-4 py-5 md:p-0">
+        <div className="flex min-w-0 flex-col gap-5 px-4 py-5 md:p-0">
           <div aria-hidden="true" className="esqueleto-demorado">
             <div className="h-4 w-32 skeleton rounded-md" />
           </div>
           <div className="flex flex-col gap-4 md:gap-3">
-            {/* h1 como en la ficha, que le da la misma letra. 38 px: lo que en
-                computadora, con sesión, ocupan el botón de reportar y su espacio. */}
-            <h1 className={cn("font-display text-[26px] font-semibold leading-tight text-fg md:text-3xl", haySesion && "md:mr-[38px]")}>
+            {/* h1 como en la ficha, que le da la misma letra. 52 px: lo que en computadora
+                ocupan el botón de compartir y su espacio; 82, con el de reportar. */}
+            <h1 className={cn("break-words font-display text-[26px] font-semibold leading-tight text-fg md:text-3xl", haySesion ? "md:mr-[82px]" : "md:mr-[52px]")}>
               {titulo}
             </h1>
             <PriceDisplay amount={precio} unidad={unidadPrecio} fallback={priceFallbackLabel(modoPrecio)} size="lg" className="text-3xl md:text-4xl" />

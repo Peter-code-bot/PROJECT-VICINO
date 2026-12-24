@@ -44,6 +44,7 @@ export function SearchFilters({
   const query = input.source === committedQuery ? input.value : committedQuery;
   const setQuery = (value: string) => setInput({ source: committedQuery, value });
   const [isInputFocused, setIsInputFocused] = useState(false);
+  const campo = useRef<HTMLInputElement>(null);
   const blurTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const { history, addQuery, removeQuery, clearAll } = useSearchHistory();
   const showDropdown = isInputFocused && (history.length > 0 || query.trim().length > 0);
@@ -88,24 +89,30 @@ export function SearchFilters({
     return () => window.removeEventListener("vicino_location_updated", locationChanged);
   }, [locationSource, searchParams]);
 
+  /** Al buscar, el campo suelta el foco: baja el teclado y, al tocarlo otra vez, vuelve a sugerir. */
+  function cerrarSugerencias() {
+    setIsInputFocused(false);
+    campo.current?.blur();
+  }
+
   function handleSearchProducts(value: string) {
     const trimmed = value.trim();
     if (trimmed) addQuery(trimmed);
     setQuery(trimmed);
-    setIsInputFocused(false);
+    cerrarSugerencias();
     updateParams({ q: trimmed || undefined });
   }
 
   function handleHistorySelect(value: string) {
     setQuery(value);
-    setIsInputFocused(false);
+    cerrarSugerencias();
     updateParams({ q: value });
   }
 
   function handleSearchUsers(value: string) {
     const trimmed = value.trim();
     if (trimmed) addQuery(trimmed);
-    setIsInputFocused(false);
+    cerrarSugerencias();
     router.push(`/buscar/usuarios?q=${encodeURIComponent(trimmed)}`);
   }
 
@@ -123,10 +130,12 @@ export function SearchFilters({
         >
           <Search aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-brand-texto" />
           <input
+            ref={campo}
             type="search"
             aria-label="Buscar en VICINO"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onClick={() => setIsInputFocused(true)}
+            onChange={(event) => { setQuery(event.target.value); setIsInputFocused(true); }}
             placeholder="Busca en VICINO..."
             className="discovery-input pl-12 pr-4 text-sm placeholder:text-[color:var(--fg-muted)]"
           />
