@@ -60,6 +60,15 @@ sistema. Los tokens se copian directo de Meta a Vercel; nunca pasan por un chat 
    privacidad, `https://vicinomarket.com/privacidad`, y la eliminación de datos,
    `https://vicinomarket.com/eliminar-cuenta`.
 
+   Cuando `20261229000300_avisos_de_meta.sql` esté aplicada y la web que la usa, publicada, la de
+   eliminación cambia y se agrega otra. Por ellas Meta le avisa a VICINO que quien conectó una cuenta
+   desde «Mis redes» se arrepintió. Solo aceptan lo que Meta firma con el App Secret:
+   - Pidió que se borre lo suyo: **Settings → Basic → User Data Deletion**, como **Data Deletion
+     Request URL** y no como dirección de instrucciones,
+     `https://vicinomarket.com/api/redes/meta/borrado`.
+   - Quitó el permiso: **Facebook Login for Business → Settings → Deauthorize callback URL**,
+     `https://vicinomarket.com/api/redes/meta/desautorizar`.
+
 **C. El token** (`https://business.facebook.com/latest/settings` → Usuarios → Usuarios del sistema
 → `vicino-bandeja`)
 

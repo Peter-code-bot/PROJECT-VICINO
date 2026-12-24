@@ -130,6 +130,19 @@ test("las paginas de conectar. llevan una mas cerrada: su guion, su formulario y
   }
 });
 
+test("una pagina con un codigo en la direccion no se la dice a otro sitio ni a los buscadores", async () => {
+  const { nextConfig } = await configuracion("production");
+  for (const ruta of ["/comunidades/unirse/x", "/borrado-de-datos/x"]) {
+    const recibidas = await cabeceras(nextConfig, ruta);
+    assert.equal(recibidas.get("referrer-policy"), "no-referrer", ruta);
+    assert.equal(recibidas.get("x-robots-tag"), "noindex, nofollow", ruta);
+    // Lo demas de cada pagina sigue puesto.
+    assert.equal(recibidas.get("x-frame-options"), "DENY", ruta);
+    assert.match(recibidas.get("content-security-policy") ?? "", /^default-src 'self'; /, ruta);
+  }
+  assert.equal((await cabeceras(nextConfig, "/eliminar-cuenta")).get("referrer-policy"), "strict-origin-when-cross-origin");
+});
+
 test("en produccion lo bloqueado se avisa a Sentry; en una vista previa, no", async () => {
   const produccion = await politicaDe("production");
   assert.deepEqual(produccion.get("report-uri"), ["https://o1.ingest.us.sentry.io/api/1/security/?sentry_key=llave"]);

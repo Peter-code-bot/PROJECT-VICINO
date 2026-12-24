@@ -65,6 +65,20 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     },
     dejar: {},
   },
+  // Los avisos de Meta: de quien son, y el codigo de su solicitud.
+  anotar_usuario_de_llave: {
+    tachar: { p_llave_id: "00000000-0000-4000-8000-0000000000a2", p_usuario_meta_id: "000000000000003" },
+    dejar: {},
+  },
+  quitar_permiso_de_meta: {
+    tachar: { p_usuario_meta_id: "000000000000003" },
+    dejar: { p_firmada_at: "2026-12-24T18:00:00.000Z" },
+  },
+  pedir_borrado_de_meta: {
+    tachar: { p_usuario_meta_id: "000000000000003" },
+    dejar: { p_firmada_at: "2026-12-24T18:00:00.000Z" },
+  },
+  ver_solicitud_de_borrado: { tachar: { p_codigo: "0a".repeat(16) }, dejar: {} },
   registration_email_exists: { tachar: { p_email: CORREO }, dejar: {} },
   update_profile_and_pause_products: {
     tachar: {

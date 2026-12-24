@@ -274,8 +274,9 @@ test("con la bandera apagada, la web de hoy no cambia: tampoco para lo que viene
 test("lo de /api que el proxy sí mira sigue sin pasar por la sesión de las páginas", async () => {
   const { proxy, atendidas } = await proxyCon("1");
   const casos: Caso[] = [
-    // Vive junto a las del viaje y no es de ellas.
+    // Viven junto a las del viaje y no son de ellas.
     { quien: "Meta, una baja", ruta: "/api/redes/meta/borrado" },
+    { quien: "Meta, un permiso que se quitó", ruta: "/api/redes/meta/desautorizar" },
     { quien: "una lectura desde otro subdominio", metodo: "GET", ruta: "/api/session/datos", origen: `https://${CONECTAR}`, sitio: "same-site" },
     { quien: "la raíz de la API", metodo: "GET", ruta: "/api", sitio: "same-site" },
   ];
