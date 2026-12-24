@@ -8,7 +8,7 @@
  * Y como la lista trae como mucho 50, quien sigue tiendas con más leía al final que ya
  * no había nada nuevo.
  *
- * Se pinta la pantalla real; de sus piezas, las dos que se prueban aquí
+ * Se pinta la pestaña real; de sus piezas, las dos que se prueban aquí
  * (la tarjeta de la publicación y el avatar) también son las reales.
  */
 import assert from "node:assert/strict";
@@ -31,39 +31,23 @@ const publicacion = {
   profiles: { ...tienda("t1", "Ana", null), average_rating: null, reviews_count: 0 }, product_categories: [],
 };
 
-let datos: Record<string, unknown> = {};
-const portada = cargarReal<{ HomeSession: ComponentType<Record<string, unknown>> }>("app/(marketplace)/home-session.tsx", {
+const pestana = cargarReal<{ SiguiendoFeed: ComponentType<{ data: object }> }>("components/home/siguiendo-feed.tsx", {
   stubs: {
-    "next/navigation": { useSearchParams: () => new URLSearchParams("feed=following") },
     // El real rechaza toda foto remota sin la configuración de Next. Aquí basta saber que pasa por él.
     "next/image": { default: ({ src }: { src: string }) => createElement("img", { src: `next-image:${src}` }) },
-    "@/components/layout/session-data-provider": {
-      SessionScroll: () => null,
-      DataRetry: () => null,
-      useLocationScope: () => null,
-      useSessionData: () => ({ data: datos, error: null, retry: () => undefined, updatedAt: 0 }),
-    },
     "@/components/auth/auth-link": {
       default: ({ href, children }: { href: string; children: unknown }) => createElement("a", { href }, children as string),
     },
     "@/components/home/store-post-options": { StorePostOptions: () => null },
     "@/components/shared/favorite-button": { FavoriteButton: () => null },
   },
-  aislarEntrada: {
-    reales: [
-      "@vicino/shared", "@/components/home/store-post", "@/components/ui/user-avatar", "@/lib/utils",
-      "@/lib/session-scope", "@/lib/university", "@/lib/comunidades/tipos", "@/lib/catalogo/estado-consulta",
-    ],
-  },
+  aislarEntrada: { reales: ["@vicino/shared", "@/components/home/store-post", "@/components/ui/user-avatar"] },
 });
 
 async function siguiendoCon(cambios: Record<string, unknown>): Promise<string> {
-  datos = {
-    feed: "following", user: { id: "u1" }, categoryCarousels: [], universityCarousels: [], all: [],
-    noFollows: false, nearbyStores: [], followingPosts: [], followedStoresData: [], ...cambios,
-  };
-  const { HomeSession } = await portada;
-  return renderToStaticMarkup(createElement(HomeSession, { ranking: null }));
+  const data = { user: { id: "u1" }, noFollows: false, nearbyStores: [], followingPosts: [], followedStoresData: [], ...cambios };
+  const { SiguiendoFeed } = await pestana;
+  return renderToStaticMarkup(createElement(SiguiendoFeed, { data }));
 }
 const texto = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 

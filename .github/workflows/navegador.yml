@@ -245,4 +245,7 @@ jobs:
 
       - name: Medir y probar
         working-directory: apps/web
+        env:
+          # Sin ella, Solicitudes y Comunidades no abren sin cuenta.
+          SUPABASE_SERVICE_ROLE_KEY: falsa
         run: pnpm exec playwright test -c playwright.primera-visita.config.ts --forbid-only --reporter=list,github
