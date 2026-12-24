@@ -11,9 +11,15 @@ export const dynamic = "force-dynamic";
 
 type Vuelta = Exclude<Awaited<ReturnType<typeof recibirVuelta>>, string>;
 
-async function canjear({ intento_id: intento, negocio_id: tienda, red }: Vuelta, navegador: string, codigo: string): Promise<CanjeEnMeta> {
+/** De dónde salió el viaje, y qué navegador lo trae. */
+interface DeDonde {
+  vicino: string;
+  navegador: string;
+}
+
+async function canjear({ intento_id: intento, negocio_id: tienda, red }: Vuelta, { vicino, navegador }: DeDonde, codigo: string): Promise<CanjeEnMeta> {
   try {
-    return await canjearEnMeta({ intento, tienda, red }, codigo);
+    return await canjearEnMeta({ intento, tienda, red }, codigo, { vicino });
   } catch (error) {
     reportarPaso("canjear", error instanceof Error ? error.name : "desconocido");
     await cerrarSinConectar(intento, "meta_no_responde");
@@ -24,11 +30,11 @@ async function canjear({ intento_id: intento, negocio_id: tienda, red }: Vuelta,
 }
 
 /** De lo que trae la dirección solo cuentan `code` y si la persona dijo que no. */
-async function comoTermino(vuelta: Vuelta, navegador: string, parametros: URLSearchParams): Promise<FinalDelViaje["como"]> {
+async function comoTermino(vuelta: Vuelta, deDonde: DeDonde, parametros: URLSearchParams): Promise<FinalDelViaje["como"]> {
   const codigo = parametros.get("code");
   const canje: CanjeEnMeta = parametros.get("error") === "access_denied"
     ? { motivo: "cancelada" }
-    : codigo ? await canjear(vuelta, navegador, codigo) : { motivo: "meta_no_responde" };
+    : codigo ? await canjear(vuelta, deDonde, codigo) : { motivo: "meta_no_responde" };
   if ("comprobante" in canje) return { que: "por_confirmar", comprobante: canje.comprobante, ...resumenDeCuentas(canje.cuentas) };
   await cerrarSinConectar(vuelta.intento_id, canje.motivo);
   return { que: "sin_conectar", motivo: canje.motivo };
@@ -40,7 +46,8 @@ async function comoTermino(vuelta: Vuelta, navegador: string, parametros: URLSea
  * manda a «Listo»; a dónde se vuelve desde ahí lo dice la base.
  */
 export async function GET(request: NextRequest): Promise<Response> {
-  if (!vicinoDelViaje(request)) return noExiste();
+  const vicino = vicinoDelViaje(request);
+  if (!vicino) return noExiste();
   const { searchParams: parametros } = request.nextUrl;
   const estado = parametros.get("state") ?? "";
   if (!RE_ESTADO.test(estado)) return aListo(null);
@@ -53,7 +60,7 @@ export async function GET(request: NextRequest): Promise<Response> {
   if (typeof vuelta === "string") return aListo(clave);
 
   const { red, superficie, tienda, usuario, desde } = vuelta;
-  const como = await comoTermino(vuelta, navegador, parametros);
+  const como = await comoTermino(vuelta, { vicino, navegador }, parametros);
   const respuesta = aListo(clave);
   respuesta.cookies.set(cookieDeFinal(clave, { red, superficie, tienda, usuario, desde, como }));
   // Sin nada que confirmar tampoco hay qué cancelar. Si lo hay, la cookie dura lo mismo que el final.

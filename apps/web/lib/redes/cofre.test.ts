@@ -576,3 +576,11 @@ test("ni Sentry ni la consola reciben la llave, la clave maestra o el App Secret
   assert.match(impreso, /^\[llave\]\n/);
   sinRastro(impreso, [valor, maestra, appSecret], "consola");
 });
+
+test("se puede cifrar solo si la clave activa esta puesta y sirve", async () => {
+  const c = await cargar();
+  assert.equal(c.sePuedeCifrar(entorno("1", { 1: nuevaClave() })), true);
+  for (const env of [{}, entorno("1", {}), entorno("2", { 1: nuevaClave() }), entorno("1", { 1: "corta" }), entorno("uno", { 1: nuevaClave() })]) {
+    assert.equal(c.sePuedeCifrar(env), false);
+  }
+});

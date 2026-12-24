@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
 
-import { cargarReal } from "../pruebas/cargar-real";
+import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
+import { TAREAS, metaFalso } from "../pruebas/meta-falso";
 import { sanearEvento, sanearUrl } from "./saneo-ubicacion";
 
 type Graph = typeof import("../redes/graph");
@@ -73,4 +74,38 @@ test("la prueba que acompaña a la llave de una tienda sale tapada, y la llave n
   const enviado = sanearUrl(pedida);
   assert.ok(!enviado.includes(prueba) && !enviado.includes(PERSONA), enviado);
   assert.ok(enviado.includes("fields=name,username"), "lo demas se queda, para diagnosticar");
+});
+
+test("de conectar una cuenta no sale el App Secret, ni el codigo, ni la llave, ni el estado de la ventana", async () => {
+  const { direccionEnMeta, canjearEnMeta } = await cargarReal<typeof import("../redes/meta-login")>("lib/redes/meta-login.ts", {
+    stubs: { "@sentry/nextjs": sentryEspia(), "@/lib/supabase/admin": { createAdminClient: () => ({ rpc: async () => ({ data: null, error: null }) }) } },
+  });
+  const [secreto, estado] = [randomBytes(16).toString("hex"), randomBytes(32).toString("hex")];
+  const env = {
+    META_APP_ID: "100000000000001", META_LOGIN_CONFIG_MESSENGER: "200000000000002", META_APP_SECRET: secreto,
+    REDES_LLAVE_MAESTRA_1: randomBytes(32).toString("base64"), REDES_LLAVE_MAESTRA_ACTIVA: "1",
+  };
+  const meta = metaFalso({
+    app: env.META_APP_ID, secreto, regreso: "https://conectar.vicinomarket.com/api/redes/vuelta",
+    paginas: [{ id: PAGINA, name: "Panadería Ana", tasks: TAREAS }],
+  });
+  const vicino = "https://vicinomarket.com";
+  const ventana = direccionEnMeta("messenger", estado, vicino, env)!;
+  const codigo = meta.nuevoCodigo();
+  await canjearEnMeta({ intento: "intento", tienda: "tienda", red: "messenger" }, codigo, { vicino, env, fetch: meta.fetch });
+
+  const direcciones = [ventana, ...meta.peticiones.map(({ url }) => url.href)];
+  const deCadaUna = (url: string) => ({
+    contexts: { trace: { data: { "url.full": url, "http.query": new URL(url).search } } },
+    breadcrumbs: [{ category: "http", data: { url, "http.method": "GET" } }],
+    spans: [
+      { description: `GET ${url}`, data: { "http.url": url, "url.full": url, "http.target": new URL(url).pathname + new URL(url).search } },
+      { description: `fetch GET ${url}`, data: { "http.url": url, "url.query": new URL(url).search } },
+    ],
+  });
+  const crudo = JSON.stringify(direcciones.map(deCadaUna));
+  assert.ok([secreto, codigo, estado].every((valor) => crudo.includes(valor)), "sin esto, la prueba no miraria nada");
+  const enviado = JSON.stringify(direcciones.map((url) => sanearEvento(deCadaUna(url))));
+  for (const valor of [secreto, codigo, estado, ...meta.secretas]) assert.ok(!enviado.includes(valor));
+  assert.ok(enviado.includes("https://graph.facebook.com/v27.0/oauth/access_token"), "a donde se llamo se queda, para diagnosticar");
 });

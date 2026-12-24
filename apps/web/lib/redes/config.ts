@@ -13,6 +13,7 @@ import {
   type ConfiguracionWhatsApp,
   type DireccionDeGraph,
 } from "@/lib/whatsapp/config";
+import type { RedConectable } from "./estados-de-conexion";
 
 type Entorno = Record<string, string | undefined>;
 
@@ -35,3 +36,22 @@ export const tokenVerificacionMeta = (env: Entorno = process.env): string | null
 
 /** El App Secret con el que Meta firma los avisos. */
 export const secretoAppMeta = (env: Entorno = process.env): string | null => secretoAppWhatsApp(conLosPropios(env));
+
+/** Los ids de Meta que usa la bandeja: solo cifras. La base exige la misma forma. */
+export const RE_ID_DE_META = /^[0-9]{5,32}$/;
+
+function idPuesto(valor: string | undefined): string | null {
+  const id = valor?.trim() ?? "";
+  return RE_ID_DE_META.test(id) ? id : null;
+}
+
+/** El id de la app donde la persona da el permiso. No es secreto: va en la direccion de la ventana. */
+export const idDeAppMeta = (env: Entorno = process.env): string | null => idPuesto(env.META_APP_ID);
+
+/** La configuracion de Facebook Login for Business de cada red: dice que permisos se piden. Tampoco es secreta. */
+const VARIABLE_DE_LA_VENTANA: Partial<Record<RedConectable, string>> = { messenger: "META_LOGIN_CONFIG_MESSENGER" };
+
+export function configuracionDeLaVentana(red: RedConectable, env: Entorno = process.env): string | null {
+  const variable = VARIABLE_DE_LA_VENTANA[red];
+  return variable ? idPuesto(env[variable]) : null;
+}

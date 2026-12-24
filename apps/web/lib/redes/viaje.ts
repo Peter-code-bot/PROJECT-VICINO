@@ -13,7 +13,7 @@ import * as Sentry from "@sentry/nextjs";
 import type { PostgrestSingleResponse, SupabaseClient, User } from "@supabase/supabase-js";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { Database } from "@/types/database.types";
+import type { Database, Json } from "@/types/database.types";
 import { generarPase, huellaDePase } from "./cofre";
 import { REDES_CONECTABLES, type RedConectable } from "./estados-de-conexion";
 import type { MotivoDelViaje } from "./finales-del-viaje";
@@ -41,7 +41,8 @@ const PARA_LA_PERSONA: ReadonlyMap<string, string> = new Map([
 ]);
 export const NO_LA_ENCONTRAMOS = "No encontramos esta conexión. Empieza de nuevo.";
 
-type Paso = "empezar" | "abrir" | "volver" | "canjear" | "fallar" | "cancelar" | "ver" | "terminar";
+export type Paso =
+  | "empezar" | "abrir" | "volver" | "canjear" | "permisos" | "cuentas" | "portafolio" | "fallar" | "cancelar" | "ver" | "terminar";
 
 /**
  * A Sentry va qué paso falló y un código, en un error hecho aquí. El de Postgres no:
@@ -127,6 +128,32 @@ export async function recibirVuelta(
   const respuesta = await dar("volver", () =>
     createAdminClient().rpc("recibir_vuelta_de_red", { p_estado_hash: estado, p_navegador_hash: huellaDePase(navegador) }));
   return leer("volver", vueltaSchema, respuesta);
+}
+
+/**
+ * Deja la llave, ya cifrada, esperando a que la tienda confirme. Lanza si no se guardó o
+ * no se sabe: quien la atrapa cierra el viaje y con eso se tira. El nombre del error es
+ * el código, que es lo único que se cuenta: el texto de la base puede copiar la fila.
+ */
+export async function guardarLlaveDelViaje(
+  intento: string,
+  llave: {
+    fila: string; cifrada: string; permisos: string[]; opciones: Json; comprobante: string;
+    portafolio: string | undefined; configuracion: string; vence: Date | null;
+  },
+): Promise<void> {
+  const { error } = await createAdminClient().rpc("guardar_llave_de_red", {
+    p_intento_id: intento,
+    p_llave_id: llave.fila,
+    p_llave_cifrada: llave.cifrada,
+    p_permisos: llave.permisos,
+    p_opciones: llave.opciones,
+    p_comprobante_hash: llave.comprobante,
+    p_negocio_meta_id: llave.portafolio,
+    p_configuracion_id: llave.configuracion,
+    p_vence_at: llave.vence?.toISOString(),
+  });
+  if (error) throw Object.assign(new Error("No se sabe si la llave se guardó"), { name: `guardar_${error.code || "sin_respuesta"}` });
 }
 
 /** Cierra un intento que no conectó nada. Si no se puede, se vence solo. */

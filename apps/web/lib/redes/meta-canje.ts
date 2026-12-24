@@ -1,0 +1,217 @@
+import "server-only";
+
+/**
+ * Lo que se le pregunta a Meta cuando la persona regresa de su ventana: la llave, qué
+ * permisos trae, qué páginas deja usar y de qué portafolio es.
+ *
+ * Fuentes (Graph v27.0, developers.facebook.com, consultadas el 23-dic-2026):
+ *   - canje: GET /oauth/access_token con client_id, client_secret, redirect_uri y code
+ *     (documentation/facebook-login/guides/advanced/manual-flow). No documenta otra
+ *     forma: por eso el App Secret va en la dirección, y observability/saneo-url.ts lo
+ *     quita de lo que llega a Sentry.
+ *   - permisos: GET /debug_token con la llave de la app, «{id}|{App Secret}»
+ *     (docs/graph-api/reference/debug_token). Pide la otra llave en la dirección; dentro
+ *     de un lote, esa dirección va en el cuerpo (docs/graph-api/batch-requests).
+ *   - páginas: GET /me/assigned_pages. Es una lista del usuario de sistema, que es de
+ *     quien es esta llave (docs/graph-api/reference/system-user/assigned_pages).
+ *   - portafolio: GET /me?fields=client_business_id
+ *     (documentation/facebook-login/facebook-login-for-business).
+ *
+ * De lo que conteste Meta solo sale de aquí lo que se nombra: a Sentry van el paso y sus
+ * números, nunca su texto, que puede repetir la llave.
+ */
+import { z } from "zod";
+import { pedirAGraph, type ClienteDeTienda } from "@/lib/whatsapp/graph";
+import { CODIGO_LLAVE_EN_DUDA } from "@/lib/whatsapp/presentacion";
+import { Llave, pruebaDelAppSecret } from "./cofre";
+import { RE_ID_DE_META } from "./config";
+import type { MotivoDelViaje } from "./finales-del-viaje";
+import { motivoDeMeta } from "./presentacion";
+import { reportarPaso, type Paso } from "./viaje";
+
+/** La app de Meta de VICINO, y por dónde se le habla. */
+export interface AppDeMeta {
+  id: string;
+  secreto: string;
+  version: string;
+  baseUrl: string;
+  fetch: typeof fetch;
+}
+
+/** Una de las que se pueden elegir al confirmar, como la guarda la base. */
+export type CuentaDeMeta = { cuenta_id: string; nombre: string | null; pagina_id: string };
+
+/** Lo que contestó Meta, o cómo termina el viaje. */
+export type DeMeta<T> = { dio: T } | { motivo: MotivoDelViaje };
+
+interface Contestado {
+  status: number;
+  json: unknown;
+}
+
+const ESPERA_MS = 10_000;
+const MAXIMO_DE_CUENTAS = 100;
+/** Una lista de Meta puede decir siempre que hay más. */
+const MAXIMO_DE_VUELTAS = 10;
+
+/** Un código que ya no vale: 100. Que ese mismo número sea de la dirección de regreso lo dice un subcódigo sin documentar. */
+const PARAMETRO_QUE_NO_VALE = 100;
+const OTRO_REGRESO = 36008;
+const LLAVE_RECHAZADA = 190;
+
+const errorSchema = z.looseObject({ error: z.looseObject({ code: z.number().int(), error_subcode: z.number().int().optional().catch(undefined) }) });
+const canjeSchema = z.looseObject({
+  // En cuanto se lee, dentro de su caja.
+  access_token: z.string().min(1).transform((valor) => new Llave(valor)),
+  expires_in: z.number().positive().optional().catch(undefined),
+});
+const loteSchema = z.tuple([z.looseObject({ body: z.string() })]);
+const permisosSchema = z.looseObject({
+  data: z.looseObject({ app_id: z.string(), is_valid: z.literal(true), scopes: z.array(z.string()), expires_at: z.number().optional().catch(undefined) }),
+});
+const paginasSchema = z.looseObject({
+  data: z.array(z.looseObject({ id: z.string(), name: z.string().optional().catch(undefined), tasks: z.array(z.string()).optional() })),
+  paging: z.looseObject({ next: z.string().optional(), cursors: z.looseObject({ after: z.string().optional() }).optional() }).optional(),
+});
+
+const esBuena = (r: Contestado | null): boolean => r !== null && r.status >= 200 && r.status < 300;
+const errorDe = (r: Contestado | null) => errorSchema.safeParse(r?.json).data?.error ?? null;
+
+/** «100/36007»: lo único de un fallo de Meta que llega a Sentry. */
+function numerosDe(r: Contestado | null): string {
+  if (r === null) return "sin_respuesta";
+  const error = errorDe(r);
+  if (error) return error.error_subcode ? `${error.code}/${error.error_subcode}` : String(error.code);
+  return esBuena(r) ? "forma_inesperada" : `http_${r.status}`;
+}
+
+function sinEntender(paso: Paso, codigo: string): { motivo: MotivoDelViaje } {
+  reportarPaso(paso, codigo);
+  return { motivo: "meta_no_responde" };
+}
+
+function leerJson(texto: string): unknown {
+  try {
+    return JSON.parse(texto);
+  } catch {
+    return null;
+  }
+}
+
+/** Null: no contestó. El error se tira, porque puede llevar la dirección. */
+async function llamar({ fetch: hacerFetch, baseUrl, version }: AppDeMeta, ruta: string, opciones: RequestInit = {}): Promise<Contestado | null> {
+  try {
+    const respuesta = await hacerFetch(`${baseUrl}/${version}${ruta}`, { ...opciones, signal: AbortSignal.timeout(ESPERA_MS), cache: "no-store" });
+    return { status: respuesta.status, json: leerJson(await respuesta.text()) };
+  } catch {
+    return null;
+  }
+}
+
+/** El código de la vuelta por la llave. Vale una vez. `regreso` es la dirección con la que se abrió la ventana. */
+export async function cambiarCodigo(app: AppDeMeta, codigo: string, regreso: string): Promise<DeMeta<{ llave: Llave; vence: Date | null }>> {
+  const parametros = new URLSearchParams({ client_id: app.id, client_secret: app.secreto, redirect_uri: regreso, code: codigo });
+  const r = await llamar(app, `/oauth/access_token?${parametros}`);
+  const canje = canjeSchema.safeParse(r?.json);
+  if (esBuena(r) && canje.success) {
+    const { access_token: llave, expires_in: segundos } = canje.data;
+    return { dio: { llave, vence: segundos === undefined ? null : new Date(Date.now() + segundos * 1000) } };
+  }
+  const { motivo } = sinEntender("canjear", numerosDe(r));
+  const error = errorDe(r);
+  const yaNoVale = r !== null && r.status < 500 && error?.code === PARAMETRO_QUE_NO_VALE && error.error_subcode !== OTRO_REGRESO;
+  return { motivo: yaNoVale ? "codigo_vencido" : motivo };
+}
+
+/** Los permisos que dio de verdad, y cuándo vence la llave. Null: Meta no puso fecha. */
+export async function permisosDeLaLlave(app: AppDeMeta, llave: Llave): Promise<DeMeta<{ permisos: string[]; vence: Date | null }>> {
+  const deLaApp = new Llave(`${app.id}|${app.secreto}`);
+  const cuerpo = new URLSearchParams({
+    access_token: deLaApp.revelar(),
+    appsecret_proof: pruebaDelAppSecret(deLaApp, app.secreto),
+    include_headers: "false",
+    batch: JSON.stringify([{ method: "GET", relative_url: `debug_token?input_token=${encodeURIComponent(llave.revelar())}` }]),
+  });
+  const r = await llamar(app, "", { method: "POST", body: cuerpo });
+  const lote = loteSchema.safeParse(r?.json);
+  const leidos = permisosSchema.safeParse(lote.success ? leerJson(lote.data[0].body) : null);
+  if (!esBuena(r) || !leidos.success) return sinEntender("permisos", numerosDe(r));
+  const { app_id: suApp, scopes: permisos, expires_at: vence } = leidos.data.data;
+  if (suApp !== app.id) return sinEntender("permisos", "de_otra_app");
+  return { dio: { permisos, vence: vence ? new Date(vence * 1000) : null } };
+}
+
+/** Quien pregunta con la llave recién dada. Si Meta la rechaza, todavía no hay cuenta donde anotarlo. */
+export const conSuLlave = ({ secreto, version, baseUrl, fetch: hacerFetch }: AppDeMeta, llave: Llave): ClienteDeTienda => ({
+  version,
+  baseUrl,
+  fetch: hacerFetch,
+  timeoutMs: ESPERA_MS,
+  token: llave,
+  tienda: { prueba: (de) => pruebaDelAppSecret(de, secreto), rechazada: async () => CODIGO_LLAVE_EN_DUDA },
+});
+
+async function preguntar(cliente: ClienteDeTienda, ruta: string): Promise<Contestado | null> {
+  const r = await pedirAGraph(cliente, { metodo: "GET", ruta });
+  return r.red === undefined ? r : null;
+}
+
+/** Las tareas de una página salen en la referencia con estos nombres, y también con PROFILE_PLUS_ delante. */
+const PARA_CONTESTAR = ["MESSAGING", "FULL_CONTROL"];
+/** Con una de estas se prenden los avisos, que es como se lee. */
+const PARA_LEER = ["MODERATE", "MANAGE", "CREATE_CONTENT", "FULL_CONTROL"];
+const tiene = (tareas: readonly string[], cuales: readonly string[]): boolean =>
+  tareas.some((tarea) => cuales.includes(tarea.replace(/^PROFILE_PLUS_/, "")));
+
+/**
+ * Las páginas que compartió y donde se puede leer y contestar, hasta cien. Que la lista
+ * assigned_pages valga con la llave de esta ventana es lo que se deduce de la referencia;
+ * no lo dice con esas palabras.
+ */
+export async function paginasCompartidas(cliente: ClienteDeTienda): Promise<DeMeta<CuentaDeMeta[]>> {
+  const paginas = new Map<string, { nombre: string | null; tareas: string[] | undefined }>();
+  let despues: string | undefined;
+  for (let vuelta = 0; vuelta < MAXIMO_DE_VUELTAS; vuelta += 1) {
+    const desde = despues === undefined ? "" : `&after=${encodeURIComponent(despues)}`;
+    const r = await preguntar(cliente, `me/assigned_pages?fields=id,name,tasks&limit=${MAXIMO_DE_CUENTAS}${desde}`);
+    const lista = paginasSchema.safeParse(r?.json);
+    if (!esBuena(r) || !lista.success) return noSeLeyo(r);
+    for (const { id, name, tasks } of lista.data.data) {
+      if (RE_ID_DE_META.test(id)) paginas.set(id, { nombre: name?.trim() || null, tareas: tasks });
+    }
+    // `next` trae la llave en la dirección: solo se mira si está, y se sigue con el cursor.
+    const { next, cursors } = lista.data.paging ?? {};
+    despues = next ? cursors?.after : undefined;
+    if (despues === undefined || utiles(paginas).length >= MAXIMO_DE_CUENTAS) break;
+  }
+  const cuentas = utiles(paginas).slice(0, MAXIMO_DE_CUENTAS);
+  if (cuentas.length > 0 || paginas.size === 0) return { dio: cuentas };
+  // Hay páginas y en ninguna se puede. Si Meta no dijo qué se puede hacer, no se sabe.
+  if ([...paginas.values()].every(({ tareas }) => tareas === undefined)) return sinEntender("cuentas", "sin_tareas");
+  reportarPaso("cuentas", "ninguna_deja_contestar");
+  return { dio: [] };
+}
+
+const utiles = (paginas: ReadonlyMap<string, { nombre: string | null; tareas: string[] | undefined }>): CuentaDeMeta[] =>
+  [...paginas]
+    .filter(([, { tareas = [] }]) => tiene(tareas, PARA_CONTESTAR) && tiene(tareas, PARA_LEER))
+    .map(([id, { nombre }]) => ({ cuenta_id: id, nombre, pagina_id: id }));
+
+/** Un permiso que falta lo puede prender la persona; lo demás, no. */
+function noSeLeyo(r: Contestado | null): { motivo: MotivoDelViaje } {
+  const { motivo } = sinEntender("cuentas", numerosDe(r));
+  const codigo = errorDe(r)?.code;
+  const deUnPermiso = codigo !== undefined && codigo !== LLAVE_RECHAZADA && motivoDeMeta(codigo) === "permiso";
+  return { motivo: deUnPermiso ? "falta_permiso" : motivo };
+}
+
+/** El portafolio dueño de lo que compartió. Mejor esfuerzo: sin él se conecta igual. */
+export async function portafolioDe(cliente: ClienteDeTienda): Promise<string | undefined> {
+  const r = await preguntar(cliente, "me?fields=client_business_id");
+  if (!esBuena(r)) {
+    reportarPaso("portafolio", numerosDe(r));
+    return undefined;
+  }
+  const id = z.looseObject({ client_business_id: z.string().regex(RE_ID_DE_META) }).safeParse(r?.json);
+  return id.data?.client_business_id;
+}

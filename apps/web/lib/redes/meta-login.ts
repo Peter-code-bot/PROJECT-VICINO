@@ -1,14 +1,25 @@
 import "server-only";
 
 /**
- * La ventana de Meta donde se da el permiso, y el canje de lo que devuelve. Las
- * rutas del viaje solo conocen estas dos funciones.
+ * La ventana de Meta donde se da el permiso, y el canje de lo que devuelve. Las rutas
+ * del viaje solo conocen estas dos funciones; lo que se le pregunta a Meta, y de dónde
+ * sale cada respuesta, está en meta-canje.ts.
  *
- * Todavía no hay con qué hablarle a Meta: no hay ventana que abrir, y una vuelta
- * termina en «Meta no contestó».
+ * La ventana es la de Facebook Login for Business: los permisos no van en la dirección,
+ * los elige la configuración (`config_id`) de esa red en el panel de la app
+ * (developers.facebook.com, documentation/facebook-login/facebook-login-for-business y
+ * documentation/facebook-login/guides/advanced/manual-flow, consultadas el 23-dic-2026).
  */
+import { randomUUID } from "node:crypto";
+import { cifrarLlave, generarPase, huellaDePase, sePuedeCifrar } from "./cofre";
+import { configuracionDeLaVentana, direccionDeMeta, idDeAppMeta, secretoAppMeta } from "./config";
+import { origenDelViaje } from "./dominio-del-viaje";
 import type { RedConectable } from "./estados-de-conexion";
 import type { MotivoDelViaje } from "./finales-del-viaje";
+import { cambiarCodigo, conSuLlave, paginasCompartidas, permisosDeLaLlave, portafolioDe, type AppDeMeta } from "./meta-canje";
+import { guardarLlaveDelViaje, reportarPaso } from "./viaje";
+
+type Entorno = Record<string, string | undefined>;
 
 /** Un intento cuya vuelta la base ya dio por buena. */
 export interface IntentoDeVuelta {
@@ -19,30 +30,103 @@ export interface IntentoDeVuelta {
 
 /**
  * `por_confirmar`: la llave ya quedó cifrada en la base y falta que la tienda
- * confirme. Solo si dio todos los permisos que se le pidieron: si falta uno, es
- * `falta_permiso`. `cuentas` son los nombres de las que compartió; vacío el que Meta
- * no haya dado.
+ * confirme. Solo si dio todos los permisos que hacen falta para leer y contestar: si
+ * falta uno, es `falta_permiso`. `cuentas` son los nombres de las que compartió; vacío
+ * el que Meta no haya dado.
  */
 export type CanjeEnMeta = { comprobante: string; cuentas: string[] } | { motivo: MotivoDelViaje };
 
-/** A dónde va «Continuar con Meta». Meta devuelve `estado` en `state`. Null: no hay ventana que abrir. */
-export function direccionEnMeta(red: RedConectable, estado: string): string | null {
-  void red;
-  void estado;
-  return null;
+/**
+ * Las redes que ya se pueden conectar, y los permisos sin los que no se puede leer o
+ * contestar. La configuración pide además business_management, que no es de mensajes.
+ */
+const PERMISOS_NECESARIOS: Partial<Record<RedConectable, readonly string[]>> = {
+  messenger: ["pages_messaging", "pages_manage_metadata", "pages_show_list", "pages_read_engagement"],
+};
+
+interface LoNecesario {
+  app: Omit<AppDeMeta, "fetch">;
+  configuracion: string;
+  /** Meta lo compara, al canjear, con el que llevaba la ventana: los dos salen de aquí. */
+  regreso: string;
 }
 
 /**
- * Cambia el código de la vuelta por la llave y la guarda. Puede lanzar: quien la llama
- * cierra el intento.
- *
- * El código se cambia con la app de Meta que después firma cada petición: la de
- * `secretoAppWhatsApp()` en WhatsApp y la de `secretoAppMeta()` en Instagram y
- * Messenger. Y la llave se cifra (`cifrarLlave`) con la fila, la tienda y la red, que
- * es con lo que se abre.
+ * Todo lo que hace falta para llegar hasta el final, o null si falta algo: la app, su
+ * configuración, su secreto o la clave del cofre. Se mira antes de abrir la ventana,
+ * para no pedir un permiso que después no se podría guardar.
  */
-export async function canjearEnMeta(vuelta: IntentoDeVuelta, codigo: string): Promise<CanjeEnMeta> {
-  void vuelta;
-  void codigo;
-  return { motivo: "meta_no_responde" };
+function loNecesario(red: RedConectable, vicino: string, env: Entorno): LoNecesario | null {
+  const [id, configuracion, secreto] = [idDeAppMeta(env), configuracionDeLaVentana(red, env), secretoAppMeta(env)];
+  const origen = origenDelViaje(new URL(vicino).host);
+  if (!id || !configuracion || !secreto || !origen || !sePuedeCifrar(env)) return null;
+  return { app: { id, secreto, ...direccionDeMeta(env) }, configuracion, regreso: `${origen}/api/redes/vuelta` };
+}
+
+/**
+ * A dónde va «Continuar con Meta». Meta devuelve `estado` en `state`. `vicino` es el sitio
+ * del que salió el viaje. Null: no hay ventana que abrir.
+ */
+export function direccionEnMeta(red: RedConectable, estado: string, vicino: string, env: Entorno = process.env): string | null {
+  if (!PERMISOS_NECESARIOS[red]) return null;
+  const con = loNecesario(red, vicino, env);
+  if (!con) {
+    reportarPaso("abrir", "sin_configurar");
+    return null;
+  }
+  const parametros = new URLSearchParams({
+    client_id: con.app.id,
+    config_id: con.configuracion,
+    redirect_uri: con.regreso,
+    state: estado,
+    response_type: "code",
+  });
+  return `https://www.facebook.com/${con.app.version}/dialog/oauth?${parametros}`;
+}
+
+/**
+ * Cambia el código de la vuelta por la llave y la guarda. Puede lanzar, si no se sabe si
+ * quedó guardada: quien la llama cierra el intento.
+ *
+ * La llave se cifra con la fila, la tienda y la red, que es con lo que se abre.
+ */
+export async function canjearEnMeta(
+  { intento, tienda, red }: IntentoDeVuelta,
+  codigo: string,
+  { vicino, env = process.env, fetch: hacerFetch = fetch }: { vicino: string; env?: Entorno; fetch?: typeof fetch },
+): Promise<CanjeEnMeta> {
+  const necesarios = PERMISOS_NECESARIOS[red];
+  const con = necesarios ? loNecesario(red, vicino, env) : null;
+  if (!necesarios || !con) {
+    reportarPaso("canjear", "sin_configurar");
+    return { motivo: "meta_no_responde" };
+  }
+  const app: AppDeMeta = { ...con.app, fetch: hacerFetch };
+
+  const canje = await cambiarCodigo(app, codigo, con.regreso);
+  if ("motivo" in canje) return canje;
+  const { llave } = canje.dio;
+
+  const dados = await permisosDeLaLlave(app, llave);
+  if ("motivo" in dados) return dados;
+  const { permisos, vence } = dados.dio;
+  if (!necesarios.every((permiso) => permisos.includes(permiso))) return { motivo: "falta_permiso" };
+
+  const cliente = conSuLlave(app, llave);
+  const cuentas = await paginasCompartidas(cliente);
+  if ("motivo" in cuentas) return cuentas;
+  if (cuentas.dio.length === 0) return { motivo: "sin_cuentas" };
+
+  const [fila, comprobante] = [randomUUID(), generarPase()];
+  await guardarLlaveDelViaje(intento, {
+    fila,
+    cifrada: cifrarLlave(llave, { fila, tienda, red }, env),
+    permisos,
+    opciones: cuentas.dio,
+    comprobante: huellaDePase(comprobante),
+    portafolio: await portafolioDe(cliente),
+    configuracion: con.configuracion,
+    vence: vence ?? canje.dio.vence,
+  });
+  return { comprobante, cuentas: cuentas.dio.map(({ nombre }) => nombre ?? "") };
 }
