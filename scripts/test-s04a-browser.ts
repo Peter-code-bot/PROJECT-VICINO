@@ -36,6 +36,7 @@ const fixtureSource = `
         if(f.failTable===table) return Response.json({message:'synthetic failure'},{status:503});
         if(table==='chats') return Response.json({comprador_id:'buyer',vendedor_id:'seller',deleted_at_comprador:null,deleted_at_vendedor:null,ultimo_producto:f.product,producto_revision:f.productRevision});
         if(table==='sale_confirmations') return Response.json(f.sales);
+        if(table==='unidades_de_precio') return Response.json([]);
         if(table!=='messages') throw new Error('Unexpected table '+table);
         let rows=responseRows;
         for(const value of url.searchParams.getAll('created_at')){
