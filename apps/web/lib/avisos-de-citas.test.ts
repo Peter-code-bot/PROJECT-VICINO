@@ -395,11 +395,14 @@ test("si la base no contesta en 10 segundos, la hoja deja de esperar", { timeout
 
 test("sin sesion o sin conexion, «Confirmar y Agendar» lo dice y se puede volver a intentar", async () => {
   const sinConexion = async () => { throw new Error("sin conexion"); };
-  for (const opciones of [{ usuario: null }, { getUser: sinConexion }]) {
+  for (const [opciones, dice] of [
+    [{ usuario: null }, /^Tu sesión se cerró\. Entra otra vez para agendar\.$/],
+    [{ getUser: sinConexion }, /No pudimos comprobar tu sesión/],
+  ] as const) {
     const cal = await agendador(opciones);
     await cal.tocar("10:00 AM - 11:00 AM");
     await cal.tocar("Confirmar y Agendar");
-    assert.match(cal.alerta(), /No pudimos comprobar tu sesión/);
+    assert.match(cal.alerta(), dice);
     assert.equal(cal.confirmar(), false);
     assert.equal(cal.agendo(), false);
   }

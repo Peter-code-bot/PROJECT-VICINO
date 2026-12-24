@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
+import { anotarLlegada } from "@/lib/auth/llegada";
 import { signInWithApple, signInWithGoogle } from "@/lib/auth/native-oauth";
 import { navegadorDeOtraApp } from "@/lib/auth/navegador-de-otra-app";
 
@@ -60,6 +61,7 @@ export function useEntrarConProveedor(
     const intento = {};
     enCurso.current = intento;
     setOcupado(true);
+    anotarLlegada(destino);
     const liberar = () => {
       // Al regresar con «atrás» este intento ya terminó, y puede haber otro empezado.
       if (enCurso.current !== intento) return;

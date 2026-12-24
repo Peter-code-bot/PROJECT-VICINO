@@ -54,6 +54,7 @@ async function hoja({ momento, dias, horario = ["09:00", "18:00", 60], lleno = (
   const fuera: string[] = [];
   const duran: Array<number | undefined> = [];
   const reportados: unknown[] = [];
+  const viajes: string[] = [];
   const { AppointmentScheduler } = await cargarReal<{ AppointmentScheduler: (props: object) => unknown }>("components/product/appointment-scheduler.tsx", {
     stubs: {
       react: { ...pintor.react, useEffect: (hacer: () => unknown, deps: unknown[]) => { vistos.push({ hacer, deps }); } },
@@ -72,7 +73,10 @@ async function hoja({ momento, dias, horario = ["09:00", "18:00", 60], lleno = (
         error: (aviso: string) => { fuera.push(aviso); },
       } },
     },
-    globales: { console: { ...console, error: () => {}, warn: () => {} } },
+    globales: {
+      console: { ...console, error: () => {}, warn: () => {} },
+      window: { location: { pathname: "/servicios/clases", search: "", replace: (ruta: string) => { viajes.push(ruta); } } },
+    },
   });
   const props = {
     open: abierta, onClose: () => { props.open = false; },
@@ -110,7 +114,7 @@ async function hoja({ momento, dias, horario = ["09:00", "18:00", 60], lleno = (
   };
   await asentar();
   return {
-    pintar, asentar, props,
+    pintar, asentar, props, viajes,
     boton: (nombre: string) => botones().find((boton) => boton.props?.["aria-label"] === nombre),
     texto: () => textoDe(pintado.arbol()),
     /** El dia elegido en el calendario y su mes. */
@@ -227,6 +231,23 @@ test("si no se pudo buscar, lo dice sin decir que no hay lugar, y se puede reint
   await cal.tocar("Reintentar");
   assert.equal(cal.alerta(), "");
   assert.equal(cal.dia(), "30 de diciembre de 2026");
+});
+
+test("si la sesion se cerro, lo dice y deja entrar en vez de reintentar", async () => {
+  const cal = await hoja({ momento: "2026-12-07 08:00", dias: null, usuario: null, rpc: { get_booked_ranges: () => FALLO } });
+  assert.equal(cal.alerta(), "Tu sesión se cerró. Entra otra vez para agendar.");
+  assert.doesNotMatch(cal.texto(), /Reintentar/);
+  await cal.tocar("Entrar");
+  assert.deepEqual(cal.viajes, [`/login?next=${encodeURIComponent("/servicios/clases")}`]);
+});
+
+test("si se cierra con la hoja abierta, al agendar lo dice y deja entrar", async () => {
+  const cal = await hoja({ momento: "2026-12-07 08:00", dias: null, usuario: null });
+  await cal.tocar(cal.horarios()[0]!);
+  await cal.tocar("Confirmar y Agendar");
+  assert.equal(cal.alerta(), "Tu sesión se cerró. Entra otra vez para agendar.");
+  await cal.tocar("Entrar");
+  assert.equal(cal.viajes.length, 1);
 });
 
 test("si alguien toca un dia mientras se busca, se queda en el que toco", async () => {

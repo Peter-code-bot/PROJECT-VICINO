@@ -21,6 +21,7 @@ import { useEntrarConProveedor, type ProveedorDeEntrada } from "@/hooks/use-entr
 import { LARGO_CODIGO } from "@/lib/auth/otp-formato";
 import { conTope, esTope } from "@/lib/auth/con-tope";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
+import { anotarLlegada } from "@/lib/auth/llegada";
 import { guardarPendiente, leerPendienteDesde } from "@/lib/auth/verificacion-pendiente";
 import { hapticLight } from "@/lib/haptics";
 import { traerALaVista } from "@/lib/traer-a-la-vista";
@@ -139,7 +140,7 @@ export function VerificarCodigo({
         // borrarPendiente() notifica al store, y el suscriptor es el
         // useSyncExternalStore de RegisterForm: React commitea ese re-render de
         // forma síncrona, `pendiente` pasa a null y esta pantalla se desmonta
-        // EN EL ACTO. Mientras tanto router.push() es una transición que
+        // EN EL ACTO. Mientras tanto router.replace() es una transición que
         // necesita ida y vuelta al servidor, y el destino encadena además el
         // layout del marketplace y un redirect a /bienvenida. O sea que entre
         // acertar el código y llegar a alguna parte, la persona veía otra vez
@@ -151,7 +152,8 @@ export function VerificarCodigo({
         onVerificado();
 
         router.refresh();
-        router.push(`/confirmar-cuenta?next=${encodeURIComponent(safeDestino)}`);
+        anotarLlegada(safeDestino);
+        router.replace(`/confirmar-cuenta?next=${encodeURIComponent(safeDestino)}`);
       } catch (err) {
         if (esTope(err)) {
           // El tope no cancela nada: la petición puede cuajar en el servidor

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { guardarCorreoAuth, limpiarCorreoAuth, useCorreoAuth, hrefAuth } from "@/lib/auth/contexto-temporal";
 import { useRouter, useSearchParams } from "next/navigation";
+import { anotarLlegada } from "@/lib/auth/llegada";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { vieneAVender } from "@/lib/auth/viene-a-vender";
 import Link from "next/link";
@@ -217,7 +218,8 @@ export function RegisterForm() {
     if (result.alreadyLoggedIn || result.hasSession) {
       // Si el servidor detecto sesion activa o la cuenta se creo con sesion emitida,
       // redirige al destino seguro previniendo bucles hacia login o register.
-      router.push(destinoAutenticadoSeguro(destino));
+      anotarLlegada(destino);
+      router.replace(destinoAutenticadoSeguro(destino));
       router.refresh();
       return;
     }

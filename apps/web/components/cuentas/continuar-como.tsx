@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 import { olvidarDesvios } from "@/app/(auth)/confirmar-cuenta/acciones";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { conTope } from "@/lib/auth/con-tope";
+import { anotarLlegada } from "@/lib/auth/llegada";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import type { Cuenta } from "@/lib/cuentas/boveda";
 import { aplicarCuenta, nombreVisible } from "@/lib/cuentas/cambio";
@@ -64,6 +65,7 @@ export function ContinuarComo({ destino, entrando, setEntrando, bloqueado, setEr
       }
       dentro = true;
       const ruta = destinoAutenticadoSeguro(destino);
+      anotarLlegada(ruta);
       // Mismo compás que al cambiar de cuenta: en iOS la cookie tarda en guardarse.
       setTimeout(() => (olvidados ? router.replace(ruta) : window.location.replace(ruta)), 50);
       setTimeout(() => setEntrando(null), ESPERA_A_IRSE_MS);

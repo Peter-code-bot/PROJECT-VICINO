@@ -31,6 +31,8 @@ interface Opciones {
   enviadoHace?: number;
   /** A dónde va al terminar. */
   destino?: string;
+  /** Al crear la cuenta queda dentro, sin código. */
+  conSesion?: boolean;
   /** Ya tiene sesión y agrega otra cuenta. */
   agregando?: boolean;
 }
@@ -38,7 +40,7 @@ interface Opciones {
 async function abrir(pantalla: "registro" | "codigo" | "entrar", opciones: Opciones = {}) {
   // Se leen en cada llamada: una prueba puede cambiarlas entre un intento y otro.
   const contar = async (_limite: unknown, cubeta: string) => (opciones.contador ?? (() => ({ ok: true })))(cubeta);
-  const responder = async () => ({ data: { user: { identities: [{}] }, session: null }, error: opciones.falla ?? null });
+  const responder = async () => ({ data: { user: { identities: [{}] }, session: opciones.conSesion ? {} : null }, error: opciones.falla ?? null });
   const acciones = await cargarReal<object>("app/(auth)/actions.ts", {
     stubs: {
       "@sentry/nextjs": sentryEspia(),
@@ -64,6 +66,8 @@ async function abrir(pantalla: "registro" | "codigo" | "entrar", opciones: Opcio
   const proveedores = await cargarReal<Proveedores>("components/auth/botones-de-proveedor.tsx");
   const pintor = pintorDeCliente();
   const abiertos: Array<[string, string?]> = [];
+  const rutas: string[] = [];
+  const llegadas: unknown[] = [];
   const CodigoInput = () => null;
   const [archivo, exporta] = {
     registro: ["app/(auth)/register/register-form.tsx", "RegisterForm"],
@@ -88,12 +92,13 @@ async function abrir(pantalla: "registro" | "codigo" | "entrar", opciones: Opcio
         useCorreoAuth: () => (pintor.react.useState as (inicial: string) => unknown)(ANA),
         guardarCorreoAuth: () => undefined, limpiarCorreoAuth: () => undefined, hrefAuth: (ruta: string) => ruta,
       },
+      "@/lib/auth/llegada": { anotarLlegada: (destino: unknown) => llegadas.push(destino) },
       "@/lib/auth/verificacion-pendiente": {
         leerPendiente: () => null, guardarPendiente: () => undefined, borrarPendiente: () => undefined,
         leerPendienteDesde: () => Date.now() - (opciones.enviadoHace ?? 0) * 1000,
       },
       "next/navigation": {
-        useRouter: () => ({ push: () => undefined, refresh: () => undefined }),
+        useRouter: () => ({ push: (ruta: string) => rutas.push(`agrega ${ruta}`), replace: (ruta: string) => rutas.push(`reemplaza ${ruta}`), refresh: () => undefined }),
         useSearchParams: () => new URLSearchParams({ next: opciones.destino ?? DESTINO, ...(opciones.agregando && { agregar: "1" }) }),
       },
     },
@@ -116,6 +121,8 @@ async function abrir(pantalla: "registro" | "codigo" | "entrar", opciones: Opcio
     return props ? leer(props.children) : [];
   }
   return {
+    rutas,
+    llegadas,
     enOrden: () => leer(pintada.arbol()),
     texto: () => textoDe(pintada.arbol()),
     /** Lo que React llama cuando el recuadro del error ya está en la pantalla. */
@@ -238,6 +245,27 @@ test("iniciar sesión: al tope también se leen los minutos", async () => {
   const pantalla = await abrir("entrar", { contador: () => ({ ...TOPE, segundos: 61 }) });
   await pantalla.enviar();
   assert.ok(pantalla.texto().includes("Demasiados intentos. Espera 2 minutos e intenta de nuevo."), pantalla.texto());
+});
+
+test("al entrar, la página de entrar no se queda detrás en el historial", async () => {
+  const entrar = await abrir("entrar");
+  await entrar.enviar();
+  assert.deepEqual([entrar.rutas, entrar.llegadas], [[`reemplaza ${DESTINO}`], [DESTINO]]);
+
+  const codigo = await abrir("codigo", { conSesion: true });
+  await codigo.escribirCodigo();
+  assert.deepEqual(codigo.rutas, [`reemplaza /confirmar-cuenta?next=${encodeURIComponent(DESTINO)}`]);
+  assert.deepEqual(codigo.llegadas, [DESTINO]);
+
+  const registro = await abrir("registro", { conSesion: true });
+  await registro.enviar();
+  assert.deepEqual([registro.rutas, registro.llegadas], [[`reemplaza ${DESTINO}`], [DESTINO]]);
+});
+
+test("al irse con Google o Apple se anota a dónde va a llegar", async () => {
+  const pantalla = await abrir("registro");
+  await pantalla.tocarLosDos();
+  assert.deepEqual(pantalla.llegadas, [DESTINO, DESTINO]);
 });
 
 test("a quien llega a vender, el registro le dice que publicar es gratis; a los demás, lo de siempre", async () => {
