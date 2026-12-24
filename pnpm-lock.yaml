@@ -53,7 +53,7 @@ patchedDependencies:
     hash: z5bfs3z73yt6u6ayovcoyhgs7y
     path: patches/@next__eslint-plugin-next@16.3.6.patch
   glisse@0.5.0:
-    hash: 2ffeblm72qguic7w3blnyfgrca
+    hash: 6jrfioreoqrb2ue52paxem2w3m
     path: patches/glisse@0.5.0.patch
   motion-dom@12.43.0:
     hash: pmiw2tchnqlvqofgmj2x26zn5y
@@ -200,7 +200,7 @@ importers:
         version: 12.43.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       glisse:
         specifier: 0.5.0
-        version: 0.5.0(patch_hash=2ffeblm72qguic7w3blnyfgrca)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+        version: 0.5.0(patch_hash=6jrfioreoqrb2ue52paxem2w3m)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       libphonenumber-js:
         specifier: 1.13.15
         version: 1.13.15
@@ -9880,7 +9880,7 @@ snapshots:
     dependencies:
       ini: 1.3.8
 
-  glisse@0.5.0(patch_hash=2ffeblm72qguic7w3blnyfgrca)(react-dom@19.2.4(react@19.2.4))(react@19.2.4):
+  glisse@0.5.0(patch_hash=6jrfioreoqrb2ue52paxem2w3m)(react-dom@19.2.4(react@19.2.4))(react@19.2.4):
     dependencies:
       react: 19.2.4
       react-dom: 19.2.4(react@19.2.4)
