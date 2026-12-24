@@ -47,6 +47,8 @@ Sentry.init({
     // createProduct sigue por updateProductFull. Solo esa llave.
     /^duplicate key value violates unique constraint "products_services_pkey"$/,
     ...Object.values(RECHAZOS_DE_REPORTE).map(({ enLaBase }) => enLaBase),
+    // Dos personas del equipo sobre el mismo reporte: la segunda lee que ya estaba cerrado.
+    /^reporte ya decidido$/,
   ],
   integrations: [
     supabaseIntegration(SupabaseClient, Sentry, {

@@ -44,13 +44,19 @@ test("política cubre consultas y rutas codificadas, sin afectar Home ni legales
   for (const route of ["/", "/?feed=parati", "/?feed=solicitudes", "/?feed=comunidades", "/?feed=comunidades&tab=descubrir", "/terminos?version=1", "/privacidad", "/centro-de-ayuda", "/auth/callback-server?code=test", "/reset-password"]) assert.equal(requiereSesion(route), false, route);
   assert.equal(loginPara("/buscar?q=mesa"), "/login?next=%2Fbuscar%3Fq%3Dmesa");
 });
-test("chat después de autenticación vuelve al vendedor sin crear contacto/compra", () => {
+test("chat después de autenticación vuelve a la conversación que se pidió, solo con lo que esa pantalla entiende", () => {
   const seller = "11111111-1111-1111-1111-111111111111";
   const intent = `/chat?seller=${seller}&product=22222222-2222-2222-2222-222222222222&intent=buy&k=33333333-3333-3333-3333-333333333333`;
-  assert.equal(destinoAutenticadoSeguro(intent), `/vendedor/${seller}`);
-  for (const variant of ["/chat/", "/chat//", "/chat%2f", "/chat%2f%2f"]) assert.equal(destinoAutenticadoSeguro(intent.replace("/chat?", `${variant}?`)), `/vendedor/${seller}`);
-  assert.equal(loginPara(intent), `/login?next=${encodeURIComponent(`/vendedor/${seller}`)}`);
-  assert.equal(destinoCallbackSeguro(intent), `/vendedor/${seller}`);
+  assert.equal(destinoAutenticadoSeguro(intent), intent);
+  for (const variant of ["/chat/", "/chat//", "/chat%2f", "/chat%2f%2f"]) assert.equal(destinoAutenticadoSeguro(intent.replace("/chat?", `${variant}?`)), intent);
+  assert.equal(loginPara(intent), `/login?next=${encodeURIComponent(intent)}`);
+  assert.equal(destinoCallbackSeguro(intent), intent);
+  const vendedor = `/chat?seller=${seller}`;
+  const publicacion = `${vendedor}&product=22222222-2222-2222-2222-222222222222`;
+  assert.equal(destinoAutenticadoSeguro(`${vendedor}&otra=cosa#x`), vendedor);
+  assert.equal(destinoAutenticadoSeguro(`${vendedor}&product=x&intent=buy&k=33333333-3333-3333-3333-333333333333`), vendedor);
+  assert.equal(destinoAutenticadoSeguro(`${publicacion}&intent=buy&k=x`), publicacion);
+  assert.equal(destinoAutenticadoSeguro(`${publicacion}&k=33333333-3333-3333-3333-333333333333`), publicacion);
   assert.equal(destinoAutenticadoSeguro("/chat?seller=invalid&intent=buy"), "/chat");
   assert.equal(destinoAutenticadoSeguro("/chat/11111111-1111-1111-1111-111111111111"), "/chat/11111111-1111-1111-1111-111111111111");
 });

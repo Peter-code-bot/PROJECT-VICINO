@@ -25,7 +25,8 @@ import { BajarLaApp } from "@/components/shared/bajar-la-app";
 import type { ClaveNotificacion } from "@/lib/notificaciones/claves";
 import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
 import { conTope } from "@/lib/auth/con-tope";
-import { avisarError, pideActualizar } from "@/lib/avisar-error";
+import { seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
+import { avisarError, avisarSesionCerrada, pideActualizar } from "@/lib/avisar-error";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { guardarPreferenciaNotificacion } from "./actions";
 
@@ -223,7 +224,7 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
     setPreferencias((previas) => ({ ...previas, [clave]: !deseado }));
     // Desde una pagina de la version anterior repetir da lo mismo cuantas veces
     // se haga: ahi el boton que sirve es el de actualizar.
-    if (pideActualizar(resultado.error)) {
+    if (pideActualizar(resultado.error) || resultado.error === "No autenticado") {
       avisarError(resultado.error);
       return;
     }
@@ -236,6 +237,8 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
       },
     });
     avisos.current = { ...avisos.current, [clave]: idAviso };
+    // Con la sesión cerrada repetir tampoco sirve: el mismo aviso pasa a ofrecer entrar.
+    if (await seCerroLaSesion() && generaciones.current[clave] === generacion) avisarSesionCerrada(idAviso);
   }
 
   async function activarEnElSistema() {

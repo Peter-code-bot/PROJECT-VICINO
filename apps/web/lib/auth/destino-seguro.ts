@@ -95,6 +95,26 @@ export function esRutaAuth(ruta: string): boolean {
   );
 }
 
+const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * La conversacion que se pidio abrir antes de entrar. Volver aqui no la crea ni avisa de
+ * una compra: ChatEntry pregunta primero, salvo a quien acaba de tocar el boton en este
+ * dispositivo (lib/chat/entrada-chat.ts). Se rearma solo con lo que esa pantalla entiende.
+ */
+function entradaAlChat(pedida: URLSearchParams): string {
+  const uuid = (nombre: string) => {
+    const valor = pedida.get(nombre) ?? "";
+    return ES_UUID.test(valor) ? valor : null;
+  };
+  const vendedor = uuid("seller");
+  if (!vendedor) return "/chat";
+  const producto = uuid("product");
+  const clave = uuid("k");
+  const compra = producto && clave && pedida.get("intent") === "buy";
+  return `/chat?seller=${vendedor}${producto ? `&product=${producto}` : ""}${compra ? `&intent=buy&k=${clave}` : ""}`;
+}
+
 /**
  * Destino interno seguro para usuarios autenticados.
  *
@@ -118,12 +138,7 @@ export function destinoAutenticadoSeguro(next: unknown): string {
     if (destinoSeguro(decodedPath) !== decodedPath) return "/";
     const normalizedPath = new URL(decodedPath, base).pathname.replace(/\/{2,}/g, "/").replace(/\/$/, "") || "/";
     if (url.origin !== base || esRutaAuth(normalizedPath)) return "/";
-    // Opening /chat?seller=… creates a conversation (and can send a purchase
-    // notice). Authentication must return to its context without executing it.
-    if (normalizedPath === "/chat" && url.searchParams.has("seller")) {
-      const seller = url.searchParams.get("seller") ?? "";
-      return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(seller) ? `/vendedor/${seller}` : "/chat";
-    }
+    if (normalizedPath === "/chat" && url.searchParams.has("seller")) return entradaAlChat(url.searchParams);
     const result = url.pathname + url.search + url.hash;
     return destinoSeguro(result) === result ? result : "/";
   } catch {

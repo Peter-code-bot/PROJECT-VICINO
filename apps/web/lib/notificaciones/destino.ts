@@ -19,8 +19,10 @@ export function getNotificationHref(
     case "sale_confirmation":
     case "venta_cancelada":
       return data.chat_id ? `/chat/${data.chat_id}` : "/chat";
+    // Pide la reseña, así que abre esa venta. Lo reciben las dos partes y no dice de qué
+    // lado va: lo resuelve la página.
     case "sale_completed":
-      return "/historial";
+      return esUuid(data.sale_id) ? `/historial/review?sale=${data.sale_id}` : "/historial";
     // Quien vende la abre en su panel, que es donde puede responderla. El panel solo enseña
     // las de sus clientes, y a el no entra quien no vende: el perfil enseña las que ha
     // recibido de los dos lados, las 10 más recientes de cada uno. Los avisos guardados
@@ -33,11 +35,11 @@ export function getNotificationHref(
       return "/perfil";
     case "dispute":
       return "/historial";
-    // Deep link al hilo (decision 11): data.post_id es la publicacion madre,
-    // no el comentario; el hilo ya carga los comentarios.
+    // Deep link al hilo (decision 11): data.post_id es la publicacion madre, no
+    // el comentario; el hilo baja hasta el que dice el enlace (hilo-publicacion.tsx).
     case "comunidad_comentario":
       return esUuid(data.community_id) && esUuid(data.post_id)
-        ? `/comunidades/${data.community_id}/publicacion/${data.post_id}`
+        ? `/comunidades/${data.community_id}/publicacion/${data.post_id}${esUuid(data.comentario_id) ? `#comentario-${data.comentario_id}` : ""}`
         : esUuid(data.community_id)
           ? `/comunidades/${data.community_id}`
           : "/?feed=comunidades";

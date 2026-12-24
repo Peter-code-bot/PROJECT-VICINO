@@ -106,10 +106,9 @@ export function JoinButton({
     onEstado?.(siguiente);
   }
 
-  const alternar = useOptimisticMutation(() => alternarMembresia(communityId), {
-    onMutate: () => {
+  const alternar = useOptimisticMutation((entra: boolean) => alternarMembresia(communityId, entra), {
+    onMutate: (entra) => {
       const previo = local;
-      const entra = !previo.soy_miembro;
       aplicar({
         ...previo,
         soy_miembro: entra,
@@ -160,7 +159,7 @@ export function JoinButton({
           // La base dijo que solicitar no es el camino (se abrio entre el
           // render y el toque, o mi pase sigue vigente): se entra directo.
           aplicar({ ...local, solicitud_pendiente: false });
-          void alternar.mutate(undefined);
+          void alternar.mutate(true);
           return;
         }
         toast.success(r.data.repetida ? "Tu solicitud sigue pendiente" : "Solicitud enviada");
@@ -235,7 +234,7 @@ export function JoinButton({
           pendiente={alternar.isPending}
           onConfirmar={() => {
             void hapticMedium();
-            void alternar.mutate(undefined);
+            void alternar.mutate(false);
           }}
         />
       </>
@@ -278,8 +277,8 @@ export function JoinButton({
         </Button>
         <Dialog open={pedirMensaje} onOpenChange={(v) => (!solicitar.isPending ? setPedirMensaje(v) : undefined)}>
           <DialogContent className="max-w-sm">
-            <DialogHeader>
-              <DialogTitle className="font-heading text-lg font-bold">Solicitar unirse a {nombre}</DialogTitle>
+            <DialogHeader className="min-w-0">
+              <DialogTitle className="break-words font-heading text-lg font-bold">Solicitar unirse a {nombre}</DialogTitle>
               <DialogDescription>
                 Esta comunidad es privada. Quien la administra revisará tu solicitud. Puedes dejar un mensaje.
               </DialogDescription>
@@ -317,7 +316,7 @@ export function JoinButton({
       className={cn("rounded-full", className)}
       onClick={() => {
         void hapticMedium();
-        void alternar.mutate(undefined);
+        void alternar.mutate(true);
       }}
       disabled={pendiente}
     >

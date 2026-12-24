@@ -22,6 +22,7 @@ import { FavoriteButton } from "@/components/shared/favorite-button";
 import { useMuroSesion } from "@/components/auth/muro-sesion";
 import { ReportModal } from "@/components/moderation/report-modal";
 import { toggleProductStatus } from "@/app/(marketplace)/vender/actions";
+import { useVolverOSalir } from "@/lib/navigation/volver-o-salir";
 import { AVISO_AGOTADA } from "@/lib/publicaciones/agotada";
 import { DeleteListingDialog } from "./delete-listing-dialog";
 import { sinLanzar } from "@/lib/sin-lanzar";
@@ -68,6 +69,7 @@ export function GalleryTopBar({
   sePuedeCompartir = true,
 }: GalleryTopBarProps) {
   const router = useRouter();
+  const volverOSalir = useVolverOSalir();
   const searchParams = useSearchParams();
   const [reportOpen, setReportOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -150,10 +152,8 @@ export function GalleryTopBar({
   function volver() {
     if (isOwner && searchParams.get("from") === "publication") {
       router.replace("/perfil?tab=products");
-    } else if (typeof window !== "undefined" && window.history.length > 1) {
-      router.back();
     } else {
-      router.push("/");
+      volverOSalir();
     }
   }
 

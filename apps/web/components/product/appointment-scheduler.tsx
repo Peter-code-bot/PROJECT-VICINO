@@ -4,6 +4,8 @@ import { useState, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { esFaltaDeSesion } from "@/lib/auth/falta-de-sesion";
+import { irAEntrar, seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
 import { createClient } from "@/lib/supabase/client";
 import { avisarCitaEnChat } from "@/app/(marketplace)/chat/actions";
 import { X, ChevronLeft, ChevronRight, Check, User } from "lucide-react";
@@ -44,6 +46,8 @@ function hora12(hora: string) {
 const SIN_CONFIRMAR = "No pudimos confirmar tu cita. Revisa tu conexión y vuelve a intentarlo con el mismo horario.";
 
 const siSigueValiendo = (aviso: string | null) => (aviso === SIN_CONFIRMAR ? aviso : null);
+
+const SIN_SESION = "Tu sesión se cerró. Entra otra vez para agendar.";
 
 const SIN_ESA_HORA = "El vendedor cambió su horario y ya no atiende a esa hora.";
 
@@ -98,6 +102,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   // La cita recien guardada: su dia y hora y, si no termina a la hora que se ofrecio, a cual. null si no hay.
   const [success, setSuccess] = useState<{ cuando: string; cambio: string } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // La lista no llegó porque la sesión se cerró: reintentar no sirve, hay que entrar.
+  const [sinSesion, setSinSesion] = useState(false);
   // El mes al que se movio el calendario; null si no se ha movido.
   const [mesElegido, setMonth] = useState<Date | null>(null);
   const supabase = createClient();
@@ -162,6 +168,9 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     const fallo = (motivo: unknown) => {
       if (vigente) console.error("[citas] no se pudieron leer los horarios ocupados:", motivo);
       terminar(null);
+      void seCerroLaSesion().then((cerrada) => {
+        if (vigente) setSinSesion(cerrada);
+      });
     };
     // Si la lista llega despues del plazo, sirve igual.
     const plazo = setTimeout(() => fallo("sin respuesta"), ESPERA_MS);
@@ -288,9 +297,12 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     setLoading(true);
     // Sin conexion o con la sesion vencida no hay usuario, y antes el boton no
     // hacia nada ni lo decia.
-    const user = await aTiempo(supabase.auth.getUser()).then(({ data }) => data.user, () => null);
+    const { user, cerrada } = await aTiempo(supabase.auth.getUser()).then(
+      ({ data, error }) => ({ user: data.user, cerrada: !!error && esFaltaDeSesion(error) }),
+      () => ({ user: null, cerrada: false }),
+    );
     if (!user) {
-      noSeAgendo("No pudimos comprobar tu sesión. Revisa tu conexión o vuelve a entrar.");
+      noSeAgendo(cerrada ? SIN_SESION : "No pudimos comprobar tu sesión. Revisa tu conexión o vuelve a entrar.");
       return;
     }
     const { data: guardada, error } = await aTiempo(
@@ -537,12 +549,16 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                   {(apartados === null || noSeBusco) && disponibles.length > 0 && (
                     <div className="text-sm text-muted-foreground">
                       <p role="alert">
-                        {apartados === null ? "No pudimos revisar los horarios ocupados." : "Este día ya está lleno y no pudimos buscar otro."}
+                        {apartados === null ? (sinSesion ? SIN_SESION : "No pudimos revisar los horarios ocupados.") : "Este día ya está lleno y no pudimos buscar otro."}
                       </p>
-                      <button type="button" onClick={() => { setLista(null); setBusqueda(null); setIntento((n) => n + 1); }}
-                        className="min-h-11 font-semibold text-brand-texto">
-                        Reintentar
-                      </button>
+                      {apartados === null && sinSesion ? (
+                        <button type="button" onClick={irAEntrar} className="min-h-11 font-semibold text-brand-texto">Entrar</button>
+                      ) : (
+                        <button type="button" onClick={() => { setLista(null); setBusqueda(null); setIntento((n) => n + 1); }}
+                          className="min-h-11 font-semibold text-brand-texto">
+                          Reintentar
+                        </button>
+                      )}
                     </div>
                   )}
                   <div className="grid grid-cols-2 gap-2.5">
@@ -608,6 +624,9 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                 <p role="alert" className="mb-3 text-sm text-destructive">
                   {errorMsg}
                 </p>
+              )}
+              {errorMsg === SIN_SESION && (
+                <button type="button" onClick={irAEntrar} className="mb-3 min-h-11 font-semibold text-brand-texto">Entrar</button>
               )}
               <button onClick={handleConfirm}
                 disabled={!elegido || loading}

@@ -1,6 +1,6 @@
 /**
- * Quien sale de Publicar a medias encuentra al volver lo que había escrito: título, descripción, precio,
- * categorías, tipo y forma de precio. Se guarda en el teléfono, por cuenta, y dura un día. Se borra al publicar
+ * Quien sale de Publicar a medias encuentra al volver lo que había escrito: título, descripción, precio
+ * y lo que eligió, menos las fotos y la ubicación. Se guarda en el teléfono, por cuenta, y dura un día. Se borra al publicar
  * y al empezar de nuevo. Si se cerró con el envío en camino, al volver se pregunta si quedó: si sí, el formulario
  * sale en blanco y lo dice; si no, se sigue con la misma publicación.
  */
@@ -10,12 +10,13 @@ import { CATEGORIES, UNIDADES_PRECIO } from "@vicino/shared";
 import { crearAlmacenFalso } from "../../../lib/cuentas/pruebas-entorno";
 import { buscarElementos, cargarReal } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
+import { SIN_DETALLES } from "../../../lib/publicaciones/respaldo-de-publicar";
 
 type Gancho = typeof import("./use-respaldo");
 type Respaldo = typeof import("../../../lib/publicaciones/respaldo-de-publicar");
 type Vuelta = ReturnType<Gancho["useRespaldo"]>;
 type Categorias = { slug: string; is_primary: boolean }[];
-type Elegido = Pick<Parameters<Gancho["useRespaldo"]>[0], "categories" | "tipo" | "modoPrecio" | "unidad">;
+type Elegido = Pick<Parameters<Gancho["useRespaldo"]>[0], "categories" | "tipo" | "modoPrecio" | "unidad" | "detalles">;
 
 const HORA = 60 * 60 * 1000;
 const COMIDA: Categorias = [{ slug: "comida", is_primary: true }];
@@ -71,13 +72,13 @@ async function abrir(telefono = crearAlmacenFalso(), { userId = "ana", activo = 
     stubs: { react, "@/lib/publicaciones/respaldo-de-publicar": respaldo },
     globales,
   });
-  let elegido: Elegido = { categories: [], tipo: "producto", modoPrecio: "precio", unidad: null };
+  let elegido: Elegido = { categories: [], tipo: "producto", modoPrecio: "precio", unidad: null, detalles: SIN_DETALLES };
   const vista = pintor.montar(() => {
     pintadas += 1;
     return useRespaldo({
       formRef: { current: { elements: { namedItem: (nombre: string) => campos[nombre] } } as unknown as HTMLFormElement },
       userId, activo, ...elegido,
-      poner: ({ categories, tipo, modoPrecio, unidad }) => { elegido = { categories, tipo: tipo ?? "producto", modoPrecio: modoPrecio ?? "precio", unidad }; },
+      poner: ({ categories, tipo, modoPrecio, unidad, detalles }) => { elegido = { categories, tipo: tipo ?? "producto", modoPrecio: modoPrecio ?? "precio", unidad, detalles }; },
     });
   }, {});
   const pintar = () => { const vuelta = vista.arbol() as Vuelta; correr(); return vuelta; };
@@ -312,6 +313,8 @@ async function abrirPublicar(telefono = crearAlmacenFalso(), respuestas: Array<(
   const alMandar: string[] = [];
   const subidas: string[] = [];
   const quitadas: string[] = [];
+  /** Los campos que se trajeron a la vista, y los que tomaron el foco. */
+  const traidos: string[] = [];
   let subidaLenta: Promise<void> | undefined;
   let envio: Promise<unknown> | undefined;
   const almacen = {
@@ -356,7 +359,10 @@ async function abrirPublicar(telefono = crearAlmacenFalso(), respuestas: Array<(
   const formularioDelArbol = () => buscarElementos(pintado.arbol(), "form")[0];
   const pintar = () => {
     const ref = formularioDelArbol()?.props?.ref as { current: unknown };
-    ref.current = { elements: { namedItem: (nombre: string) => textos[nombre] } };
+    ref.current = {
+      elements: { namedItem: (nombre: string) => textos[nombre] },
+      querySelector: (cual: string) => ({ scrollIntoView: () => { traidos.push(cual); }, focus: () => { traidos.push(`foco ${cual}`); } }),
+    };
     correr();
     return pintado.arbol();
   };
@@ -367,7 +373,7 @@ async function abrirPublicar(telefono = crearAlmacenFalso(), respuestas: Array<(
   const boton = (texto: string) => conProp(pintado.arbol(), "onClick").find(({ children }) => textoDe(children) === texto);
   const esperar = () => envio?.catch(() => {});
   return {
-    telefono, recibidos, alMandar, subidas, quitadas, textos, preguntados, pintar, salir, boton, esperar,
+    telefono, recibidos, alMandar, subidas, quitadas, traidos, textos, preguntados, pintar, salir, boton, esperar,
     guardado: () => JSON.parse(telefono.datos.get(CLAVE) ?? "null") as Record<string, unknown> | null,
     escribir(nombre: string, value: string) {
       textos[nombre]!.value = value;
@@ -493,7 +499,7 @@ test("un borrador de Inmuebles, también uno de antes, abre en «Renta o inmuebl
   formulario.salir();
   const { cuando, ...guardado } = formulario.guardado()!;
   assert.equal(typeof cuando, "number");
-  assert.deepEqual(guardado, { titulo: "", descripcion: "", precio: "", categories: inmueble, tipo: "servicio", modoPrecio: "precio", unidad: null, enDuda: null });
+  assert.deepEqual(guardado, { titulo: "", descripcion: "", precio: "", categories: inmueble, tipo: "servicio", modoPrecio: "precio", unidad: null, detalles: SIN_DETALLES, enDuda: null });
 });
 
 test("por qué se cobra vuelve con el borrador, y uno de antes abre sin elegir ninguna", async () => {
@@ -528,7 +534,62 @@ test("un servicio en «Otros» y una cotización vuelven como estaban, y el avis
   formulario.salir();
   const otraVez = await abrirPublicar(formulario.telefono);
   assert.deepEqual([otraVez.campo("tipo"), otraVez.campo("modo_precio"), otraVez.tipoFijo()], ["servicio", "cotizacion", false]);
-  assert.match(otraVez.aviso(), /^Recuperamos lo que habías escrito\. Vuelve a poner las fotos y la ubicación, y revisa la entrega y las citas\.Empezar de nuevo$/);
+  assert.match(otraVez.aviso(), /^Recuperamos lo que habías escrito\. Vuelve a poner las fotos y la ubicación\.Empezar de nuevo$/);
+});
+
+test("lo demás que eligió también vuelve: estado, color, negociable, entrega y citas", async () => {
+  const formulario = await abrirPublicar();
+  formulario.escribir("titulo", "Bicicleta");
+  formulario.cambiarPrecio("bueno", "estado");
+  formulario.cambiarPrecio("entrega_domicilio", "tipo_entrega");
+  const color = buscarElementos(formulario.pintar(), "input").find(({ props }) => props?.id === "color");
+  (color?.props?.onChange as (evento: object) => void)({ target: { value: "Azul marino" } });
+  formulario.pintar();
+  formulario.salir();
+  // Lo que solo se toca con otros controles, tal como queda guardado.
+  const respaldo = formulario.guardado()!;
+  assert.deepEqual(respaldo.detalles, { ...SIN_DETALLES, estado: "bueno", color: "Azul marino", entrega: "entrega_domicilio" });
+  const detalles = { estado: "bueno", color: "Azul marino", negociable: true, entrega: "entrega_domicilio", citas: true, empiezan: "10:30", terminan: "14:00", duran: "30", dias: [1, 3] };
+  formulario.telefono.setItem(CLAVE, JSON.stringify({ ...respaldo, detalles }));
+
+  const lista = (vista: Awaited<ReturnType<typeof abrirPublicar>>, id: string) => buscarElementos(vista.pintar(), "select").find(({ props }) => props?.id === id)?.props?.value;
+  const otraVez = await abrirPublicar(formulario.telefono);
+  assert.deepEqual([lista(otraVez, "estado"), otraVez.campo("color"), otraVez.campo("precio_negociable"), lista(otraVez, "tipo_entrega")], ["bueno", "Azul marino", "true", "entrega_domicilio"]);
+
+  formulario.telefono.setItem(CLAVE, JSON.stringify({ ...respaldo, tipo: "servicio", detalles }));
+  const servicio = await abrirPublicar(formulario.telefono);
+  assert.deepEqual(
+    [servicio.campo("allow_appointments"), lista(servicio, "appointment_start_time"), lista(servicio, "appointment_end_time"), lista(servicio, "appointment_duration_minutes"), servicio.dias()?.elegidos],
+    ["true", "10:30", "14:00", "30", [1, 3]],
+  );
+
+  await otraVez.empezarDeNuevo();
+  assert.deepEqual([lista(otraVez, "estado"), otraVez.campo("color"), otraVez.campo("precio_negociable"), otraVez.guardado()], ["", "", "false", null]);
+});
+
+test("un detalle guardado que no se conoce vuelve como sin tocar", async () => {
+  const telefono = crearAlmacenFalso();
+  telefono.setItem("vicino:publicar:ana", JSON.stringify({ titulo: "Pan", cuando: Date.now(), detalles: { estado: "roto", color: 7, negociable: "si", entrega: 1, citas: "si", empiezan: "9", terminan: "25:00", duran: "7", dias: [0, 9] } }));
+  assert.deepEqual((await abrir(telefono)).elegido().detalles, SIN_DETALLES);
+});
+
+test("lo que falta se dice y se trae a la vista", async () => {
+  const formulario = await abrirPublicar();
+  formulario.escribir("titulo", "   ");
+  formulario.escribir("precio", "45");
+  const tocarPublicar = async () => {
+    formulario.traidos.length = 0;
+    await formulario.enviar();
+    return [formulario.error().replace("⚠️ ", ""), ...formulario.traidos];
+  };
+  assert.deepEqual(await tocarPublicar(), ["Selecciona una ubicación en el mapa para tu publicación", "#aviso-ubicacion", "foco #aviso-ubicacion"]);
+  await formulario.ponerUbicacion();
+  assert.deepEqual(await tocarPublicar(), ["Selecciona al menos una categoría", "#categorias", "foco #categorias"]);
+  await formulario.elegirCategoria("Comida");
+  const elTitulo = ["Escribe el título: mínimo 3 letras.", "#titulo", "foco #titulo"];
+  assert.deepEqual(await tocarPublicar(), elTitulo);
+  assert.deepEqual(await tocarPublicar(), elTitulo, "cada vez que se toca");
+  assert.equal(formulario.recibidos.length, 0);
 });
 
 test("una reservación vuelve con sus citas encendidas", async () => {
@@ -562,7 +623,7 @@ test("si aquel envío sí quedó, el formulario sale en blanco y lo dice: lo que
 test("si no quedó, vuelve lo escrito sin mandarle a revisar nada, y sigue siendo la misma publicación", async () => {
   const { telefono, id } = await cerradaAlMandar();
   const otraVez = await abrirPublicar(telefono, [PUBLICADA], NO_QUEDO);
-  assert.match(otraVez.aviso(), /^Recuperamos lo que habías escrito\. Vuelve a poner las fotos y la ubicación, y revisa la entrega y las citas\.Empezar de nuevo$/);
+  assert.match(otraVez.aviso(), /^Recuperamos lo que habías escrito\. Vuelve a poner las fotos y la ubicación\.Empezar de nuevo$/);
   assert.deepEqual([otraVez.textos.titulo?.value, otraVez.tipoFijo()], ["Pan de muerto", false]);
   await otraVez.ponerUbicacion();
   await otraVez.enviar();
@@ -613,7 +674,7 @@ test("volver a entrar sin escribir nada no alarga las 24 horas", async () => {
 test("si el teléfono cierra la app con el envío en camino y no se sabe si quedó, al volver manda la misma publicación", async () => {
   const { telefono, id } = await cerradaAlMandar();
   const otraVez = await abrirPublicar(telefono, [CORTADA, PUBLICADA]);
-  assert.match(otraVez.aviso(), /^Recuperamos lo que habías escrito, pero no pudimos ver si ya se publicó\. Revisa tus publicaciones: si ya está, toca «Empezar de nuevo»\. Si no, vuelve a poner las fotos y la ubicación, y revisa la entrega y las citas\./);
+  assert.match(otraVez.aviso(), /^Recuperamos lo que habías escrito, pero no pudimos ver si ya se publicó\. Revisa tus publicaciones: si ya está, toca «Empezar de nuevo»\. Si no, vuelve a poner las fotos y la ubicación\./);
   assert.equal(otraVez.enlace(), "/perfil?tab=products");
   assert.ok(otraVez.tipoFijo(), "el tipo no cambia después de publicar");
   assert.match(otraVez.leer(), /Para elegir otro, toca «Empezar de nuevo»\./);

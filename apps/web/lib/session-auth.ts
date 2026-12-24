@@ -1,6 +1,7 @@
 import "server-only";
-import { AuthApiError, type SupabaseClient, type User } from "@supabase/supabase-js";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
 import type { Database } from "@/types/database.types";
+import { esFaltaDeSesion } from "./auth/falta-de-sesion";
 import { recuperacionReciente } from "./auth/identidad-reciente";
 
 /** Lo lanza `usuarioOInvitado` cuando Auth no pudo contestar. */
@@ -29,11 +30,7 @@ export async function usuarioOInvitado(
 ): Promise<User | null> {
   const { data, error } = await supabase.auth.getUser();
   if (!error) return data.user;
-  if (error.name === "AuthSessionMissingError") return null;
-  const estado = error.status ?? 0;
-  if (error instanceof AuthApiError && estado >= 400 && estado < 500 && estado !== 408 && estado !== 429) {
-    return null;
-  }
+  if (esFaltaDeSesion(error)) return null;
   throw new Error(AUTH_NO_DISPONIBLE, { cause: error });
 }
 

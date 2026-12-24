@@ -537,6 +537,7 @@ jobs:
           pnpm exec tsx scripts/test-restaurar-y-resenas-sql.ts
           pnpm exec tsx scripts/test-seguridad-infantil-lo-decide-un-admin-sql.ts
           pnpm exec tsx scripts/test-reportes-ritmo-por-motivo-sql.ts
+          pnpm exec tsx scripts/test-reportes-otra-vez-sql.ts
 
       # Al eliminar una publicacion o un comentario de comunidad, lo que esta en
       # revision por seguridad infantil se conserva oculto, y se termina de
@@ -890,6 +891,7 @@ jobs:
         run: |
           node scripts/test-listing-actions.cjs
           pnpm exec tsx --test scripts/test-navigation-critical.ts
+          pnpm exec tsx --test scripts/test-onboarding-draft.ts
 
       # Registro, sesion y vista de invitado: modulos de la app sin red ni cuentas.
       - name: Registro, sesion y vista de invitado

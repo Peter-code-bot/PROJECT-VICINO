@@ -1,4 +1,4 @@
-import { publicProfileName, publicProfileSearchFilter } from "@vicino/shared";
+import { publicProfileName } from "@vicino/shared";
 import * as Sentry from "@sentry/nextjs";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
 import { UserAvatar } from "@/components/ui/user-avatar";
@@ -6,6 +6,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
+import { filtroDePersonas } from "@/lib/perfil/filtro-de-personas";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { SelloVerificado } from "@/components/shared/sello-verificado";
 import { ChevronLeft, ChevronRight, Star } from "lucide-react";
@@ -35,7 +36,7 @@ export default async function UserSearchPage({ searchParams }: Props) {
     .select("id, nombre, avatar_url:foto, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio", { count: "exact" });
 
   if (params.q) {
-    query = query.or(publicProfileSearchFilter(params.q));
+    query = query.or(filtroDePersonas(params.q));
   }
 
   // Casi todas las cuentas empatan en calificacion (las nuevas tienen 0), y
@@ -75,7 +76,7 @@ export default async function UserSearchPage({ searchParams }: Props) {
   const totalPages = Math.ceil((totalCount ?? 0) / PAGE_SIZE);
 
   return (
-    <div className="w-full max-w-3xl mx-auto px-4 py-6 space-y-6">
+    <div className="w-full max-w-3xl mx-auto break-words px-4 py-6 space-y-6">
       <SearchFilters initialQuery={params.q} />
 
       <div className="flex items-center gap-3">
@@ -86,8 +87,8 @@ export default async function UserSearchPage({ searchParams }: Props) {
       </div>
 
       {usersFailure && <CatalogQueryState failure={usersFailure} section="los usuarios" />}
-      {!usersFailure && <div className="flex items-center justify-between">
-        <p className="text-sm text-[color:var(--fg-muted)]">
+      {!usersFailure && <div className="flex items-center justify-between gap-3">
+        <p className="min-w-0 text-sm text-[color:var(--fg-muted)]">
           <span className="font-semibold text-[color:var(--fg)]">
             {totalCount ?? 0}
           </span>{" "}
@@ -102,7 +103,7 @@ export default async function UserSearchPage({ searchParams }: Props) {
           )}
         </p>
         {totalPages > 1 && (
-          <p className="text-xs text-[color:var(--fg-dim)]">
+          <p className="shrink-0 text-xs text-[color:var(--fg-dim)]">
             Página {currentPage} de {totalPages}
           </p>
         )}

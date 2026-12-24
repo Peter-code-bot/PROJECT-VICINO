@@ -18,7 +18,7 @@ import { crearSupabaseFalso, type Peticion } from "../../../lib/pruebas/supabase
 type Pagina = { default: (props: { searchParams: Promise<{ q: string }> }) => Promise<unknown> };
 type Condicion = { columna: string; operador: string; patron: string };
 
-const REALES = ["@vicino/shared", "@/lib/catalogo/buscar-publicaciones", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/catalogo/estado-consulta", "@/lib/precio/leer-unidades", "@/lib/university"];
+const REALES = ["@vicino/shared", "@/lib/catalogo/buscar-publicaciones", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/catalogo/estado-consulta", "@/lib/precio/leer-unidades", "@/lib/university", "@/lib/perfil/filtro-de-personas"];
 const sinComillas = (valor: string) => (valor.startsWith('"') ? valor.slice(1, -1).replace(/\\(.)/g, "$1") : valor);
 
 /** Las condiciones de un .or() sin grupos. Donde algo no encaja, PostgREST rechaza el filtro o deja de leerlo. */
@@ -81,6 +81,9 @@ const BUSQUEDAS: readonly (readonly [texto: string, sale: string, noSale: string
   ["jia", "Jiā 360", "Joyería"],
   ["sao", "São Paulo", "Sal de grano"],
   ["mesa, silla", "Mesa, silla y banco", "Mesa sin silla"],
+  ["maria perez", "María José Pérez", "Mariana Peralta"],
+  // El teclado del teléfono deja un espacio al final.
+  ["zafiro ", "Joyería Zafiro", "Zafir"],
   ["sillón (usado)", "Sillon (usado)", "Sillón usado"],
   ['monitor 24"', 'Monitor 24" LG', "Monitor 24 LG"],
   ["100% algodón", "Playera 100% algodon", "100 piezas de algodón"],
@@ -116,10 +119,11 @@ test("las sugerencias al escribir solo traen lo que lo dice", async () => {
       react: { useState: (inicial: unknown) => [inicial, () => {}], useEffect: (efecto: () => void) => { efecto(); } },
       "@/lib/supabase/client": { createClient: () => cliente },
     },
-    aislarEntrada: { reales: ["@vicino/shared"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/perfil/filtro-de-personas"] },
   });
   useSearchSuggestions("auto");
   await new Promise((listo) => setTimeout(listo, 400));
+  assert.match(filtroDe(peticiones, "profiles", "or"), /username\.imatch\."\^auto"/, "y a quien tiene ese ID");
   const [, operador = "", patron = ""] = /^(ilike|imatch)\.([\s\S]*)$/.exec(filtroDe(peticiones, "products_services", "titulo")) ?? [];
   for (const condicion of [{ columna: "titulo", operador, patron }, ...nombresDe(filtroDe(peticiones, "profiles", "or"))]) {
     assert.equal(encuentra(condicion, "Lavado de Autos"), true);

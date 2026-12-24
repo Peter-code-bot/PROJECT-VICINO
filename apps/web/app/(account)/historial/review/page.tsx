@@ -22,8 +22,9 @@ interface Props {
 
 export default async function ReviewPage({ searchParams }: Props) {
   const params = await searchParams;
-  const returnLocation = parseHistorialLocation({ ...params, tab: params.tab ?? (params.type === "buyer_to_seller" ? "compras" : "ventas") });
-  const returnHref = historialHref(returnLocation);
+  const volverA = (type: unknown) => historialHref(
+    parseHistorialLocation({ ...params, tab: params.tab ?? (type === "buyer_to_seller" ? "compras" : "ventas") }),
+  );
   const supabase = await createClient();
   const {
     data: { user },
@@ -34,13 +35,14 @@ export default async function ReviewPage({ searchParams }: Props) {
   // producto pausado, agotado u oculto el embed llega nulo para el comprador y
   // el enlace de Historial mandaba product=undefined; el INSERT moria con
   // 22P02 y el vendedor no recibia la resena (S08, 27-sep).
-  if (typeof params.sale !== "string" || !params.sale || typeof params.type !== "string") redirect(returnHref);
+  if (typeof params.sale !== "string" || !params.sale) redirect(volverA(params.type));
 
   // `type` viaja en la URL, asi que puede traer cualquier cosa. Se resuelve
   // contra los dos valores del enum antes de consultar, para que un valor
   // inventado se vaya al historial en vez de llegar al .eq() o al formulario.
-  const reviewType = REVIEW_TYPES.find((t) => t === params.type);
-  if (!reviewType) redirect(returnHref);
+  // El aviso de «Venta completada» no lo trae: ahi sale de la venta.
+  const pedido = REVIEW_TYPES.find((t) => t === params.type);
+  if (params.type !== undefined && !pedido) redirect(volverA(params.type));
 
   // Verify the sale exists and is completed
   const { data: sale, error: saleError } = await supabase
@@ -51,8 +53,10 @@ export default async function ReviewPage({ searchParams }: Props) {
     .maybeSingle();
 
   if (saleError) throw new Error("No se pudo consultar la venta. Intenta de nuevo.");
-  if (!sale) redirect(returnHref);
+  if (!sale) redirect(volverA(pedido));
 
+  const reviewType = pedido ?? (sale.buyer_id === user.id ? "buyer_to_seller" : "seller_to_buyer");
+  const returnHref = volverA(reviewType);
   const expectedReviewer = reviewType === "buyer_to_seller" ? sale.buyer_id : sale.seller_id;
   if (expectedReviewer !== user.id) redirect(returnHref);
 

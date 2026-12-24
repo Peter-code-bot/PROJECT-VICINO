@@ -150,6 +150,7 @@ export default async function EventoPage({ params }: Props) {
       post={hilo.post}
       comentarios={hilo.comentarios}
       cursor={hilo.cursor}
+      recientes={hilo.recientes}
       currentUser={{ id: user.id, nombre: publicProfileName(perfilR.data, "Tú"), foto: perfilR.data?.foto ?? null }}
       // detalle_evento ya exige la comunidad viva: basta con ser miembro.
       puedoComentar={evento.soy_miembro === true}

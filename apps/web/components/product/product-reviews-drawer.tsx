@@ -101,7 +101,7 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
         </div>
         <button type="button" onClick={onClose} aria-label="Cerrar reseñas" className="flex min-h-12 min-w-12 items-center justify-center rounded-full hover:bg-card-2 focus-visible:ring-2 focus-visible:ring-brand"><X className="h-5 w-5" aria-hidden="true" /></button>
       </div>
-      <div className="flex-1 overflow-y-auto space-y-3 px-4 py-4 pb-[calc(env(safe-area-inset-bottom)_+_2rem)]">
+      <div className="flex-1 overflow-y-auto break-words space-y-3 px-4 py-4 pb-[calc(env(safe-area-inset-bottom)_+_2rem)]">
         {items.length === 0 ? <p className="py-12 text-center text-sm text-fg-muted">Aún no hay reseñas para este local.</p> : items.map((review) => {
           const reviewer = Array.isArray(review.profiles) ? review.profiles[0] : review.profiles;
           const product = Array.isArray(review.products_services) ? review.products_services[0] : review.products_services;

@@ -5,6 +5,7 @@ import { publicProfileName } from "@vicino/shared";
 import { useState } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { FotosDeResena } from "@/components/shared/fotos-de-resena";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { ReviewProductLink } from "@/components/shared/review-product-link";
 import { formatDate } from "@vicino/shared";
@@ -17,6 +18,7 @@ interface ReviewTabsProps {
     id: string;
     rating: number;
     comentario: string | null;
+    fotos?: string[] | null;
     respuesta: string | null;
     respuesta_fecha: string | null;
     // created_at admite nulo (tiene DEFAULT now(), asi que en la practica nunca
@@ -34,6 +36,7 @@ interface ReviewTabsProps {
     id: string;
     rating: number;
     comentario: string | null;
+    fotos?: string[] | null;
     created_at: string | null;
     profiles: { nombre: string } | { nombre: string }[] | null;
     products_services:
@@ -99,6 +102,7 @@ export function ReviewTabs({ received, given, pending }: ReviewTabsProps) {
                     <span className="text-xs text-[color:var(--fg-muted)] ml-auto shrink-0 whitespace-nowrap">{r.created_at ? new Date(r.created_at).toLocaleDateString('es-MX', {day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'America/Mexico_City'}) : null}</span>
                   </div>
                   {r.comentario && <p className="text-sm text-[color:var(--fg-muted)] break-words">{r.comentario}</p>}
+                  <FotosDeResena fotos={r.fotos} />
                   <RespondForm reviewId={r.id} respuestaActual={r.respuesta} />
                   <div className="pt-2 border-t border-[color:var(--border)]">
                     <ReviewProductLink product={reviewedProduct ?? null} />
@@ -131,6 +135,7 @@ export function ReviewTabs({ received, given, pending }: ReviewTabsProps) {
                     <span className="text-xs text-[color:var(--fg-muted)] ml-auto shrink-0 whitespace-nowrap">{r.created_at ? new Date(r.created_at).toLocaleDateString('es-MX', {day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'America/Mexico_City'}) : null}</span>
                   </div>
                   {r.comentario && <p className="text-sm text-[color:var(--fg-muted)] break-words">{r.comentario}</p>}
+                  <FotosDeResena fotos={r.fotos} />
                   <div className="pt-2 border-t border-[color:var(--border)]">
                     <ReviewProductLink product={reviewedProduct ?? null} />
                   </div>

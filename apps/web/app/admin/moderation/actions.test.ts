@@ -270,11 +270,46 @@ test("restaurar o cerrar lo reportado por seguridad infantil sin ser admin se ex
     await mod.unhideListing(id),
     await mod.resolveReport(id),
     await mod.dismissReport(id),
+    await mod.restoreReport(id, true),
     await mod.dismissReportsForTarget("listing", id),
   ]) {
     assert.deepEqual(respuesta, { error: "Se reportó por seguridad infantil: lo decide un admin." });
   }
   assert.equal(sentry.captureException.llamadas.length, 0);
+});
+
+test("si otra persona del equipo ya lo resolvio, se dice y no cuenta como fallo", async () => {
+  const id = "00000000-0000-4000-8000-000000000088";
+  const { mod, sentry } = await cargarAcciones({
+    roles: [{ role: "moderator" }],
+    rpcHandler: () => ({ status: 409, body: { code: "PT409", message: "reporte ya decidido" } }),
+  });
+  for (const respuesta of [
+    await mod.resolveReport(id, { hideTarget: true }),
+    await mod.resolveReport(id),
+    await mod.dismissReport(id),
+    await mod.restoreReport(id, false),
+    await mod.restoreReport(id, true),
+  ]) {
+    assert.deepEqual(respuesta, { error: "Este reporte ya estaba cerrado.", yaResuelto: true });
+  }
+  assert.equal(sentry.captureException.llamadas.length, 0);
+});
+
+test("restaurar desde un reporte manda el reporte, no el contenido, y si ademas se desestima", async () => {
+  const id = "00000000-0000-4000-8000-000000000077";
+  for (const desestimar of [false, true]) {
+    const { mod, rpcCalls } = await cargarAcciones({ roles: [{ role: "moderator" }] });
+    assert.deepEqual(await mod.restoreReport(id, desestimar), { success: true });
+    assert.deepEqual(rpcCalls, [{ name: "moderate_restore_report_atomic", cuerpo: { p_report_id: id, p_dismiss: desestimar } }]);
+    assert.ok((await mod.restoreReport("no-es-uuid", desestimar)).error);
+    assert.equal(rpcCalls.length, 1);
+  }
+  const sinRol = await cargarAcciones({ roles: [] });
+  assert.deepEqual(await sinRol.mod.restoreReport(id, true), { error: "No autorizado" });
+  const sinCupo = await cargarAcciones({ roles: [{ role: "admin" }], sinCupo: "Demasiados cambios" });
+  assert.deepEqual(await sinCupo.mod.restoreReport(id, true), { error: "Demasiados cambios" });
+  assert.equal(sinRol.rpcCalls.length + sinCupo.rpcCalls.length, 0);
 });
 
 test("restaurar una publicacion que ya eliminaron se explica y no cuenta como fallo", async () => {

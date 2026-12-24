@@ -6665,6 +6665,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      moderate_restore_report_atomic: {
+        Args: { p_dismiss?: boolean; p_report_id: string }
+        Returns: undefined
+      }
       moderate_review: {
         Args: {
           p_clear_reported?: boolean

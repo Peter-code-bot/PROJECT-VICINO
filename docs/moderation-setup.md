@@ -239,6 +239,8 @@ infantil`:
    que no sea «Seguridad infantil».
 2. Verificar `products_services.is_hidden = TRUE`.
 3. Verificar que el producto no aparece en `/buscar` para usuarios autenticados.
+4. Restaurarlo desde `/admin/moderation/listings` y reportarlo con una cuenta más: sigue
+   a la vista. Cuentan solo los reportes posteriores a la restauración (20261229001100).
 
 ### 4.3 Bloqueo bidireccional
 1. Como A, ir al perfil de B → "⋯" → "Bloquear usuario".

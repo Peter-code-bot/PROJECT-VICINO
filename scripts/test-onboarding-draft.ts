@@ -19,6 +19,17 @@ test("a newer snapshot refreshes untouched values while preserving personal and 
   assert.equal(edited.username, saved.username, "neither the draft nor the previous snapshot is mutated");
 });
 
+test("quien estrena su cuenta empieza con el ID en blanco; quien ya eligió uno, con el suyo", () => {
+  const nueva = { ...saved, username: "U0123456" };
+  assert.equal(initialOnboardingDraft(nueva).username, "");
+  // El avance guardado antes en esta pestaña con el automático tampoco vuelve a salir como error.
+  assert.equal(restoreOnboardingDraft(nueva, JSON.stringify({ username: "U0123456" })).username, "");
+  assert.equal(discardOnboardingStepDraft({ ...initialOnboardingDraft(nueva), username: "a.b" }, nueva, "usuario", false).username, "");
+  // Lo que escribe se conserva, y otro ID no se confunde con el automático.
+  assert.equal(restoreOnboardingDraft(nueva, JSON.stringify({ username: "lupe" })).username, "lupe");
+  for (const username of ["U012345", "U01234567", "u0123456", "Lupe"]) assert.equal(initialOnboardingDraft({ ...saved, username }).username, username);
+});
+
 test("continuing one question cannot submit edits from any other question", () => {
   const draft = { ...initialOnboardingDraft(saved), nombre: "Otra persona", nombreNegocio: "Otro negocio", bio: "Borrador sin confirmar", pagos: ["Transferencia"] };
   assert.deepEqual(fieldsForOnboardingStep("nombre", draft, false), { nombre: "Otra persona" });

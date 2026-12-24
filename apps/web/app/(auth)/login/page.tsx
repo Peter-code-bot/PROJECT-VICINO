@@ -9,7 +9,7 @@ import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { usuarioOInvitado } from "@/lib/session-auth";
 import { cookies } from "next/headers";
 import { COOKIE_AGREGANDO_CUENTA, estaAgregandoCuenta } from "@/lib/cuentas/agregando-cuenta";
-import { tarjetaDelDestino } from "@/lib/seo/tarjeta-del-destino";
+import { tarjetaDelDestino, tituloDelDestino } from "@/lib/seo/tarjeta-del-destino";
 
 interface LoginPageProps {
   searchParams?: Promise<{ next?: string | string[] }>;
@@ -26,14 +26,15 @@ export async function generateMetadata({ searchParams }: LoginPageProps): Promis
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const supabase = await createClient();
   const user = await usuarioOInvitado(supabase);
+  const params = await searchParams;
 
   // Con sesion solo se entra aqui para AGREGAR otra cuenta (cookie de la hoja
   // de cuentas, ver lib/cuentas/agregando-cuenta.ts). El proxy aplica la misma
   // excepcion; esta es la segunda guarda.
   if (user && !estaAgregandoCuenta((await cookies()).get(COOKIE_AGREGANDO_CUENTA)?.value)) {
-    const params = searchParams ? await searchParams : undefined;
     redirect(destinoAutenticadoSeguro(params?.next));
   }
+  const publicacion = await tituloDelDestino(params?.next);
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-12 relative overflow-hidden bg-auth-page-bg">
@@ -54,6 +55,9 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             </AuthHomeLink>
             <h1 className="text-2xl font-heading font-bold">VICINO</h1>
             <p className="text-sm text-muted-foreground">Tu mercado de confianza</p>
+            {publicacion && (
+              <p className="break-words text-sm font-medium text-foreground">Entra o crea tu cuenta gratis para ver «{publicacion}».</p>
+            )}
           </div>
           
           <Suspense

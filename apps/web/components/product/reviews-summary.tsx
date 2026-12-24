@@ -127,7 +127,7 @@ export function ReviewsSummary({
                 style={{ width: `${pct}%` }}
               />
             </div>
-            <span className="w-7 text-right tabular-nums text-fg-dim">
+            <span className="w-7 text-right tabular-nums text-fg-muted">
               {count}
             </span>
           </div>

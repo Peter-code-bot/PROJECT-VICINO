@@ -84,6 +84,16 @@ test("existing business data is hydrated instead of replaced with empty defaults
   assert.equal(f.rpcCalls.length, 0);
 });
 
+test("volver a vender conserva el negocio: apagar el modo vendedor lo deja como «casual» en la base", async () => {
+  const tipo = async (perfil: Record<string, unknown>) => {
+    const page = await load(pageFile, fixture({ profile: { has_seen_onboarding: true, seller_type: "casual", nombre_negocio: null, ...perfil } }));
+    return (await page.default()).props.tipoInicial;
+  };
+  assert.equal(await tipo({ es_vendedor: false, nombre_negocio: "Tienda Ana" }), "business");
+  assert.equal(await tipo({ es_vendedor: false }), "casual");
+  assert.equal(await tipo({ es_vendedor: true, alta_vendedor_paso: "publicacion", nombre_negocio: "Tienda Ana" }), "casual");
+});
+
 test("profile read errors display recovery without restarting or mutating the account", async () => {
   const f = fixture({ readError: { code: "42501", message: "private internal details" } });
   const page = await load(pageFile, f);
@@ -119,7 +129,7 @@ test("omitted optional data sends undefined so the RPC preserves existing values
   const f = fixture();
   const action = await load(actionFile, f);
   assert.equal((await action.activarModoVendedor({ categoria: "comida", tipo: "casual", nombreNegocio: "", descripcionNegocio: "", metodosPago: "", foto: "" })).success, true);
-  const args = f.rpcCalls[0].args;
+  const args = f.rpcCalls[0]!.args;
   assert.equal(args.p_nombre_negocio, undefined);
   assert.equal(args.p_descripcion_negocio, undefined);
   assert.equal(args.p_metodos_pago_aceptados, undefined);
@@ -204,7 +214,7 @@ test("seller UI: one datum per page, skipped edits stay out of review and final 
     assert.equal(calls[0].nombreNegocio, "Tienda nueva");
     assert.equal(calls[0].descripcionNegocio, "Descripción guardada");
     assert.equal(calls[0].metodosPago, "Efectivo");
-    assert.equal(calls[0].foto, "https://fixture.invalid/avatar.jpg");
+    assert.equal(calls[0].foto, "", "la del perfil no se manda: la base deja la que tenga ahora");
     assert.deepEqual(await page.evaluate(() => (window as any).fixture.routes), ["/vender"]);
   } finally { await browser.close(); }
 });
