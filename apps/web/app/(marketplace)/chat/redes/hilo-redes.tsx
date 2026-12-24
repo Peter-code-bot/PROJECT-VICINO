@@ -5,6 +5,7 @@ import {
   etiquetaVentanaDeRed,
   mensajeParaUsuarioDeRed,
   textoDeMensajeDeRed,
+  yaNoEstaConectada,
   type Red,
 } from "@/lib/redes/presentacion";
 import { HiloWhatsApp, type CanalDeHilo, type PropsDeHilo } from "../whatsapp/hilo-whatsapp";
@@ -22,6 +23,7 @@ const canalDe = (red: Red, pausado: string, burbuja: string): CanalDeHilo => ({
   mensajeParaUsuario: (codigo) => mensajeParaUsuarioDeRed(red, codigo),
   avisos: {
     pausado: `${pausado} Los mensajes que te lleguen se siguen guardando.`,
+    desconectado: yaNoEstaConectada(red),
     desconocido: "No se pudo comprobar el estado de tu cuenta. Vuelve a entrar en un momento; si sigue así, avisa al equipo de VICINO.",
   },
   burbuja,

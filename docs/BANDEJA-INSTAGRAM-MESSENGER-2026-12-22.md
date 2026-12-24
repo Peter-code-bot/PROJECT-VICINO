@@ -158,7 +158,9 @@ recibe si una baja se corta sin saberse si terminó. Lo que siga llegando no se 
   tiene y solo escribió por Instagram o Messenger.
 - Falta una forma de borrar la conversación de **una** persona sin desconectar al negocio: una función
   solo para administradores, en otra migración. Hoy solo se borra al desconectar la cuenta entera.
-- `/api/cron/whatsapp-latido`, que avisa si una cuenta deja de recibir, solo mira WhatsApp.
+- `/api/cron/whatsapp-latido`, que avisa si una cuenta deja de recibir, solo mira WhatsApp, y
+  `/api/cron/redes-revision`, que comprueba que Meta siga mandando los mensajes, solo mira las cuentas
+  que conectó cada tienda desde «Mis redes». Las que conecta el equipo no las revisa nadie todavía.
 - El paso 15 es también la prueba de algo que no se pudo confirmar sin Meta: que en Instagram el
   identificador del envío sea el mismo que trae su copia. Si no lo fuera, lo enviado desde VICINO
   saldría repetido.

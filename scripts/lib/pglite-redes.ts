@@ -17,6 +17,9 @@ import { estado, leerDelRepo } from "./pglite-moderacion";
 
 export const MIGRACION = "supabase/migrations/20261228000000_redes_del_vendedor.sql";
 export const REVERSION = "docs/rollback/20261228000000_redes_del_vendedor_rollback.sql";
+/** La siguiente: lo que llega de una cuenta que su tienda ya solto. */
+export const SOLTAR = "supabase/migrations/20261228001000_redes_soltar_una_cuenta.sql";
+export const REVERSION_DE_SOLTAR = "docs/rollback/20261228001000_redes_soltar_una_cuenta_rollback.sql";
 
 export const PAPELES = ["anon", "authenticated", "service_role"] as const;
 export type Papel = (typeof PAPELES)[number];
@@ -149,10 +152,19 @@ export async function foto(db: PGlite) {
   };
 }
 
+/** Lo que falta por correr en cada conexion. Dos a la vez en la misma mezclarian sus transacciones y sus papeles. */
+const turnos = new WeakMap<Base, Promise<unknown>>();
+function enTurno<T>(db: Base, hacer: () => Promise<T>): Promise<T> {
+  const suTurno = (turnos.get(db) ?? Promise.resolve()).then(hacer);
+  turnos.set(db, suTurno.catch(() => undefined));
+  return suTurno;
+}
+
 /** Corre una consulta con el papel y la sesion que pone PostgREST. Si falla, lanza el error de la base. */
-export async function como<T = Fila>(
-  db: Base, papel: Papel, persona: string | null, sql: string, valores: unknown[] = [],
-): Promise<T[]> {
+export const como = <T = Fila>(db: Base, papel: Papel, persona: string | null, sql: string, valores: unknown[] = []): Promise<T[]> =>
+  enTurno(db, () => correr<T>(db, papel, persona, sql, valores));
+
+async function correr<T>(db: Base, papel: Papel, persona: string | null, sql: string, valores: unknown[]): Promise<T[]> {
   await db.exec("begin");
   try {
     const sesion = JSON.stringify({ role: papel, ...(persona ? { sub: persona } : {}) });
@@ -167,11 +179,15 @@ export async function como<T = Fila>(
   }
 }
 
+/** Las que contestan una tabla: de esas, supabase.rpc() da la lista de filas. */
+const DAN_FILAS = new Set(["llaves_de_red_por_revisar"]);
+
 /** Una funcion por los nombres de sus parametros, como supabase.rpc(). */
 export async function llamar<T>(
   db: Base, papel: Papel, persona: string | null, funcion: string, argumentos: Fila = {},
 ): Promise<T> {
   const lista = Object.keys(argumentos).map((nombre, i) => `${nombre} => $${i + 1}`).join(", ");
+  if (DAN_FILAS.has(funcion)) return (await como(db, papel, persona, `select * from public.${funcion}(${lista})`, Object.values(argumentos))) as T;
   const filas = await como<{ r: T }>(db, papel, persona, `select public.${funcion}(${lista}) as r`, Object.values(argumentos));
   assert.equal(filas.length, 1);
   return filas[0]!.r;
@@ -309,13 +325,14 @@ export function pasosEn(db: Base, cofre: Cofre) {
 
 // --- Los avisos de Meta ---
 
-/** Un mensaje de Instagram como lo manda Meta, con su firma. */
-export function avisoDeInstagram(secreto: string, cuenta: string, mid: string, cuando = Date.now()) {
-  const cuerpo = JSON.stringify({
-    object: "instagram",
-    entry: [{ id: cuenta, time: cuando, messaging: [{
-      sender: { id: "900000000000001" }, recipient: { id: cuenta }, timestamp: cuando, message: { mid, text: "Hola" },
-    }] }],
-  });
+/** Un aviso como lo manda Meta, con su firma. */
+export function avisoDeMeta(secreto: string, red: Exclude<Red, "whatsapp">, cuenta: string, eventos: Fila[], cuando = Date.now()) {
+  const cuerpo = JSON.stringify({ object: red === "instagram" ? "instagram" : "page", entry: [{ id: cuenta, time: cuando, messaging: eventos }] });
   return { firma: `sha256=${createHmac("sha256", secreto).update(cuerpo).digest("hex")}`, cuerpo };
 }
+
+/** Un mensaje de Instagram. */
+export const avisoDeInstagram = (secreto: string, cuenta: string, mid: string, cuando = Date.now()) =>
+  avisoDeMeta(secreto, "instagram", cuenta, [
+    { sender: { id: "900000000000001" }, recipient: { id: cuenta }, timestamp: cuando, message: { mid, text: "Hola" } },
+  ], cuando);

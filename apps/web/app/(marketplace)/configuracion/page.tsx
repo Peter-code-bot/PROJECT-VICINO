@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { User, UserX, Shield, Bell, Stamp, CreditCard, Link2, HelpCircle } from "lucide-react";
 import { pagosHabilitado } from "@/lib/pagos/flag";
-import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
+import { veMisRedes } from "@/lib/redes/conexiones";
 import { LogoutSection } from "./logout-section";
 import { DeleteAccountSection } from "./delete-account-section";
 import { SalirDeTodasSection } from "@/components/cuentas/salir-de-todas-section";
@@ -36,13 +36,7 @@ export default async function ConfiguracionPage({ searchParams }: ConfiguracionP
     cobrosConTarjeta = cuentaPagos?.habilitado_piloto === true;
   }
 
-  // Mis redes: con la bandera y para quien vende. Igual que arriba, apagada no se
-  // consulta y un error al leer solo esconde la entrada.
-  let misRedes = false;
-  if (CONECTAR_REDES_ACTIVO) {
-    const { data: perfil } = await supabase.from("profiles").select("es_vendedor").eq("id", user.id).maybeSingle();
-    misRedes = perfil?.es_vendedor === true;
-  }
+  const misRedes = await veMisRedes(supabase, user.id);
 
   return (
     <div className="mx-auto max-w-lg space-y-6 px-4 py-8 animate-fade-in-up">

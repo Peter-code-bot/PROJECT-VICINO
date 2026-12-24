@@ -29,7 +29,7 @@ import { CODIGO_CUENTA_PERSONAL, CODIGO_LLAVE_EN_DUDA } from "@/lib/whatsapp/pre
 import { Llave, pruebaDelAppSecret } from "./cofre";
 import { RE_ID_DE_META } from "./config";
 import type { MotivoDelViaje } from "./finales-del-viaje";
-import { codigoPorElTexto, motivoDeMeta } from "./presentacion";
+import { codigoPorElTexto, motivoDeMeta, type Red } from "./presentacion";
 import { reportarPaso, type Paso } from "./viaje";
 
 /** La app de Meta de VICINO, y por dónde se le habla. */
@@ -170,6 +170,7 @@ async function preguntar(cliente: ClienteDeTienda, ruta: string): Promise<Contes
  */
 async function leerLista<T extends { id: string }>(
   cliente: ClienteDeTienda,
+  red: Red,
   lista: string,
   una: z.ZodType<T>,
   sirve: (esta: T) => boolean = () => true,
@@ -182,7 +183,7 @@ async function leerLista<T extends { id: string }>(
     const desde = despues === undefined ? "" : `&after=${encodeURIComponent(despues)}`;
     const r = await preguntar(cliente, `${lista}&limit=${MAXIMO_DE_CUENTAS}${desde}`);
     const parte = parteSchema.safeParse(r?.json);
-    if (!esBuena(r) || !parte.success) return noSeLeyo(r);
+    if (!esBuena(r) || !parte.success) return noSeLeyo(r, red);
     for (const esta of parte.data.data) if (RE_ID_DE_META.test(esta.id)) leidas.set(esta.id, esta);
     // `next` trae la llave en la dirección: solo se mira si está, y se sigue con el cursor.
     const { next, cursors } = parte.data.paging ?? {};
@@ -206,7 +207,7 @@ const tiene = (tareas: readonly string[], cuales: readonly string[]): boolean =>
  */
 export async function paginasCompartidas(cliente: ClienteDeTienda): Promise<DeMeta<CuentaDeMeta[]>> {
   const seContesta = ({ tasks = [] }: z.infer<typeof paginaSchema>) => tiene(tasks, PARA_CONTESTAR) && tiene(tasks, PARA_LEER);
-  const leidas = await leerLista(cliente, "me/assigned_pages?fields=id,name,tasks", paginaSchema, seContesta);
+  const leidas = await leerLista(cliente, "messenger", "me/assigned_pages?fields=id,name,tasks", paginaSchema, seContesta);
   if ("motivo" in leidas) return leidas;
   const { todas, sirven } = leidas.dio;
   if (sirven.length > 0 || todas.length === 0) {
@@ -220,14 +221,14 @@ export async function paginasCompartidas(cliente: ClienteDeTienda): Promise<DeMe
 
 /** Las cuentas de Instagram que compartió, hasta cien, con su @usuario. Se deja elegir cualquiera: Meta no dice aquí en cuáles se puede contestar. */
 export async function cuentasDeInstagram(cliente: ClienteDeTienda): Promise<DeMeta<CuentaDeMeta[]>> {
-  const leidas = await leerLista(cliente, "me/assigned_instagram_accounts?fields=id,username", instagramSchema);
+  const leidas = await leerLista(cliente, "instagram", "me/assigned_instagram_accounts?fields=id,username", instagramSchema);
   if ("motivo" in leidas) return leidas;
   return { dio: leidas.dio.sirven.map(({ id, username }) => ({ cuenta_id: id, nombre: username?.trim() ? `@${username.trim()}` : null })) };
 }
 
 /** Una cuenta personal o un permiso que falta los puede arreglar la persona; lo demás, no. */
-function noSeLeyo(r: Contestado | null): { motivo: MotivoDelViaje } {
-  if (codigoPorElTexto(errorDe(r)?.message ?? "") === CODIGO_CUENTA_PERSONAL) return { motivo: "cuenta_personal" };
+function noSeLeyo(r: Contestado | null, red: Red): { motivo: MotivoDelViaje } {
+  if (codigoPorElTexto(red, errorDe(r)?.message ?? "") === CODIGO_CUENTA_PERSONAL) return { motivo: "cuenta_personal" };
   const { motivo } = sinEntender("cuentas", numerosDe(r));
   const codigo = errorDe(r)?.code;
   const deUnPermiso = codigo !== undefined && codigo !== LLAVE_RECHAZADA && motivoDeMeta(codigo) === "permiso";

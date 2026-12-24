@@ -13,9 +13,11 @@ import { guardarCorreoAuth, useCorreoAuth, limpiarCorreoAuth, hrefAuth } from "@
 import { reenviarCodigo } from "../actions";
 import { VerificarCodigo } from "../register/verificar-codigo";
 import { guardarPendiente, borrarPendiente } from "@/lib/auth/verificacion-pendiente";
+import { AvisoNavegadorDeOtraApp } from "@/components/auth/aviso-navegador-de-otra-app";
 import { LegalFooter } from "@/components/auth/legal-footer";
 import { PARAM_AGREGANDO, hrefAgregarCuenta } from "@/lib/cuentas/agregando-cuenta";
 import { AvisoAgregandoCuenta } from "@/components/cuentas/aviso-agregando-cuenta";
+import { traerALaVista } from "@/lib/traer-a-la-vista";
 import { ContinuarComo } from "@/components/cuentas/continuar-como";
 import { mensajeErrorDeLogin } from "@/lib/auth/mensaje-error-login";
 
@@ -132,12 +134,15 @@ export function LoginForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      <AvisoNavegadorDeOtraApp />
+
       {agregando ? <AvisoAgregandoCuenta /> : (
         <ContinuarComo destino={destino} entrando={entrandoGuardada} setEntrando={setEntrandoGuardada}
           bloqueado={loading || proveedor.ocupado} setError={mostrarError} setEmail={cambiarCorreo} />
       )}
+      {/* Otro motivo, otro recuadro: al tocar, el que vino en la dirección sigue puesto un momento y React solo le cambiaría el texto. */}
       {errorMostrado && (
-        <div role="alert" className="rounded-xl bg-[rgba(255,59,48,0.08)] p-3 text-sm text-[color:var(--danger)] shadow-[inset_0_0_0_1px_rgba(255,59,48,0.25)]">
+        <div key={errorMostrado} ref={traerALaVista} role="alert" className="rounded-xl bg-[rgba(255,59,48,0.08)] p-3 text-sm text-[color:var(--danger)] shadow-[inset_0_0_0_1px_rgba(255,59,48,0.25)]">
           {errorMostrado}
         </div>
       )}

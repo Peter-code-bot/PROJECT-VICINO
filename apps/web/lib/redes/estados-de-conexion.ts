@@ -108,7 +108,27 @@ export const SIN_CONEXIONES: readonly ConexionDeRed[] = REDES_CONECTABLES.map((r
 
 export const SIGUE_IGUAL = "Acabamos de comprobarlo: sigue igual.";
 
-export function vistaDeConexion(red: RedConectable, estado: EstadoDeConexion): VistaDeConexion {
+/**
+ * Lo que cambia cuando ya no se puede conectar: quien conectó alguna antes la puede ver,
+ * comprobar y soltar, pero no se le ofrece volver a conectarla.
+ */
+const SIN_PODER_CONECTAR: Partial<Record<EstadoDeConexion, (nombre: string) => string>> = {
+  no_conectado: (nombre) => `Por ahora no se puede conectar. Contesta a tus clientes en la app de ${nombre}.`,
+  falta_permiso: () => "Falta el permiso para leer y contestar mensajes, y por ahora no se puede volver a conectar.",
+  reconectar: () => "No puedes contestar desde VICINO, y por ahora no se puede volver a conectar. Tus conversaciones siguen en Mensajes.",
+  desconectado: (nombre) => `VICINO ya no recibe tus mensajes de ${nombre}, y por ahora no se puede volver a conectar. Tus conversaciones siguen en Mensajes.`,
+};
+
+const escribirnos = (nombre: string): AccionPrincipal => ({ hace: "escribir", texto: "Escríbenos", complemento: `sobre ${nombre}` });
+
+export function vistaDeConexion(red: RedConectable, estado: EstadoDeConexion, sePuedeConectar = true): VistaDeConexion {
+  const vista = vistaPudiendoConectar(red, estado);
+  const explicar = SIN_PODER_CONECTAR[estado];
+  if (sePuedeConectar || !explicar) return vista;
+  return { ...vista, explicacion: explicar(NOMBRE_DE_RED[red]), principal: escribirnos(NOMBRE_DE_RED[red]) };
+}
+
+function vistaPudiendoConectar(red: RedConectable, estado: EstadoDeConexion): VistaDeConexion {
   const nombre = NOMBRE_DE_RED[red];
   const volverAConectar: AccionPrincipal = { hace: "conectar", texto: "Volver a conectar", complemento: nombre };
   switch (estado) {
@@ -181,7 +201,7 @@ export function vistaDeConexion(red: RedConectable, estado: EstadoDeConexion): V
         tono: "pausa",
         explicacion: "Sigues recibiendo mensajes, pero por ahora no puedes contestarlos. Volver a conectar no quita la pausa.",
         pasos: [],
-        principal: { hace: "escribir", texto: "Escríbenos", complemento: `sobre ${nombre}` },
+        principal: escribirnos(nombre),
         conOpciones: true,
       };
   }
@@ -196,11 +216,12 @@ export function permisosDeRed(dados: readonly PermisoDeRed[]): ReadonlyArray<{ p
   }));
 }
 
-export function confirmacionDeDesconectar(red: RedConectable): { titulo: string; descripcion: string } {
+export function confirmacionDeDesconectar(red: RedConectable, sePuedeConectar = true): { titulo: string; descripcion: string } {
   const nombre = NOMBRE_DE_RED[red];
+  const loQuePasa = `Dejarás de recibir y contestar en VICINO los mensajes de ${nombre}. Tus conversaciones se quedan en Mensajes.`;
   return {
     titulo: `¿Desconectar ${nombre}?`,
-    descripcion: `Dejarás de recibir y contestar en VICINO los mensajes de ${nombre}. Tus conversaciones se quedan en Mensajes.`,
+    descripcion: sePuedeConectar ? loQuePasa : `${loQuePasa} Por ahora no podrás volver a conectarlo.`,
   };
 }
 

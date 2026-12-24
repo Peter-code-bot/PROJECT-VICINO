@@ -38,8 +38,12 @@ interface Opciones {
   /** El tope de intentos no esta o no contesta. */
   sinFreno?: boolean;
   funcion?: { status: number; cuerpo: Record<string, unknown> };
-  /** Las cuentas de Instagram y Messenger de quien se va, o el fallo al leerlas. Sin esto, esa bandeja esta apagada. */
-  canales?: { pagina_id: string }[] | Error;
+  /**
+   * Las cuentas de Instagram y Messenger de quien se va, o el fallo al leerlas. Sin esto, esa bandeja esta apagada. Sin
+   * `origen`, las conecto el equipo. Lo de las que conecto su tienda, con la base y las llaves de verdad, va en
+   * scripts/test-soltar-mis-redes.ts.
+   */
+  canales?: { pagina_id: string; plataforma?: string; origen?: string; conexion?: string }[] | Error;
   /** Meta no quiere quitar los avisos. */
   metaRechaza?: true;
   /** La funcion que borra no llega a contestar: no se sabe si borro. */
@@ -57,6 +61,8 @@ async function preparar(opciones: Opciones = {}) {
     frenos: [] as string[],
     /** Lo que se le pide a Meta, y cuantas bajas iban entonces. */
     aMeta: [] as string[],
+    /** Las que conecto su tienda, segun se van preparando y pidiendo. */
+    deLaTienda: [] as unknown[],
     lecturasDeCanales: [] as unknown[],
   };
   const despues: Array<() => unknown> = [];
@@ -85,6 +91,12 @@ async function preparar(opciones: Opciones = {}) {
         quitarSuscripcion: async (_cliente: unknown, pagina: string) => {
           s.aMeta.push(`${pagina} tras ${s.baja.length} baja`);
           return opciones.metaRechaza ? { ok: false, codigo: 190, detalle: "sintetico" } : { ok: true };
+        },
+      },
+      "@/lib/redes/apagar-avisos": {
+        prepararApagado: async ({ pagina_id }: { pagina_id: string }, red: string, tienda: string) => {
+          s.deLaTienda.push(["se prepara", pagina_id, red, tienda, s.baja.length]);
+          return async () => { s.deLaTienda.push(["se pide", pagina_id, s.baja.length]); return true; };
         },
       },
       "@/lib/supabase/server": {
@@ -363,9 +375,25 @@ test("al borrar la cuenta, Meta deja de avisar de sus páginas: una vez por pág
     token: RECIENTE, canales: [{ pagina_id: PAGINA }, { pagina_id: PAGINA }, { pagina_id: OTRA_PAGINA }],
   });
   assert.equal((await pedir()).status, 200);
-  assert.deepEqual(s.lecturasDeCanales, [["canales_meta", "pagina_id", "negocio_id", ANA, "antes de borrar"]]);
+  assert.deepEqual(s.lecturasDeCanales, [["canales_meta", "*", "negocio_id", ANA, "antes de borrar"]]);
   assert.deepEqual(s.aMeta, [`${PAGINA} tras 1 baja`, `${OTRA_PAGINA} tras 1 baja`]);
   assert.deepEqual([s.sentry.captureException.llamadas, s.sentry.captureMessage.llamadas], [[], []]);
+});
+
+test("con el token de VICINO solo se piden las que conectó el equipo; las de la tienda van aparte, y la misma página no se pide dos veces", async () => {
+  const { s, pedir } = await preparar({
+    token: RECIENTE,
+    canales: [
+      { pagina_id: PAGINA, plataforma: "instagram", origen: "equipo" },
+      { pagina_id: PAGINA, plataforma: "messenger", origen: "vendedor", conexion: "bien" },
+      { pagina_id: OTRA_PAGINA, plataforma: "instagram", origen: "vendedor", conexion: "bien" },
+      { pagina_id: "100200300400777", plataforma: "messenger", origen: "vendedor", conexion: "desconectada" },
+    ],
+  });
+  assert.equal((await pedir()).status, 200);
+  assert.deepEqual(s.aMeta, [`${PAGINA} tras 1 baja`]);
+  assert.deepEqual(s.deLaTienda, [["se prepara", OTRA_PAGINA, "instagram", ANA, 0], ["se pide", OTRA_PAGINA, 1]]);
+  assert.equal(s.lecturasDeCanales.length, 1);
 });
 
 test("si la cuenta quedó a medio borrar, Meta también deja de avisar: sus datos ya no están", async () => {

@@ -25,7 +25,7 @@ import {
   type ResultadoEnvioDeRed,
 } from "@/lib/redes/graph";
 import { llaveDeCanal, type LlaveDeCanal } from "@/lib/redes/llave-de-canal";
-import { LARGO_DE_RED, NOMBRE_DE_RED, mensajeParaUsuarioDeRed, motivoDeMeta, redDe } from "@/lib/redes/presentacion";
+import { LARGO_DE_RED, NOMBRE_DE_RED, mensajeParaUsuarioDeRed, motivoDeMeta, redDe, yaNoEstaConectada } from "@/lib/redes/presentacion";
 import { createClient } from "@/lib/supabase/server";
 import {
   CODIGO_CUENTA_PERSONAL,
@@ -73,7 +73,7 @@ type ConQueContestar = Extract<LlaveDeCanal, { ok: true }> & { cuenta: { platafo
 
 /**
  * La cuenta sale de la conversacion, leida con la sesion: si es de otra tienda no se encuentra.
- * Con todas sus columnas, porque `origen` no esta en la base de antes de 20261228000000.
+ * Con todas sus columnas, porque `origen` y `conexion` no estan en la base de antes de 20261228000000.
  */
 async function conQueContestar(
   supabase: Supabase,
@@ -88,6 +88,7 @@ async function conQueContestar(
   const cuenta = data?.canales_meta;
   if (!cuenta) return { ok: false, error: "No se encontró la conversación." };
   const red = redDe(cuenta.plataforma);
+  if (cuenta.conexion === "desconectada") return { ok: false, error: yaNoEstaConectada(red) };
   const llave = await llaveDeCanal(cuenta, red, tienda);
   if (llave.ok) return { ...llave, cuenta };
   return { ok: false, error: llave.codigo === null ? MENSAJE_GENERICO : mensajeParaUsuarioDeRed(red, llave.codigo) };

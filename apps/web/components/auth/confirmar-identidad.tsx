@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
+import { AvisoNavegadorDeOtraApp } from "@/components/auth/aviso-navegador-de-otra-app";
 import { CodigoInput } from "@/components/auth/codigo-input";
 import { conTope } from "@/lib/auth/con-tope";
 import {
@@ -218,6 +219,7 @@ export function ConfirmarIdentidad({ userId, metodos, pantalla, onConfirmar, onS
 
       {(forma === "google" || forma === "apple") && (
         <div className="space-y-3">
+          {forma === "google" && <AvisoNavegadorDeOtraApp />}
           <p className="text-xs text-[color:var(--fg-muted)]">
             Entra otra vez con {NOMBRE[forma]}. Al volver, escribe ELIMINAR para terminar.
           </p>

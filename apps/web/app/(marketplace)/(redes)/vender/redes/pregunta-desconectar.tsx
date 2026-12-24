@@ -23,17 +23,19 @@ const PAUSA_TRAS_ABRIR_MS = 500;
  * foco. No es esa porque no se desplaza ni crecen sus botones: con la letra al
  * doble, en un teléfono, la pregunta se saldría de la pantalla.
  */
-export function PreguntaDesconectar({ red, abierta, desconectando, onCerrar, onConfirmar, restaurarFoco }: {
+export function PreguntaDesconectar({ red, abierta, desconectando, sePuedeConectar, onCerrar, onConfirmar, restaurarFoco }: {
   red: RedConectable;
   abierta: boolean;
   desconectando: boolean;
+  /** Si no, se dice antes de confirmar que por ahora no hay cómo volver. */
+  sePuedeConectar: boolean;
   onCerrar: () => void;
   onConfirmar: () => void;
   restaurarFoco: () => void;
 }) {
   const cancelarRef = useRef<HTMLButtonElement>(null);
   const abiertaEnRef = useRef(0);
-  const { titulo, descripcion } = confirmacionDeDesconectar(red);
+  const { titulo, descripcion } = confirmacionDeDesconectar(red, sePuedeConectar);
   const cerrar = () => { if (!desconectando) onCerrar(); };
   return (
     <Dialog open={abierta} onOpenChange={(sigue) => { if (!sigue) cerrar(); }}>

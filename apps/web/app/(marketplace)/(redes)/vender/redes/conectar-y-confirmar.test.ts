@@ -274,9 +274,10 @@ test("si ese comprobante ya no sirve lo dice, y no ofrece repetir lo que no va a
   assert.deepEqual(panel.botones(), []);
 });
 
-async function abrirMisRedes({ empezarConexion = sinTocar("empezar"), comprobarConexion = sinTocar("comprobar"), irAlViaje = sinTocar("salir") }: {
-  empezarConexion?: Acciones["empezarConexion"]; comprobarConexion?: Acciones["comprobarConexion"]; irAlViaje?: (direccion: string) => Promise<void>;
-} = {}) {
+async function abrirMisRedes({
+  empezarConexion = sinTocar("empezar"), comprobarConexion = sinTocar("comprobar"), desconectarConexion = sinTocar("desconectar"), irAlViaje = sinTocar("salir"),
+  sePuedeConectar = true,
+}: Partial<Pick<Acciones, "empezarConexion" | "comprobarConexion" | "desconectarConexion">> & { irAlViaje?: (direccion: string) => Promise<void>; sePuedeConectar?: boolean } = {}) {
   const pintor = pintorConEfectos();
   const [FilaDeRed, ConfirmarConexion] = [() => null, () => null];
   let llega: (comprobante: string) => void = () => {};
@@ -286,7 +287,7 @@ async function abrirMisRedes({ empezarConexion = sinTocar("empezar"), comprobarC
     stubs: {
       react: pintor.react,
       "next/navigation": { useRouter: () => router },
-      "./actions": { empezarConexion, comprobarConexion },
+      "./actions": { empezarConexion, comprobarConexion, desconectarConexion },
       "./fila-de-red": { FilaDeRed },
       "./confirmar-conexion": { ConfirmarConexion },
       "@/lib/redes/comprobante": { escucharComprobantes: (alLlegar: typeof llega) => { llega = alLlegar; return () => {}; } },
@@ -295,12 +296,13 @@ async function abrirMisRedes({ empezarConexion = sinTocar("empezar"), comprobarC
   });
   const router = { refresh: () => { recargas += 1; } };
   let redes: readonly ConexionDeRed[] = SIN_CONEXIONES;
-  const pantalla = pintor.montar(MisRedes, () => ({ redes, tienda: TIENDA }));
+  const pantalla = pintor.montar(MisRedes, () => ({ redes, tienda: TIENDA, sePuedeConectar }));
   await pantalla.asentar();
   const hacer = async (algo: () => void) => { algo(); await pantalla.asentar(); };
   return {
     ...pantalla, focos: pintor.focos,
-    filas: () => buscarElementos(pantalla.arbol(), FilaDeRed).map(({ props }) => props as unknown as { conexion: ConexionDeRed; acciones: AccionesDeRedes }),
+    filas: () => buscarElementos(pantalla.arbol(), FilaDeRed)
+      .map(({ props }) => props as unknown as { conexion: ConexionDeRed; acciones: AccionesDeRedes; sePuedeConectar: boolean }),
     preguntas: () => buscarElementos(pantalla.arbol(), ConfirmarConexion)
       .map(({ key, props }) => ({ key, ...props }) as unknown as { key: string; comprobante: string; tienda: string; alConfirmar: (conexion: ConexionDeRed) => void }),
     llega: (comprobante: string) => hacer(() => llega(comprobante)),
@@ -311,13 +313,20 @@ async function abrirMisRedes({ empezarConexion = sinTocar("empezar"), comprobarC
   };
 }
 
-test("sale una fila por red, y desconectar contesta que todavía no se puede", async () => {
-  const filas = (await abrirMisRedes()).filas();
-  assert.deepEqual(filas.map(({ conexion }) => conexion.red), ["instagram", "messenger", "whatsapp"]);
-  for (const { conexion, acciones } of filas) {
-    const respuesta = await acciones.desconectar(conexion.red);
-    assert.ok("error" in respuesta && respuesta.error.startsWith("Todavía no se puede desconectar "), JSON.stringify(respuesta));
-  }
+test("sale una fila por red, y Desconectar se lo pide al servidor con esa red y nada más", async () => {
+  const pedidas: unknown[] = [];
+  const SOLTADA: ConexionDeRed = { red: "messenger", estado: "desconectado", cuenta: TIENDA, permisos: [] };
+  const filas = (await abrirMisRedes({ desconectarConexion: async (...que) => { pedidas.push(que); return { conexion: SOLTADA }; } })).filas();
+  assert.deepEqual(filas.map(({ conexion, sePuedeConectar }) => [conexion.red, sePuedeConectar]), [["instagram", true], ["messenger", true], ["whatsapp", true]]);
+  assert.deepEqual(await filas[1]!.acciones.desconectar("messenger"), { conexion: SOLTADA });
+  assert.deepEqual(pedidas, [["messenger"]]);
+});
+
+test("si ya no se puede conectar, volver con un comprobante no pregunta nada, y cada fila lo sabe", async () => {
+  const pantalla = await abrirMisRedes({ sePuedeConectar: false });
+  await pantalla.llega("uno");
+  assert.deepEqual(pantalla.preguntas(), []);
+  assert.deepEqual(pantalla.filas().map(({ sePuedeConectar }) => sePuedeConectar), [false, false, false]);
 });
 
 test("Reintentar y «Comprobar de nuevo» le preguntan al servidor por esa red", async () => {

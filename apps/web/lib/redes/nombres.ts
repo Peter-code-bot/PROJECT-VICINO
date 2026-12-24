@@ -10,9 +10,10 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 
 import type { ContextoChat } from "@/lib/chat/contexto";
+import { esDelEquipo } from "./conexiones";
 import { configuracionMeta } from "./config";
 import { clienteDeCuenta, leerPerfilDeRed } from "./graph";
-import { esDelEquipo, llaveDeCanal } from "./llave-de-canal";
+import { llaveDeCanal } from "./llave-de-canal";
 import { motivoDeMeta, redDe } from "./presentacion";
 
 /** Los que se piden cada vez. Al guardarse, la lista se vuelve a pedir y siguen los demas. */

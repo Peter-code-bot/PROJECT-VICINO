@@ -7,113 +7,20 @@
 //
 //   pnpm exec tsx scripts/test-conectar-con-meta.ts
 import assert from "node:assert/strict";
-import { after, before, mock, test } from "node:test";
-import type { PGlite } from "@electric-sql/pglite";
-import {
-  PERMISOS_DE_MESSENGER, TAREAS, deCuentaPersonal, errorDeMeta, metaFalso, type InstagramFalso, type OpcionesDeMeta, type PaginaFalsa, type PeticionAMeta,
-} from "../apps/web/lib/pruebas/meta-falso";
+import { after, before, test } from "node:test";
+import { PERMISOS_DE_MESSENGER, deCuentaPersonal, errorDeMeta, relojDeMentira, type OpcionesDeMeta, type PeticionAMeta } from "../apps/web/lib/pruebas/meta-falso";
 import { contestarEnElChat } from "./lib/contestar-en-el-chat";
-import { aplicar } from "./lib/pglite-moderacion";
+import { ADMIN, TEXTOS, avisoDeInstagram, como, entorno, idDeMeta, llamar, nuevaTienda, type Fila } from "./lib/pglite-redes";
 import {
-  ADMIN, MIGRACION, TEXTOS, avisoDeInstagram, cargarCofre, como, crearBaseDeRedes, entorno, idDeMeta, llamar, nuevaTienda, type Cofre, type Fila,
-} from "./lib/pglite-redes";
-import { CONECTAR, CONFIGURADO, Navegador, boletoDe, comprobanteDe, conEntorno, encender, regresoDe, textoDe, type OpcionesDelServidor } from "./lib/viaje-de-redes";
+  CON_META, DE_LOS_AVISOS, LOS_DOS, abrirBase, canalesDe, cerrarBase, cofre, db, filas, finalDe, llavesDe, nuevaPagina, nuevoInstagram, preparar,
+  type Escena, type Preparada,
+} from "./lib/tienda-con-meta";
+import { CONECTAR, CONFIGURADO, Navegador, comprobanteDe, conEntorno, regresoDe, textoDe } from "./lib/viaje-de-redes";
 
-let db: PGlite;
-let cofre: Cofre;
-const consola: unknown[] = [];
-/** Todo lo que lleva algo, tambien lo que JSON se calla: el texto, la pila y la causa de un error. */
-const escribir = (algo: unknown): string => JSON.stringify(algo, (_clave, valor: unknown) =>
-  valor instanceof Error ? { ...valor, texto: String(valor), pila: valor.stack, causa: valor.cause } : valor instanceof Map ? [...valor] : valor) ?? "";
+before(abrirBase);
+after(cerrarBase);
 
-before(async () => {
-  for (const nivel of ["log", "info", "warn", "error", "debug"] as const) mock.method(console, nivel, (...que: unknown[]) => { consola.push(que); });
-  db = await crearBaseDeRedes();
-  await aplicar(db, MIGRACION);
-  cofre = await cargarCofre();
-});
-after(async () => {
-  mock.restoreAll();
-  await db?.close();
-});
-
-const filas = async <T = Fila>(sql: string, valores: unknown[] = []) => (await db.query<T>(sql, valores)).rows;
-const canalesDe = (tienda: string) => filas("select plataforma, cuenta_id, pagina_id, nombre_mostrado, estado, origen, conexion from public.canales_meta where negocio_id = $1", [tienda]);
-const llavesDe = (tienda: string) => filas<{ estado: string; retirada_por: string | null; llave_cifrada: string | null }>(
-  "select estado, retirada_por, llave_cifrada from redes_privadas.llaves where negocio_id = $1 order by created_at", [tienda]);
-const finalDe = async (tienda: string) => (await filas("select paso, motivo from redes_privadas.intentos where negocio_id = $1 order by created_at desc limit 1", [tienda]))[0];
-
-const nuevaPagina = (name = "Panadería Ana"): PaginaFalsa => ({ id: idDeMeta(), name, tasks: TAREAS });
-const nuevoInstagram = (username = "panaderia.ana"): InstagramFalso => ({ id: idDeMeta(), username });
-
-/** Las que ya se conectan con Meta. */
-const CON_META = ["messenger", "instagram"] as const;
-interface Escena { red?: (typeof CON_META)[number]; deMeta?: Partial<OpcionesDeMeta>; servidor?: OpcionesDelServidor }
-
-/** Una tienda, su navegador, su Meta y VICINO encendido. `escena.enSuLugar` cambia lo que contesta Meta sobre la marcha. */
-async function preparar({ red = "messenger", deMeta = {}, servidor = {} }: Escena = {}) {
-  const enVivo: { enSuLugar?: (peticion: PeticionAMeta) => Response | Error | undefined } = {};
-  const suyas = red === "instagram" ? { instagram: deMeta.instagram ?? [nuevoInstagram()] } : { paginas: deMeta.paginas ?? [nuevaPagina()] };
-  /** Las cuentas que compartio en Meta. */
-  const cuentas: ReadonlyArray<{ id: string }> = suyas.instagram ?? suyas.paginas;
-  const meta = metaFalso({
-    app: CONFIGURADO.META_APP_ID, secreto: CONFIGURADO.META_APP_SECRET, regreso: `${CONECTAR}/api/redes/vuelta`,
-    enSuLugar: (peticion) => enVivo.enSuLugar?.(peticion), ...deMeta, ...suyas,
-  });
-  const vicino = await encender(db, cofre, { ...servidor, meta });
-  const tienda = await nuevaTienda(db, { nombre: "Ana", negocio: "Panadería Ana" });
-  const navegador = new Navegador("web");
-  navegador.entrar(tienda);
-
-  /** «Conectar» hasta la ventana de Meta. */
-  async function hastaMeta(quien = navegador) {
-    const respuesta = await vicino.enMisRedes(quien, (a) => a.empezarConexion(red));
-    assert.ok("irA" in respuesta, JSON.stringify(respuesta));
-    const boleto = boletoDe(respuesta.irA);
-    const cambio = await vicino.pedir(quien, `${CONECTAR}/api/redes/boleto`, { metodo: "POST", cuerpo: JSON.stringify({ boleto }), desde: `${CONECTAR}/conectar/${red}` });
-    assert.equal(cambio.status, 200);
-    return { estado: cofre.huellaDePase(boleto), destino: ((await cambio.json()) as { destino: string | null }).destino };
-  }
-  /** La persona decide en esa ventana y Meta la regresa. */
-  const volver = (estado: string, resultado = `code=${meta.nuevoCodigo()}`, quien = navegador) =>
-    vicino.visitar(quien, `${CONECTAR}/api/redes/vuelta?state=${estado}&${resultado}`, { desde: "https://www.facebook.com/" });
-  const hastaListo = async (quien = navegador) => comprobanteDe((await volver((await hastaMeta(quien)).estado, undefined, quien)).html);
-  const confirmar = (comprobante: string, cuenta = cuentas[0]!.id, quien = navegador) => vicino.enMisRedes(quien, (a) => a.confirmarConexion(comprobante, cuenta));
-  const comprobar = (quien = navegador, cual: unknown = red) => vicino.enMisRedes(quien, (a) => a.comprobarConexion(cual));
-
-  return {
-    meta, vicino, tienda, navegador, cuentas, enVivo, hastaMeta, volver, hastaListo, confirmar, comprobar,
-    /** Con su cuenta ya conectada. */
-    async conectada() {
-      const terminada = await confirmar(await hastaListo());
-      assert.ok("conexion" in terminada, JSON.stringify(terminada));
-      return terminada.conexion;
-    },
-    enPantalla: async (quien = navegador) => (await vicino.verMisRedes(quien)).find((una) => una.red === red)!,
-    avisosDeSentry: () => vicino.sentry.captureException.llamadas.map(([, contexto]) => (contexto as { tags: Fila }).tags),
-    /** Ninguna llave, ni el App Secret, sale de donde tiene que estar. */
-    sinRastro(...navegadores: Navegador[]) {
-      const secretos = [...meta.secretas, CONFIGURADO.META_APP_SECRET, entorno(1).REDES_LLAVE_MAESTRA_1];
-      const lugares = {
-        "lo que recibió el navegador": [navegador, ...navegadores].map(({ recibidas, pedidas, cookies }) => [recibidas, pedidas, cookies]),
-        Sentry: [vicino.sentry.captureException.llamadas, vicino.sentry.captureMessage.llamadas],
-        consola,
-        // El canje si lleva el App Secret: es como lo pide Meta, y lo que ve Sentry de esa direccion va en saneo-graph.test.ts.
-        "una dirección de Meta": meta.peticiones.filter(({ url }) => !url.pathname.endsWith("/oauth/access_token")).map(({ url }) => decodeURIComponent(url.href)),
-        "la base": vicino.argumentos,
-      };
-      for (const [lugar, contenido] of Object.entries(lugares)) {
-        const escrito = escribir(contenido);
-        for (const secreto of secretos) assert.ok(!escrito.includes(secreto) && !escrito.includes(secreto.slice(8, 24)), `${lugar} lleva una llave`);
-      }
-    },
-  };
-}
-type Preparada = Awaited<ReturnType<typeof preparar>>;
-
-const DE_LOS_AVISOS = ({ url }: PeticionAMeta) => url.pathname.endsWith("/subscribed_apps");
 const AVISOS = ["messages", "message_echoes", "message_deliveries", "message_reads", "message_edits", "messaging_postbacks"];
-const LOS_DOS = ["ver_cuenta", "mensajes"];
 
 test("de «Conectar» a «Conectado»: la ventana, la llave cifrada, la confirmación y los avisos prendidos", async () => {
   const ana = await preparar({ deMeta: { portafolio: idDeMeta() } });
@@ -327,6 +234,24 @@ test("cada final malo se explica, se guarda con su motivo y no deja llave", asyn
   }
 });
 
+test("si Meta contesta despacio la vuelta termina sola: el intento queda cerrado, sin llave, y se puede empezar otro", async (t) => {
+  for (const [red, deMeta] of [
+    ["messenger", { paginas: Array.from({ length: 12 }, () => nuevaPagina()) }], ["instagram", { instagram: Array.from({ length: 12 }, () => nuevoInstagram()) }],
+  ] as const) {
+    const ana = await preparar({ red, deMeta: { ...deMeta, porRespuesta: 1 } });
+    const reloj = relojDeMentira(t.mock);
+    ana.enVivo.enSuLugar = () => { reloj.pasar(5_000); return undefined; };
+    const { html } = await ana.volver((await ana.hastaMeta()).estado);
+    t.mock.restoreAll();
+    assert.match(textoDe(html), /Meta no contestó/, red);
+    assert.deepEqual([await finalDe(ana.tienda), await llavesDe(ana.tienda), await canalesDe(ana.tienda)], [{ paso: "fallido", motivo: "meta_no_responde" }, [], []]);
+
+    ana.enVivo.enSuLugar = undefined;
+    assert.equal((await ana.conectada()).estado, "conectado", red);
+    ana.sinRastro();
+  }
+});
+
 test("si Meta no contesta al confirmar queda «Conectando…», y Reintentar la termina sin conectar otra vez", async () => {
   for (const red of CON_META) {
     const ana = await preparar({ red });
@@ -510,6 +435,10 @@ test("WhatsApp todavía no se comprueba, y apagada no existe", async () => {
   const respuesta = await ana.comprobar(ana.navegador, "whatsapp");
   assert.match("error" in respuesta ? respuesta.error : "", /^Todavía no se puede conectar WhatsApp/);
   const apagada = await preparar({ servidor: { bandera: "" } });
-  await assert.rejects(apagada.comprobar(), /NEXT_HTTP_ERROR_FALLBACK;404/);
+  for (const red of ["messenger", "whatsapp", "x"]) {
+    for (const accion of ["comprobarConexion", "desconectarConexion"] as const) {
+      await assert.rejects(apagada.vicino.enMisRedes(apagada.navegador, (a) => a[accion](red)), /NEXT_HTTP_ERROR_FALLBACK;404/, `${accion}, ${red}`);
+    }
+  }
   assert.deepEqual([ana.vicino.argumentos, apagada.vicino.argumentos], [[], []]);
 });

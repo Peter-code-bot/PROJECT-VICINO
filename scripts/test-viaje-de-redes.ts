@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { after, before, mock, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { aplicar } from "./lib/pglite-moderacion";
-import { MIGRACION, TEXTOS, cargarCofre, crearBaseDeRedes, nuevaTienda, pagina, telefono, usuarioDe, type Cofre, type Fila } from "./lib/pglite-redes";
+import { MIGRACION, SOLTAR, TEXTOS, cargarCofre, crearBaseDeRedes, nuevaTienda, pagina, telefono, usuarioDe, type Cofre, type Fila } from "./lib/pglite-redes";
 import { CONECTAR, Navegador, VICINO, boletoDe, codigoDeMeta, comprobanteDe, encender, regresoDe, textoDe, type OpcionesDelServidor, type Servidor } from "./lib/viaje-de-redes";
 
 let db: PGlite;
@@ -17,7 +17,7 @@ let s: Servidor;
 
 before(async () => {
   db = await crearBaseDeRedes();
-  await aplicar(db, MIGRACION);
+  for (const migracion of [MIGRACION, SOLTAR]) await aplicar(db, migracion);
   cofre = await cargarCofre();
   s = await encender(db, cofre);
 });

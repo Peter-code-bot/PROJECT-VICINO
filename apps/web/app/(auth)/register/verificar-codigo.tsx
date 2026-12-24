@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { guardarCorreoAuth } from "@/lib/auth/contexto-temporal";
 import { ArrowLeft, Check, Loader2 } from "lucide-react";
+import { AvisoNavegadorDeOtraApp } from "@/components/auth/aviso-navegador-de-otra-app";
 import { BotonesDeProveedor } from "@/components/auth/botones-de-proveedor";
 import { CodigoInput } from "@/components/auth/codigo-input";
 import { useEntrarConProveedor, type ProveedorDeEntrada } from "@/hooks/use-entrar-con-proveedor";
@@ -22,6 +23,7 @@ import { conTope, esTope } from "@/lib/auth/con-tope";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { guardarPendiente, leerPendienteDesde } from "@/lib/auth/verificacion-pendiente";
 import { hapticLight } from "@/lib/haptics";
+import { traerALaVista } from "@/lib/traer-a-la-vista";
 import { reenviarCodigo, verificarCodigo } from "../actions";
 
 // Misma cifra que smtp_max_frequency en la config de Auth: pedir otro código
@@ -250,6 +252,7 @@ export function VerificarCodigo({
 
       {error && (
         <div
+          ref={traerALaVista}
           role="alert"
           className="rounded-xl bg-[rgba(255,59,48,0.08)] p-3 text-sm text-[color:var(--danger)] shadow-[inset_0_0_0_1px_rgba(255,59,48,0.25)]"
         >
@@ -311,6 +314,7 @@ export function VerificarCodigo({
         {(atorado || segundos <= 0) && (
           <div className="space-y-3">
             <p className="text-muted-foreground">También puedes entrar con Google o con Apple.</p>
+            <AvisoNavegadorDeOtraApp />
             <BotonesDeProveedor alElegir={entrarCon} desactivados={proveedor.ocupado || verificando || reenviando} />
           </div>
         )}

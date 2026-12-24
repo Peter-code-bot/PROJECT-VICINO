@@ -240,6 +240,11 @@ test("si su Instagram tiene los mensajes apagados o ya es personal, lee que hace
     assert.deepEqual([f.cierre()?.p_error_codigo, f.meta.length, f.avisos()], [codigo, 1, []]);
     assert.deepEqual(f.rechazos(), [{ p_llave_id: FILA, p_conexion: anotado }]);
 
+    // En su Messenger, con las mismas palabras, no se anota nada y la llave se queda.
+    const messenger = await deAna("messenger", { meta: [{}, queja] });
+    assert.deepEqual(await messenger.responder(), { ok: false, error: "VICINO no tiene permiso para contestar en tu cuenta de Messenger. Avisa al equipo de VICINO." });
+    assert.deepEqual([messenger.rechazos(), messenger.meta.length], [[], 2]);
+
     // En una del equipo es como siempre: el codigo de Meta, y el equipo se entera.
     const delEquipo = await deAna("instagram", { cuenta: { origen: "equipo" }, meta: [{}, queja] });
     assert.deepEqual(await delEquipo.responder(), { ok: false, error: "VICINO no tiene permiso para contestar en tu cuenta de Instagram. Avisa al equipo de VICINO." });
@@ -377,7 +382,8 @@ test("marcar leida va con la llave de la tienda; sin llave no se le dice nada a 
 
     const rechazada = await deAna(red, { meta: [RECHAZADA(), RECHAZADA()] });
     assert.deepEqual(await rechazada.marcarLeida(), { ok: true });
-    assert.deepEqual([rechazada.rechazos().length, rechazada.avisos()], [1, []], red);
+    // En un Instagram sin pagina, Meta no dice que esa llave valga para el visto: ahi no la pierde.
+    assert.deepEqual([rechazada.rechazos().length, rechazada.avisos()], [red === "instagram" ? 0 : 1, []], red);
   }
 });
 
@@ -399,5 +405,19 @@ test("la llave no aparece en lo que recibe el navegador, ni en la base, en Sentr
       for (const secreto of [LLAVE, TOKEN_DE_SU_PAGINA, TOKEN_DE_VICINO, APP_SECRET])
         for (let i = 0; i + 10 <= secreto.length; i++) assert.ok(!impreso.includes(secreto.slice(i, i + 10)), red);
     }
+  }
+});
+
+test("en una que su tienda solto no se contesta, y no se confunde con un fallo de la conexion", async () => {
+  for (const red of ["instagram", "messenger"] as const) {
+    const suelta = await deAna(red, { cuenta: { conexion: "desconectada" }, sinLlave: true });
+    assert.deepEqual(await suelta.responder(), { ok: false, error: `Tu ${NOMBRE[red]} ya no está conectado a VICINO. Puedes leer esta conversación, pero no contestarla aquí.` });
+    assert.deepEqual([suelta.pasos, suelta.avisos()], [["lee la cuenta"], []], "ni se pide la llave ni se prepara nada");
+
+    const conFallo = await deAna(red, { cuenta: { conexion: "reconectar" }, sinLlave: true });
+    assert.deepEqual(await conFallo.responder(), { ok: false, error: `Hay que volver a conectar tu ${NOMBRE[red]}. Hazlo en Mis redes.` });
+
+    const leida = await deAna(red, { cuenta: { conexion: "desconectada" }, sinLlave: true });
+    assert.deepEqual([await leida.marcarLeida(), leida.meta, leida.avisos()], [{ ok: true }, [], []], "leerla si se puede");
   }
 });

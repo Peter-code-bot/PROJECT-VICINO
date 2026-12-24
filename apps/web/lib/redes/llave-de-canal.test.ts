@@ -25,6 +25,7 @@ const SECRETO_DE_WHATSAPP = randomBytes(16).toString("hex");
 
 const COMPLETO = {
   REDES_LLAVE_MAESTRA_1: randomBytes(32).toString("base64"),
+  REDES_LLAVE_MAESTRA_2: undefined,
   REDES_LLAVE_MAESTRA_ACTIVA: "1",
   META_APP_SECRET: SECRETO_DE_META,
   WHATSAPP_APP_SECRET: SECRETO_DE_WHATSAPP,
@@ -50,11 +51,12 @@ interface Opciones {
   env?: Entorno;
   leer?: Respuesta;
   anotar?: Respuesta;
+  recifrar?: Respuesta;
   sinCredencial?: boolean;
 }
 
 /** La base guarda una llave y, como la de verdad, solo se la da a su cuenta, su tienda y su red. */
-async function cargar({ red = "instagram", cifradaPara, env = {}, leer, anotar, sinCredencial }: Opciones = {}) {
+async function cargar({ red = "instagram", cifradaPara, env = {}, leer, anotar, recifrar, sinCredencial }: Opciones = {}) {
   ponerEntorno({});
   const cofre = await cargarReal<Cofre>("lib/redes/cofre.ts");
   const guardada = {
@@ -77,6 +79,11 @@ async function cargar({ red = "instagram", cifradaPara, env = {}, leer, anotar, 
             rpc: async (nombre: string, args: Record<string, unknown>) => {
               rpc.push([nombre, args]);
               if (nombre === "anotar_conexion_de_red") return anotar ?? { data: true, error: null };
+              if (nombre === "recifrar_llave_de_red") return recifrar ?? { data: true, error: null };
+              if (nombre === "llaves_de_red_por_revisar") {
+                const { llave_id, llave_cifrada } = guardada;
+                return leer ?? { data: [{ llave_id, red, canal_id: CUENTA, negocio_id: TIENDA, llave_cifrada }], error: null };
+              }
               const suya = args.p_red === red && args.p_canal_id === CUENTA && args.p_negocio_id === TIENDA;
               return leer ?? { data: suya ? guardada : null, error: null };
             },
@@ -89,7 +96,7 @@ async function cargar({ red = "instagram", cifradaPara, env = {}, leer, anotar, 
   const pedir = (cuenta: { origen?: string | null } = { origen: "vendedor" }, tienda = TIENDA, de: RedConLlave = red) =>
     modulo.llaveDeCanal({ id: CUENTA, ...cuenta }, de, tienda);
   const avisos = () => [...sentry.captureException.llamadas, ...sentry.captureMessage.llamadas];
-  return { pedir, rpc, visto, avisos };
+  return { pedir, porRevisar: modulo.llavesPorRevisar, abrir: cofre.abrirLlave, cifrada: guardada.llave_cifrada, rpc, visto, avisos };
 }
 
 /** Ni entera ni en trozos. */
@@ -179,6 +186,61 @@ test("si Meta la da por mala se anota en esa llave; si ya no era la de la cuenta
     assert.deepEqual(f.rpc.slice(1), [["anotar_conexion_de_red", { p_llave_id: FILA, p_conexion: "reconectar" }]]);
     assert.equal(f.avisos().length, avisos);
   }
+});
+
+const CLAVE_2 = { REDES_LLAVE_MAESTRA_2: randomBytes(32).toString("base64"), REDES_LLAVE_MAESTRA_ACTIVA: "2" };
+
+test("las que toca revisar salen con su cuenta y su tienda, listas para abrir, y sin su texto cifrado", async () => {
+  for (const red of ["instagram", "messenger", "whatsapp"] as const) {
+    const f = await cargar({ red });
+    const todas = await f.porRevisar(7);
+    assert.deepEqual(f.rpc, [["llaves_de_red_por_revisar", { p_limite: 7 }]]);
+    const [llave] = todas;
+    assert.deepEqual([todas.length, llave!.red, llave!.cuenta, llave!.tienda, llave!.conLaAnterior()], [1, red, CUENTA, TIENDA, false]);
+    assert.ok(![inspect(todas, { depth: 10, showHidden: true }), JSON.stringify(todas)].some((texto) => texto.includes(f.cifrada)));
+
+    const { cliente, anotar } = llave!.abrir();
+    assert.equal(cliente.token.revelar(), LLAVE);
+    assert.equal(await anotar("falta_permiso"), true);
+    assert.equal(await cliente.tienda.rechazada(), CODIGO_HAY_QUE_RECONECTAR);
+    assert.deepEqual(f.rpc.slice(1), [
+      ["anotar_conexion_de_red", { p_llave_id: FILA, p_conexion: "falta_permiso" }],
+      ["anotar_conexion_de_red", { p_llave_id: FILA, p_conexion: "reconectar" }],
+    ]);
+    sinRastroDeLaLlave(todas, cliente);
+  }
+});
+
+test("la que sigue con la clave maestra anterior se cifra con la vigente: es la misma llave, y solo si nadie la cambio", async () => {
+  for (const [recifrar, quedo] of [[{ data: true, error: null }, true], [{ data: false, error: null }, false]] as const) {
+    const f = await cargar({ env: CLAVE_2, recifrar });
+    const [llave] = await f.porRevisar(200);
+    assert.equal(llave!.conLaAnterior(), true);
+    assert.equal(await llave!.recifrar(), quedo);
+    const [, [funcion, { p_nueva: nueva, ...lo }]] = f.rpc as [unknown, [string, Record<string, unknown>]];
+    assert.deepEqual([funcion, lo], ["recifrar_llave_de_red", { p_llave_id: FILA, p_anterior: f.cifrada }]);
+    assert.match(String(nueva), /^v1\.2\./);
+    assert.equal(f.abrir(String(nueva), { fila: FILA, tienda: TIENDA, red: "instagram" }).revelar(), LLAVE);
+  }
+  const caida = { code: "57P01", message: "caida" };
+  const [llave] = await (await cargar({ env: CLAVE_2, recifrar: { data: null, error: caida } })).porRevisar(200);
+  await assert.rejects(llave!.recifrar(), caida);
+  const sinLaSuya = await cargar({ env: { ...CLAVE_2, REDES_LLAVE_MAESTRA_1: undefined } });
+  const [cerrada] = await sinLaSuya.porRevisar(200);
+  await assert.rejects(cerrada!.recifrar(), { name: "LlaveQueNoAbre" });
+  assert.equal(sinLaSuya.rpc.length, 1, "no se escribe nada");
+  assert.throws(() => cerrada!.abrir(), { name: "LlaveQueNoAbre" });
+});
+
+test("si la lista no se puede leer se dice: no es que no haya ninguna", async () => {
+  const caida = { code: "57P01", message: "caida" };
+  await assert.rejects((await cargar({ leer: { data: null, error: caida } })).porRevisar(200), caida);
+  for (const data of [null, {}, [{ llave_id: FILA, llave: LLAVE }], [{ llave_id: FILA, red: "otra", canal_id: CUENTA, negocio_id: TIENDA, llave_cifrada: LLAVE }]]) {
+    const error = await (await cargar({ leer: { data, error: null } })).porRevisar(200).then(() => assert.fail("no falla"), (fallo: unknown) => fallo);
+    assert.match(String(error), /forma inesperada/);
+    sinRastroDeLaLlave(error);
+  }
+  assert.deepEqual(await (await cargar({ leer: { data: [], error: null } })).porRevisar(200), []);
 });
 
 test("como quedo al revisarla tambien se anota en esa llave, y dice si se pudo", async () => {

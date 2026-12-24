@@ -15,8 +15,8 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 
 type Entorno = Record<string, string | undefined>;
 
-const REDES = ["instagram", "messenger", "whatsapp"] as const;
-export type RedConLlave = (typeof REDES)[number];
+export const REDES_CON_LLAVE = ["instagram", "messenger", "whatsapp"] as const;
+export type RedConLlave = (typeof REDES_CON_LLAVE)[number];
 
 /** Entra en el cifrado: la llave copiada a otra fila, otra tienda u otra red no abre. */
 export interface LugarDeLlave {
@@ -126,7 +126,7 @@ export function sePuedeCifrar(env: Entorno = process.env): boolean {
 
 /** Un lugar a medias es un fallo de quien llama. Si solo diera «no abre», pareceria que la llave esta mal. */
 function comprobarLugar({ fila, tienda, red }: LugarDeLlave): void {
-  const completo = [fila, tienda].every((id) => typeof id === "string" && id !== "") && REDES.includes(red);
+  const completo = [fila, tienda].every((id) => typeof id === "string" && id !== "") && REDES_CON_LLAVE.includes(red);
   if (!completo) throw new TypeError("Falta la fila, la tienda o la red de la llave, o alguna no es válida.");
 }
 

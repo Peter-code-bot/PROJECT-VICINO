@@ -81,7 +81,7 @@ export function AvisoDeRed({ texto, className, ref }: { texto: string; className
   );
 }
 
-export function FilaDeRed({ conexion, acciones }: { conexion: ConexionDeRed; acciones: AccionesDeRedes }) {
+export function FilaDeRed({ conexion, acciones, sePuedeConectar }: { conexion: ConexionDeRed; acciones: AccionesDeRedes; sePuedeConectar: boolean }) {
   const [recibida, setRecibida] = useState(conexion);
   const [actual, setActual] = useState(conexion);
   const [enCurso, setEnCurso] = useState<AccionDeRed | null>(null);
@@ -110,7 +110,7 @@ export function FilaDeRed({ conexion, acciones }: { conexion: ConexionDeRed; acc
 
   const { red } = actual;
   const nombre = NOMBRE_DE_RED[red];
-  const vista = vistaDeConexion(red, actual.estado);
+  const vista = vistaDeConexion(red, actual.estado, sePuedeConectar);
   const { principal } = vista;
   const principalPide = principal.hace === "conectar" || principal.hace === "comprobar" ? principal.hace : null;
   const trabajando = enCurso !== null;
@@ -240,7 +240,7 @@ export function FilaDeRed({ conexion, acciones }: { conexion: ConexionDeRed; acc
         {nota && <p className="mt-3">{nota}</p>}
       </div>
 
-      <PreguntaDesconectar red={red} abierta={confirmando} desconectando={enCurso === "desconectar"}
+      <PreguntaDesconectar red={red} abierta={confirmando} desconectando={enCurso === "desconectar"} sePuedeConectar={sePuedeConectar}
         onCerrar={() => setConfirmando(false)} onConfirmar={() => pedir("desconectar")}
         restaurarFoco={() => (desconectarRef.current ? desconectarRef.current.focus() : enfocarFila())} />
     </li>

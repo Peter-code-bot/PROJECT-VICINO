@@ -7,6 +7,8 @@ import "server-only";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database.types";
+import { BANDEJA_META_ACTIVA } from "./bandera";
+import { CONECTAR_REDES_ACTIVO } from "./bandera-conectar";
 import { SIN_CONEXIONES, type ConexionDeRed, type EstadoDeConexion, type PermisoDeRed } from "./estados-de-conexion";
 import { redDe } from "./presentacion";
 
@@ -17,6 +19,46 @@ export async function leerCanales(conSuSesion: SupabaseClient<Database>, tienda:
   // Con «*» y no por nombre: `origen` y `conexion` llegan con la migración 20261228000000.
   const { data } = await conSuSesion.from("canales_meta").select("*").eq("negocio_id", tienda).throwOnError();
   return data;
+}
+
+/** Quién la conectó. Sin `origen` es la base de antes de esa migración, donde todas eran del equipo. */
+export const esDelEquipo = ({ origen }: { origen?: string | null }): boolean => (origen ?? "equipo") === "equipo";
+
+/** El código con que contestó la base. Null: no contestó; un corte por tiempo trae un número, que es del navegador. */
+export function codigoDeLaBase(error: unknown): string | null {
+  const codigo = (error as { code?: unknown } | null)?.code;
+  return typeof codigo === "string" && codigo !== "" ? codigo : null;
+}
+
+/** Lo que contesta PostgREST de una tabla que no existe. */
+const SIN_TABLA = "PGRST205";
+
+/**
+ * Si esta tienda conectó alguna por su cuenta, aunque ya la haya soltado: con eso sigue
+ * entrando a «Mis redes» cuando ya no se puede conectar.
+ */
+export async function conectoAlguna(conSuSesion: SupabaseClient<Database>, tienda: string): Promise<boolean> {
+  try {
+    return (await leerCanales(conSuSesion, tienda)).some((canal) => !esDelEquipo(canal));
+  } catch (error) {
+    if (codigoDeLaBase(error) === SIN_TABLA) return false;
+    throw error;
+  }
+}
+
+/**
+ * Si Configuración le enseña la entrada: a quien vende, con la bandera; y a quien ya conectó
+ * alguna por su cuenta, también sin ella. Un error al leer solo la esconde: la pantalla vuelve
+ * a comprobarlo. Apagadas esta bandera y la de la bandeja no se consulta: la tabla puede no
+ * existir todavía.
+ */
+export async function veMisRedes(conSuSesion: SupabaseClient<Database>, persona: string): Promise<boolean> {
+  if (CONECTAR_REDES_ACTIVO) {
+    const { data: perfil } = await conSuSesion.from("profiles").select("es_vendedor").eq("id", persona).maybeSingle();
+    if (perfil?.es_vendedor === true) return true;
+  }
+  if (!CONECTAR_REDES_ACTIVO && !BANDEJA_META_ACTIVA) return false;
+  return conectoAlguna(conSuSesion, persona).catch(() => false);
 }
 
 const TODOS: readonly PermisoDeRed[] = ["ver_cuenta", "mensajes"];

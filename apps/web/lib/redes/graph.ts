@@ -15,7 +15,9 @@
  *     cada una es el de la app (docs/graph-api/reference/application, 23-dic-2026).
  *
  * En el Messenger que conecto el vendedor es igual, con su llave en lugar del token del
- * usuario del sistema. A su Instagram se le habla directo, con esa llave y el id de la
+ * usuario del sistema, menos al quitar los avisos: ahi Meta pide el token de la app, y
+ * contesta aparte por los de mensajes, messaging_success (docs/graph-api/reference/page/
+ * subscribed_apps, 23-dic-2026). A su Instagram se le habla directo, con esa llave y el id de la
  * cuenta donde iria el de la pagina (documentation/instagram-platform/
  * instagram-api-with-unified-login/{authentication,migration}, 23-dic-2026):
  *   - avisos: POST /{cuenta}/subscribed_apps, y ahi si se eligen los de Instagram
@@ -38,6 +40,8 @@ export interface FalloDeMeta {
   /** El de Meta que mejor explica el fallo (el subcodigo si se conoce) o uno propio; null si no contesto. */
   codigo: number | null;
   detalle: string;
+  /** El estado HTTP: 0 si no hubo respuesta. Falta si Meta contesto bien y lo que falla es otra cosa. */
+  status?: number;
 }
 
 export type ResultadoEnvioDeRed =
@@ -71,13 +75,16 @@ const AVISOS_DE_INSTAGRAM = "messages,messaging_postbacks,messaging_seen";
 
 type Respuesta = { ok: true; json: Record<string, unknown> } | (FalloDeMeta & { status: number });
 
-/** `contactoId`, si Meta lo repite en su error, no sale en el detalle: identifica a una persona. */
-async function pedir(cliente: ClienteGraph, peticion: PeticionGraph, contactoId?: string): Promise<Respuesta> {
+/**
+ * `red`: de cual es la cuenta de la que se habla, donde Meta explica el rechazo de una tienda con
+ * palabras. `contactoId`, si Meta lo repite en su error, no sale en el detalle: identifica a una persona.
+ */
+async function pedir(cliente: ClienteGraph, peticion: PeticionGraph, { red, contactoId }: { red?: Red; contactoId?: string } = {}): Promise<Respuesta> {
   const r = await pedirAGraph(cliente, peticion);
   if (r.red !== undefined) return { ok: false, status: 0, codigo: null, detalle: r.red };
   if (r.status >= 200 && r.status < 300) return { ok: true, json: (r.json ?? {}) as Record<string, unknown> };
   const { codigo, subcodigo, detalle } = leerError(r.json, cliente.token);
-  const propio = r.conexion ?? (cliente.tienda ? codigoPorElTexto(detalle) : null);
+  const propio = r.conexion ?? (cliente.tienda && red ? codigoPorElTexto(red, detalle) : null);
   return {
     ok: false,
     status: r.status,
@@ -110,6 +117,18 @@ export const clienteDeCuenta = async (
 ): ReturnType<typeof clienteDePagina> => (cliente.tienda && red === "instagram" ? { ok: true, cliente } : clienteDePagina(cliente, paginaId));
 
 /**
+ * Para lo que Meta no dice que admita con la llave de una tienda: que ahi la rechace no basta para
+ * darla por perdida. Si ya no vale, se sabe al contestar.
+ */
+const sinPerderla = (cliente: ClienteDeTienda): ClienteDeTienda => ({
+  ...cliente,
+  tienda: { ...cliente.tienda, rechazada: async () => CODIGO_LLAVE_EN_DUDA },
+});
+
+/** El visto y el nombre de quien escribe. En un Instagram sin pagina, la documentacion no los da con esa llave. */
+const alMargen = (cliente: ClienteGraph, red: Red): ClienteGraph => (cliente.tienda && red === "instagram" ? sinPerderla(cliente) : cliente);
+
+/**
  * Por donde salen los mensajes y el visto. En un Instagram sin pagina, SIN COMPROBAR: Meta dice que
  * ahi va el id de la cuenta, y esta direccion en concreto no la da escrita.
  */
@@ -133,7 +152,7 @@ export async function enviarTextoDeRed(
     ...(red === "messenger" ? { messaging_type: "RESPONSE" } : {}),
     message: { text: mensaje },
   };
-  const r = await pedir(pagina, { metodo: "POST", ruta: rutaDeMensajes(paginaId), cuerpo }, contactoId);
+  const r = await pedir(pagina, { metodo: "POST", ruta: rutaDeMensajes(paginaId), cuerpo }, { red, contactoId });
   if (!r.ok) {
     // Sin respuesta, o un 5xx que no explica el rechazo: pudo haber salido.
     const sinExplicar = r.codigo === null || motivoDeMeta(r.codigo) === "temporal";
@@ -145,10 +164,10 @@ export async function enviarTextoDeRed(
 }
 
 /** El «visto» para la persona. Mejor esfuerzo. */
-export async function marcarVistoEnRed(pagina: ClienteGraph, { paginaId, contactoId }: DestinoDeRed): Promise<{ ok: true } | FalloDeMeta> {
+export async function marcarVistoEnRed(pagina: ClienteGraph, { red, paginaId, contactoId }: DestinoDeRed): Promise<{ ok: true } | FalloDeMeta> {
   if (!RE_ID.test(paginaId) || !RE_ID.test(contactoId)) return invalido("destino");
   const cuerpo = { recipient: { id: contactoId }, sender_action: "mark_seen" };
-  const r = await pedir(pagina, { metodo: "POST", ruta: rutaDeMensajes(paginaId), cuerpo }, contactoId);
+  const r = await pedir(alMargen(pagina, red), { metodo: "POST", ruta: rutaDeMensajes(paginaId), cuerpo }, { red, contactoId });
   return r.ok ? { ok: true } : r;
 }
 
@@ -158,7 +177,7 @@ export async function leerPerfilDeRed(
 ): Promise<{ ok: true; nombre: string | null; usuario: string | null } | FalloDeMeta> {
   if (!RE_ID.test(contactoId)) return invalido("contacto");
   const campos = red === "instagram" ? "name,username" : "first_name,last_name";
-  const r = await pedir(pagina, { metodo: "GET", ruta: `${contactoId}?fields=${campos}` }, contactoId);
+  const r = await pedir(alMargen(pagina, red), { metodo: "GET", ruta: `${contactoId}?fields=${campos}` }, { red, contactoId });
   if (!r.ok) return r;
   const { name, username, first_name, last_name } = r.json;
   const nombre = red === "instagram" ? texto(name) : [texto(first_name), texto(last_name)].filter(Boolean).join(" ") || null;
@@ -186,35 +205,46 @@ export async function leerPagina(
 }
 
 /** Un 200 con success:false no es un si. */
-async function cambiarSuscripcion(pagina: ClienteGraph, paginaId: string, peticion: Omit<PeticionGraph, "ruta">): Promise<{ ok: true } | FalloDeMeta> {
+async function cambiarSuscripcion(
+  pagina: ClienteGraph,
+  paginaId: string,
+  peticion: Omit<PeticionGraph, "ruta">,
+  red?: Red,
+): Promise<{ ok: true } | FalloDeMeta> {
   if (!RE_ID.test(paginaId)) return invalido("id de pagina");
-  const r = await pedir(pagina, { ...peticion, ruta: `${paginaId}/subscribed_apps` });
+  const r = await pedir(pagina, { ...peticion, ruta: `${paginaId}/subscribed_apps` }, { red });
   if (!r.ok) return r;
-  return r.json.success === true ? { ok: true } : { ok: false, codigo: null, detalle: "Meta no confirmo el cambio de avisos de la pagina" };
+  const losDeMensajes = !pagina.tienda || r.json.messaging_success !== false;
+  if (r.json.success === true && losDeMensajes) return { ok: true };
+  return { ok: false, codigo: null, detalle: "Meta no confirmo el cambio de avisos de la pagina" };
 }
 
 export const suscribirPagina = (pagina: ClienteGraph, paginaId: string): Promise<{ ok: true } | FalloDeMeta> =>
   cambiarSuscripcion(pagina, paginaId, { metodo: "POST", cuerpo: { subscribed_fields: AVISOS_DE_PAGINA } });
 
-/** En un Instagram sin pagina seria igual, con la llave de la tienda y el id de la cuenta. SIN COMPROBAR: Meta no dice como se quitan ahi. */
 export const quitarSuscripcion = (pagina: ClienteGraph, paginaId: string): Promise<{ ok: true } | FalloDeMeta> =>
   cambiarSuscripcion(pagina, paginaId, { metodo: "DELETE" });
 
 /** Los avisos de un Instagram sin pagina, con la llave de la tienda. */
 export const suscribirInstagram = (cliente: ClienteDeTienda, cuentaId: string): Promise<{ ok: true } | FalloDeMeta> =>
-  cambiarSuscripcion(cliente, cuentaId, { metodo: "POST", cuerpo: { subscribed_fields: AVISOS_DE_INSTAGRAM } });
+  cambiarSuscripcion(cliente, cuentaId, { metodo: "POST", cuerpo: { subscribed_fields: AVISOS_DE_INSTAGRAM } }, "instagram");
+
+/** Quitarlos. SIN COMPROBAR: Meta dice como se prenden ahi y no como se quitan; se pide igual que en una pagina. */
+export const quitarAvisosDeInstagram = (cliente: ClienteDeTienda, cuentaId: string): Promise<{ ok: true } | FalloDeMeta> =>
+  cambiarSuscripcion(sinPerderla(cliente), cuentaId, { metodo: "DELETE" }, "instagram");
 
 /**
  * Si ese Instagram deja leer sus mensajes: se le pide una conversacion, y lo que conteste se tira.
+ * Solo cuenta como si que venga la lista, aunque este vacia.
  * SIN COMPROBAR con esta llave: Meta solo da esta lista con el token de una pagina
- * (docs/messenger-platform/instagram/features/conversation). Por eso un rechazo aqui no basta
- * para dar la llave por perdida: puede ser que no la admita en esta pregunta.
+ * (docs/messenger-platform/instagram/features/conversation).
  */
 export async function dejaLeerSusMensajes(cliente: ClienteDeTienda, cuentaId: string): Promise<{ ok: true } | FalloDeMeta> {
   if (!RE_ID.test(cuentaId)) return invalido("id de cuenta");
-  const sinTirarla = { ...cliente, tienda: { ...cliente.tienda, rechazada: async () => CODIGO_LLAVE_EN_DUDA } };
-  const r = await pedir(sinTirarla, { metodo: "GET", ruta: `${cuentaId}/conversations?platform=instagram&fields=id&limit=1` });
-  return r.ok ? { ok: true } : r;
+  const ruta = `${cuentaId}/conversations?platform=instagram&fields=id&limit=1`;
+  const r = await pedir(sinPerderla(cliente), { metodo: "GET", ruta }, { red: "instagram" });
+  if (!r.ok) return r;
+  return Array.isArray(r.json.data) ? { ok: true } : { ok: false, codigo: null, detalle: "Meta no contesto con una lista de conversaciones" };
 }
 
 /** Si `app` recibe de esa pagina todos los avisos que usa la bandeja. La pagina puede tener otras apps. */
@@ -222,7 +252,8 @@ export async function estanSusAvisos(pagina: ClienteGraph, paginaId: string, app
   if (!RE_ID.test(paginaId)) return invalido("id de pagina");
   const r = await pedir(pagina, { metodo: "GET", ruta: `${paginaId}/subscribed_apps?limit=100` });
   if (!r.ok) return r;
-  const apps = Array.isArray(r.json.data) ? (r.json.data as Array<{ id?: unknown; subscribed_fields?: unknown } | null>) : [];
+  if (!Array.isArray(r.json.data)) return { ok: false, codigo: null, detalle: "Meta no contesto con una lista de apps" };
+  const apps = r.json.data as Array<{ id?: unknown; subscribed_fields?: unknown } | null>;
   const suyos = apps.find((una) => una?.id === app)?.subscribed_fields;
   return { ok: true, todos: Array.isArray(suyos) && AVISOS_DE_PAGINA.split(",").every((aviso) => suyos.includes(aviso)) };
 }

@@ -50,7 +50,8 @@ const dobles = {
     export const empezarConexion=pedir('empezar');
     export const verConexion=pedir('ver');
     export const confirmarConexion=pedir('confirmar');
-    export const comprobarConexion=pedir('comprobar');`,
+    export const comprobarConexion=pedir('comprobar');
+    export const desconectarConexion=pedir('desconectar');`,
   '@/lib/supabase/client': `export const createClient=()=>({auth:{}});`,
   '@/lib/pagos/flag': `export const pagosHabilitado=()=>true;`,
   '@/hooks/use-logout': `export const useLogout=()=>async()=>({});`,
@@ -78,13 +79,13 @@ const paquete = await build({
     window.hoy=async()=>{window.pedidos=[];pintar(await MisRedesPage());};
     // Se carga con el comprobante en la dirección. Así no avisa a la pantalla del caso anterior.
     window.volver=async comprobante=>{history.replaceState(null,'','#conexion='+comprobante);await window.hoy();};
-    // La misma página, con lo que le darán las siguientes entregas.
-    window.conEstado=async (estado,avisos={})=>{
+    // La misma página, con las tres redes en ese estado.
+    window.conEstado=async (estado,avisos={},sePuedeConectar=true)=>{
       window.pedidos=[];
       const pagina=await MisRedesPage();
       const [cabecera,lista]=pagina.props.children;
       const redes=REDES_CONECTABLES.map(red=>({...window.conexion(red,estado),aviso:avisos[red]}));
-      pintar(cloneElement(pagina,{},cabecera,cloneElement(lista,{redes,acciones})));
+      pintar(cloneElement(pagina,{},cabecera,cloneElement(lista,{redes,acciones,sePuedeConectar})));
     };
     window.lista=true;
   ` },
@@ -295,13 +296,16 @@ const casos = {
     assert.equal((await pagina.evaluate(() => window.pedidos)).length, 1, 'decir que no conecta nada');
     await foto('no-conectar');
   },
-  async 'los ocho estados, en las tres redes'({ pagina, foto }) {
-    for (const estado of await pagina.evaluate(() => window.estados)) {
-      await pagina.evaluate((e) => window.conEstado(e), estado);
-      await seVeBien(pagina, estado);
+  async 'los ocho estados, en las tres redes, se pueda conectar o ya no'({ pagina, foto }) {
+    const estados = await pagina.evaluate(() => window.estados);
+    for (const [estado, sePuede] of estados.flatMap((uno) => [[uno, true], [uno, false]])) {
+      const caso = `${estado}${sePuede ? '' : ' sin poder conectar'}`;
+      await pagina.evaluate(([e, puede]) => window.conEstado(e, {}, puede), [estado, sePuede]);
+      await seVeBien(pagina, caso);
       const aire = finDeLaPantalla(pagina) - await pagina.evaluate(ultimoAlFondo);
-      assert.ok(aire >= 8, `${estado}: debajo del último botón quedan ${aire} px`);
-      await foto(estado.replaceAll('_', '-'));
+      assert.ok(aire >= 8, `${caso}: debajo del último botón quedan ${aire} px`);
+      if (!sePuede) assert.equal(await pagina.getByRole('button', { name: /onectar (Instagram|Messenger|WhatsApp)$/ }).count(), 0, `${caso}: ofrece conectar`);
+      await foto(caso.replaceAll(/[_ ]/g, '-'));
     }
   },
   async 'con teclado: el orden es el de la pantalla y siempre se ve dónde está'({ pagina, foto }) {
