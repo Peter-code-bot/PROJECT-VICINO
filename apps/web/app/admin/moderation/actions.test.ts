@@ -30,6 +30,8 @@ async function cargarAcciones(options: {
   sinCupo?: string;
   /** Las filas que devuelve critical_reports al guardar el aviso. */
   avisos?: Array<{ id: string }>;
+  /** El reporte que se lee antes de ocultar; con null, la lectura falla. */
+  reportes?: Array<{ target_type: string }> | null;
 }) {
   const rpcCalls: Array<{ name: string; cuerpo: unknown }> = [];
   const escrituras: Array<{ metodo: string; recurso: string; id: string | null; cuerpo: unknown }> = [];
@@ -75,6 +77,14 @@ async function cargarAcciones(options: {
       if (!new Headers(init?.headers).get("Prefer")?.includes("return=representation")) {
         return new Response(null, { status: 204 });
       }
+    }
+    if (recurso === "reports") {
+      // Hay reportes de otras cosas: quien no pida el suyo por id recibe el de un producto.
+      const { reportes = [{ target_type: "listing" }] } = url.searchParams.get("id") ? options : { reportes: undefined };
+      return new Response(JSON.stringify(reportes ?? { code: "57014", message: "se agoto el tiempo" }), {
+        status: reportes ? 200 : 500,
+        headers: { "Content-Type": "application/json" },
+      });
     }
     const filas = recurso === "critical_reports" ? (options.avisos ?? []) : [];
     return new Response(JSON.stringify(filas), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -181,7 +191,37 @@ test("resolveReport usa RPC atomica, valida UUID con Zod y no filtra mensajes cr
   const errResp = await mod.resolveReport(reportId, { hideTarget: true, notes: "Spam" });
   assert.equal(errResp.error, "No se pudo resolver el reporte.");
   assert.ok(!errResp.error.includes("detalle interno sensible sql"));
-  assert.equal(rpcCalls[0]?.name, "moderate_resolve_report_atomic");
+  assert.deepEqual(rpcCalls, [
+    {
+      name: "moderate_resolve_report_atomic",
+      cuerpo: { p_report_id: reportId, p_status: "resolved", p_hide_target: true, p_notes: "Spam" },
+    },
+  ]);
+});
+
+test("resolver el reporte de una cuenta no la suspende: eso se hace aparte y pide la clave", async () => {
+  const reportId = "00000000-0000-4000-8000-000000000077";
+  const { mod, rpcCalls } = await cargarAcciones({ roles: [{ role: "admin" }], reportes: [{ target_type: "user" }] });
+  assert.deepEqual(await mod.resolveReport(reportId, { hideTarget: true }), {
+    error: "Una cuenta se suspende con «Suspender autor», que pide la clave de seguridad.",
+  });
+  assert.equal(rpcCalls.length, 0);
+
+  assert.deepEqual(await mod.resolveReport(reportId), { success: true }, "cerrarlo sin tocar la cuenta sigue igual");
+  assert.equal((rpcCalls[0]?.cuerpo as { p_hide_target?: boolean }).p_hide_target, false);
+});
+
+test("si no se sabe qué se reportó, no se oculta nada", async () => {
+  const reportId = "00000000-0000-4000-8000-000000000077";
+  for (const [reportes, error, avisa] of [
+    [[], "El elemento no existe o ya fue procesado.", 0],
+    [null, "No se pudo resolver el reporte.", 1],
+  ] as const) {
+    const { mod, rpcCalls, sentry } = await cargarAcciones({ roles: [{ role: "admin" }], reportes: reportes && [...reportes] });
+    assert.deepEqual(await mod.resolveReport(reportId, { hideTarget: true }), { error });
+    assert.equal(rpcCalls.length, 0);
+    assert.equal(sentry.captureException.llamadas.length, avisa);
+  }
 });
 
 test("quien modera oculta o restaura cada contenido por su tipo y su id", async () => {
