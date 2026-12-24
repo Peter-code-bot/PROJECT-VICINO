@@ -149,7 +149,7 @@ test("quien pidió en Meta que se borre lo suyo: la consulta de la guía trae el
   const [ana, beto] = [await preparar({ red: "whatsapp", deMeta: { usuario: persona } }), await preparar({ red: "whatsapp", deMeta: { usuario: idDeMeta() } })];
   for (const tienda of [ana, beto]) await tienda.conectada();
   const { id } = await canalDe(ana.tienda);
-  const [solicitud] = await filas<{ codigo: string }>("select public.pedir_borrado_de_meta($1, now()) as codigo", [persona]);
+  const [solicitud] = await filas<{ codigo: string }>("select public.pedir_borrado_de_meta($1, now()) ->> 'codigo' as codigo", [persona]);
   // La de la guía, tal cual: es la que el equipo va a copiar.
   const consulta = /SELECT DISTINCT c\.id[^;]+;/.exec(await leerDelRepo("docs/BANDEJA-WHATSAPP-2026-11-08.md"))![0].replace("<código>", solicitud!.codigo);
   assert.deepEqual(await filas(consulta), [{ id, numero_mostrado: "+52 222 555 0101", conexion: "desconectada", retirada_por: "revocada" }]);

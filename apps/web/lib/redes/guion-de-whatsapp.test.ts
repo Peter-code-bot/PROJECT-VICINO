@@ -191,6 +191,18 @@ test("con la ventana abierta no se le quita: si termina, se manda; si la cierra,
   assert.deepEqual(cierra.pagina.seVe(), ["vencida"]);
 });
 
+test("si falló con el plazo ya cumplido se queda dicho por qué, y el siguiente toque dice que se venció", async () => {
+  const { pagina, facebook } = await conElBoton();
+  pagina.uno("seguir").tocar();
+  await pagina.avanzar(DIEZ_MINUTOS);
+  pagina.avisar(FACEBOOK, aviso("ERROR", { error_code: 4563015 }));
+  facebook.volver(SIN_CODIGO);
+  await pagina.avanzar(1_500);
+  assert.deepEqual([pagina.seVe(), seLee(pagina)], [["tienda"], ["4563015"]]);
+  pagina.uno("seguir").tocar();
+  assert.deepEqual(pagina.seVe(), ["vencida"]);
+});
+
 test("al tocar con el plazo cumplido no se abre otra ventana, aunque el reloj de la página se haya atrasado", async () => {
   const { pagina, facebook } = await conElBoton();
   pagina.enSegundoPlano(DIEZ_MINUTOS);

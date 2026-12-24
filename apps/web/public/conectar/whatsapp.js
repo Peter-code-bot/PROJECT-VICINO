@@ -56,6 +56,7 @@
     let abierta = false;
     let sinCodigo = false;
     let porQueNo = null;
+    let fallo = false;
 
     // También mira la hora: con la página en segundo plano, el reloj de abajo se atrasa.
     function seVencio() {
@@ -107,7 +108,9 @@
       abierta = false;
       sinCodigo = true;
       setTimeout(function () {
-        if (sinCodigo && !codigo && !seVencio()) decir(porQueNo || paso("sin-aviso"));
+        if (!sinCodigo || codigo) return;
+        // Un error dice qué hacer en el teléfono: vencerse no lo tapa. El siguiente toque sí lo dice.
+        if (fallo || !seVencio()) decir(porQueNo || paso("sin-aviso"));
       }, ESPERA_DEL_AVISO_MS);
     }
 
@@ -118,11 +121,13 @@
         const numero = /^\d{1,10}$/.exec(String(aviso.data && aviso.data.error_code));
         escribir("numero", numero ? numero[0] : "");
         porQueNo = numero ? delError(numero[0]) : paso("error");
+        fallo = true;
       } else if (aviso.event === "CANCEL") {
         // Cerrar la ventana después de un error no lo tapa.
         porQueNo = porQueNo || paso("cancelada");
       } else if (aviso.event === "FINISH" || aviso.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING") {
         porQueNo = paso("sin-finish");
+        fallo = false;
         // Llegó al final: el código puede venir en camino.
         if (!sinCodigo) return;
       } else return;
@@ -152,6 +157,7 @@
       abierta = true;
       sinCodigo = false;
       porQueNo = null;
+      fallo = false;
       decir(paso("abierta"));
       // Tal como lo pide la versión 5, que conserva la app del teléfono sin decirle nada más.
       window.FB.login(alVolver, {
