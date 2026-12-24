@@ -135,12 +135,12 @@ test("otro toque en «Publicar» la termina en cuanto la base la guarda; mientra
   assert.deepEqual([terminada.fin, terminada.unidades.at(-1), terminada.avisos], [PUBLICADA, "mes", []]);
 });
 
-test("al repetir una que ya había salido queda la de este envío; si se recuperó sin ella, la guardada", async () => {
+test("al repetir una que ya había salido queda la de este envío, también si se recuperó: lo recuperado trae la que tenía", async () => {
   const contesta: Caso["contesta"] = (metodo) => (metodo === "POST" ? YA_SALIO : undefined);
   const elegida = await mandar({ contesta, campos: { unidad_precio: "mes" } });
   assert.deepEqual([elegida.metodos, elegida.unidades], [["POST", "PATCH"], ["mes", "mes"]]);
   const quitada = await mandar({ contesta, campos: { unidad_precio: "" } });
   assert.deepEqual(quitada.unidades, ["no va", null]);
   const recuperada = await mandar({ contesta, campos: { unidad_precio: "", recuperado: "1" } });
-  assert.deepEqual(recuperada.unidades, ["no va", "no va"]);
+  assert.deepEqual(recuperada.unidades, ["no va", null]);
 });

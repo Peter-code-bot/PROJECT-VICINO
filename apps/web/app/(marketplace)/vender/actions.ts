@@ -429,7 +429,7 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
         }
         // Si volvio a poner fotos, quedan esas: las mismas suben con otra direccion y sumarlas las repetiria.
         if (galeriaImagenes.length === 0) formData.set("galeria_imagenes", JSON.stringify(guardada.galeria_imagenes ?? []));
-        for (const campo of ["estado", "color", "unidad_precio"]) if (!formData.get(campo)) formData.delete(campo);
+        for (const campo of ["estado", "color"]) if (!formData.get(campo)) formData.delete(campo);
         if (formData.get("precio_negociable") !== "true") formData.delete("precio_negociable");
         // Nace con los siete dias encendidos: eso no dice que los haya elegido.
         if (dias.columna.appointment_days === null) formData.delete("appointment_days");
