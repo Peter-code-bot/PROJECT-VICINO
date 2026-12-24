@@ -14,8 +14,10 @@ export function RespondForm({ reviewId, respuestaActual }: { reviewId: string; r
   const [seAbrio, setSeAbrio] = useState(false);
   const [respuesta, setRespuesta] = useState("");
   const [loading, setLoading] = useState(false);
-  // Lo guardado se enseña sin esperar a que la pagina se refresque. Vale mientras no llegue otra del servidor.
+  // Lo guardado se enseña sin esperar a que la pagina se refresque. En cuanto el servidor trae otra se suelta:
+  // si no, reapareceria al volver la de antes, corregida desde otro telefono.
   const [guardada, setGuardada] = useState<{ sobre: string | null; texto: string } | null>(null);
+  if (guardada && guardada.sobre !== respuestaActual) setGuardada(null);
   const enviando = useRef(false);
   const router = useRouter();
   const publicada = guardada?.sobre === respuestaActual ? guardada.texto : respuestaActual;

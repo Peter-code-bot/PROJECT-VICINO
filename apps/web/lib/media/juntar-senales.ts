@@ -1,10 +1,24 @@
+/** Lo que se pide con una señal que se corta con la primera que se corte de varias. */
+export interface SenalesJuntas {
+  signal: AbortSignal;
+  /**
+   * Quita lo que se colgó en cada una, sin cortar nada. Va al terminar lo pedido: en la que dure más
+   * (la de un video entero) se quedaba un aviso por petición.
+   */
+  soltar: () => void;
+}
+
 /** Lo que hace AbortSignal.any, que no existe antes de iOS 17.4. */
-export function juntarSenales(senales: readonly (AbortSignal | null | undefined)[]): AbortSignal {
-  const control = new AbortController();
-  const { signal } = control;
+export function juntarSenales(senales: readonly (AbortSignal | null | undefined)[]): SenalesJuntas {
+  const junta = new AbortController();
+  const fin = new AbortController();
   for (const senal of senales) {
-    if (senal?.aborted) control.abort(senal.reason);
-    else senal?.addEventListener("abort", () => control.abort(senal.reason), { once: true, signal });
+    const cortar = () => {
+      fin.abort();
+      junta.abort(senal?.reason);
+    };
+    if (senal?.aborted) cortar();
+    else senal?.addEventListener("abort", cortar, { signal: fin.signal });
   }
-  return signal;
+  return { signal: junta.signal, soltar: () => fin.abort() };
 }

@@ -36,6 +36,7 @@ import {
   esEntradaDirectaVender,
 } from "@/lib/navigation/retorno-vender";
 import { cn } from "@/lib/utils";
+import "@/lib/respaldo-de-inert";
 import { esAccionDeOtraVersion } from "@/lib/accion-de-otra-version";
 import { esNavegacionDeNext } from "@/lib/next-navigation-error";
 import { useRespaldo } from "./use-respaldo";

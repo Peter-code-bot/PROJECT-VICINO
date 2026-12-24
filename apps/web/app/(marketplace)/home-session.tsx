@@ -1,11 +1,10 @@
 "use client";
 
-import { publicProfileName } from "@vicino/shared";
-import type { ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { HomeCategoryOrder } from "@/components/home/home-category-order";
 import { GuestAuthCta } from "@/components/home/guest-auth-cta";
-import { GuestRequestsFeed, GuestCommunitiesFeed } from "@/components/home/guest-home-feeds";
 
 import { universitySearchUrl } from "@/lib/university";
 import Link from "@/components/auth/auth-link";
@@ -13,34 +12,33 @@ import { ProductCarousel } from "@/components/home/product-carousel";
 import { MasProductos } from "@/components/home/mas-productos";
 import { LocationBar } from "@/components/shared/location-bar";
 import { LocationMapPreview } from "@/components/map/location-map-preview";
-import { CATEGORIES, TrustLevel, primaryCategorySlug, primaryCategoryFull } from "@vicino/shared";
+import { CATEGORIES } from "@vicino/shared";
 import { HomeTabs, type HomeFeed } from "@/components/home/home-tabs";
-import { FollowingRail } from "@/components/home/following-rail";
-import { StorePost } from "@/components/home/store-post";
-import { SolicitudesFeed } from "@/components/solicitudes/solicitudes-feed";
+import { bajarPestana, PestanaDelServidor, type Descarga } from "@/components/home/pestana-diferida";
 import { UNIVERSITY_COLORS, getContrastYIQ } from "@/lib/utils";
-import { FollowButton } from "@/components/shared/follow-button";
-import { UserAvatar } from "@/components/ui/user-avatar";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
-import {
-  GraduationCap,
-  ArrowRight,
-  Search,
-  Heart,
-  Store,
-  MapPin,
-} from "lucide-react";
+import { GraduationCap, ArrowRight, MapPin } from "lucide-react";
 
-import { ComunidadesFeed } from "@/components/comunidades/comunidades-feed";
 import { leerEstadoCuota } from "@/lib/comunidades/tipos";
 import { SessionScroll, useSessionData, useLocationScope, DataRetry, type SessionSeed } from "@/components/layout/session-data-provider";
 import { homeSessionKey } from "@/lib/session-scope";
 import { SkeletonRejilla } from "@/components/shared/loading-skeletons";
 // Solo el tipo: el modulo es server-only y este componente es de cliente.
 import type { HomeSessionValue } from "@/lib/home-session-data";
-import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { RECIENTES_A_LA_VISTA } from "@/lib/publicaciones/repartir-por-cuenta";
+
+// Cada pestaña baja su codigo cuando toca: juntas pesaban 150 kB que «Para ti» no usa. Next solo puede
+// adelantar la que ya viene en el HTML si el import() esta escrito dentro de dynamic(); por eso cada
+// descarga se apunta ahi mismo, para poder empezarla al tocar la pestaña.
+type Descargas = Partial<Record<HomeFeed, Descarga>>;
+const conCuenta: Descargas = {};
+const sinCuenta: Descargas = {};
+const SiguiendoFeed = dynamic(conCuenta.following = sinCuenta.following = bajarPestana(() => import("@/components/home/siguiendo-feed").then((m) => m.SiguiendoFeed)));
+const SolicitudesFeed = dynamic(conCuenta.solicitudes = bajarPestana(() => import("@/components/solicitudes/solicitudes-feed").then((m) => m.SolicitudesFeed)));
+const ComunidadesFeed = dynamic(conCuenta.comunidades = bajarPestana(() => import("@/components/comunidades/comunidades-feed").then((m) => m.ComunidadesFeed)));
+const GuestRequestsFeed = dynamic(sinCuenta.solicitudes = bajarPestana(() => import("@/components/home/guest-home-feeds").then((m) => m.GuestRequestsFeed)));
+const GuestCommunitiesFeed = dynamic(sinCuenta.comunidades = bajarPestana(() => import("@/components/home/guest-home-feeds").then((m) => m.GuestCommunitiesFeed)));
 
 /**
  * La misma tabla que aplica getHomeSession en el servidor: cualquier valor
@@ -69,12 +67,19 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
   // divergiera, la semilla quedaria bajo una clave que nadie lee y el cliente
   // volveria a pedir lo que el HTML ya trajo.
   const key = homeSessionKey(search.get("feed"), zone);
-  const { data, error, retry, updatedAt } = useSessionData<HomeSessionValue>(key, seed);
+  const { data, error, retry, updatedAt, userId } = useSessionData<HomeSessionValue>(key, seed);
   const activeFeed = data?.feed ?? feedDesdeParametro(search.get("feed"));
   const initial = data ?? seed?.value;
+  const codigo = (userId ? conCuenta : sinCuenta)[activeFeed];
+  // Quien llega desde otra pantalla la ve antes si el codigo baja junto con los datos y no despues.
+  useEffect(() => { void codigo?.(); }, [codigo]);
+  // La pestaña que el HTML ya traia pintada, mientras no se salga de ella.
+  const [enElHtml, setEnElHtml] = useState(zone === "unhydrated" ? data?.feed : undefined);
+  if (enElHtml && enElHtml !== data?.feed) setEnElHtml(undefined);
+  const esqueleto = <SkeletonRejilla etiqueta="Cargando publicaciones" />;
   // Keep the location controls at a stable keyed position while data is
   // invalidated/refetched. Auto-applying a zone must not unmount its open sheet.
-  const tabs = <HomeTabs key="home-tabs" active={activeFeed} />;
+  const tabs = <HomeTabs key="home-tabs" active={activeFeed} onSelect={(feed) => void (userId ? conCuenta : sinCuenta)[feed]?.()} />;
   const locationPreview = activeFeed === "parati" ? (
     <section key="home-location" className="px-4 pt-4 pb-4"><div className="mx-auto max-w-7xl">
       <LocationMapPreview initialPosition={initial?.userLat != null && initial?.userLng != null ? { lat: initial.userLat, lng: initial.userLng } : null} viewerScope={initial?.user?.id ?? "guest"} conLaPagina={!!seed} />
@@ -89,15 +94,46 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
       <div className="w-full min-w-0 min-h-screen">
         {tabs}
         {locationPreview}
-        {error ? <div className="px-4 py-6"><DataRetry error={error} retry={retry} /></div> : <SkeletonRejilla etiqueta="Cargando publicaciones" />}
+        {error ? <div className="px-4 py-6"><DataRetry error={error} retry={retry} /></div> : esqueleto}
       </div>
     );
   }
-  const { feed, userLat, userLng, validRadius, hasLocation, viewerIsVendedor, viewerUniversity, universityProducts, universityFailure, universityCarousels, universityPoolTruncated, all, categoryCarousels, masProductosInitialCursor, feedRpcFailed, feedResultado, cercaDeTiResultado, showGeoEmptyState, followingPosts, followingTruncated, followedStoresData, noFollows, nearbyStores, comunidades, guestPreview, user } = data;
+  const { feed, userLat, userLng, validRadius, hasLocation, viewerIsVendedor, viewerUniversity, universityProducts, universityFailure, universityCarousels, universityPoolTruncated, all, categoryCarousels, masProductosInitialCursor, feedRpcFailed, feedResultado, cercaDeTiResultado, showGeoEmptyState, comunidades, guestPreview, user } = data;
   const subTabComunidades = search.get("tab") === "mias" ? "mias" : search.get("tab") === "descubrir" ? "descubrir" : "muro";
   const firstSelectedCategory = (search.get("cats") ?? "").split(",").find(slug => categoryCarousels.some(([available]) => available === slug));
+  // Con esta marca se mide cuanto tarda en verse: la de una pestaña que baja aparte va con ella, no con su esqueleto.
+  const marca = { "data-navigation-kind": "home", "data-navigation-ready": `home:${search.toString()}:${updatedAt}` };
+  const pestana = <div {...marca}>{feed === "solicitudes" ? (
+    /* ─── SOLICITUDES FEED ─────────────────────────────── */
+    <div className="pt-4">
+      {!user ? <GuestRequestsFeed preview={guestPreview?.kind === "solicitudes" ? guestPreview : null} /> : <SolicitudesFeed
+        userLat={userLat}
+        userLng={userLng}
+        radiusMeters={validRadius}
+        userId={user?.id ?? null}
+        esVendedor={viewerIsVendedor}
+      />}
+    </div>
+  ) : feed === "comunidades" ? (
+    /* ─── COMUNIDADES FEED ─────────────────────────────── */
+    <div className="pt-3">
+      {!user ? <GuestCommunitiesFeed preview={guestPreview?.kind === "comunidades" ? guestPreview : null} activeTab={subTabComunidades} /> : <ComunidadesFeed
+        key={user.id}
+        user={comunidades?.user ?? null}
+        userLat={userLat}
+        userLng={userLng}
+        initialTab={subTabComunidades}
+        muro={comunidades?.muro ?? { posts: [], cursor: null }}
+        mias={comunidades?.mias ?? []}
+        misSolicitudes={comunidades?.misSolicitudes ?? []}
+        cercanas={comunidades?.cercanas ?? null}
+        cuota={comunidades?.cuota ?? leerEstadoCuota(null)}
+        errores={comunidades?.errores}
+      />}
+    </div>
+  ) : feed === "following" ? <SiguiendoFeed data={data} /> : null}</div>;
   return (
-    <div data-navigation-kind="home" data-navigation-ready={`home:${search.toString()}:${updatedAt}`} className="w-full min-w-0 min-h-screen">
+    <div {...(feed === "parati" ? marca : null)} className="w-full min-w-0 min-h-screen">
       <SessionScroll key="home-scroll" route="/" scope={`${key}:${search.toString()}`} />
       {tabs}
       {locationPreview}
@@ -323,206 +359,9 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
           )}
           />
         </>
-      ) : feed === "solicitudes" ? (
-        /* ─── SOLICITUDES FEED ─────────────────────────────── */
-        <div className="pt-4">
-          {!user ? <GuestRequestsFeed preview={guestPreview?.kind === "solicitudes" ? guestPreview : null} /> : <SolicitudesFeed
-            userLat={userLat}
-            userLng={userLng}
-            radiusMeters={validRadius}
-            userId={user?.id ?? null}
-            esVendedor={viewerIsVendedor}
-          />}
-        </div>
-      ) : feed === "comunidades" ? (
-        /* ─── COMUNIDADES FEED ─────────────────────────────── */
-        <div className="pt-3">
-          {!user ? <GuestCommunitiesFeed preview={guestPreview?.kind === "comunidades" ? guestPreview : null} activeTab={subTabComunidades} /> : <ComunidadesFeed
-            key={user.id}
-            user={comunidades?.user ?? null}
-            userLat={userLat}
-            userLng={userLng}
-            initialTab={subTabComunidades}
-            muro={comunidades?.muro ?? { posts: [], cursor: null }}
-            mias={comunidades?.mias ?? []}
-            misSolicitudes={comunidades?.misSolicitudes ?? []}
-            cercanas={comunidades?.cercanas ?? null}
-            cuota={comunidades?.cuota ?? leerEstadoCuota(null)}
-            errores={comunidades?.errores}
-          />}
-        </div>
-      ) : (
-        /* ─── SIGUIENDO FEED ─────────────────────────────── */
-        <div className="max-w-lg mx-auto pb-12">
-          {!user ? (
-            <div className="px-4 py-20 text-center">
-              <div className="mx-auto max-w-sm">
-                <div className="relative mx-auto mb-6 h-20 w-20">
-                  <div className="absolute inset-0 rotate-6 rounded-[20px] bg-[color:var(--brand-tint)]" />
-                  <div className="absolute inset-0 -rotate-3 rounded-[20px] bg-[color:var(--brand-tint)]" />
-                  <div className="relative flex h-20 w-20 items-center justify-center rounded-[20px] bg-[color:var(--brand-tint-strong)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] text-brand-texto">
-                    <Store className="w-8 h-8" />
-                  </div>
-                </div>
-                <h3 className="mb-2 font-heading text-xl font-bold text-[color:var(--fg)]">
-                  Sigue a tus tiendas favoritas
-                </h3>
-                <p className="mb-6 text-[14.5px] leading-relaxed text-[color:var(--fg-muted)]">
-                  Inicia sesión para ver las novedades de las tiendas que sigues, todo en un solo lugar.
-                </p>
-                <div className="flex flex-col gap-3">
-                  <Link
-                    // Era "/ingresar", que NO EXISTE: 404 comprobado en
-                    // produccion. La ruta es /login. Lleva ?next= para volver
-                    // aqui, que es donde la persona queria estar.
-                    href="/login?next=%2F"
-                    className="flex items-center justify-center h-12 rounded-xl bg-[color:var(--brand)] font-semibold text-white shadow-[var(--shadow-glow)] transition-all hover:bg-[color:var(--brand-dark)]"
-                  >
-                    Iniciar sesión
-                  </Link>
-                  <Link
-                    // Era "/registro", que tampoco existe. Es /register.
-                    href="/register?next=%2F"
-                    className="flex items-center justify-center h-12 rounded-xl bg-[color:var(--card-2)] font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]"
-                  >
-                    Crear cuenta
-                  </Link>
-                </div>
-                <Link
-                  href="/"
-                  className="inline-block mt-6 text-sm font-medium text-brand-texto hover:underline transition-colors"
-                >
-                  Explorar sin cuenta <ArrowRight className="w-3.5 h-3.5 inline ml-1 -mt-0.5" />
-                </Link>
-              </div>
-            </div>
-          ) : noFollows ? (
-            <div className="px-4 pt-12 pb-6">
-              <div className="text-center mb-10">
-                <div className="relative mx-auto mb-5 h-16 w-16">
-                  <div className="absolute inset-0 rotate-[10deg] rounded-[18px] bg-[color:var(--brand-tint)]" />
-                  <div className="relative flex h-16 w-16 items-center justify-center rounded-[18px] bg-[color:var(--brand-tint-strong)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)] text-brand-texto">
-                    <Heart className="w-7 h-7" />
-                  </div>
-                </div>
-                <h3 className="mb-2 font-heading text-[22px] font-bold text-[color:var(--fg)]">
-                  Aún no sigues a nadie
-                </h3>
-                <p className="text-[14.5px] leading-relaxed text-[color:var(--fg-muted)]">
-                  Cuando sigas tiendas, sus nuevas publicaciones aparecerán aquí, ordenadas por lo más reciente.
-                </p>
-                <Link
-                  href="/buscar"
-                  className="mt-6 inline-flex items-center justify-center h-11 px-6 rounded-full bg-[color:var(--brand)] text-[14.5px] font-semibold text-white shadow-[var(--shadow-glow)] transition-all hover:bg-[color:var(--brand-dark)]"
-                >
-                  <Search className="w-4 h-4 mr-2" />
-                  Descubrir tiendas
-                </Link>
-              </div>
-
-              {nearbyStores.length > 0 && (
-                <div className="space-y-4">
-                  <h4 className="font-heading font-semibold text-[15px] text-[color:var(--fg)] px-2">
-                    Te sugerimos seguir
-                  </h4>
-                  <div className="bg-[color:var(--card)] rounded-[20px] shadow-[inset_0_0_0_1px_var(--border)] overflow-hidden divide-y divide-[color:var(--border)]">
-                    {nearbyStores.map((store) => (
-                      <div key={store.id} className="flex items-center gap-3 p-4">
-                        <UserAvatar src={store.foto} name={publicProfileName(store)} size="md" className="w-12 h-12 rounded-xl" />
-                        <div className="flex-1 min-w-0">
-                          <Link href={`/vendedor/${store.id}`} data-interaccion="siguiendo_abrir_tienda" className="font-medium text-[color:var(--fg)] truncate block">
-                            {publicProfileName(store)}
-                          </Link>
-                        </div>
-                        <FollowButton storeId={store.id} following={false} size="sm" full={false} />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div>
-              <FollowingRail stores={followedStoresData} />
-              
-              <div className="px-2 sm:px-4 space-y-4">
-                {followingPosts.map((post, index) => {
-                  const now = new Date();
-                  // created_at admite NULL en la base. Sin fecha no hay
-                  // antiguedad que anunciar, asi que la linea "hace X" se
-                  // queda vacia: new Date(null) daria el epoch y el post
-                  // aparecería como "hace 20000 d".
-                  const created = post.created_at ? new Date(post.created_at) : null;
-                  const diffHours = created
-                    ? Math.floor((now.getTime() - created.getTime()) / (1000 * 60 * 60))
-                    : null;
-                  const when = diffHours === null ? "" : diffHours < 1 ? "hace poco" : diffHours < 24 ? `hace ${diffHours} h` : `hace ${Math.floor(diffHours/24)} d`;
-
-                  return (
-                    <StorePost
-                      key={post.id}
-                      id={post.id}
-                      // La ruta del detalle se arma AQUI, que es donde estan el
-                      // slug y la categoria primaria. La tarjeta enlazaba a
-                      // /producto/<id>, que no existe: 404 en los TRES enlaces
-                      // de cada post. Y sin slug no se enlaza nada, porque el
-                      // detalle resuelve solo por slug.
-                      href={
-                        post.slug
-                          ? `/${primaryCategorySlug(post.product_categories) ?? post.categoria}/${post.slug}`
-                          : null
-                      }
-                      storeId={post.creador_id}
-                      store={publicProfileName(post.profiles)}
-                      storeAvatar={post.profiles.foto}
-                      letter={inicialDeNombre(publicProfileName(post.profiles))}
-                      tier={(post.profiles.trust_level as TrustLevel) ?? "nuevo"}
-                      verificada={post.profiles.is_verified === true}
-                      cat={
-                        // MP#08 #4 Fase 1A: nombre de la primary del pivote.
-                        // Fallback al lookup legacy de CATEGORIES por slug TEXT
-                        // (sigue vivo hasta Fase 1C/2). "Otro" si nada existe.
-                        primaryCategoryFull(post.product_categories)?.nombre
-                        ?? CATEGORIES.find((c) => c.slug === post.categoria)?.name
-                        ?? "Otro"
-                      }
-                      when={when}
-                      title={post.titulo}
-                      price={post.precio}
-                      modoPrecio={post.modo_precio}
-                      unidadPrecio={post.unidad_precio}
-                      rating={post.profiles.average_rating ?? 0}
-                      count={post.profiles.reviews_count ?? 0}
-                      imgUrl={
-                        // imagen_principal es nullable; StorePost expresa la
-                        // ausencia de imagen como undefined y ya tiene su
-                        // propio placeholder para ese caso.
-                        post.imagen_principal ?? undefined
-                      }
-                      imgLabel={post.titulo}
-                      priority={index === 0}
-                    />
-                  );
-                })}
-              </div>
-
-              {followingPosts.length === 0 && (
-                <div className="py-12 text-center text-[14.5px] font-medium text-[color:var(--fg-muted)] flex items-center justify-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-[color:var(--brand-hi)]" />
-                  Estás al día · nada nuevo por ahora
-                </div>
-              )}
-              {followingPosts.length > 0 && (
-                <div className="py-8 text-center text-[14px] text-[color:var(--fg-muted)]">
-                  {followingTruncated
-                    ? `Las ${followingPosts.length} más recientes · entra a una tienda para ver más`
-                    : "Estás al día · nada nuevo por ahora"}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      ) : feed === enElHtml
+        ? <PestanaDelServidor bajar={codigo}>{pestana}</PestanaDelServidor>
+        : <Suspense key={feed} fallback={esqueleto}>{pestana}</Suspense>}
     </div>
   );
 }

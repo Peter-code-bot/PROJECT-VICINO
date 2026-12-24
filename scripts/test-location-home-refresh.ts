@@ -34,12 +34,11 @@ async function main() {
     "@/components/home/product-carousel": ["ProductCarousel"],
     "@/components/home/mas-productos": ["MasProductos"],
     "@/components/shared/location-bar": ["LocationBar"],
-    "@/components/home/following-rail": ["FollowingRail"],
-    "@/components/home/store-post": ["StorePost"],
+    "@/components/home/siguiendo-feed": ["SiguiendoFeed"],
     "@/components/solicitudes/solicitudes-feed": ["SolicitudesFeed"],
-    "@/components/shared/follow-button": ["FollowButton"],
     "@/components/shared/catalog-query-state": ["CatalogQueryState"],
     "@/components/comunidades/comunidades-feed": ["ComunidadesFeed"],
+    "@/lib/observability/reportar": ["reportarError"],
   })) mocks[module] = names.map(name => `export const ${name}=()=>null;`).join("\n");
   const result = await esbuild.build({ stdin: { resolveDir: web, loader: "tsx", contents: `
     import React from 'react';import {createRoot} from 'react-dom/client';

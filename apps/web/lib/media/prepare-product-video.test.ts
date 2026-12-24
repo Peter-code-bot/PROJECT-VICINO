@@ -5,8 +5,12 @@
  * El modulo es el real. Se sustituyen el plugin nativo, la lectura del MP4 (tiene
  * sus propias pruebas en scripts/test-video-metadata.mjs) y las acciones del
  * servidor. En Node no hay `window`, asi que el codificador del navegador no entra.
+ *
+ * Y lo que esa subida y esa bajada dejan en la señal con la que se cancela, que es una sola
+ * para todo el video.
  */
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import test from "node:test";
 import { cargarReal } from "../pruebas/cargar-real";
 
@@ -79,4 +83,69 @@ test("un MOV o un MP4 de mas de 10 MB nunca se entregan sin convertir", async ()
       await assert.rejects(preparar(original, { nativo, metadatos: cumple }), { message: SIN_SERVIDOR });
     }
   }
+});
+
+/** Un servidor que si convierte: recibe el original por partes y entrega el convertido en dos. */
+function servidorQueConvierte(alPedir: () => void, alLeer: () => void): typeof fetch {
+  let subido = 0;
+  return async (_url, init) => {
+    alPedir();
+    if (init?.method === "POST") return new Response(null, { status: 201, headers: { location: "/storage/v1/upload/resumable/1" } });
+    if (init?.method === "PATCH") {
+      subido += (init.body as Blob).size;
+      return new Response(null, { status: 204, headers: { "Upload-Offset": String(subido) } });
+    }
+    return new Response(new ReadableStream({
+      start: (salida) => {
+        salida.enqueue(new Uint8Array(1));
+        init?.signal?.addEventListener("abort", () => salida.error(init.signal?.reason));
+      },
+      // Lo pide quien ya leyo lo primero, o sea cuando fetch ya contesto.
+      pull: (salida) => {
+        alLeer();
+        if (init?.signal?.aborted) return;
+        salida.enqueue(new Uint8Array(1));
+        salida.close();
+      },
+    }, { highWaterMark: 0 }));
+  };
+}
+
+async function convertir(archivo: File, senal: AbortSignal, red: typeof fetch): Promise<File> {
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://base.invalid";
+  const trabajo = { id: "1", path: "yo/1/source" };
+  const { prepareProductVideo } = await cargarReal<Modulo>("lib/media/prepare-product-video.ts", {
+    stubs: {
+      "@/lib/supabase/client": { createClient: () => ({ auth: { getSession: async () => ({ data: { session: { access_token: "t" } } }) } }) },
+      "./native-video": { compressNativeVideo: sinPluginNativo },
+      "./video-metadata": { readProductVideoMetadata: cumple },
+      "./video-processing-actions": {
+        beginProductVideoProcessing: async () => ({ job: { ...trabajo, status: "uploading" } }),
+        queueProductVideoProcessing: async () => ({}),
+        getProductVideoProcessing: async () => ({ job: { ...trabajo, status: "ready", url: "https://base.invalid/listo.mp4" } }),
+        cancelProductVideoProcessing: async () => ({}),
+      },
+    },
+    globales: { fetch: red },
+  });
+  return prepareProductVideo(archivo, { signal: senal });
+}
+
+const colgados = (senal: AbortSignal): number => getEventListeners(senal, "abort").length;
+
+test("cada petición de un video largo suelta la señal de cancelar cuando termina", async () => {
+  const { signal } = new AbortController();
+  const vistos: number[] = [];
+  const mirar = (): void => { vistos.push(colgados(signal)); };
+  const enTresPartes = video(2 * 6 * 1024 * 1024 + 1, "video/quicktime");
+  assert.equal((await convertir(enTresPartes, signal, servidorQueConvierte(mirar, mirar))).size, 2);
+  // Abrir la subida, sus tres partes, y la bajada al pedirla y mientras se lee.
+  assert.deepEqual(vistos, [1, 1, 1, 1, 1, 1]);
+  assert.equal(colgados(signal), 0);
+});
+
+test("cancelar con el convertido a medio leer corta la bajada", async () => {
+  const control = new AbortController();
+  await assert.rejects(convertir(video(1, "video/quicktime"), control.signal, servidorQueConvierte(() => {}, () => control.abort())), { name: "AbortError" });
+  assert.equal(colgados(control.signal), 0);
 });

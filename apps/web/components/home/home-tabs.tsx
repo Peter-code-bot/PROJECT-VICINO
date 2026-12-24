@@ -6,6 +6,8 @@ export type HomeFeed = "parati" | "following" | "solicitudes" | "comunidades";
 
 export interface HomeTabsProps {
   active: HomeFeed;
+  /** Al tocar una pestaña, antes de navegar. */
+  onSelect?: (feed: HomeFeed) => void;
 }
 
 const TABS: Array<{ id: HomeFeed; href: string; label: string; brand?: boolean }> = [
@@ -15,7 +17,7 @@ const TABS: Array<{ id: HomeFeed; href: string; label: string; brand?: boolean }
   { id: "comunidades", href: "/?feed=comunidades", label: "Comunidades" },
 ];
 
-export function HomeTabs({ active }: HomeTabsProps) {
+export function HomeTabs({ active, onSelect }: HomeTabsProps) {
   return (
     // overflow-x-auto obligatorio (decision 2): a 19 px extrabold con gap-4
     // los cuatro tabs miden ~460 px, mas que los 375 de un telefono. El
@@ -31,6 +33,7 @@ export function HomeTabs({ active }: HomeTabsProps) {
               key={tab.id}
               href={tab.href}
               haptic="selection"
+              onClick={onSelect && (() => onSelect(tab.id))}
               aria-current={isActive ? "page" : undefined}
               data-interaccion={active === "parati" && tab.id === "following" ? "inicio_ir_siguiendo"
                 : active === "following" && tab.id === "parati" ? "siguiendo_ir_inicio" : undefined}

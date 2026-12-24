@@ -66,8 +66,9 @@ function archivosDelNavegador(): Map<string, string> {
   return new Map([...vistos].map(([ruta, codigo]) => [path.relative(WEB, ruta).replaceAll("\\", "/"), codigo]));
 }
 
+const navegador = archivosDelNavegador();
+
 test("lo que corre en el navegador no llama nada que ese Safari no tenga", () => {
-  const navegador = archivosDelNavegador();
   // Sin «use client» propio: solo se encuentran siguiendo los imports.
   for (const archivo of ["lib/comunidades/media.ts", "lib/media/prepare-product-video.ts", "lib/navigation/retorno-comunidad.ts"]) {
     assert.ok(navegador.has(archivo), `el recorrido no llegó a ${archivo}`);
@@ -77,4 +78,11 @@ test("lo que corre en el navegador no llama nada que ese Safari no tenga", () =>
     return NO_LAS_TIENE.filter(([, patron]) => patron.test(limpio)).map(([nombre]) => `${archivo}: ${nombre}`);
   });
   assert.deepEqual(hallados.sort(), []);
+});
+
+test("quien marca algo con `inert` trae el respaldo, que en Safari 15.4 el atributo solo no hace nada", () => {
+  const marcan = [...navegador].filter(([archivo, codigo]) => archivo !== "lib/respaldo-de-inert.ts" && /\binert\b/.test(sinComentarios(codigo)));
+  assert.ok(marcan.length > 0, "el recorrido no encontró a nadie");
+  assert.deepEqual(marcan.filter(([, codigo]) => !codigo.includes('import "@/lib/respaldo-de-inert";')).map(([archivo]) => archivo), []);
+  assert.match(readFileSync(path.join(WEB, "app/globals.css"), "utf8"), /^\[inert\] \{\s*pointer-events: none;/m, "ahí se quitan los toques");
 });
