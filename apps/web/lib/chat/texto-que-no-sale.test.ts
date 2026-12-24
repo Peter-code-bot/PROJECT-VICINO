@@ -784,6 +784,8 @@ for (const [caso, antes, tecleado, queda] of [
   ["sin nada guardado, se queda", "", OTRO, OTRO],
   ["con algo guardado, va despues", TEXTO, OTRO, `${TEXTO}\n${OTRO}`],
   ["si es lo mismo, porque lo repuso el navegador al recargar, sale una vez", TEXTO, TEXTO, TEXTO],
+  ["si se siguio escribiendo sobre lo que repuso el navegador, tampoco se repite", TEXTO, `${TEXTO} y luego`, `${TEXTO} y luego`],
+  ["si solo se parece al final de lo guardado, no se pierde", TEXTO, TEXTO.slice(-4), `${TEXTO}\n${TEXTO.slice(-4)}`],
 ] as const) {
   test(`lo que ya estaba en la caja cuando la pagina empezo a responder no se pierde: ${caso}`, async () => {
     const { cargarPagina } = pestana();

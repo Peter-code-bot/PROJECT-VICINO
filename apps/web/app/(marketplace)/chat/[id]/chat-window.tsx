@@ -36,7 +36,7 @@ import { useChatOperations } from "@/hooks/use-chat-operations";
 import { operationForMessage } from "@/lib/chat/operations";
 import type { ChatOperation, OperationCursor } from "@/lib/chat/operations";
 import { esAvisoDeVenta, sePuedeVolverAPedir, type VentaAnterior } from "@/lib/chat/venta-vencida";
-import { apuntarEnvio, recuperarEscrito, terminarEnvio } from "@/lib/chat/borrador-guardado";
+import { apuntarEnvio, juntarConLaCaja, recuperarEscrito, terminarEnvio } from "@/lib/chat/borrador-guardado";
 import { forgetChatViewState, guardarLoEscrito, readChatViewState, saveChatDraft, saveChatViewState } from "@/lib/chat/view-state";
 import { ChatSalesHistoryDrawer } from "./chat-sales-history-drawer";
 import { SaleConfirmationForm } from "./sale-confirmation-form";
@@ -401,9 +401,7 @@ export function ChatWindow({
     queueMicrotask(() => {
       if (!active) return;
       forgetChatViewState(currentUserId, chatId);
-      const repuesto = escrito || (saved?.draft ?? "");
-      // Al recargar, el navegador tambien repone por su cuenta lo que habia en el campo.
-      setInput(repuesto.endsWith(tecleado) ? repuesto : [repuesto, tecleado].filter(Boolean).join("\n"));
+      setInput(juntarConLaCaja(escrito || (saved?.draft ?? ""), tecleado));
       if (!view) return;
       setExpandedOperations(new Set(view.expanded)); setShowHistoryModal(view.historyOpen);
       setRestoredHistory(view.history);

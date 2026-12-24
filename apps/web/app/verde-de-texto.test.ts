@@ -115,7 +115,7 @@ const NO_SON_TEXTO: Record<string, string[]> = {
 };
 const AMBAR = "warning|\\[color:var\\(--warning\\)\\]|amber-[1-6]00";
 const GRIS_ACLARADO = "(?:muted-foreground|fg-muted|fg-dim|\\[color:var\\(--fg-(?:muted|dim)\\)\\])/\\d+";
-const NO_SE_LEE = new RegExp(`(?<![\\w:-])text-(?:${AMBAR}|${GRIS_ACLARADO})(?![\\w-])`, "g");
+const NO_SE_LEE = new RegExp(`(?<![\\w-])(?<!(?:dark|hover|placeholder):)text-(?:${AMBAR}|${GRIS_ACLARADO})(?![\\w-])`, "g");
 
 test("ningún texto lleva el ámbar de los avisos ni un gris aclarado: en claro no se leen", () => {
   const sueltos = archivos.flatMap((ruta) => [...readFileSync(ruta, "utf8").matchAll(NO_SE_LEE)].map(([hallado]) => hallado)

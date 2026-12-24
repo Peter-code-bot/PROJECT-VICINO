@@ -331,7 +331,7 @@ function chatContractError(error: { code?: string; hint?: string } | null): Chat
     if (error.hint === "price_required") return { error: "El producto seleccionado no tiene un precio definido.", code: "PRICE_REQUIRED" };
     if (error.hint === "price_changed") return { error: "El precio cambió. Actualiza el producto y revisa el total antes de confirmar.", code: "PRICE_CHANGED" };
     if (error.hint === "product_changed") return { error: "El producto del chat cambió. Actualiza la selección y revisa los datos.", code: "PRODUCT_CHANGED" };
-    if (error.hint === "pending_confirmation") return { error: "Este chat ya tiene otra venta por confirmar. Cuando se confirme o se cancele, podrás seguir con esta.", code: "PENDING_CONFIRMATION" };
+    if (error.hint === "pending_confirmation") return { error: "Este chat ya tiene una venta por confirmar. Confírmenla o cancélenla antes de abrir otra.", code: "PENDING_CONFIRMATION" };
     if (error.hint === "idempotency_conflict") return { error: "Este envío corresponde a otra operación. Revisa la confirmación del chat.", code: "IDEMPOTENCY_CONFLICT" };
     return { error: "Esta confirmación ya no está pendiente. Actualiza el chat.", code: "CONFIRMATION_CLOSED" };
   }
