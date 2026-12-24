@@ -1,24 +1,46 @@
 import { Suspense } from "react";
+import type { Metadata } from "next";
 import { RegisterForm } from "./register-form";
 import { AuthHomeLink } from "@/components/auth/auth-home-link";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
+import { vieneAVender } from "@/lib/auth/viene-a-vender";
 import { usuarioOInvitado } from "@/lib/session-auth";
 import { cookies } from "next/headers";
 import { COOKIE_AGREGANDO_CUENTA, estaAgregandoCuenta } from "@/lib/cuentas/agregando-cuenta";
 
-export const metadata = {
+interface RegisterPageProps {
+  searchParams?: Promise<{ next?: string | string[] }>;
+}
+
+const DE_SIEMPRE: Metadata = {
   title: "Crear cuenta",
   description: "Crea tu cuenta en VICINO y empieza a comprar y vender",
 };
 
-export default async function RegisterPage({
-  searchParams,
-}: {
-  searchParams?: Promise<{ next?: string | string[] }>;
-}) {
+const PARA_VENDER = "Publica gratis lo que vendes o el servicio que das. Te escribe por el chat gente de tu zona.";
+
+/** El enlace para invitar a quien vende se manda por WhatsApp: su tarjeta es lo primero que lee. */
+export async function generateMetadata({ searchParams }: RegisterPageProps): Promise<Metadata> {
+  if (!vieneAVender((await searchParams)?.next)) return DE_SIEMPRE;
+  return {
+    title: "Crea tu cuenta para vender",
+    description: PARA_VENDER,
+    // Reemplaza entero al del layout: por eso repite la imagen.
+    openGraph: {
+      title: "Vende en VICINO",
+      description: PARA_VENDER,
+      siteName: "VICINO",
+      locale: "es_MX",
+      type: "website",
+      images: [{ url: "/og-image.jpg", width: 1200, height: 630, alt: "VICINO" }],
+    },
+  };
+}
+
+export default async function RegisterPage({ searchParams }: RegisterPageProps) {
   const supabase = await createClient();
   const user = await usuarioOInvitado(supabase);
 

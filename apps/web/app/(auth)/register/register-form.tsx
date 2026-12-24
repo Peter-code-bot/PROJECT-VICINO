@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { guardarCorreoAuth, limpiarCorreoAuth, useCorreoAuth, hrefAuth } from "@/lib/auth/contexto-temporal";
 import { useRouter, useSearchParams } from "next/navigation";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
+import { vieneAVender } from "@/lib/auth/viene-a-vender";
 import Link from "next/link";
 import { signUp } from "../actions";
 import { useEntrarConProveedor, type ProveedorDeEntrada } from "@/hooks/use-entrar-con-proveedor";
@@ -266,6 +267,12 @@ export function RegisterForm() {
     );
   }
 
+  const encabezado = agregando
+    ? { titulo: "Otra cuenta en VICINO", texto: "Crea la cuenta nueva; la actual sigue guardada" }
+    : vieneAVender(destino)
+      ? { titulo: "Vende en VICINO", texto: "Crea tu cuenta y publica gratis" }
+      : { titulo: "Únete a VICINO", texto: "Crea tu cuenta para empezar" };
+
   const botonesDeProveedor = (
     <BotonesDeProveedor alElegir={entrarCon} desactivados={!listo || proveedor.ocupado} />
   );
@@ -276,8 +283,8 @@ export function RegisterForm() {
           cambia la pantalla: "Crea tu cuenta para empezar" encima de unas
           casillas de codigo describe un paso que ya paso. */}
       <div className="mb-6 space-y-1.5 text-center">
-        <h1 className="font-heading text-2xl font-bold">{agregando ? "Otra cuenta en VICINO" : "Únete a VICINO"}</h1>
-        <p className="text-sm text-muted-foreground">{agregando ? "Crea la cuenta nueva; la actual sigue guardada" : "Crea tu cuenta para empezar"}</p>
+        <h1 className="font-heading text-2xl font-bold">{encabezado.titulo}</h1>
+        <p className="text-sm text-muted-foreground">{encabezado.texto}</p>
       </div>
 
       {agregando && <AvisoAgregandoCuenta />}

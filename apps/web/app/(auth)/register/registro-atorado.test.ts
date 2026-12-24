@@ -29,6 +29,8 @@ interface Opciones {
   falla?: { status: number; message: string };
   /** Hace cuántos segundos salió el código que se espera. */
   enviadoHace?: number;
+  /** A dónde va al terminar. */
+  destino?: string;
 }
 
 async function abrir(pantalla: "registro" | "codigo" | "entrar", opciones: Opciones = {}) {
@@ -68,7 +70,7 @@ async function abrir(pantalla: "registro" | "codigo" | "entrar", opciones: Opcio
   }[pantalla] as [string, string];
   const modulo = await cargarReal<Record<string, (props: object) => unknown>>(archivo, {
     aislarEntrada: {
-      reales: ["@/hooks/use-entrar-con-proveedor", "@/lib/auth/con-tope", "@/lib/auth/destino-seguro", "@/lib/auth/otp-formato", "@/lib/auth/mensaje-error-login", "@/lib/cuentas/agregando-cuenta"],
+      reales: ["@/hooks/use-entrar-con-proveedor", "@/lib/auth/con-tope", "@/lib/auth/destino-seguro", "@/lib/auth/otp-formato", "@/lib/auth/mensaje-error-login", "@/lib/auth/viene-a-vender", "@/lib/cuentas/agregando-cuenta"],
     },
     stubs: {
       react: { ...pintor.react, useCallback: (fn: unknown) => fn, useSyncExternalStore: (_suscribir: unknown, leer: () => unknown) => leer() },
@@ -90,7 +92,7 @@ async function abrir(pantalla: "registro" | "codigo" | "entrar", opciones: Opcio
       },
       "next/navigation": {
         useRouter: () => ({ push: () => undefined, refresh: () => undefined }),
-        useSearchParams: () => new URLSearchParams({ next: DESTINO }),
+        useSearchParams: () => new URLSearchParams({ next: opciones.destino ?? DESTINO }),
       },
     },
     globales: {
@@ -224,4 +226,13 @@ test("iniciar sesión: al tope también se leen los minutos", async () => {
   const pantalla = await abrir("entrar", { contador: () => ({ ...TOPE, segundos: 61 }) });
   await pantalla.enviar();
   assert.ok(pantalla.texto().includes("Demasiados intentos. Espera 2 minutos e intenta de nuevo."), pantalla.texto());
+});
+
+test("a quien llega a vender, el registro le dice que publicar es gratis; a los demás, lo de siempre", async () => {
+  const vende = (await abrir("registro", { destino: "/empezar-a-vender" })).texto();
+  assert.match(vende, /Vende en VICINO/);
+  assert.match(vende, /Crea tu cuenta y publica gratis/);
+  const compra = (await abrir("registro")).texto();
+  assert.match(compra, /Únete a VICINO/);
+  assert.doesNotMatch(compra, /Vende en VICINO|publica gratis/);
 });
