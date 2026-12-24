@@ -214,7 +214,7 @@ test("seller UI: one datum per page, skipped edits stay out of review and final 
     assert.equal(calls[0].nombreNegocio, "Tienda nueva");
     assert.equal(calls[0].descripcionNegocio, "Descripción guardada");
     assert.equal(calls[0].metodosPago, "Efectivo");
-    assert.equal(calls[0].foto, "https://fixture.invalid/avatar.jpg");
+    assert.equal(calls[0].foto, "", "la del perfil no se manda: la base deja la que tenga ahora");
     assert.deepEqual(await page.evaluate(() => (window as any).fixture.routes), ["/vender"]);
   } finally { await browser.close(); }
 });

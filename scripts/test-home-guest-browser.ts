@@ -35,11 +35,6 @@ const PENDIENTES = new Set([
     `${theme} /?feed=solicitudes · toque 40 px · Ver más Comida y Bebidas`,
     `${theme} /?feed=comunidades&tab=descubrir · toque 36 px · A`,
   ]),
-  "claro /?feed=comunidades · texto 4.18 · Me gusta",
-  "claro /?feed=comunidades · texto 4.18 · Comentar",
-  "claro /?feed=comunidades&tab=descubrir · texto 4.18 · 3 personas",
-  "claro /?feed=comunidades&tab=descubrir · texto 4.18 · 1 publicaciones",
-  "claro /?feed=comunidades&tab=descubrir · texto 4.18 · Activa 3 oct 2026",
 ]);
 
 async function main() {
