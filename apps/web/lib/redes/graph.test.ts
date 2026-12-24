@@ -192,8 +192,6 @@ test("los avisos estan si nuestra app los recibe todos, sin contar las otras de 
     ["falta uno", [{ id: APP, subscribed_fields: TODOS.slice(1) }], false],
     ["no dice cuales", [{ id: APP }], false],
     ["ninguna", [], false],
-    ["otra forma", { id: APP }, false],
-    ["nada", undefined, false],
     ["una vacia", [null], false],
   ] as const) {
     const m = meta({ json: { data } });
@@ -202,6 +200,11 @@ test("los avisos estan si nuestra app los recibe todos, sin contar las otras de 
   }
   const fallo = await g.estanSusAvisos(meta({ status: 403, json: errorDeMeta(200) }).cliente, PAGINA, APP);
   assert.equal(fallo.ok ? null : fallo.codigo, 200);
+  // Sin la lista no se sabe: ni que esten ni que falten.
+  for (const json of [{ data: { id: APP, subscribed_fields: TODOS } }, { data: null }, {}]) {
+    const r = await g.estanSusAvisos(meta({ json }).cliente, PAGINA, APP);
+    assert.deepEqual(r.ok ? r : [r.codigo, r.status], [null, undefined], JSON.stringify(json));
+  }
 });
 
 test("un identificador que no son digitos no llega a la direccion de Meta", async () => {

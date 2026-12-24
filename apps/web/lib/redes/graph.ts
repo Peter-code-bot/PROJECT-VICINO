@@ -252,7 +252,8 @@ export async function estanSusAvisos(pagina: ClienteGraph, paginaId: string, app
   if (!RE_ID.test(paginaId)) return invalido("id de pagina");
   const r = await pedir(pagina, { metodo: "GET", ruta: `${paginaId}/subscribed_apps?limit=100` });
   if (!r.ok) return r;
-  const apps = Array.isArray(r.json.data) ? (r.json.data as Array<{ id?: unknown; subscribed_fields?: unknown } | null>) : [];
+  if (!Array.isArray(r.json.data)) return { ok: false, codigo: null, detalle: "Meta no contesto con una lista de apps" };
+  const apps = r.json.data as Array<{ id?: unknown; subscribed_fields?: unknown } | null>;
   const suyos = apps.find((una) => una?.id === app)?.subscribed_fields;
   return { ok: true, todos: Array.isArray(suyos) && AVISOS_DE_PAGINA.split(",").every((aviso) => suyos.includes(aviso)) };
 }

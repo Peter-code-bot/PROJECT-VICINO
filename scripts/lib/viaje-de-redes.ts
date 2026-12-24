@@ -26,7 +26,7 @@ type Entorno = Record<string, string | undefined>;
 /** Lo que el servidor tiene configurado para hablar con Meta, inventado en cada corrida. */
 export const CONFIGURADO = {
   META_APP_ID: idDeMeta(), META_APP_SECRET: randomBytes(16).toString("hex"),
-  META_LOGIN_CONFIG_MESSENGER: idDeMeta(), META_LOGIN_CONFIG_INSTAGRAM: idDeMeta(), ...entorno(1),
+  META_LOGIN_CONFIG_MESSENGER: idDeMeta(), META_LOGIN_CONFIG_INSTAGRAM: idDeMeta(), CRON_SECRET: randomBytes(16).toString("hex"), ...entorno(1),
 };
 
 /** Corre algo con ese entorno, y despues lo deja como estaba. */
@@ -389,11 +389,21 @@ export async function encender(db: Base, cofre: Cofre, { bandera = "1", env = {}
     return enMisRedes(navegador, async () => hacer({ ...acciones, habilitadas: async () => tiendasHabilitadas((await createClient()) as never) }));
   }
 
+  /** La revision de cada dia, como la pide el reloj de Vercel. `aLaVez`: cuantas corridas empiezan juntas. */
+  async function revisar({ aLaVez = 1, bandeja = "1" } = {}): Promise<Array<{ status: number; cuerpo: Fila }>> {
+    const { GET } = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: bandeja }, () =>
+      cargarReal<{ GET: (peticion: NextRequest) => Promise<Response> }>("app/api/cron/redes-revision/route.ts", opciones));
+    return conEntorno(suEntorno, () => Promise.all(Array.from({ length: aLaVez }, async () => {
+      const respuesta = await GET(new NextRequest(`${VICINO}/api/cron/redes-revision`, { headers: { authorization: `Bearer ${suEntorno.CRON_SECRET}` } }));
+      return { status: respuesta.status, cuerpo: (await respuesta.json()) as Fila };
+    })));
+  }
+
   /** Las tres redes como las ensena la pagina a quien tiene esa sesion. */
   const verMisRedes = (navegador: Navegador): Promise<ConexionDeRed[]> => enMisRedes(navegador, async () =>
     conexiones.conexionesDe(await conexiones.leerCanales((await createClient()) as never, sesion()!)));
 
-  return { pedir, visitar, enMisRedes, enElPanel, verMisRedes, darDeBaja, sentry, pases, argumentos, peticiones, revalidadas };
+  return { pedir, visitar, enMisRedes, enElPanel, verMisRedes, darDeBaja, revisar, sentry, pases, argumentos, peticiones, revalidadas };
 }
 export type Servidor = Awaited<ReturnType<typeof encender>>;
 

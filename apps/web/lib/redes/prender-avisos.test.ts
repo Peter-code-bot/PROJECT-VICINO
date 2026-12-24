@@ -268,17 +268,17 @@ test("una llave rechazada una vez se vuelve a probar; dos seguidas, hay que cone
 test("un «sí» de Meta no basta: tienen que estar todos, y en nuestra app", async () => {
   const lista = (data: unknown): EnSuLugar => (peticion) => PASOS.comprobar(peticion) ? Response.json({ data }) : undefined;
   const conTodos = { subscribed_fields: AVISOS };
-  for (const enSuLugar of [
-    lista([]),
-    lista([{ id: "900000000000009", ...conTodos }]),
-    lista([{ id: APP, subscribed_fields: AVISOS.slice(1) }]),
-    lista([{ id: APP }]),
-    lista("otra forma"),
-  ]) {
+  for (const [enSuLugar, codigo] of [
+    [lista([]), "incompletos"],
+    [lista([{ id: "900000000000009", ...conTodos }]), "incompletos"],
+    [lista([{ id: APP, subscribed_fields: AVISOS.slice(1) }]), "incompletos"],
+    [lista([{ id: APP }]), "incompletos"],
+    [lista("otra forma"), "sin_codigo"],
+  ] as const) {
     const { prender, anotadas, avisos } = await preparar({ enSuLugar });
     assert.equal(await prender(), "sin_respuesta");
     assert.deepEqual(anotadas, []);
-    assert.deepEqual(avisos(), [{ action: "prenderAvisos", red: "messenger", paso: "comprobar", codigo: "incompletos" }]);
+    assert.deepEqual(avisos(), [{ action: "prenderAvisos", red: "messenger", paso: "comprobar", codigo }]);
   }
   // Y si al prenderlos no dice que sí, tampoco.
   const { prender } = await preparar({ enSuLugar: (peticion) => PASOS.prender(peticion) ? Response.json({ success: false }) : undefined });

@@ -761,6 +761,12 @@ jobs:
       - name: El panel del equipo con las cuentas que conecto cada tienda
         run: pnpm exec tsx scripts/test-panel-de-redes.ts
 
+      # La revision de cada dia de esas cuentas, con la ruta que llama Vercel Cron: si Meta dejo de mandar los mensajes
+      # se vuelven a prender, un tropiezo suyo no cambia nada, y lo cifrado con una clave maestra anterior se vuelve a
+      # cifrar. Contesta solo cuantas, y a Sentry va un aviso por corrida sin decir de quien son.
+      - name: Revisar cada dia las cuentas de Mis redes
+        run: pnpm exec tsx scripts/test-revisar-mis-redes.ts
+
       # Las mismas conexiones cuando dos cosas pasan a la vez, que PGlite no puede ver. En el PostgreSQL que ya encendio
       # el paso de metricas con dos conexiones, en su propia base.
       - name: Conexiones de Mis redes con dos conexiones a la vez

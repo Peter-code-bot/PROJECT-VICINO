@@ -24,16 +24,13 @@ import {
   cambiarCodigo, conSuLlave, cuentasDeInstagram, paginasCompartidas, permisosDeLaLlave, portafolioDe,
   type AppDeMeta, type CuentaDeMeta, type DeMeta,
 } from "./meta-canje";
+import { fetchHasta } from "./topes";
 import { guardarLlaveDelViaje, reportarPaso } from "./viaje";
 
 type Entorno = Record<string, string | undefined>;
 
 /** Lo que se le espera a Meta entre todas las preguntas de una vuelta. La ruta dura más, porque después falta guardar. */
 const TOPE_CON_META_MS = 40_000;
-
-/** El mismo fetch, que además deja de esperar cuando se cumple el tope. */
-const conTope = (tope: AbortSignal, hacerFetch: typeof fetch): typeof fetch => (direccion, opciones) =>
-  hacerFetch(direccion, { ...opciones, signal: opciones?.signal ? AbortSignal.any([opciones.signal, tope]) : tope });
 
 /** Un intento cuya vuelta la base ya dio por buena. */
 export interface IntentoDeVuelta {
@@ -127,7 +124,7 @@ export async function canjearEnMeta(
     reportarPaso("canjear", "sin_configurar");
     return { motivo: "meta_no_responde" };
   }
-  const app: AppDeMeta = { ...con.app, fetch: conTope(AbortSignal.timeout(TOPE_CON_META_MS), hacerFetch) };
+  const app: AppDeMeta = { ...con.app, fetch: fetchHasta(AbortSignal.timeout(TOPE_CON_META_MS), hacerFetch) };
 
   const canje = await cambiarCodigo(app, codigo, con.regreso);
   if ("motivo" in canje) return canje;

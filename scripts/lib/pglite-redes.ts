@@ -152,10 +152,19 @@ export async function foto(db: PGlite) {
   };
 }
 
+/** Lo que falta por correr en cada conexion. Dos a la vez en la misma mezclarian sus transacciones y sus papeles. */
+const turnos = new WeakMap<Base, Promise<unknown>>();
+function enTurno<T>(db: Base, hacer: () => Promise<T>): Promise<T> {
+  const suTurno = (turnos.get(db) ?? Promise.resolve()).then(hacer);
+  turnos.set(db, suTurno.catch(() => undefined));
+  return suTurno;
+}
+
 /** Corre una consulta con el papel y la sesion que pone PostgREST. Si falla, lanza el error de la base. */
-export async function como<T = Fila>(
-  db: Base, papel: Papel, persona: string | null, sql: string, valores: unknown[] = [],
-): Promise<T[]> {
+export const como = <T = Fila>(db: Base, papel: Papel, persona: string | null, sql: string, valores: unknown[] = []): Promise<T[]> =>
+  enTurno(db, () => correr<T>(db, papel, persona, sql, valores));
+
+async function correr<T>(db: Base, papel: Papel, persona: string | null, sql: string, valores: unknown[]): Promise<T[]> {
   await db.exec("begin");
   try {
     const sesion = JSON.stringify({ role: papel, ...(persona ? { sub: persona } : {}) });
@@ -170,11 +179,15 @@ export async function como<T = Fila>(
   }
 }
 
+/** Las que contestan una tabla: de esas, supabase.rpc() da la lista de filas. */
+const DAN_FILAS = new Set(["llaves_de_red_por_revisar"]);
+
 /** Una funcion por los nombres de sus parametros, como supabase.rpc(). */
 export async function llamar<T>(
   db: Base, papel: Papel, persona: string | null, funcion: string, argumentos: Fila = {},
 ): Promise<T> {
   const lista = Object.keys(argumentos).map((nombre, i) => `${nombre} => $${i + 1}`).join(", ");
+  if (DAN_FILAS.has(funcion)) return (await como(db, papel, persona, `select * from public.${funcion}(${lista})`, Object.values(argumentos))) as T;
   const filas = await como<{ r: T }>(db, papel, persona, `select public.${funcion}(${lista}) as r`, Object.values(argumentos));
   assert.equal(filas.length, 1);
   return filas[0]!.r;

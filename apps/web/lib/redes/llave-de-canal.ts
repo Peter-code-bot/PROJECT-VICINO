@@ -1,10 +1,11 @@
 /**
  * Con que llave se contesta en una cuenta conectada: si la conecto el equipo, con el token
  * de VICINO; si la conecto el vendedor, con la suya, que se le pide a la base y se abre aqui.
+ * Y las que toca revisar cada dia, de todas las tiendas (llavesPorRevisar).
  *
  * Es el unico sitio que lee esas llaves con la credencial de servicio, y de aqui solo salen
- * dentro del cliente que habla con Meta. La tienda es la de la sesion, nunca un dato que
- * mande la pantalla: si la cuenta no es suya, la base no da ninguna.
+ * dentro del cliente que habla con Meta. Para contestar, la tienda es la de la sesion, nunca un
+ * dato que mande la pantalla: si la cuenta no es suya, la base no da ninguna.
  */
 import "server-only";
 
@@ -20,7 +21,10 @@ import {
   CODIGO_RESPUESTA_INESPERADA,
   CODIGO_SIN_CONFIGURAR,
 } from "@/lib/whatsapp/presentacion";
-import { CofreSinConfigurar, abrirLlave, pruebaDelAppSecret, type LugarDeLlave, type RedConLlave } from "./cofre";
+import {
+  CofreSinConfigurar, REDES_CON_LLAVE, abrirLlave, pruebaDelAppSecret, recifrarLlave, usaLaClaveActiva,
+  type LugarDeLlave, type RedConLlave,
+} from "./cofre";
 import { esDelEquipo } from "./conexiones";
 import { direccionDeMeta, secretoAppMeta } from "./config";
 
@@ -31,13 +35,19 @@ interface CuentaConectada {
 }
 
 /** Lo que se anota de una cuenta al revisar su llave. `reconectar` la tira; si la rechaza Meta, se anota solo. */
-type Revisada = "bien" | "falta_permiso" | "mensajes_apagados" | "reconectar";
+export type Revisada = "bien" | "falta_permiso" | "mensajes_apagados" | "reconectar";
+
+/** Una llave ya abierta: con que se habla con Meta, y donde se anota lo que conteste. */
+export interface LlaveAbierta {
+  cliente: ClienteDeTienda;
+  /** Contesta si quedo: no, si esa llave ya no es la de la cuenta o si fallo la base. */
+  anotar: (como: Revisada) => Promise<boolean>;
+}
 
 export type LlaveDeCanal =
   /** `cliente` null: es del equipo y se contesta con el token de VICINO. */
   | { ok: true; cliente: null }
-  /** `anotar` contesta si quedo: no, si esa llave ya no es la de la cuenta o si fallo la base. */
-  | { ok: true; cliente: ClienteDeTienda; anotar: (como: Revisada) => Promise<boolean> }
+  | ({ ok: true } & LlaveAbierta)
   /** Un codigo propio, o null si fallo la base y se puede intentar otra vez. */
   | { ok: false; codigo: number | null };
 
@@ -58,14 +68,60 @@ export async function llaveDeCanal({ id, origen }: CuentaConectada, red: RedConL
     const guardada = guardadaSchema.safeParse(data);
     if (!guardada.success) throw new Error("leer_llave_de_red devolvio una forma inesperada");
     const { llave_id: fila, llave_cifrada: cifrada } = guardada.data;
-    const lugar = { fila, tienda, red };
-    return { ok: true, cliente: armarCliente(admin, id, cifrada, lugar), anotar: (como) => anotar(admin, id, lugar, como) };
+    return { ok: true, ...abierta(admin, id, cifrada, { fila, tienda, red }) };
   } catch (error) {
     // Falta algo nuestro, o la llave no abre. No es motivo para tirarla ni para pedir que conecten otra vez.
     avisar(error, "abrir", red, id);
     return { ok: false, codigo: error instanceof CofreSinConfigurar ? CODIGO_SIN_CONFIGURAR : CODIGO_RESPUESTA_INESPERADA };
   }
 }
+
+/** Una llave que toca revisar. Su texto cifrado no sale de este archivo. */
+export interface LlavePorRevisar {
+  red: RedConLlave;
+  cuenta: string;
+  tienda: string;
+  /** Si sigue cifrada con una clave maestra anterior. Lanza si no hay una vigente. */
+  conLaAnterior: () => boolean;
+  /** La cifra con la vigente. No: mientras tanto dejo de ser la de esa cuenta, y la nueva no se toca. Lanza si no se pudo. */
+  recifrar: () => Promise<boolean>;
+  /** Lanza si no abre o si falta algo nuestro. */
+  abrir: () => LlaveAbierta;
+}
+
+const porRevisarSchema = z.array(
+  z.looseObject({ llave_id: z.uuid(), red: z.enum(REDES_CON_LLAVE), canal_id: z.uuid(), negocio_id: z.uuid(), llave_cifrada: z.string() }),
+);
+
+/** Las que nadie ha comprobado en las ultimas veinte horas, primero las que llevan mas. */
+export async function llavesPorRevisar(limite: number): Promise<LlavePorRevisar[]> {
+  const admin = createAdminClient();
+  const { data, error } = await admin.rpc("llaves_de_red_por_revisar", { p_limite: limite });
+  if (error) throw error;
+  const guardadas = porRevisarSchema.safeParse(data);
+  if (!guardadas.success) throw new Error("llaves_de_red_por_revisar devolvio una forma inesperada");
+  return guardadas.data.map(({ llave_id: fila, red, canal_id: cuenta, negocio_id: tienda, llave_cifrada: cifrada }) => {
+    const lugar = { fila, tienda, red };
+    return {
+      red, cuenta, tienda,
+      conLaAnterior: () => !usaLaClaveActiva(cifrada),
+      recifrar: () => recifrar(admin, cifrada, lugar),
+      abrir: () => abierta(admin, cuenta, cifrada, lugar),
+    };
+  });
+}
+
+async function recifrar(admin: Admin, cifrada: string, lugar: LugarDeLlave): Promise<boolean> {
+  const nueva = recifrarLlave(cifrada, lugar);
+  const { data, error } = await admin.rpc("recifrar_llave_de_red", { p_llave_id: lugar.fila, p_anterior: cifrada, p_nueva: nueva });
+  if (error) throw error;
+  return data;
+}
+
+const abierta = (admin: Admin, cuenta: string, cifrada: string, lugar: LugarDeLlave): LlaveAbierta => ({
+  cliente: armarCliente(admin, cuenta, cifrada, lugar),
+  anotar: (como) => anotar(admin, cuenta, lugar, como),
+});
 
 /** Todo lo que puede faltar se mira aqui, antes de preparar ningun envio. */
 function armarCliente(admin: Admin, cuenta: string, cifrada: string, lugar: LugarDeLlave): ClienteDeTienda {

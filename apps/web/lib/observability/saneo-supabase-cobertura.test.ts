@@ -201,6 +201,9 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   // Soltarla: la red y el id de su fila.
   "desconectar_mi_red",
   "habilitar_redes_de_vendedor",
+  // La revision de cada dia: un limite, y nada.
+  "llaves_de_red_por_revisar",
+  "vencer_conexiones_de_red",
 ]);
 
 /**
