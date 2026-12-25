@@ -69,9 +69,9 @@ const casos: Array<[string, unknown, boolean]> = [
     true,
   ],
   [
-    "nuevo servicio + Otros Productos -> debe PASAR en Fase 1 (Otros Servicios oculta en formulario)",
+    "nuevo servicio + Otros Productos -> debe FALLAR",
     { ...base, tipo: "servicio", categories: [{ slug: "otros", is_primary: true }] },
-    true,
+    false,
   ],
   [
     "servicio + Otros Servicios -> debe PASAR",

@@ -58,6 +58,8 @@ for (const [escrito, nombre, slug, tipo] of [
   ["mecanico", "Servicio Automotriz", "servicios-automotriz", "servicio"],
   ["paseo de perros", "Servicios para Mascotas", "servicios-mascotas", "servicio"],
   ["contador", "Profesionistas", "profesionistas", "servicio"],
+  ["flores", "Flores", "flores", "producto"],
+  ["banquetes", "Servicios para Eventos", "servicios-eventos", "servicio"],
   ["antro", "Eventos", "eventos", "servicio"],
 ] as const) {
   test(`«${escrito}» lleva a ${nombre} y deja la publicación como ${tipo}`, async () => {
@@ -110,10 +112,10 @@ test("pasar a producto con el buscador suelta la reservación y el horario de ci
 test("al editar solo busca en su tipo", async () => {
   const pantalla = await abrir({ ...VALORES, tipo: "servicio", categories: [{ slug: "eventos", is_primary: true }] }, "edit");
   await pantalla.buscar("joyeria");
-  assert.deepEqual(pantalla.opciones(), ["Elegir «Otros Productos»"]);
-  await pantalla.tocar("Elegir «Otros Productos»");
+  assert.deepEqual(pantalla.opciones(), ["Elegir «Otros Servicios»"]);
+  await pantalla.tocar("Elegir «Otros Servicios»");
   assert.equal(pantalla.tipo(), "servicio");
-  assert.deepEqual(pantalla.elegidas().map(({ slug }) => slug), ["eventos", "otros"]);
+  assert.deepEqual(pantalla.elegidas().map(({ slug }) => slug), ["eventos", "otros-servicios"]);
 });
 
 test("lo que no existe dice que no está y ofrece Otros Productos una sola vez", async () => {

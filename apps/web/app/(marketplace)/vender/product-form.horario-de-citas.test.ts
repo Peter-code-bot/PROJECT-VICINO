@@ -240,11 +240,10 @@ test("la accion guarda un horario que pasa de medianoche, al publicar y al edita
 // La selección de un formulario es manipulable; al editar se valida contra
 // el tipo inmutable y las categorías que ya tiene la fila del propietario.
 for (const caso of [
-  { nombre: "rechaza una categoría de producto añadida a servicio", tipo: "servicio", espejo: "eventos", anteriores: ["eventos"], elegida: "comida", rechazo: true },
-  { nombre: "conserva una categoría de producto histórica en el pivote de un servicio", tipo: "servicio", espejo: "eventos", anteriores: ["eventos", "comida"], elegida: "comida", rechazo: false },
-  { nombre: "sin pivote conserva una categoría histórica del espejo", tipo: "servicio", espejo: "comida", anteriores: [], elegida: "comida", rechazo: false },
-  { nombre: "si existe pivote no confía en un espejo histórico desfasado", tipo: "servicio", espejo: "comida", anteriores: ["eventos"], elegida: "comida", rechazo: true },
-  { nombre: "en Fase 1 acepta Otros Productos en servicio", tipo: "servicio", espejo: "eventos", anteriores: ["eventos"], elegida: "otros", rechazo: false },
+  { nombre: "rechaza Otros Productos como nueva categoría de servicio", tipo: "servicio", espejo: "eventos", anteriores: ["eventos"], elegida: "otros", rechazo: true },
+  { nombre: "conserva Otros Productos de un servicio histórico", tipo: "servicio", espejo: "eventos", anteriores: ["eventos", "otros"], elegida: "otros", rechazo: false },
+  { nombre: "sin pivote conserva Otros Productos del espejo histórico", tipo: "servicio", espejo: "otros", anteriores: [], elegida: "otros", rechazo: false },
+  { nombre: "si existe pivote no confía en un espejo histórico desfasado", tipo: "servicio", espejo: "otros", anteriores: ["eventos"], elegida: "otros", rechazo: true },
   { nombre: "acepta Otros Servicios como nueva categoría de servicio", tipo: "servicio", espejo: "eventos", anteriores: ["eventos"], elegida: "otros-servicios", rechazo: false },
   { nombre: "rechaza una categoría de servicio añadida a producto", tipo: "producto", espejo: "comida", anteriores: ["comida"], elegida: "otros-servicios", rechazo: true },
 ] as const) {

@@ -79,23 +79,22 @@ test("cada categoría visible tiene su icono y está disponible en el tipo de pu
   }
 });
 
-test("en Fase 1 Otros Productos sigue disponible en servicios y las 25 nuevas permanecen ocultas en el formulario", async () => {
+test("cambiar a servicio descarta Otros Productos, oculta Cuidado de Personas y editar conserva la selección histórica", async () => {
   const seleccion = [{ slug: "otros", is_primary: true }];
   const nuevo = await formularioCategorias("producto", "create", seleccion);
   const radio = buscarPorProp(nuevo.arbol(), "value", "servicio").find((props) => props.name === "tipo");
   assert.ok(radio);
   (radio.onChange as () => void)();
-  assert.equal(buscarPorProp(nuevo.arbol(), "name", "categories")[0]?.value, JSON.stringify(seleccion));
-  await nuevo.tocar("Agregar otra categoría");
-  assert.ok(!nuevo.botones().some((nombre) => nombre.startsWith("Otros Servicios")));
+  assert.equal(buscarPorProp(nuevo.arbol(), "name", "categories")[0]?.value, "[]");
+  await nuevo.tocar("Selecciona una categoría");
+  assert.ok(!nuevo.botones().some((nombre) => nombre.startsWith("Otros Productos")));
+  assert.ok(nuevo.botones().some((nombre) => nombre.startsWith("Otros Servicios")));
   assert.ok(!nuevo.botones().some((nombre) => nombre.startsWith("Cuidado de Personas")));
-  assert.ok(!nuevo.botones().some((nombre) => nombre.startsWith("Flores")));
-  await nuevo.tocar("Quitar Otros Productos");
-  assert.ok(nuevo.botones().some((nombre) => nombre.startsWith("Otros Productos")));
+  assert.ok(nuevo.botones().some((nombre) => nombre.startsWith("Servicios para Eventos")));
 
   const historial = await formularioCategorias("servicio", "edit", seleccion);
   assert.equal(buscarPorProp(historial.arbol(), "name", "categories")[0]?.value, JSON.stringify(seleccion));
   await historial.tocar("Quitar Otros Productos");
   await historial.tocar("Selecciona una categoría");
-  assert.ok(historial.botones().some((nombre) => nombre.startsWith("Otros Productos")));
+  assert.ok(!historial.botones().some((nombre) => nombre.startsWith("Otros Productos")));
 });

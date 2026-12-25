@@ -75,7 +75,7 @@ async function main() {
     const bySlug = (a: { slug: string }, b: { slug: string }) => a.slug.localeCompare(b.slug, "en");
     const catalogRows = await rows<{ slug: string; nombre: string; hidden: boolean; icono: string }>("SELECT slug, nombre, parent_id IS NOT NULL AS hidden, icono FROM categories WHERE activo");
     assert.equal(CATEGORIES.length, 71);
-    assert.equal(CATEGORIES.filter((c) => !c.hidden_in_form).length, 36);
+    assert.equal(CATEGORIES.filter((c) => !c.hidden_in_form).length, 60);
     assert.deepEqual(
       catalogRows.map(({ slug, nombre }) => ({ slug, nombre })).sort(bySlug),
       CATEGORIES.map((c) => ({ slug: c.slug, nombre: c.name })).sort(bySlug),
@@ -84,8 +84,12 @@ async function main() {
       catalogRows.filter((c) => c.hidden).every((c) => CATEGORIES.find((cat) => cat.slug === c.slug)?.hidden_in_form === true),
       true,
     );
+    assert.deepEqual(
+      CATEGORIES.filter((c) => !oldSlugs.has(c.slug) && c.hidden_in_form).map((c) => c.slug),
+      ["cuidado-personas"],
+    );
     assert.equal(
-      CATEGORIES.filter((c) => !oldSlugs.has(c.slug)).every((c) => c.hidden_in_form === true),
+      CATEGORIES.filter((c) => !oldSlugs.has(c.slug) && c.slug !== "cuidado-personas").every((c) => c.hidden_in_form === false),
       true,
     );
     assert.deepEqual(
