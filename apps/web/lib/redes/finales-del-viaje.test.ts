@@ -28,10 +28,23 @@ test("donde no quedó nada conectado y puede dudarse, se dice", () => {
   }
 });
 
+test("quien cancela un WhatsApp ya terminó en Meta: se le dice cómo desconectarlo en su teléfono; en las otras dos no hay nada que quitar ahí", () => {
+  assert.equal(finalSinConectar("cancelada", "whatsapp").texto,
+    "Puedes intentarlo cuando quieras. Para desconectar el número en WhatsApp Business: Ajustes > Cuenta > Plataforma de negocio > Desconectar.");
+  for (const red of ["instagram", "messenger"] as const) assert.equal(finalSinConectar("cancelada", red).texto, "Puedes intentarlo cuando quieras.");
+});
+
 test("si no aparece ninguna cuenta, habla de lo que esa red comparte", () => {
   assert.match(finalSinConectar("sin_cuentas", "instagram").titulo, /ninguna cuenta/);
   assert.match(finalSinConectar("sin_cuentas", "messenger").titulo, /ninguna página/);
   assert.match(finalSinConectar("sin_cuentas", "whatsapp").titulo, /ningún número/);
+});
+
+test("en WhatsApp, llegar con un número que no está en la app también termina ahí: se dice cuál tiene que ser", () => {
+  const { titulo, texto } = finalSinConectar("sin_cuentas", "whatsapp");
+  assert.match(titulo, /para conectar/);
+  assert.match(texto, /el que ya usas en la app WhatsApp Business/);
+  assert.match(texto, /pídele a quien lo administra/);
 });
 
 test("en Instagram, no ver ninguna puede ser que la cuenta sea personal: se dice qué hacer en los dos casos", () => {

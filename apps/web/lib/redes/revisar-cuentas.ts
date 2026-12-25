@@ -2,8 +2,10 @@ import "server-only";
 
 /**
  * La revisión de cada día de las cuentas que conectó cada tienda: que Meta siga mandando sus
- * mensajes y que su llave siga valiendo. Lo que se sabe queda anotado, y es lo que enseña «Mis
- * redes». Un tropiezo de Meta no cambia nada: esa cuenta queda pendiente y mañana se repite.
+ * mensajes, que su llave siga valiendo y que su número de WhatsApp siga funcionando con Meta.
+ * Lo que se sabe queda anotado, y es lo que enseña «Mis redes». Un tropiezo de Meta no cambia
+ * nada, y un número que hoy no está conectado con ella tampoco, porque puede volver solo: esa
+ * cuenta queda pendiente y mañana se repite.
  *
  * De paso, lo que siga cifrado con una clave maestra anterior se vuelve a cifrar con la vigente.
  * A Sentry va un aviso por corrida, con cuántas y de qué red: ni de quién son ni textos de Meta.
@@ -15,7 +17,6 @@ import { codigoDeLaBase, leerCanales, type CanalDeMeta } from "./conexiones";
 import { idDeAppMeta, secretoAppMeta } from "./config";
 import { llavesPorRevisar, type LlavePorRevisar, type Revisada } from "./llave-de-canal";
 import { revisarAvisos } from "./prender-avisos";
-import type { Red } from "./presentacion";
 import { antesDe, cumplido, fetchHasta } from "./topes";
 
 /** Lo más que da la base de una vez. */
@@ -35,7 +36,6 @@ const ACCION = { action: "cron_redes_revision" };
 const SIN_FUNCION = "PGRST202";
 
 type Admin = ReturnType<typeof createAdminClient>;
-type LlaveDeMeta = LlavePorRevisar & { red: Red };
 
 /** Lo que pasó con una cuenta. */
 interface Hecha {
@@ -48,7 +48,7 @@ interface Hecha {
   recifrada: boolean;
   /** Sigue cifrada con una clave maestra anterior. */
   porRecifrar: boolean;
-  /** Por qué no se pudo, si no fue un tropiezo de Meta: un número, un código de la base o el nombre del error. */
+  /** Por qué no se pudo, si no fue un tropiezo de Meta: su número, un código de la base, el nombre del error o `fuera_de_la_nube`. */
   sinRevisar: string | null;
   sinRecifrar: string | null;
 }
@@ -64,15 +64,13 @@ interface Conteos {
   porRecifrar: number;
   /** Se quedaron como estaban y mañana vuelven a tocar. */
   pendientes: number;
-  /** Todavía no se sabe revisar un WhatsApp. */
-  whatsapp: number;
 }
 
 export type Revision =
   | ({ ok: true } & Conteos)
   /** La base todavía no tiene las conexiones de cada tienda. */
   | { ok: true; omitido: "sin_migracion" }
-  | ({ ok: false; error: "not_configured" } & Pick<Conteos, "pendientes" | "whatsapp">);
+  | ({ ok: false; error: "not_configured" } & Pick<Conteos, "pendientes">);
 
 /** Puede lanzar: si no se pueden leer las llaves, no se sabe cómo está ninguna. */
 export async function revisarCuentas(): Promise<Revision> {
@@ -81,18 +79,17 @@ export async function revisarCuentas(): Promise<Revision> {
   if (!(await vencer(admin))) return { ok: true, omitido: "sin_migracion" };
 
   const todas = await antesDe(tope, llavesPorRevisar(MAXIMO));
-  const deMeta = todas.filter((llave): llave is LlaveDeMeta => llave.red !== "whatsapp");
-  if (todas.length === 0) return { ok: true, ...contar(todas, deMeta, new Map()) };
+  if (todas.length === 0) return { ok: true, ...contar(todas, new Map()) };
 
   const app = idDeAppMeta();
   const falta = !app ? "META_APP_ID" : !secretoAppMeta() ? "META_APP_SECRET" : !sePuedeCifrar() ? "REDES_LLAVE_MAESTRA" : null;
   if (!app || falta) {
     Sentry.captureMessage("No se puede revisar «Mis redes»: falta algo configurado", { level: "error", tags: { ...ACCION, falta } });
-    return { ok: false, error: "not_configured", pendientes: deMeta.length, whatsapp: todas.length - deMeta.length };
+    return { ok: false, error: "not_configured", pendientes: todas.length };
   }
 
-  const hechas = new Map<LlaveDeMeta, Hecha | null>();
-  const cola = deMeta.values();
+  const hechas = new Map<LlavePorRevisar, Hecha | null>();
+  const cola = todas.values();
   const trabajar = async () => {
     for (const llave of cola) {
       if (topeConMeta.aborted) return;
@@ -103,7 +100,7 @@ export async function revisarCuentas(): Promise<Revision> {
   await Promise.race([Promise.all(Array.from({ length: A_LA_VEZ }, trabajar)), cumplido(tope)]);
 
   avisar(hechas);
-  return { ok: true, ...contar(todas, deMeta, hechas) };
+  return { ok: true, ...contar(todas, hechas) };
 }
 
 /** Tira las llaves que nadie confirmó a tiempo. No: esta base todavía no tiene esa función. */
@@ -119,7 +116,7 @@ async function vencer(admin: Admin): Promise<boolean> {
 }
 
 /** Nunca lanza. Null: desde que se pidió la lista su tienda la soltó, o se dio de baja. */
-async function revisarUna(llave: LlaveDeMeta, admin: Admin, app: string, tope: AbortSignal): Promise<Hecha | null> {
+async function revisarUna(llave: LlavePorRevisar, admin: Admin, app: string, tope: AbortSignal): Promise<Hecha | null> {
   let canal: CanalDeMeta | undefined;
   try {
     canal = (await leerCanales(admin, llave.tienda)).find(({ id }) => id === llave.cuenta);
@@ -133,7 +130,7 @@ async function revisarUna(llave: LlaveDeMeta, admin: Admin, app: string, tope: A
 }
 
 /** Va antes de hablar con Meta y no depende de lo que conteste. */
-async function recifrar(llave: LlaveDeMeta): Promise<Partial<Hecha>> {
+async function recifrar(llave: LlavePorRevisar): Promise<Partial<Hecha>> {
   try {
     return { recifrada: await llave.recifrar() };
   } catch (error) {
@@ -142,7 +139,7 @@ async function recifrar(llave: LlaveDeMeta): Promise<Partial<Hecha>> {
 }
 
 /** Null, como en revisarUna: pasó mientras se le preguntaba a Meta. */
-async function preguntar(llave: LlaveDeMeta, canal: CanalDeMeta, app: string, tope: AbortSignal): Promise<Partial<Hecha> | null> {
+async function preguntar(llave: LlavePorRevisar, canal: CanalDeMeta, app: string, tope: AbortSignal): Promise<Partial<Hecha> | null> {
   try {
     const { cliente, anotar } = llave.abrir();
     const conTope = { ...cliente, fetch: fetchHasta(tope, fetch) };
@@ -159,7 +156,7 @@ async function preguntar(llave: LlaveDeMeta, canal: CanalDeMeta, app: string, to
 /** Nunca el texto del error: puede traer lo que se estaba guardando. */
 const motivo = (error: unknown): string => codigoDeLaBase(error) ?? (error instanceof Error ? error.name : "desconocido");
 
-function contar(todas: readonly LlavePorRevisar[], deMeta: readonly LlaveDeMeta[], hechas: ReadonlyMap<LlavePorRevisar, Hecha | null>): Conteos {
+function contar(todas: readonly LlavePorRevisar[], hechas: ReadonlyMap<LlavePorRevisar, Hecha | null>): Conteos {
   const suyas = [...hechas.values()];
   const cuantas = (son: (hecha: Hecha) => boolean): number => suyas.filter((hecha) => hecha !== null && son(hecha)).length;
   const revisadas = cuantas(({ quedo }) => quedo !== null);
@@ -171,8 +168,7 @@ function contar(todas: readonly LlavePorRevisar[], deMeta: readonly LlaveDeMeta[
     prendidas: cuantas(({ sePrendio }) => sePrendio),
     recifradas: cuantas(({ recifrada }) => recifrada),
     porRecifrar: cuantas(({ porRecifrar }) => porRecifrar) + sinTocar.filter((llave) => llave.conLaAnterior()).length,
-    pendientes: deMeta.length - soltadas - revisadas,
-    whatsapp: todas.length - deMeta.length,
+    pendientes: todas.length - soltadas - revisadas,
   };
 }
 
@@ -181,7 +177,7 @@ const agrupar = (nombres: ReadonlyArray<string | null>): Record<string, number> 
   nombres.reduce<Record<string, number>>((grupos, nombre) => (nombre === null ? grupos : { ...grupos, [nombre]: (grupos[nombre] ?? 0) + 1 }), {});
 
 /** Un solo aviso con todo, y ninguno si nadie tiene nada que hacer. */
-function avisar(hechas: ReadonlyMap<LlaveDeMeta, Hecha | null>): void {
+function avisar(hechas: ReadonlyMap<LlavePorRevisar, Hecha | null>): void {
   const suyas = [...hechas].flatMap(([{ red }, hecha]) => (hecha ? [{ red, ...hecha }] : []));
   const extra = {
     caidas: agrupar(suyas.map(({ red, seCayo }) => (seCayo ? red : null))),

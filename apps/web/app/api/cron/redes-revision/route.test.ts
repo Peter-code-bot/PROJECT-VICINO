@@ -20,6 +20,7 @@ const AVISOS = ["messages", "message_echoes", "message_deliveries", "message_rea
 const ENTORNO: Record<string, string | undefined> = {
   NEXT_PUBLIC_VICINO_CONECTAR_REDES: "1",
   NEXT_PUBLIC_VICINO_BANDEJA_META: "1",
+  NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP: undefined,
   CRON_SECRET: randomBytes(16).toString("hex"),
   META_APP_ID: "100000000000001",
   META_APP_SECRET: randomBytes(16).toString("hex"),
@@ -112,7 +113,7 @@ async function preparar({ env = {}, cuantas = 0, enLaBase = () => undefined, alL
   return { ruta, llamar, meta, sentry, pedidas, anotadas, juntas, visto };
 }
 
-const CEROS = { ok: true, revisadas: 0, caidas: 0, prendidas: 0, recifradas: 0, porRecifrar: 0, pendientes: 0, whatsapp: 0 };
+const CEROS = { ok: true, revisadas: 0, caidas: 0, prendidas: 0, recifradas: 0, porRecifrar: 0, pendientes: 0 };
 
 test("solo con el secreto del reloj: sin configurar 500, con otra cabecera 401, y no lee nada", async () => {
   for (const vacio of [undefined, ""]) {
@@ -131,10 +132,15 @@ test("solo con el secreto del reloj: sin configurar 500, con otra cabecera 401, 
   for (const metodo of ["GET", "POST"] as const) assert.equal((await f.llamar(undefined, metodo)).status, 200);
 });
 
-test("apagadas las dos banderas no lee nada", async () => {
-  const f = await preparar({ env: { NEXT_PUBLIC_VICINO_CONECTAR_REDES: "0", NEXT_PUBLIC_VICINO_BANDEJA_META: undefined }, cuantas: 1 });
+test("apagadas las tres banderas no lee nada; con cualquiera encendida, revisa", async () => {
+  const apagadas = { NEXT_PUBLIC_VICINO_CONECTAR_REDES: "0", NEXT_PUBLIC_VICINO_BANDEJA_META: undefined, NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP: undefined };
+  const f = await preparar({ env: apagadas, cuantas: 1 });
   assert.deepEqual(await f.llamar(), { status: 200, cuerpo: { ok: true, omitido: "redes_apagadas" } });
   assert.deepEqual([f.visto.creados, f.pedidas], [0, []]);
+  for (const bandera of Object.keys(apagadas)) {
+    const g = await preparar({ env: { ...apagadas, [bandera]: "1" }, cuantas: 1 });
+    assert.deepEqual(await g.llamar(), { status: 200, cuerpo: { ...CEROS, revisadas: 1 } }, bandera);
+  }
 });
 
 test("Vercel la llama una vez al dia, a una hora en la que no llama a otra", () => {

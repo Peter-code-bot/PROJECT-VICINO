@@ -37,9 +37,10 @@ const PARA_LA_PERSONA: ReadonlyMap<string, string> = new Map([
     "Esta conexión ya se usó o se venció. Empieza de nuevo.",
     "Esta conexión se venció. Empieza de nuevo.",
     "Esa cuenta no es de las que compartiste.",
-    "Ya tienes otro número conectado. Quita ese primero.",
     "Ya tienes otra cuenta conectada. Quita esa primero.",
   ].map((texto) => [texto, texto] as const),
+  // El que ya desconectó sigue ocupando su lugar, y de ahí solo lo quita el equipo.
+  ["Ya tienes otro número conectado. Quita ese primero.", "Tu tienda ya tiene otro número en VICINO. Para cambiarlo, escríbenos a admin@vicinomarket.com."],
   ["Esa cuenta ya está conectada a otra tienda de VICINO.", "Esa cuenta ya está conectada a otra tienda de VICINO. Si es tuya, escríbenos."],
 ]);
 export const NO_LA_ENCONTRAMOS = "No encontramos esta conexión. Empieza de nuevo.";

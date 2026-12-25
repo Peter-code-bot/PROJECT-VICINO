@@ -172,6 +172,13 @@ test("No conectar no conecta nada, lo dice y quita la pregunta", async () => {
   assert.equal(rechazada.texto(), "No se conectó nada. Puedes intentarlo cuando quieras.");
 });
 
+test("con un WhatsApp, No conectar dice también cómo se quita del teléfono: en Meta ya había terminado", async () => {
+  const pregunta = await preguntar({ red: "whatsapp", cuentas: [{ id: "17840000000004321", nombre: "+52 222 000 0000" }] });
+  await pregunta.tocar("No conectar");
+  assert.equal(pregunta.texto(), "No se conectó nada. Puedes intentarlo cuando quieras. " +
+    "Para desconectar el número en WhatsApp Business: Ajustes > Cuenta > Plataforma de negocio > Desconectar.");
+});
+
 test("si no se pudo dice por qué y se repite; mientras contesta, otro toque no cuenta", async () => {
   const YA_TIENE = "Ya tienes otra cuenta conectada. Quita esa primero.";
   const respuestas = [{ error: YA_TIENE }, { conexion: CONECTANDO }];

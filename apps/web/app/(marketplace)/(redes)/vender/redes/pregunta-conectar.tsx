@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { conTope } from "@/lib/auth/con-tope";
 import type { ConexionDeRed, RedConectable } from "@/lib/redes/estados-de-conexion";
+import { finalSinConectar } from "@/lib/redes/finales-del-viaje";
 import type { ConexionPorConfirmar } from "@/lib/redes/viaje";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { cn } from "@/lib/utils";
@@ -77,9 +78,9 @@ export function PreguntaConectar({ comprobante, vista: { red, cuentas }, tienda,
 
   function titulo() {
     if (descartada) {
-      return enDuda
-        ? "No sabemos si se conectó. Recarga la página para verlo."
-        : "No se conectó nada. Puedes intentarlo cuando quieras.";
+      if (enDuda) return "No sabemos si se conectó. Recarga la página para verlo.";
+      const final = finalSinConectar("cancelada", red);
+      return `${final.titulo}. ${final.texto}`;
     }
     const aTuTienda = <>a tu tienda <bdi className="font-bold">{tienda}</bdi></>;
     return unica

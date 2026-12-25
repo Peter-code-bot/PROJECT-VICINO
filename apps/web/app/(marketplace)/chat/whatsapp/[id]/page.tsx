@@ -4,7 +4,8 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 import { nombreDeCliente, usuarioONumero } from "@/lib/whatsapp/presentacion";
-import { HiloWhatsApp, type EstadoCanal, type MensajeHilo } from "../hilo-whatsapp";
+import { estadoDelCanal } from "../../estado-del-canal";
+import { HiloWhatsApp, type MensajeHilo } from "../hilo-whatsapp";
 
 export const metadata = { title: "Conversación de WhatsApp" };
 
@@ -35,8 +36,8 @@ export default async function ConversacionWhatsAppPage({ params, searchParams }:
   if (!user) redirect(`/login?next=/chat/whatsapp/${id}`);
 
   // La RLS solo devuelve conversaciones del negocio con sesion: una ajena es un 404.
-  // Todas las columnas, aqui y en los mensajes: pedir por su nombre las de 20261227000700 y
-  // 20261227000800 fallaria en la base de antes.
+  // Todas las columnas, aqui, en los mensajes y en el numero: pedir por su nombre las de
+  // 20261227000700, 20261227000800 y 20261228000000 fallaria en la base de antes.
   const { data: conversacion } = await supabase.from("conversaciones_whatsapp").select("*").eq("id", id).maybeSingle();
   if (!conversacion) notFound();
   // Era de la misma persona que otra y se juntaron: sus mensajes estan en la que quedo.
@@ -54,18 +55,11 @@ export default async function ConversacionWhatsAppPage({ params, searchParams }:
     .order("created_at", { ascending: false })
     .limit(MENSAJES_POR_HILO + 1);
 
-  const [canalConsulta, mensajesConsulta] = await Promise.all([
-    supabase.from("canales_whatsapp").select("estado").eq("id", conversacion.canal_id).maybeSingle(),
+  const [{ data: canal }, mensajesConsulta] = await Promise.all([
+    supabase.from("canales_whatsapp").select("*").eq("id", conversacion.canal_id).maybeSingle(),
     // Esa hora incluida: Meta manda segundos y puede haber otro mensaje igual.
     antes ? recientes.lte("marca_tiempo", antes) : recientes,
   ]);
-
-  // Un fallo al leer el canal no es una pausa: se dice que no se pudo comprobar.
-  const estadoCanal: EstadoCanal = canalConsulta.error || !canalConsulta.data
-    ? "desconocido"
-    : canalConsulta.data.estado === "activo"
-      ? "activo"
-      : "pausado";
 
   // Al navegador va solo lo que se pinta: ni quien respondio ni el detalle de un error.
   const filas = (mensajesConsulta.data ?? []).map((m): MensajeHilo => ({
@@ -90,7 +84,7 @@ export default async function ConversacionWhatsAppPage({ params, searchParams }:
       nombre={nombreDeCliente(conversacion)}
       numero={usuarioONumero(conversacion)}
       ultimoEntranteAt={conversacion.ultimo_entrante_at}
-      estadoCanal={estadoCanal}
+      estadoCanal={estadoDelCanal(canal)}
       mensajes={filas.slice(0, MENSAJES_POR_HILO).reverse()}
       errorCarga={Boolean(mensajesConsulta.error)}
       anterioresDesde={filas[MENSAJES_POR_HILO]?.marca_tiempo ?? null}

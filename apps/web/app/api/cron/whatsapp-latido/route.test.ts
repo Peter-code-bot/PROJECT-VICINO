@@ -16,6 +16,8 @@ const numero = (id: string, horas: number | null) => ({
   id,
   conversaciones_whatsapp: horas === null ? [] : [{ ultimo_entrante_at: hace(horas) }],
 });
+/** Uno que su tienda desconecto desde «Mis redes»: sigue «activo», pero ya no recibe. */
+const suelto = (id: string, horas: number | null) => ({ ...numero(id, horas), conexion: "desconectada" });
 
 interface Opciones {
   bandera?: string;
@@ -125,6 +127,31 @@ test("un numero que se calla mientras otros reciben es una advertencia por numer
   ]);
 });
 
+test("el que su tienda desconecto no cuenta ni avisa: que se calle no es una caida", async () => {
+  for (const [caso, canales, ultimoAviso, activos] of [
+    ["otro sigue recibiendo", [suelto(A, 30), { ...numero(B, 1), conexion: "bien" }], hace(1), 1],
+    ["era el unico", [suelto(A, 30)], hace(30), 0],
+    ["era el unico al que le escribian: lo ultimo que mando Meta era suyo", [suelto(A, 30), numero(B, null)], hace(30), 1],
+    ["el otro ya llevaba un mes callado", [suelto(A, 30), numero(B, 30 * 24)], hace(30), 1],
+  ] as const) {
+    const f = await cargar({ canales: [...canales], ultimoAviso });
+    assert.deepEqual(await f.llamar(), { status: 200, cuerpo: { ok: true, activos, callados: 0, sinAvisos: false } }, caso);
+    assert.deepEqual(f.avisos(), [], caso);
+  }
+});
+
+test("aunque una tienda haya desconectado el suyo, si se callan los demas se avisa", async () => {
+  const f = await cargar({ canales: [suelto(A, 31), { ...numero(B, 30), conexion: "bien" }], ultimoAviso: hace(30) });
+  assert.deepEqual(await f.llamar(), { status: 200, cuerpo: { ok: true, activos: 1, callados: 1, sinAvisos: true } });
+  assert.deepEqual(f.avisos().map(({ nivel }) => nivel), ["error"]);
+  // Si lo ultimo era del desconectado no se sabe si Meta se cayo, pero el otro si se acaba de callar.
+  for (const ultimoAviso of [hace(1), hace(26)]) {
+    const soloUno = await cargar({ canales: [suelto(A, 26), numero(B, 30)], ultimoAviso });
+    await soloUno.llamar();
+    assert.deepEqual(soloUno.avisos().map(({ nivel, extra }) => [nivel, extra]), [["warning", { canal: B }]]);
+  }
+});
+
 test("si todos recibieron algo, o no hay ninguno activo, no avisa", async () => {
   for (const opciones of [{ canales: [numero(A, 1)] }, { canales: [], ultimoAviso: hace(30) }]) {
     const f = await cargar(opciones);
@@ -140,6 +167,7 @@ test("mira los activos con mas de un dia conectados, lo ultimo que recibio cada 
   const despues = Date.now();
   const paso = (tabla: string, nombre: string) => f.pasos.filter((p) => p[0] === tabla && p[1] === nombre).map((p) => p.slice(2));
   assert.deepEqual(paso("canales_whatsapp", "eq"), [["estado", "activo"]]);
+  assert.match(String(paso("canales_whatsapp", "select")[0]?.[0]), /^\*, /, "`conexion` puede no estar: pedida por su nombre, fallaria todo");
   const [conectado] = paso("canales_whatsapp", "lt");
   assert.equal(conectado?.[0], "created_at");
   const dia = Date.parse(String(conectado?.[1])) + 24 * HORA;

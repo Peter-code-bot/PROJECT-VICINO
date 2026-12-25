@@ -68,6 +68,8 @@ interface AccionesCanalProps {
   etiqueta: string;
   /** Lo que se borra al desconectar, ademas de sus conversaciones. */
   que?: string;
+  /** Su tienda ya lo desconecto: no le llega nada que pausar, y solo queda quitarlo. */
+  yaDesconectado?: boolean;
   cambiarEstado?: (canalId: string, activo: boolean) => Promise<EstadoConexion>;
   /** Null cuando no se desconecta desde aqui: la conecto su tienda, y solo se puede pausar. */
   eliminar?: ((canalId: string) => Promise<EstadoConexion>) | null;
@@ -79,11 +81,16 @@ export function AccionesCanal({
   activo,
   etiqueta,
   que = "el número",
+  yaDesconectado = false,
   cambiarEstado = cambiarEstadoCanalWhatsApp,
   eliminar = eliminarCanalWhatsApp,
 }: AccionesCanalProps) {
   const [pendiente, start] = useTransition();
   const [resultado, setResultado] = useState<EstadoConexion | null>(null);
+  const seBorran = `se borran ${que}, sus conversaciones y sus mensajes`;
+  const [quitar, pregunta] = yaDesconectado
+    ? ["Quitar", `Quitar ${etiqueta}: ${seBorran}, que su tienda todavía ve. Hazlo solo si ella lo pidió. No se puede deshacer. ¿Continuar?`]
+    : ["Desconectar", `Desconectar ${etiqueta}: ${seBorran}. No se puede deshacer. ¿Continuar?`];
 
   const ejecutar = (fn: () => Promise<EstadoConexion>) =>
     start(async () => {
@@ -93,23 +100,25 @@ export function AccionesCanal({
   return (
     <div className="flex flex-col items-end gap-1">
       <div className="flex gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant={activo ? "secondary" : "primary"}
-          loading={pendiente}
-          onClick={() => {
-            if (
-              activo &&
-              !window.confirm(`Pausar ${etiqueta}: el negocio no podrá responder hasta que lo reactives; lo que le llegue se sigue guardando. ¿Continuar?`)
-            ) {
-              return;
-            }
-            ejecutar(() => cambiarEstado(canalId, !activo));
-          }}
-        >
-          {activo ? "Pausar" : "Reactivar"}
-        </Button>
+        {yaDesconectado ? null : (
+          <Button
+            type="button"
+            size="sm"
+            variant={activo ? "secondary" : "primary"}
+            loading={pendiente}
+            onClick={() => {
+              if (
+                activo &&
+                !window.confirm(`Pausar ${etiqueta}: el negocio no podrá responder hasta que lo reactives; lo que le llegue se sigue guardando. ¿Continuar?`)
+              ) {
+                return;
+              }
+              ejecutar(() => cambiarEstado(canalId, !activo));
+            }}
+          >
+            {activo ? "Pausar" : "Reactivar"}
+          </Button>
+        )}
         {eliminar ? (
           <Button
             type="button"
@@ -117,7 +126,7 @@ export function AccionesCanal({
             variant="danger"
             loading={pendiente}
             onClick={() => {
-              if (!window.confirm(`Desconectar ${etiqueta}: se borran ${que}, sus conversaciones y sus mensajes. No se puede deshacer. ¿Continuar?`)) return;
+              if (!window.confirm(pregunta)) return;
               start(async () => {
                 const r = await sinCorte(eliminar(canalId));
                 // Al desconectar, esta fila desaparece con todo lo que diga.
@@ -126,7 +135,7 @@ export function AccionesCanal({
               });
             }}
           >
-            Desconectar
+            {quitar}
           </Button>
         ) : null}
       </div>

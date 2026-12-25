@@ -14,10 +14,12 @@ export const RUTAS_DEL_VIAJE = [
   "/conectar/messenger",
   "/conectar/whatsapp",
   "/conectar/listo",
-  // El guion de /conectar/[red], en public/.
+  // Los guiones de /conectar/[red], en public/. El segundo es solo de WhatsApp.
   "/conectar/viaje.js",
+  "/conectar/whatsapp.js",
   "/api/redes/boleto",
   "/api/redes/vuelta",
+  "/api/redes/whatsapp/codigo",
   "/api/redes/cancelar",
 ] as const;
 
