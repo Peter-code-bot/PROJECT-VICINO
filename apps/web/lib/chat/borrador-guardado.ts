@@ -85,6 +85,15 @@ export function recuperarEscrito(cuenta: string, chat: string, yaSalio: (mensaje
   return escrito;
 }
 
+/**
+ * Lo guardado mas lo que ya habia en la caja cuando la pagina empezo a responder. Al recargar, el
+ * navegador repone la caja por su cuenta, y ahi se pudo seguir escribiendo: eso no se repite.
+ */
+export function juntarConLaCaja(guardado: string, enLaCaja: string): string {
+  if (enLaCaja.startsWith(guardado)) return enLaCaja;
+  return !enLaCaja || guardado.endsWith(`\n${enLaCaja}`) ? guardado : `${guardado}\n${enLaCaja}`;
+}
+
 export function olvidarGuardados(cuenta: string): void {
   try {
     const sesion = almacen();

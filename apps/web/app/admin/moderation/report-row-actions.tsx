@@ -140,7 +140,7 @@ export function ReportRowActions({
   const [resolver, resuelto] = puedeOcultarAlResolver
     ? ["Resolver y ocultar", "Resuelto y ocultado"]
     : cuentaActiva
-      ? ["Resolver sin suspender", "Reporte resuelto. La cuenta sigue activa."]
+      ? ["Resolver sin suspender", "Reporte resuelto sin suspender la cuenta."]
       : ["Marcar resuelto", "Reporte marcado como resuelto"];
 
   const oculto = targetType !== "user" && targetHidden ? RESTAURAR[targetType] : null;
@@ -216,6 +216,10 @@ export function ReportRowActions({
             desestimar();
           }}
         />
+      )}
+
+      {cuentaActiva && !isAdmin && (
+        <span className="px-2 py-1 text-muted-foreground">Suspender la cuenta lo hace un admin.</span>
       )}
 
       {targetType === "user" && isAdmin && (

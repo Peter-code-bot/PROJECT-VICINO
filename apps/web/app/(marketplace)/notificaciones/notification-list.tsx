@@ -362,7 +362,7 @@ export function NotificationList({ notifications, esVendedor }: NotificationList
               </div>
               <p className="text-xs text-muted-foreground mt-0.5 break-words">{n.mensaje}</p>
               {n.created_at && (
-                <p suppressHydrationWarning className="text-[10px] text-muted-foreground/60 mt-1">
+                <p suppressHydrationWarning className="text-[10px] text-muted-foreground mt-1">
                   {formatRelativeTime(n.created_at)}
                 </p>
               )}

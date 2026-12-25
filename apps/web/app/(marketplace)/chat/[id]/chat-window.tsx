@@ -36,7 +36,7 @@ import { useChatOperations } from "@/hooks/use-chat-operations";
 import { operationForMessage } from "@/lib/chat/operations";
 import type { ChatOperation, OperationCursor } from "@/lib/chat/operations";
 import { esAvisoDeVenta, sePuedeVolverAPedir, type VentaAnterior } from "@/lib/chat/venta-vencida";
-import { apuntarEnvio, recuperarEscrito, terminarEnvio } from "@/lib/chat/borrador-guardado";
+import { apuntarEnvio, juntarConLaCaja, recuperarEscrito, terminarEnvio } from "@/lib/chat/borrador-guardado";
 import { forgetChatViewState, guardarLoEscrito, readChatViewState, saveChatDraft, saveChatViewState } from "@/lib/chat/view-state";
 import { ChatSalesHistoryDrawer } from "./chat-sales-history-drawer";
 import { SaleConfirmationForm } from "./sale-confirmation-form";
@@ -391,14 +391,17 @@ export function ChatWindow({
     const saved = readChatViewState(currentUserId, chatId);
     // Se lee aqui y no en el estado inicial: tras una recarga, el HTML del servidor trae la caja vacia.
     const escrito = recuperarEscrito(currentUserId, chatId, (globo) => messagesRef.current.some((m) => esElEnvio(m, globo)));
-    if (!saved && !escrito) return;
+    // Lo que se alcanza a teclear antes de que la pagina responda queda en el campo y no en el estado.
+    const enElCampo = campoRef.current?.value ?? "";
+    const tecleado = enElCampo === borradorRef.current ? "" : enElCampo;
+    if (!saved && !escrito && !tecleado) return;
     const view = saved?.view;
     restoredViewRef.current = !!view;
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
       forgetChatViewState(currentUserId, chatId);
-      setInput(escrito || (saved?.draft ?? ""));
+      setInput(juntarConLaCaja(escrito || (saved?.draft ?? ""), tecleado));
       if (!view) return;
       setExpandedOperations(new Set(view.expanded)); setShowHistoryModal(view.historyOpen);
       setRestoredHistory(view.history);
@@ -1118,13 +1121,13 @@ export function ChatWindow({
       {buyIntentFailed && (
         <div
           role="status"
-          className="mx-4 mb-2 shrink-0 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--warning)]"
+          className="mx-4 mb-2 shrink-0 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--fg)]"
         >
           No pudimos avisarle al vendedor que te interesa. Escríbele tú aquí abajo para que se entere.
         </div>
       )}
       {missingPurchaseIntent && (
-        <div role="status" className="mx-4 mb-2 shrink-0 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--warning)]">
+        <div role="status" className="mx-4 mb-2 shrink-0 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--fg)]">
           Se abrió el chat sin avisar de una compra. Vuelve a la publicación y toca «Quiero comprarlo» o «Me interesa» para avisar al vendedor.
         </div>
       )}
