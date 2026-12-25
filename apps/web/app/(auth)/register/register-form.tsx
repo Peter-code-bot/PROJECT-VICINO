@@ -10,6 +10,7 @@ import Link from "next/link";
 import { signUp } from "../actions";
 import { useEntrarConProveedor, type ProveedorDeEntrada } from "@/hooks/use-entrar-con-proveedor";
 import { conTope, esTope } from "@/lib/auth/con-tope";
+import { SIN_CUPO_DE_CORREOS, seAcaboElCupoDeCorreos } from "@/lib/auth/otp-formato";
 import {
   borrarPendiente,
   guardarPendiente,
@@ -195,6 +196,10 @@ export function RegisterForm() {
         setLoading(false);
       } else if (msg.includes("demasiadas") || msg.includes("too many")) {
         setError("Demasiados intentos. Espera un momento e intenta de nuevo.");
+        setAtorado(true);
+        setLoading(false);
+      } else if (seAcaboElCupoDeCorreos(msg)) {
+        setError(SIN_CUPO_DE_CORREOS);
         setAtorado(true);
         setLoading(false);
       } else if (msg.includes("rate limit") || msg.includes("sending confirmation email")) {
