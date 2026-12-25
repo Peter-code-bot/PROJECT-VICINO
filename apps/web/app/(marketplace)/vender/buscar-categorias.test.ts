@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buscarCategorias } from "@vicino/shared";
+import { CATEGORIES, buscarCategorias } from "@vicino/shared";
 
 const buscar = (texto: string) => buscarCategorias(texto).map(({ slug }) => slug as string);
 
@@ -16,6 +16,7 @@ const ESPERADAS: Record<string, string> = {
   tecnologia: "computadora, laptop, bocina, pantalla, tele, cámara, fundas para celular",
   hogar: "cobijas, colchas, trastes, loza, talavera, velas, plantas",
   electrodomesticos: "estufa, ventilador, refrigerador",
+  herramientas: "taladro, llaves, ferretería, tornillería",
   belleza: "uña acrílica, perfumes, jabones",
   mascotas: "croquetas para perro, gatos, correa",
   vehiculos: "coche, carro, moto, llantas, batería",
@@ -30,7 +31,7 @@ const ESPERADAS: Record<string, string> = {
   profesionistas: "contador, contadora, abogado, arquitecto, traductora, asesor fiscal, trámites, gestoría, seguros",
   educacion: "clases de musica, clases de idiomas, clases de inglés, clases de baile, tareas, cursos",
   "deportes-aventura": "yoga, entrenador, entrenador personal, gimnasio",
-  eventos: "salon de eventos, renta de sillas, inflables, dj, taquizas",
+  eventos: "salon de eventos, renta de sillas, inflables, dj, taquizas, antro, antros, pedas, fiesta, fiestas",
   entretenimiento: "mariachi, payasos",
   transporte: "chofer, mudanzas, fletes",
   "diseno-tech": "reparación de celulares, diseño gráfico, página web, impresiones",
@@ -52,6 +53,7 @@ test("un oficio lleva a su categoría de servicio, no a donde se venden cosas de
     ["mecánico", "servicios-automotriz"], ["hojalatería", "servicios-automotriz"], ["lavado de autos", "servicios-automotriz"],
     ["paseo de perros", "servicios-mascotas"], ["estética canina", "servicios-mascotas"], ["veterinario", "servicios-mascotas"],
     ["contador", "profesionistas"], ["abogada", "profesionistas"], ["trámites", "profesionistas"],
+    ["antro", "eventos"],
   ] as const) assert.deepEqual(buscar(escrito), [slug], escrito);
 });
 
@@ -93,8 +95,22 @@ test("una palabra de más no esconde la categoría", () => {
   assert.deepEqual(buscar("vendo zapatos"), ["ropa"]);
 });
 
+test("las 25 nuevas categorías ocultas en Fase 1 no aparecen en buscarCategorias", () => {
+  const ocultas = CATEGORIES.filter((c) => c.hidden_in_form).map((c) => c.slug as string);
+  assert.equal(ocultas.length, 35); // 10 Mayoreo + 25 nuevas
+  const visibles = buscar("  ");
+  assert.equal(visibles.length, 36);
+  for (const slug of ocultas) {
+    assert.equal(visibles.includes(slug), false, `no debe mostrar ${slug}`);
+  }
+  for (const palabra of ["flor", "florería", "calzado", "zapatos", "lonas", "niñera", "lavandería", "hospedaje"]) {
+    const encontradas = buscar(palabra);
+    assert.equal(encontradas.some((slug) => ocultas.includes(slug)), false, palabra);
+  }
+});
+
 test("lo que no se vende aquí, o solo signos, no encuentra nada; sin escribir salen todas", () => {
   assert.deepEqual(buscar("zzzz"), []);
   assert.deepEqual(buscar("???"), []);
-  assert.ok(buscar("  ").length > 20);
+  assert.equal(buscar("  ").length, 36);
 });
