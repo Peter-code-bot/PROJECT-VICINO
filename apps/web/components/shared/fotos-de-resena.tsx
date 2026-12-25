@@ -1,3 +1,5 @@
+import { FotoQueCrece } from "./foto-que-crece";
+
 type Fotos = ReadonlyArray<string | null> | null | undefined;
 
 /** Las que están en nuestro almacén, que es a donde se suben: la base acepta cualquier dirección, y también huecos. */
@@ -12,10 +14,7 @@ export function FotosDeResena({ fotos }: { fotos: Fotos }) {
   if (nuestras.length === 0) return null;
   return (
     <div className="flex flex-wrap gap-2">
-      {nuestras.map((foto, i) => (
-        // eslint-disable-next-line @next/next/no-img-element -- next/image tira la pagina si la URL es de otro dominio
-        <img key={foto} src={foto} alt={`Foto ${i + 1} de la reseña`} loading="lazy" className="h-24 w-24 rounded-xl object-cover" />
-      ))}
+      {nuestras.map((foto, i) => <FotoQueCrece key={foto} src={foto} alt={`Foto ${i + 1} de la reseña`} />)}
     </div>
   );
 }

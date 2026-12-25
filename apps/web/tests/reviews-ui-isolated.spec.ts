@@ -37,7 +37,7 @@ test.beforeAll(async () => {
   script=result.outputFiles[0].text;
   const postcss = requireLocal(requireLocal.resolve("postcss", {paths:[requireLocal.resolve("@tailwindcss/postcss")]})) as (plugins: unknown[]) => {process:(source:string,options:object)=>Promise<{css:string}>};
   const source = readFileSync(path.join(web,"app/globals.css"),"utf8")
-    .replace('@import "tailwindcss";', '@import "tailwindcss" source(none);\n@source "../components/product";\n@source "../components/ui/dialog.tsx";\n@source "../components/shared/rating-stars.tsx";\n@source "../components/shared/fotos-de-resena.tsx";');
+    .replace('@import "tailwindcss";', '@import "tailwindcss" source(none);\n@source "../components/product";\n@source "../components/ui/dialog.tsx";\n@source "../components/shared/rating-stars.tsx";\n@source "../components/shared/fotos-de-resena.tsx";\n@source "../components/shared/foto-que-crece.tsx";');
   css=(await postcss([requireLocal("@tailwindcss/postcss")()]).process(source,{from:path.join(web,"app/globals.css")})).css;
 });
 
@@ -90,10 +90,14 @@ test('drawer trusts server verified field, exposes explanation, pages all review
   await page.getByRole('button',{name:'Cargar más reseñas'}).click();await expect(page.locator('article')).toHaveCount(3);await expect(page.getByRole('button',{name:'Cargar más reseñas'})).toHaveCount(0);
   expect(await page.evaluate(()=>(window as unknown as {calls:number}).calls)).toBe(1);
   // Su foto, y solo la de nuestro almacen: cuadrada y dentro del cajon, en telefono y en computadora.
-  const foto=page.getByRole('img',{name:/^Foto \d+ de la reseña$/});await expect(foto).toHaveCount(1);await foto.scrollIntoViewIfNeeded();
+  const foto=page.getByAltText(/^Foto \d+ de la reseña$/);await expect(foto).toHaveCount(1);await foto.scrollIntoViewIfNeeded();
   await expect.poll(()=>foto.evaluate(node=>(node as HTMLImageElement).naturalWidth)).toBe(1);
   const caja=(await foto.boundingBox())!;const cajon=(await page.getByRole('dialog').boundingBox())!;
   expect([caja.width,caja.height]).toEqual([96,96]);expect(caja.x).toBeGreaterThanOrEqual(cajon.x);expect(caja.x+caja.width).toBeLessThanOrEqual(cajon.x+cajon.width);
+  // Al tocarla crece sin salirse del cajon, y al volver a tocarla queda como estaba.
+  await foto.click();await expect.poll(async()=>(await foto.boundingBox())!.width).toBeGreaterThan(200);
+  const grande=(await foto.boundingBox())!;expect(grande.x).toBeGreaterThanOrEqual(cajon.x);expect(grande.x+grande.width).toBeLessThanOrEqual(cajon.x+cajon.width);
+  await foto.click();await expect.poll(async()=>(await foto.boundingBox())!.width).toBe(96);
   await page.getByRole('button',{name:'Cerrar reseñas'}).click();await expect(opener).toBeFocused();
   await opener.click();await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);await expect(opener).toBeFocused();
 });
