@@ -37,7 +37,7 @@ test("la migración aplica la pertenencia de fotos e impide listar avatares de o
     GRANT SELECT ON storage.objects, public.profiles TO authenticated, anon;
     GRANT INSERT (id, foto), UPDATE (foto, nombre) ON public.profiles TO authenticated;
   `);
-  const migration = await readFile(path.join(__dirname, "../supabase/migrations/20261230000100_editar_perfil_parcial.sql"), "utf8");
+  const migration = await readFile(path.join(__dirname, "../supabase/migrations/20261230002000_editar_perfil_parcial.sql"), "utf8");
   const start = migration.indexOf("-- Avatares del perfil.");
   const lastStatement = "EXECUTE FUNCTION vicino_private.validar_foto_perfil();";
   const end = migration.indexOf(lastStatement, start);
