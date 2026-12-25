@@ -90,8 +90,14 @@ test.describe("Editar perfil", () => {
     expect(server.avatarUploads.size).toBe(0);
 
     await page.getByRole("button", { name: "Volver a Editar perfil" }).click();
-    page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Volver al perfil" }).click();
+    const confirmLeave = page.getByRole("dialog");
+    await expect(confirmLeave).toContainText("¿Salir sin guardar?");
+    await confirmLeave.getByRole("button", { name: "Seguir editando" }).click();
+    await expect(confirmLeave).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Editar perfil" })).toBeVisible();
+    await page.getByRole("button", { name: "Volver al perfil" }).click();
+    await confirmLeave.getByRole("button", { name: "Salir sin guardar" }).click();
     await page.getByRole("button", { name: "Datos personales" }).click();
     await expect(preview).toHaveCount(0);
     expect(server.avatarUploads.size).toBe(0);
@@ -176,6 +182,10 @@ test.describe("Editar perfil", () => {
     await expect(seller).not.toBeChecked();
     await page.getByRole("button", { name: "Guardar cambios" }).click();
     const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("pausarán");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Guardar cambios" }).click();
     await expect(dialog).toContainText("pausarán");
     await dialog.getByRole("button", { name: "Cancelar" }).click();
     await expect(dialog).toHaveCount(0);

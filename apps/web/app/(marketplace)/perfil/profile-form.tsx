@@ -11,7 +11,11 @@ import { irAEntrar, seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
 import { SIN_SESION, SIN_SESION_Y_LO_ESCRITO } from "@/lib/perfil/sin-sesion";
 import { AvatarInlineUpload } from "@/components/profile/avatar-inline-upload";
 import { MetodosPagoSelector } from "@/components/profile/metodos-pago-selector";
+import { ConfirmacionCuenta } from "@/components/cuentas/confirmacion-cuenta";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
+import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { useSalirSinGuardar } from "@/hooks/use-salir-sin-guardar";
+import { AL_REGRESAR } from "@/lib/navigation/al-regresar";
 import { invalidateSessionData } from "@/lib/session-events";
 import { saveProfileEdits } from "./editar/actions";
 import { fieldInfo, fieldLabels, sectionKeys, sections, type EditSection, type TextEditField } from "./editar/profile-edit-fields";
@@ -113,8 +117,10 @@ export function ProfileForm({ profile, activeProductCount, vieneAVender = false,
   const [avatarBusy, setAvatarBusy] = useState(false);
   const pendingAvatar = useRef<{ blob: Blob; preview: string } | null>(null);
   const [pendingDeactivation, setPendingDeactivation] = useState<EditField[] | null>(null);
+  const [confirmarSalida, setConfirmarSalida] = useState(false);
   const saving = useRef(false);
   const confirmation = useRef<HTMLButtonElement>(null);
+  const focoAlVolver = useRef<Element | null>(null);
 
   const section = sectionKeys.find((key) => params.get("seccion") === key)
     ?? (params.get("prompt") === "seller-mode" ? "negocio" : undefined);
@@ -136,12 +142,24 @@ export function ProfileForm({ profile, activeProductCount, vieneAVender = false,
   const value = (key: EditField) => Object.hasOwn(draft, key) ? draft[key] : saved[key];
   const text = (key: EditField) => String(value(key) ?? "");
 
+  useCerrarConEscape(Boolean(pendingDeactivation), () => setPendingDeactivation(null));
+
+  // Al estar dentro de una subsección o campo, «atrás» de Android debe subir
+  // de nivel dentro del editor sin disparar la confirmación de salida.
   useEffect(() => {
-    if (!dirty.length) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty.length]);
+    const alRegresar = (evento: Event) => {
+      if (typeof window.history.state?.perfilParent === "string") {
+        evento.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener(AL_REGRESAR, alRegresar);
+    return () => window.removeEventListener(AL_REGRESAR, alRegresar);
+  }, []);
+
+  const preguntaAlSalir = useSalirSinGuardar(
+    () => !saving.current && dirty.length > 0,
+    "Lo que cambiaste en tu perfil se va a perder.",
+  );
 
   useEffect(() => {
     if (pendingDeactivation) confirmation.current?.focus();
@@ -165,12 +183,13 @@ export function ProfileForm({ profile, activeProductCount, vieneAVender = false,
     window.scrollTo({ top: 0, behavior: "instant" });
   }
 
-  function confirmLeaveEditor() {
-    return !dirty.length || window.confirm("¿Salir de Editar perfil? Tienes cambios pendientes de guardar.");
-  }
-
   function returnToProfile() {
-    if (confirmLeaveEditor()) router.push("/perfil");
+    if (!dirty.length) {
+      router.push("/perfil");
+      return;
+    }
+    focoAlVolver.current = document.activeElement;
+    setConfirmarSalida(true);
   }
 
   function change(key: EditField, next: string | boolean, validationError = "") {
@@ -393,7 +412,7 @@ export function ProfileForm({ profile, activeProductCount, vieneAVender = false,
                     <p className="text-sm text-muted-foreground">Confirma qué datos se mostrarán en tu perfil público para empezar a vender.</p>
                     {mounted ? (
                       <Link href="/empezar-a-vender" className={`${primaryButton} inline-flex items-center`}
-                        onNavigate={(event) => { if (loading || pendingDeactivation || !confirmLeaveEditor()) event.preventDefault(); }}>
+                        onNavigate={(event) => { if (loading || pendingDeactivation) event.preventDefault(); }}>
                         Activar Modo Vendedor
                       </Link>
                     ) : <span role="link" aria-disabled="true" className={`${primaryButton} inline-flex items-center opacity-50`}>Activar Modo Vendedor</span>}
@@ -427,7 +446,7 @@ export function ProfileForm({ profile, activeProductCount, vieneAVender = false,
                   </div>
                   {mounted ? (
                     <Link href="/seller/verificacion" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-brand-texto hover:bg-muted"
-                      onNavigate={(event) => { if (loading || pendingDeactivation || !confirmLeaveEditor()) event.preventDefault(); }}>
+                      onNavigate={(event) => { if (loading || pendingDeactivation) event.preventDefault(); }}>
                       {profile.is_verified ? <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" /> : <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />}
                       <span>{profile.is_verified ? "Identidad verificada" : "Verifica tu identidad"}</span>
                     </Link>
@@ -472,7 +491,7 @@ export function ProfileForm({ profile, activeProductCount, vieneAVender = false,
       )}
 
       {pendingDeactivation && (
-        <div role="alertdialog" aria-labelledby="disable-seller-title" aria-describedby="disable-seller-description"
+        <div role="alertdialog" data-modal-open="true" aria-labelledby="disable-seller-title" aria-describedby="disable-seller-description"
           className="space-y-3 rounded-2xl border border-destructive/45 bg-card p-4 text-sm">
           <h2 id="disable-seller-title" className="font-semibold">¿Desactivar Modo Vendedor?</h2>
           <div id="disable-seller-description" className="space-y-2 text-muted-foreground">
@@ -498,6 +517,24 @@ export function ProfileForm({ profile, activeProductCount, vieneAVender = false,
           </div>
         </div>
       )}
+      {preguntaAlSalir}
+      <ConfirmacionCuenta
+        open={confirmarSalida}
+        onClose={() => setConfirmarSalida(false)}
+        titulo="¿Salir sin guardar?"
+        descripcion="Lo que cambiaste en tu perfil se va a perder."
+        cancelar="Seguir editando"
+        confirmar="Salir sin guardar"
+        botones="lg"
+        pendiente={false}
+        onConfirmar={() => {
+          setConfirmarSalida(false);
+          router.push("/perfil");
+        }}
+        restaurarFoco={() => {
+          if (focoAlVolver.current instanceof HTMLElement) focoAlVolver.current.focus();
+        }}
+      />
     </div>
   );
 }

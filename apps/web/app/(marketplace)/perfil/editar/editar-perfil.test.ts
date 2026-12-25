@@ -25,21 +25,30 @@ async function montarFormulario(
   const pintor = pintorDeCliente();
   const guardar = espia<[FormData]>();
   const entrar = espia<[]>();
+  const push = espia<[string]>();
   let ruta = "?seccion=negocio";
   let respuestaActual = respuesta;
   let montado = true;
+  let hayCambios: () => boolean = () => assert.fail("el formulario no consulta cambios al salir");
+  let escapeActivo = false;
+  let cerrarEscape: () => void = () => {};
   const location = { pathname: "/perfil/editar", get search() { return ruta; } };
   const cambiarRuta = (_: unknown, __: unknown, destino: string) => { ruta = new URL(destino, "https://test.invalid").search; };
   const { ProfileForm } = await cargarReal<{ ProfileForm: (props: object) => unknown }>("app/(marketplace)/perfil/profile-form.tsx", {
     stubs: {
       react: { ...pintor.react, useId: () => "id", useSyncExternalStore: () => montado },
-      "next/navigation": { useRouter: () => ({ push: () => {} }), useSearchParams: () => new URLSearchParams(ruta) },
+      "next/navigation": { useRouter: () => ({ push }), useSearchParams: () => new URLSearchParams(ruta) },
       "./editar/actions": { saveProfileEdits: async (datos: FormData) => { guardar(datos); if (respuestaActual instanceof Error) throw respuestaActual; return respuestaActual; } },
+      "@/hooks/use-salir-sin-guardar": { useSalirSinGuardar: (hay: () => boolean) => { hayCambios = hay; return null; } },
+      "@/hooks/use-cerrar-con-escape": { useCerrarConEscape: (activo: boolean, cerrar: () => void) => { escapeActivo = activo; cerrarEscape = cerrar; } },
       "@/lib/session-events": { invalidateSessionData: () => {} },
       "@/lib/auth/sesion-cerrada": { seCerroLaSesion: async () => sesionCerrada, irAEntrar: entrar },
     },
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/perfil/inicial-de-nombre", "@/lib/perfil/sin-sesion", "./editar/profile-edit-fields", "./editar/profile-edits"] },
-    globales: { window: { location, history: { pushState: cambiarRuta, replaceState: cambiarRuta }, scrollTo: () => {} } },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/perfil/inicial-de-nombre", "@/lib/perfil/sin-sesion", "@/lib/navigation/al-regresar", "./editar/profile-edit-fields", "./editar/profile-edits"] },
+    globales: {
+      document: { activeElement: null },
+      window: { location, history: { pushState: cambiarRuta, replaceState: cambiarRuta }, scrollTo: () => {}, addEventListener: () => {}, removeEventListener: () => {} },
+    },
   });
   const props = { profile, activeProductCount: 0, tieneConfirmacionVisibilidad };
   const pintado = pintor.montar(ProfileForm, props);
@@ -49,7 +58,9 @@ async function montarFormulario(
     (editor?.onChange as (valor: string) => void)(valor);
   };
   return {
-    guardar, entrar, arbol: pintado.arbol,
+    guardar, entrar, push, arbol: pintado.arbol,
+    hayCambios: () => { pintado.arbol(); return hayCambios(); },
+    escape: () => { pintado.arbol(); return { activo: escapeActivo, cerrar: cerrarEscape }; },
     leer: () => textoDe(pintado.arbol()),
     repintar: (nuevo: object) => { props.profile = nuevo; },
     ruta: (nueva: string) => { ruta = nueva; },
@@ -148,10 +159,17 @@ test("los saltos de línea de Windows cuentan una vez y no marcan un cambio", as
   assert.deepEqual(formulario.guardar.llamadas, []);
 });
 
-test("el aviso de desactivar exige confirmación, y cancelar conserva los cambios pendientes", async () => {
+test("el aviso de desactivar exige confirmación, Escape lo cierra y cancelar conserva los cambios pendientes", async () => {
   const formulario = await montarFormulario(VENDEDOR, { saved: { es_vendedor: false, seller_type: "casual" }, fieldErrors: {} });
   formulario.cambiarCampo("bio", "La bio nueva");
   formulario.editarModo(false);
+  await formulario.tocar("Guardar cambios");
+  assert.match(formulario.leer(), /pausarán/);
+  assert.equal(buscarPorProp(formulario.arbol(), "role", "alertdialog")[0]?.["data-modal-open"], "true");
+  assert.equal(formulario.escape().activo, true);
+  formulario.escape().cerrar();
+  assert.doesNotMatch(formulario.leer(), /pausarán/);
+  assert.equal(formulario.escape().activo, false);
   await formulario.tocar("Guardar cambios");
   assert.match(formulario.leer(), /pausarán/);
   assert.deepEqual(formulario.guardar.llamadas, []);
@@ -163,6 +181,37 @@ test("el aviso de desactivar exige confirmación, y cancelar conserva los cambio
   assert.deepEqual(Object.fromEntries(formulario.guardar.llamadas[0]![0]), { es_vendedor: "false" });
   formulario.ruta("?seccion=datos-personales&campo=bio");
   assert.equal(buscarPorProp(formulario.arbol(), "field", "bio")[0]?.value, "La bio nueva");
+});
+
+test("useSalirSinGuardar refleja cambios pendientes y Volver al perfil usa ConfirmacionCuenta", async () => {
+  const formulario = await montarFormulario(COMPRADOR, { saved: { bio: "Bio actualizada" }, fieldErrors: {} });
+  formulario.ruta("");
+  assert.equal(formulario.hayCambios(), false);
+  (buscarPorProp(formulario.arbol(), "aria-label", "Volver al perfil")[0]?.onClick as () => void)();
+  assert.deepEqual(formulario.push.llamadas, [["/perfil"]]);
+
+  formulario.cambiarCampo("bio", "Bio actualizada");
+  assert.equal(formulario.hayCambios(), true);
+  formulario.ruta("");
+  (buscarPorProp(formulario.arbol(), "aria-label", "Volver al perfil")[0]?.onClick as () => void)();
+  assert.equal(formulario.push.llamadas.length, 1);
+  const pregunta = () => buscarPorProp(formulario.arbol(), "titulo", "¿Salir sin guardar?")[0]!;
+  assert.equal(pregunta().open, true);
+  assert.equal(pregunta().cancelar, "Seguir editando");
+  (pregunta().onClose as () => void)();
+  assert.equal(pregunta().open, false);
+  assert.equal(formulario.push.llamadas.length, 1);
+
+  (buscarPorProp(formulario.arbol(), "aria-label", "Volver al perfil")[0]?.onClick as () => void)();
+  (pregunta().onConfirmar as () => void)();
+  assert.deepEqual(formulario.push.llamadas, [["/perfil"], ["/perfil"]]);
+
+  formulario.cambiarCampo("bio", "La bio guardada");
+  assert.equal(formulario.hayCambios(), false);
+  formulario.cambiarCampo("bio", "Bio actualizada");
+  assert.equal(formulario.hayCambios(), true);
+  await formulario.enviarCampo("bio");
+  assert.equal(formulario.hayCambios(), false);
 });
 
 test("desactivar y reactivar descarta el borrador de contacto, conserva el personal", async () => {
