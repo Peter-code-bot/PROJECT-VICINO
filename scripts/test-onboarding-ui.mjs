@@ -175,6 +175,8 @@ async function metrics(page){
  return page.evaluate(()=>{
   const failures=[];const section=document.querySelector('section[aria-labelledby]');const title=section?.querySelector('h1');const footer=section?.querySelector('footer');
   if(document.documentElement.scrollWidth>innerWidth+1)failures.push('document horizontal overflow');
+  // Solo se desliza la lista. Si a la pagina le sobra alto, el telefono la puede bajar y dejar la pantalla en blanco.
+  const extra=document.documentElement.scrollHeight-innerHeight;if(extra>1)failures.push('page can scroll '+extra+'px away from the question');
   for(const element of document.querySelectorAll('h1,p,button,label,input,textarea,span')){
    const rect=element.getBoundingClientRect();if(!rect.width||!rect.height)continue;
    if(rect.left < -1||rect.right>innerWidth+1)failures.push('horizontal overflow: '+element.textContent.slice(0,50));
@@ -286,6 +288,14 @@ try{
    for(const step of steps)await runCase(`${device}-${theme}-${step}`,viewport,`/completar-perfil/${step}?camino=vender&tipo=business&push=prompt`,async page=>{if(step==='usuario')await availableUsername(page);},{theme});
   }
  }
+ await runCase('last-category-keeps-the-question-on-screen',{width:360,height:640},'/completar-perfil/categoria?camino=vender',async page=>{
+  const last=page.locator('label:has(input[name="seller-category"])').last();
+  await last.scrollIntoViewIfNeeded();await last.tap();
+  assert.equal(await last.locator('input').isChecked(),true);
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const seen=await page.evaluate(()=>({page:scrollY,header:document.querySelector('section[aria-labelledby] > header').getBoundingClientRect().top}));
+  assert.deepEqual(seen,{page:0,header:0},'Tapping the last category must not push the question off the screen');
+ });
  for(const step of ['usuario','descripcion','activar'])await runCase(`mobile-large-text-${step}`,mobile,`/completar-perfil/${step}?camino=vender&push=prompt`,async page=>{if(step==='usuario')await availableUsername(page);},{scale:2});
  for(const step of ['nombre','descripcion'])await runCase(`mobile-light-explore-${step}`,mobile,`/completar-perfil/${step}?camino=explorar`,async()=>{});
  for(const viewport of [mobile,{width:1280,height:800}])for(const theme of ['light','dark'])await runCase(`username-format-${viewport.width}-${theme}`,viewport,'/completar-perfil/usuario',async page=>{
