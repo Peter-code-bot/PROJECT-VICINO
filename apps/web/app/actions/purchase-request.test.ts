@@ -118,3 +118,27 @@ for (const [caso, opciones, error] of [
     assert.deepEqual(peticiones, []);
   });
 }
+
+for (const [caso, suspendida, message] of [
+  ["una cuenta suspendida lee que lo está", true, "Tu cuenta está suspendida. Escríbenos a admin@vicinomarket.com."],
+  ["otro permiso que falte se dice como siempre", false, "Tu cuenta no puede publicar esta solicitud."],
+] as const) {
+  test(`al publicar una solicitud, ${caso}`, async () => {
+    const { cliente } = crearSupabaseFalso({
+      usuario: { id: YO },
+      tablas: { profiles: [{ is_hidden: suspendida }] },
+      rpc: { create_purchase_request_v2: () => ({ status: 403, body: { code: "42501", message: "forbidden" } }) },
+    });
+    const { createPurchaseRequest } = await cargarReal<Acciones>("app/actions/purchase-request.ts", {
+      stubs: {
+        "@sentry/nextjs": sentryEspia(),
+        "@/lib/supabase/server": { createClient: async () => cliente },
+        "@/lib/rate-limit": { writeRateLimit: null, enforce: async () => ({ ok: true }) },
+        "@/lib/media/read-stored-media": {},
+        "@/lib/media/validate-image-output.server": {},
+      },
+    });
+    const pedido = { operation_id: SOLICITUD, request_title: "Busco una silla", request_lat: 19.04, request_lng: -98.2, category_slugs: ["comida"] };
+    assert.deepEqual(await createPurchaseRequest(pedido), { status: "rejected", message });
+  });
+}

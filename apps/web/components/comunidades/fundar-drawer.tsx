@@ -264,7 +264,7 @@ export function FundarDrawer({ userId, onClose, lat, lng, cuotaInicial }: Fundar
               <label htmlFor="fundar-nombre" className="text-sm font-medium text-foreground/80">
                 Nombre
               </label>
-              <span className="text-xs text-muted-foreground/70">
+              <span className="text-xs text-muted-foreground">
                 {largo}/{COMMUNITY_NOMBRE_MAX}
               </span>
             </div>
@@ -278,7 +278,7 @@ export function FundarDrawer({ userId, onClose, lat, lng, cuotaInicial }: Fundar
               autoComplete="off"
               className="w-full rounded-xl border border-input bg-background px-4 py-3 text-sm text-foreground outline-none transition-all placeholder:text-muted-foreground/50 focus:ring-2 focus:ring-primary/20"
             />
-            <p className="text-xs text-muted-foreground/70">
+            <p className="text-xs text-muted-foreground">
               Entre {COMMUNITY_NOMBRE_MIN} y {COMMUNITY_NOMBRE_MAX} caracteres. El nombre no se puede cambiar después.
             </p>
           </div>
@@ -296,9 +296,9 @@ export function FundarDrawer({ userId, onClose, lat, lng, cuotaInicial }: Fundar
           <div className="space-y-1.5">
             <div className="flex items-baseline justify-between">
               <label htmlFor="fundar-descripcion" className="text-sm font-medium text-foreground/80">
-                Descripción <span className="font-normal text-muted-foreground/70">(opcional)</span>
+                Descripción <span className="font-normal text-muted-foreground">(opcional)</span>
               </label>
-              <span className="text-xs text-muted-foreground/70">
+              <span className="text-xs text-muted-foreground">
                 {descripcion.length}/{COMMUNITY_DESCRIPCION_MAX}
               </span>
             </div>

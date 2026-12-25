@@ -27,6 +27,9 @@ import { AccesoPublicacionesGuardadas, PublicacionesGuardadas } from "./publicac
 import type { EstadoRelacion } from "./join-button";
 import { toast } from "sonner";
 
+/** Lo mas que da descubrir_comunidades de una vez: de ahi en adelante no estan todas. */
+const TOPE_DESCUBRIR = 30;
+
 interface ComunidadesFeedProps {
   user: { id: string; nombre: string; foto: string | null } | null;
   userLat: number | null;
@@ -131,7 +134,7 @@ export function ComunidadesFeed({
         if (!vivo) return;
         setErrorCercanas(
           esFalloDeRed(err)
-            ? "Sin conexion. Revisa tu red e intentalo de nuevo."
+            ? "Sin conexión. Revisa tu red e inténtalo de nuevo."
             : "No se pudieron cargar las comunidades cercanas.",
         );
       },
@@ -172,7 +175,7 @@ export function ComunidadesFeed({
       setSolicitudes(previo);
       toast.error(
         esFalloDeRed(err)
-          ? "Sin conexion. No se cancelo la solicitud."
+          ? "Sin conexión. No se canceló la solicitud."
           : "No se pudo cancelar la solicitud.",
       );
       return;
@@ -423,7 +426,9 @@ export function ComunidadesFeed({
               <>
                 <CommunityCarousel items={cercanas ?? []} conBoton onEstado={actualizarRelacion} />
                 <p className="pt-2 text-center text-xs text-[color:var(--fg-dim)]">
-                  Se muestran las comunidades a menos de 5 km de tu zona.
+                  {(cercanas?.length ?? 0) >= TOPE_DESCUBRIR
+                    ? `Se muestran las ${TOPE_DESCUBRIR} comunidades más cercanas a tu zona.`
+                    : "Se muestran las comunidades a menos de 5 km de tu zona."}
                 </p>
               </>
             )}

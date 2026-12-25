@@ -127,11 +127,13 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
     )
     .eq("request_id", id);
 
-  // Fetch responses/offers
-  const { data: allResponses, error: responsesError } = await supabase
-    .from("request_responses")
-    .select(
-      `
+  // Las ofertas y cuántas son. La base le entrega todas a quien publicó la solicitud, y a
+  // los demás solo la suya: ellos ven el número.
+  const [{ data: allResponses, error: responsesError }, conteo] = await Promise.all([
+    supabase
+      .from("request_responses")
+      .select(
+        `
       id,
       seller_id,
       message_offer,
@@ -144,9 +146,11 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
         average_rating,
         reviews_count, es_vendedor, seller_type, nombre_negocio)
     `
-    )
-    .eq("request_id", id)
-    .order("created_at", { ascending: true });
+      )
+      .eq("request_id", id)
+      .order("created_at", { ascending: true }),
+    supabase.rpc("contar_ofertas", { p_solicitud: id }),
+  ]);
 
   // Si las ofertas no cargan, la solicitud se sigue viendo; lo que no se hace es
   // contar el fallo como «Ofertas (0)».
@@ -154,16 +158,21 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
     Sentry.captureException(responsesError, { tags: { surface: "solicitud", query: "ofertas" } });
   }
   const responsesFailure = responsesError ? catalogFailure(responsesError) : null;
+  if (conteo.error) {
+    Sentry.captureException(conteo.error, { tags: { surface: "solicitud", query: "cuantas_ofertas" } });
+  }
 
+  const isOwner = user?.id === request.buyer_id;
   // La oferta de una cuenta que ya no se puede ver llega con el perfil vacío, aunque el
   // tipo diga que no. No se enseña, igual que lo suyo en el inicio y en la búsqueda.
-  const responses = allResponses?.filter((r) => r.profiles);
+  const responses = allResponses?.filter((r) => r.profiles && (isOwner || r.seller_id === user?.id));
 
   // Check if current user already has an offer
   const userHasOffer =
     user && responses?.some((r) => r.seller_id === user.id);
 
-  const isOwner = user?.id === request.buyer_id;
+  // Nulo si no se pudo contar: el título se queda sin número y no se dice que no hay.
+  const total = isOwner ? (responses?.length ?? 0) : conteo.data;
   const isOpen = request.status === "open" && new Date(request.expires_at) > new Date();
 
   const buyerProfile = request.profiles as unknown as {
@@ -304,7 +313,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
         <div className="mb-4 flex items-center justify-between">
           <h3 className="font-heading text-lg font-bold text-foreground inline-flex items-center gap-2">
             <MessageSquare className="h-5 w-5" />
-            {responsesFailure ? "Ofertas" : `Ofertas (${responses?.length ?? 0})`}
+            {responsesFailure || total === null ? "Ofertas" : `Ofertas (${total})`}
           </h3>
           {isOwner && isOpen && <CerrarSolicitud requestId={request.id} />}
         </div>
@@ -325,6 +334,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
               },
             }))
           }
+          total={total}
           isOwner={isOwner}
           isOpen={isOpen}
           userHasOffer={!!userHasOffer}

@@ -1,3 +1,5 @@
+import { calculateDistanceKm, MEXICO_BBOX } from "./location-search";
+
 /* Logica pura de la regla, sin React ni Supabase: la importan location-search y
    sus pruebas (node --test no resuelve el alias "@/"). El hook vive en cobertura.ts. */
 
@@ -33,4 +35,15 @@ export function reglaDesdeFila(fila: FilaCobertura | null | undefined): ReglaCob
     return COBERTURA_PAIS;
   }
   return { modo: "radio", centro: { lat, lng }, radioKm };
+}
+
+/**
+ * Si la base dejaria publicar en ese punto: las mismas cuentas que `dentro_de_cobertura()`. Para avisar al poner el
+ * punto y no al final, despues de subir las fotos.
+ */
+export function dentroDeCobertura({ lat, lng }: { lat: number; lng: number }, regla: ReglaCobertura): boolean {
+  if (regla.modo === "radio") return calculateDistanceKm(regla.centro.lat, regla.centro.lng, lat, lng) <= regla.radioKm;
+  const enLaCaja = lat >= MEXICO_BBOX.minLat && lat <= MEXICO_BBOX.maxLat && lng >= MEXICO_BBOX.minLng && lng <= MEXICO_BBOX.maxLng;
+  // La esquina de abajo a la derecha de esa caja es Guatemala y Belice.
+  return enLaCaja && !(lat < 17.9 && lng > -91.5);
 }

@@ -2,6 +2,8 @@
  * Las llaves de Meta para Instagram y Messenger. Es la misma app que WhatsApp, asi
  * que cada META_* es opcional: si falta, vale su WHATSAPP_*. El token si va aparte
  * (META_ACCESS_TOKEN), para encender estas redes sin tocar el de WhatsApp.
+ *
+ * Y lo de «Mis redes», donde cada tienda conecta las tres con su permiso.
  */
 import "server-only";
 
@@ -31,6 +33,15 @@ export const configuracionMeta = (env: Entorno = process.env): ConfiguracionWhat
 /** A donde se llama cuando la llave es la de una tienda. */
 export const direccionDeMeta = (env: Entorno = process.env): DireccionDeGraph => direccionDeGraph(conLosPropios(env));
 
+/**
+ * El secreto y la direccion con que se usa la llave de una tienda en esa red. WhatsApp va con los
+ * suyos: con ese secreto se comprueban tambien sus avisos.
+ */
+export const appDeLaRed = (red: RedConectable, env: Entorno = process.env): DireccionDeGraph & { secreto: string | null } =>
+  red === "whatsapp"
+    ? { ...direccionDeGraph(env), secreto: secretoAppWhatsApp(env) }
+    : { ...direccionDeMeta(env), secreto: secretoAppMeta(env) };
+
 /** La cadena del GET de verificacion (hub.verify_token). */
 export const tokenVerificacionMeta = (env: Entorno = process.env): string | null => tokenVerificacionWebhook(conLosPropios(env));
 
@@ -49,12 +60,11 @@ function idPuesto(valor: string | undefined): string | null {
 export const idDeAppMeta = (env: Entorno = process.env): string | null => idPuesto(env.META_APP_ID);
 
 /** La configuracion de Facebook Login for Business de cada red: dice que permisos se piden. Tampoco es secreta. */
-const VARIABLE_DE_LA_VENTANA: Partial<Record<RedConectable, string>> = {
+const VARIABLE_DE_LA_VENTANA: Record<RedConectable, string> = {
   instagram: "META_LOGIN_CONFIG_INSTAGRAM",
   messenger: "META_LOGIN_CONFIG_MESSENGER",
+  whatsapp: "META_LOGIN_CONFIG_WHATSAPP",
 };
 
-export function configuracionDeLaVentana(red: RedConectable, env: Entorno = process.env): string | null {
-  const variable = VARIABLE_DE_LA_VENTANA[red];
-  return variable ? idPuesto(env[variable]) : null;
-}
+export const configuracionDeLaVentana = (red: RedConectable, env: Entorno = process.env): string | null =>
+  idPuesto(env[VARIABLE_DE_LA_VENTANA[red]]);

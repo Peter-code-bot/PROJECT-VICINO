@@ -56,6 +56,15 @@ test("viendo mensajes anteriores no se responde: hay un enlace para volver a los
   assert.match(html, /Ver los más recientes/);
 });
 
+test("el de un numero que su tienda solto se lee y no se contesta: lo dice y lleva a «Mis redes»", async () => {
+  const html = await pintar({ estadoCanal: "desconectado" });
+  assert.match(html, /Tu WhatsApp ya no está conectado a VICINO\. Puedes leer esta conversación, pero no contestarla aquí\./);
+  assert.match(html, /<a [^>]*href="\/vender\/redes"[^>]*>Ir a Mis redes<\/a>/);
+  assert.match(html, /<textarea[^>]* disabled=""/);
+  assert.match(html, /Hola/, "lo que ya estaba escrito se sigue leyendo");
+  assert.doesNotMatch(html, /Puedes responder/);
+});
+
 test("si el cliente todavia no ha escrito lo dice, en lugar de una ventana que cerro", async () => {
   const sinEscribir = /Este cliente todavía no te ha escrito\. Cuando lo haga, podrás contestarle desde aquí\./;
   const html = await pintar({ ultimoEntranteAt: null });

@@ -8,6 +8,7 @@ import { Loader2 } from "lucide-react";
 import {
   resolveReport,
   dismissReport,
+  restoreReport,
   suspendUser,
   unsuspendUser,
   unhideListing,
@@ -35,7 +36,7 @@ interface ReportRowActionsProps {
 }
 
 type AccionSeguridad = "suspend" | "unsuspend" | null;
-type ResultadoAccion = { error?: string; success?: boolean };
+type ResultadoAccion = { error?: string; success?: boolean; yaResuelto?: true };
 
 interface Restaurable {
   boton: string;
@@ -44,9 +45,10 @@ interface Restaurable {
 }
 
 /**
- * Como se devuelve cada contenido que un reporte puede ocultar. Las cuentas no
- * estan: restaurarlas es de admin y pide la clave («Restaurar autor»). Un tipo
- * nuevo sin su linea no compila.
+ * Como se devuelve cada contenido que un reporte puede ocultar, cuando ya no le
+ * queda ninguno abierto. Desde la fila de un reporte se usa restoreReport, que
+ * antes comprueba que siga abierto. Las cuentas no estan: restaurarlas es de admin
+ * y pide la clave («Restaurar autor»). Un tipo nuevo sin su linea no compila.
  */
 export const RESTAURAR: Record<Exclude<ReportTargetType, "user">, Restaurable> = {
   listing: { boton: "Restaurar producto", aviso: "Producto restaurado", restaurar: unhideListing },
@@ -101,11 +103,13 @@ export function ReportRowActions({
     startTransition(async () => {
       const res = await sinLanzar(fn());
       setBusy(false);
-      if (res.error) toast.error(res.error);
-      else {
-        toast.success(successMsg);
-        router.refresh();
+      if (res.error) {
+        toast.error(res.error);
+        if ("yaResuelto" in res) router.refresh();
+        return;
       }
+      toast.success(successMsg);
+      router.refresh();
     });
   }
 
@@ -136,7 +140,7 @@ export function ReportRowActions({
   const [resolver, resuelto] = puedeOcultarAlResolver
     ? ["Resolver y ocultar", "Resuelto y ocultado"]
     : cuentaActiva
-      ? ["Resolver sin suspender", "Reporte resuelto. La cuenta sigue activa."]
+      ? ["Resolver sin suspender", "Reporte resuelto sin suspender la cuenta."]
       : ["Marcar resuelto", "Reporte marcado como resuelto"];
 
   const oculto = targetType !== "user" && targetHidden ? RESTAURAR[targetType] : null;
@@ -146,17 +150,6 @@ export function ReportRowActions({
   const loDecideUnAdmin = targetType !== "user" && seguridadInfantil && !isAdmin;
 
   const desestimar = () => handle(() => dismissReport(reportId), "Reporte desestimado");
-
-  // Primero el contenido: si no se pudo restaurar, el reporte sigue abierto y
-  // no se queda oculto algo que ya nadie va a revisar.
-  async function desestimarYRestaurar({ aviso, restaurar }: Restaurable): Promise<ResultadoAccion> {
-    const restaurado = await restaurar(targetId);
-    if (restaurado.error) return restaurado;
-    const cerrado = await dismissReport(reportId);
-    if (!cerrado.error) return cerrado;
-    router.refresh();
-    return { error: `${aviso}, pero el reporte sigue abierto. ${cerrado.error}` };
-  }
 
   return (
     <div className="flex flex-wrap gap-2 text-xs">
@@ -178,16 +171,14 @@ export function ReportRowActions({
       {oculto && !loDecideUnAdmin && !conservada && (
         <>
           <button
-            onClick={() => handle(() => oculto.restaurar(targetId), oculto.aviso)}
+            onClick={() => handle(() => restoreReport(reportId, false), oculto.aviso)}
             disabled={busy || pending}
             className="px-2 py-1 rounded-md text-green-600 hover:bg-green-500/10 disabled:opacity-50"
           >
             {oculto.boton}
           </button>
           <button
-            onClick={() =>
-              handle(() => desestimarYRestaurar(oculto), `Reporte desestimado. ${oculto.aviso}`)
-            }
+            onClick={() => handle(() => restoreReport(reportId, true), `Reporte desestimado. ${oculto.aviso}`)}
             disabled={busy || pending}
             className="px-2 py-1 rounded-md text-green-600 hover:bg-green-500/10 disabled:opacity-50"
           >
@@ -225,6 +216,10 @@ export function ReportRowActions({
             desestimar();
           }}
         />
+      )}
+
+      {cuentaActiva && !isAdmin && (
+        <span className="px-2 py-1 text-muted-foreground">Suspender la cuenta lo hace un admin.</span>
       )}
 
       {targetType === "user" && isAdmin && (

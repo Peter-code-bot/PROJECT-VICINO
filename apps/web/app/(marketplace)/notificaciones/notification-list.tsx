@@ -344,7 +344,7 @@ export function NotificationList({ notifications, esVendedor }: NotificationList
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                <p className={cn("text-sm", !n.leida && "font-semibold")}>{n.titulo}</p>
+                <p className={cn("min-w-0 break-words text-sm", !n.leida && "font-semibold")}>{n.titulo}</p>
                 {config.tag && (
                   <span
                     className={cn(
@@ -360,9 +360,9 @@ export function NotificationList({ notifications, esVendedor }: NotificationList
                   <span className="w-2 h-2 rounded-full bg-[color:var(--fg)] shrink-0" aria-label="No leída" />
                 )}
               </div>
-              <p className="text-xs text-muted-foreground mt-0.5">{n.mensaje}</p>
+              <p className="text-xs text-muted-foreground mt-0.5 break-words">{n.mensaje}</p>
               {n.created_at && (
-                <p suppressHydrationWarning className="text-[10px] text-muted-foreground/60 mt-1">
+                <p suppressHydrationWarning className="text-[10px] text-muted-foreground mt-1">
                   {formatRelativeTime(n.created_at)}
                 </p>
               )}

@@ -40,7 +40,7 @@ export function ListingStatusBanner({
   return (
     <div
       role="status"
-      className="flex items-center justify-center gap-2 border-b border-[color:var(--warning)]/40 bg-[color:var(--warning)]/15 px-4 py-2 text-xs font-semibold text-[color:var(--warning)] backdrop-blur text-center"
+      className="flex items-center justify-center gap-2 border-b border-[color:var(--warning)]/40 bg-[color:var(--warning)]/15 px-4 py-2 text-xs font-semibold text-[color:var(--fg)] backdrop-blur text-center"
     >
       <AlertCircle className="h-4 w-4 shrink-0" aria-hidden />
       <span>{message}</span>

@@ -108,9 +108,9 @@ export default async function CommunityPostsModerationPage() {
       </Link>
       <h1 className="text-xl font-bold">Publicaciones de comunidad reportadas</h1>
       <p className="text-xs text-muted-foreground">
-        A los 3 reportes activos la publicación se oculta sola. &ldquo;Restaurar&rdquo; deshace ese
-        ocultamiento; &ldquo;Desestimar&rdquo; solo cierra el reporte, salvo que la publicación ya se
-        hubiera eliminado: entonces se borra del todo.
+        A los 3 reportes activos la publicación se oculta sola; si el equipo ya la restauró, solo cuentan los que
+        llegaron después. &ldquo;Restaurar&rdquo; deshace ese ocultamiento; &ldquo;Desestimar&rdquo; solo cierra el
+        reporte, salvo que la publicación ya se hubiera eliminado: entonces se borra del todo.
       </p>
 
       {errorReports ? (
@@ -136,7 +136,7 @@ export default async function CommunityPostsModerationPage() {
                   <span className="text-xs text-muted-foreground flex-1 min-w-0 break-words">
                     Reportado por {nombreDeReportero(reporterById, rep.reporter_id)} · {formatDate(rep.created_at)}
                   </span>
-                  <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-warning/10 text-warning shrink-0 text-center">
+                  <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-warning/10 text-foreground shrink-0 text-center">
                     {REPORT_REASON_LABELS[rep.reason as ReportReason] ?? rep.reason}
                   </span>
                 </div>

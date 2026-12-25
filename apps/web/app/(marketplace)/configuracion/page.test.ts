@@ -11,26 +11,27 @@ import { crearSupabaseFalso, type Fila, type RespuestaFalsa } from "../../../lib
 
 const ANA = "30000000-0000-4000-8000-000000000001";
 const BANDERA = "NEXT_PUBLIC_VICINO_CONECTAR_REDES";
-/** La de la bandeja: apagadas las dos, la tabla de las cuentas puede no existir. */
-const BANDEJA = "NEXT_PUBLIC_VICINO_BANDEJA_META";
+/** Las de las bandejas: apagadas las tres, las tablas de las cuentas pueden no existir. */
+const BANDEJAS = ["NEXT_PUBLIC_VICINO_BANDEJA_META", "NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP"] as const;
 
-interface Escena { bandera?: string; bandeja?: string; perfil?: Fila[]; canales?: Fila[]; fallos?: Record<string, RespuestaFalsa> }
+interface Escena { bandera?: string; bandeja?: (typeof BANDEJAS)[number]; perfil?: Fila[]; canales?: Fila[]; numeros?: Fila[]; fallos?: Record<string, RespuestaFalsa> }
 
 const SIN_BASE: RespuestaFalsa = { status: 503, body: { code: "PGRST000", message: "sin conexion con la base", details: null, hint: null } };
 const SUYA: Fila = { id: "c1", negocio_id: ANA, plataforma: "messenger", origen: "vendedor", conexion: "bien" };
+const SU_NUMERO: Fila = { id: "c2", negocio_id: ANA, phone_number_id: "400000000000004", waba_id: "600000000000006", origen: "vendedor", conexion: "bien" };
 
 const poner = (nombre: string, valor: string | undefined) => {
   if (valor === undefined) delete process.env[nombre];
   else process.env[nombre] = valor;
 };
-const antes = [BANDERA, BANDEJA].map((nombre) => [nombre, process.env[nombre]] as const);
+const antes = [BANDERA, ...BANDEJAS].map((nombre) => [nombre, process.env[nombre]] as const);
 afterEach(() => { for (const [nombre, valor] of antes) poner(nombre, valor); });
 
 /** Los enlaces a «Mis redes», y lo que la página le pidió a la base. */
-async function abrir({ bandera, bandeja, perfil = [{ es_vendedor: true }], canales = [], fallos }: Escena) {
+async function abrir({ bandera, bandeja, perfil = [{ es_vendedor: true }], canales = [], numeros = [], fallos }: Escena) {
   poner(BANDERA, bandera);
-  poner(BANDEJA, bandeja);
-  const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: ANA }, tablas: { profiles: perfil, canales_meta: canales }, errores: fallos });
+  for (const una of BANDEJAS) poner(una, una === bandeja ? "1" : undefined);
+  const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: ANA }, tablas: { profiles: perfil, canales_meta: canales, canales_whatsapp: numeros }, errores: fallos });
   const { default: Configuracion } = await cargarReal<{ default: (props: { searchParams: Promise<object> }) => Promise<unknown> }>(
     "app/(marketplace)/configuracion/page.tsx",
     {
@@ -54,15 +55,24 @@ for (const bandera of [undefined, "0", "true"]) {
     assert.deepEqual(peticiones, []);
   });
 
-  test(`con la bandera ${bandera ?? "sin poner"} y la bandeja encendida, la ve solo quien ya conectó alguna por su cuenta`, async () => {
-    for (const [canales, cuantas] of [[[], 0], [[{ ...SUYA, origen: "equipo" }], 0], [[SUYA], 1], [[{ ...SUYA, conexion: "desconectada" }], 1]] as const) {
-      const { filas, peticiones } = await abrir({ bandera, bandeja: "1", canales: [...canales] });
-      assert.equal(filas.length, cuantas, JSON.stringify(canales));
-      assert.deepEqual(peticiones.map(({ recurso }) => recurso), ["canales_meta"]);
-      assert.equal(new URL(peticiones[0]!.url).searchParams.get("negocio_id"), `eq.${ANA}`);
-    }
-    assert.deepEqual((await abrir({ bandera, bandeja: "1", canales: [SUYA], fallos: { canales_meta: SIN_BASE } })).filas, []);
-  });
+  for (const bandeja of BANDEJAS) {
+    test(`con la bandera ${bandera ?? "sin poner"} y ${bandeja} encendida, la ve solo quien ya conectó alguna por su cuenta`, async () => {
+      for (const [canales, numeros, cuantas] of [
+        [[], [], 0],
+        [[{ ...SUYA, origen: "equipo" }], [{ ...SU_NUMERO, origen: "equipo" }], 0],
+        [[SUYA], [], 1],
+        [[{ ...SUYA, conexion: "desconectada" }], [], 1],
+        [[], [SU_NUMERO], 1],
+        [[], [{ ...SU_NUMERO, conexion: "desconectada" }], 1],
+      ] as const) {
+        const { filas, peticiones } = await abrir({ bandera, bandeja, canales: [...canales], numeros: [...numeros] });
+        assert.equal(filas.length, cuantas, JSON.stringify([canales, numeros]));
+        assert.deepEqual(peticiones.map(({ recurso }) => recurso).sort(), ["canales_meta", "canales_whatsapp"]);
+        for (const { url } of peticiones) assert.equal(new URL(url).searchParams.get("negocio_id"), `eq.${ANA}`);
+      }
+      assert.deepEqual((await abrir({ bandera, bandeja, canales: [SUYA], fallos: { canales_meta: SIN_BASE } })).filas, []);
+    });
+  }
 }
 
 test("encendida, quien vende la ve, y no hace falta mirar qué conectó", async () => {

@@ -93,8 +93,8 @@ export function EliminarComunidad({ communityId, nombre }: EliminarComunidadProp
 
       <Dialog open={abierto} onOpenChange={cambiarAbierto}>
         <DialogContent className="max-w-sm" showClose={!pendiente}>
-          <DialogHeader>
-            <DialogTitle className="font-heading text-lg font-bold">Eliminar {nombre}</DialogTitle>
+          <DialogHeader className="min-w-0">
+            <DialogTitle className="break-words font-heading text-lg font-bold">Eliminar {nombre}</DialogTitle>
             <DialogDescription className="text-sm leading-relaxed text-[color:var(--fg-muted)]">
               La comunidad desaparecerá para todos al momento: nadie podrá ver su muro ni sus eventos, ni
               unirse con un enlace. Sus próximos eventos se cancelarán y avisaremos a quienes marcaron

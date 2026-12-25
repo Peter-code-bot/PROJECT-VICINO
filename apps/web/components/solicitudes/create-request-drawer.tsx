@@ -23,16 +23,29 @@ import Image from "next/image";
 
 const DeliveryMap = dynamic(() => import("@/components/map/delivery-map"), { ssr: false });
 
-interface CreateRequestDrawerProps {
-  onClose: () => void;
-  onCreated: () => void;
-  /** Lo que se buscó y no se encontró. */
-  tituloInicial?: string;
-}
-
 interface CategorySelection {
   slug: string;
   nombre: string;
+}
+
+export interface BorradorDeSolicitud {
+  title: string;
+  description: string;
+  budget: string;
+  expiryHours: number;
+  categories: CategorySelection[];
+  imageFile: File | null;
+  locationData: { lat: number; lng: number; address: string };
+}
+
+interface CreateRequestDrawerProps {
+  /** Con lo escrito, para seguir la próxima vez; null si no se tocó nada. */
+  onClose: (escrito: BorradorDeSolicitud | null) => void;
+  onCreated: () => void;
+  /** Lo que se buscó y no se encontró. */
+  tituloInicial?: string;
+  /** Lo que quedó escrito al cerrarla sin publicar. */
+  borrador?: BorradorDeSolicitud | null;
 }
 
 const EXPIRY_OPTIONS = [
@@ -64,15 +77,20 @@ export function CreateRequestDrawer({
   onClose,
   onCreated,
   tituloInicial = "",
+  borrador = null,
 }: CreateRequestDrawerProps) {
-  const [title, setTitle] = useState(tituloInicial);
-  const [description, setDescription] = useState("");
-  const [budget, setBudget] = useState("");
-  const [expiryHours, setExpiryHours] = useState<number>(72);
-  const [categories, setCategories] = useState<CategorySelection[]>(() => categoriaUnica(tituloInicial));
+  const [alAbrir] = useState<BorradorDeSolicitud>(() => borrador ?? {
+    title: tituloInicial, description: "", budget: "", expiryHours: 72,
+    categories: categoriaUnica(tituloInicial), imageFile: null, locationData: { lat: 0, lng: 0, address: "" },
+  });
+  const [title, setTitle] = useState(alAbrir.title);
+  const [description, setDescription] = useState(alAbrir.description);
+  const [budget, setBudget] = useState(alAbrir.budget);
+  const [expiryHours, setExpiryHours] = useState(alAbrir.expiryHours);
+  const [categories, setCategories] = useState(alAbrir.categories);
   const [categorySearch, setCategorySearch] = useState("");
   const [categoryOpen, setCategoryOpen] = useState(false);
-  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imageFile, setImageFile] = useState(alAbrir.imageFile);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [unresolved, setUnresolved] = useState(false);
@@ -80,12 +98,7 @@ export function CreateRequestDrawer({
   const inFlight = useRef(false);
   const pendingAttempt = useRef<PendingRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
-  
-  const [locationData, setLocationData] = useState({
-    lat: 0,
-    lng: 0,
-    address: "",
-  });
+  const [locationData, setLocationData] = useState(alAbrir.locationData);
 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -221,7 +234,13 @@ export function CreateRequestDrawer({
   // el desplazamiento de la raiz, y al cerrar se borraba el overflow a ciegas.
   useBodyScrollLock(true);
   // Marca + Escape siempre juntos: el Atras de Android se traduce a Escape.
-  const closeDrawer = () => { if (!inFlight.current) onClose(); };
+  const closeDrawer = () => {
+    if (inFlight.current) return;
+    const escrito: BorradorDeSolicitud = { title, description, budget, expiryHours, categories, imageFile, locationData };
+    const seToco = (Object.keys(escrito) as Array<keyof BorradorDeSolicitud>).some((campo) => escrito[campo] !== alAbrir[campo]);
+    // Una publicación sin confirmar se guarda aparte, y al abrir se retoma esa.
+    onClose(seToco && !unresolved ? escrito : null);
+  };
   useCerrarConEscape(true, closeDrawer);
 
   if (!mounted) return null;
@@ -255,6 +274,7 @@ export function CreateRequestDrawer({
             <button
               type="button"
               onClick={closeDrawer}
+              aria-label="Cerrar"
               className="h-8 w-8 rounded-full flex items-center justify-center bg-muted hover:bg-muted/80 transition-colors"
             >
               <X className="h-4 w-4 text-muted-foreground" />
@@ -283,7 +303,7 @@ export function CreateRequestDrawer({
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-foreground/80">
               Descripción{" "}
-              <span className="text-muted-foreground/70 font-normal">
+              <span className="text-muted-foreground font-normal">
                 (opcional)
               </span>
             </label>
@@ -303,7 +323,7 @@ export function CreateRequestDrawer({
               <label className="text-sm font-medium text-foreground/80">
                 Categorías
               </label>
-              <span className="text-xs text-muted-foreground/70">
+              <span className="text-xs text-muted-foreground">
                 {categories.length}/3
               </span>
             </div>
@@ -342,7 +362,7 @@ export function CreateRequestDrawer({
                 className={cn(
                   "w-full flex items-center justify-between rounded-xl bg-background border border-input px-4 py-3 text-sm outline-none transition-all hover:border-foreground/30",
                   categoryOpen && "ring-2 ring-primary/20",
-                  "text-muted-foreground/80"
+                  "text-muted-foreground"
                 )}
               >
                 {categories.length === 0
@@ -387,7 +407,7 @@ export function CreateRequestDrawer({
                     if (cats.length === 0) return null;
                     return (
                       <div key={type}>
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/50 px-3 py-1.5">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-3 py-1.5">
                           {label}
                         </p>
                         {cats.map((cat) => (
@@ -422,7 +442,7 @@ export function CreateRequestDrawer({
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-foreground/80">
               Presupuesto estimado{" "}
-              <span className="text-muted-foreground/70 font-normal">
+              <span className="text-muted-foreground font-normal">
                 (opcional)
               </span>
             </label>
@@ -473,7 +493,7 @@ export function CreateRequestDrawer({
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-foreground/80">
               Foto de referencia{" "}
-              <span className="text-muted-foreground/70 font-normal">
+              <span className="text-muted-foreground font-normal">
                 (opcional)
               </span>
             </label>
@@ -523,6 +543,9 @@ export function CreateRequestDrawer({
             <DeliveryMap
               onLocationChange={(lat, lng, address) => setLocationData((p) => ({ ...p, lat, lng, address }))}
               onRadiusChange={() => {}}
+              {...(alAbrir.locationData.address && {
+                initialLat: alAbrir.locationData.lat, initialLng: alAbrir.locationData.lng, initialAddress: alAbrir.locationData.address,
+              })}
             />
           </div>
         </div>

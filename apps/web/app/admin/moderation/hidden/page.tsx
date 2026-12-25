@@ -114,7 +114,7 @@ function Ficha({ oculto }: { oculto: Oculto }) {
           {oculto.motivos.map((motivo) => (
             <span
               key={motivo}
-              className="text-xs px-2 py-0.5 rounded-full font-medium bg-warning/10 text-warning text-center"
+              className="text-xs px-2 py-0.5 rounded-full font-medium bg-warning/10 text-foreground text-center"
             >
               {REPORT_REASON_LABELS[motivo] ?? motivo}
             </span>

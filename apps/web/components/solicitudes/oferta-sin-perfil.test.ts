@@ -1,6 +1,9 @@
 /**
  * Una solicitud con la oferta de una cuenta que ya no se puede ver. La base entrega esa
  * oferta con `profiles: null`, la lista leía su foto y la página entera dejaba de abrir.
+ *
+ * Y lo que se lee de las ofertas según quién la abre: quien no la publicó sabe cuántas hay
+ * y quién las ve, no lo que dicen.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -17,7 +20,7 @@ const oferta = (seller_id: string, message_offer: string, profiles: Fila | null)
 });
 
 /** La página real de la solicitud de Ana, como la recibe `usuario`. */
-async function abrir(usuario: string, ofertas: Fila[]): Promise<string> {
+async function abrir(usuario: string, ofertas: Fila[], total = 1): Promise<string> {
   const { cliente } = crearSupabaseFalso({
     usuario: { id: usuario },
     tablas: {
@@ -27,6 +30,7 @@ async function abrir(usuario: string, ofertas: Fila[]): Promise<string> {
       }],
       request_responses: ofertas,
     },
+    rpc: { contar_ofertas: () => ({ status: 200, body: total }) },
   });
   const { default: Pagina } = await cargarReal<{ default: (props: object) => Promise<ReactElement> }>("app/(marketplace)/solicitudes/[id]/page.tsx", {
     stubs: {
@@ -53,4 +57,22 @@ test("quien ya ofertó ve su oferta y no se le pide otra; a quien no ha ofertado
   assert.match(deLuis, /Te la llevo hoy/);
   assert.doesNotMatch(deLuis, /Agregar mi Oferta/);
   assert.match(await abrir("sofia", OFERTAS), /Agregar mi Oferta/);
+});
+
+const QUIEN_LAS_VE = /Cada oferta solo la ven quien la hizo y quien publicó la solicitud\./;
+
+test("a quien no la publicó le dice cuántas hay y quién las ve, y puede hacer la suya", async () => {
+  const pagina = await abrir("sofia", [], 3);
+  assert.match(pagina, /Ofertas \(3\)/);
+  assert.match(pagina, QUIEN_LAS_VE);
+  assert.match(pagina, /Agregar mi Oferta/);
+  assert.doesNotMatch(pagina, /Aún no hay ofertas/);
+});
+
+test("sin ofertas lo dice, e invita a ser el primero a quien puede ofertar", async () => {
+  assert.match(await abrir("sofia", [], 0), /Aún no hay ofertas\. ¡Sé el primero!/);
+  const deAna = await abrir("ana", [], 0);
+  assert.match(deAna, /Aún no hay ofertas\./);
+  assert.doesNotMatch(deAna, /Sé el primero/, "nadie se hace una oferta a sí mismo");
+  assert.doesNotMatch(deAna, QUIEN_LAS_VE);
 });

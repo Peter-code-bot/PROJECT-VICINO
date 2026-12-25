@@ -14,6 +14,20 @@ const PALABRA_DEL_MENU: Record<ReportTargetType, string> = {
   listing: "esta publicación",
 };
 
+const MARGEN_DEL_MENU = 8;
+
+/** El menu se abre hacia la izquierda de su boton: con el boton cerca de esa orilla, se recorre lo que falte para leerse entero. */
+function dentroDeLaPantalla(menu: HTMLElement | null) {
+  if (!menu) return;
+  // Una lista que se desliza tambien corta lo que se le sale.
+  let orilla = 0;
+  for (let caja = menu.parentElement; caja && caja !== document.body; caja = caja.parentElement) {
+    if (getComputedStyle(caja).overflowX !== "visible") orilla = Math.max(orilla, caja.getBoundingClientRect().left);
+  }
+  const falta = orilla + MARGEN_DEL_MENU - menu.getBoundingClientRect().left;
+  if (falta > 0) menu.style.transform = `translateX(${falta}px)`;
+}
+
 interface ReportMenuButtonProps {
   targetType: ReportTargetType;
   targetId: string;
@@ -140,6 +154,7 @@ export function ReportMenuButton({
 
         {menuOpen && (
           <div
+            ref={dentroDeLaPantalla}
             role="menu"
             className="absolute right-0 top-full mt-1 z-50 min-w-[180px] rounded-xl bg-[color:var(--bg-elev-2)] shadow-xl overflow-hidden p-1"
           >
@@ -197,7 +212,7 @@ export function ReportMenuButton({
           open={confirmingBlock}
           onClose={() => setConfirmingBlock(false)}
           titulo={`¿Bloquear a ${targetLabel ?? "esta persona"}?`}
-          descripcion="No podrán escribirse, y ninguno verá el perfil ni las publicaciones del otro. Puedes deshacerlo en Configuración, «Personas bloqueadas»."
+          descripcion="No podrán escribirse, y ninguno verá el perfil ni las publicaciones del otro. Si tienen una venta por confirmar, ciérrala antes. Puedes deshacerlo en Configuración, «Personas bloqueadas»."
           confirmar="Bloquear"
           botones="lg"
           pendiente={blocking}

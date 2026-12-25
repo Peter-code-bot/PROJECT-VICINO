@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ReportTargetType } from "@vicino/shared";
-import { buscarElementos, cargarReal } from "../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal } from "../../lib/pruebas/cargar-real";
 import { pintorDeCliente } from "../../lib/pruebas/pintar-cliente";
 
 type Menu = typeof import("./report-menu-button");
@@ -63,6 +63,35 @@ for (const [targetType, texto] of Object.entries(TEXTOS) as Array<[ReportTargetT
     assert.deepEqual(menu.botones(), ["Más opciones", texto]);
   });
 }
+
+/** Pone el menú en el navegador y devuelve de qué x a qué x se ve. `caja`: la lista que lo contiene y corta lo que se le sale. */
+async function alAbrirse(izquierda: number, caja = 0) {
+  const body = { parentElement: null };
+  const lista = { overflowX: "auto", parentElement: body, getBoundingClientRect: () => ({ left: caja }) };
+  const fila = { overflowX: "visible", parentElement: lista };
+  const pintor = pintorDeCliente();
+  const { ReportMenuButton } = await cargarReal<Menu>("components/moderation/report-menu-button.tsx", {
+    globales: { document: { body }, getComputedStyle: (nodo: { overflowX: string }) => nodo },
+    stubs: {
+      react: pintor.react, sonner: { toast: {} }, "./report-modal": { ReportModal: () => null },
+      "@/components/cuentas/confirmacion-cuenta": { ConfirmacionCuenta: () => null },
+      "@/lib/moderation/use-block-user": { useBlockUser: () => async () => true },
+    },
+  });
+  const menu = pintor.montar(ReportMenuButton, { targetType: "message", targetId: ANA });
+  await menu.tocar("Más opciones");
+  const nodo = { parentElement: fila, style: { transform: "" }, getBoundingClientRect: () => ({ left: izquierda }) };
+  const [abierto] = buscarPorProp(menu.arbol(), "role", "menu");
+  (abierto?.ref as ((n: object) => void) | undefined)?.(nodo);
+  const corrido = Number(/^translateX\((.+)px\)$/.exec(nodo.style.transform)?.[1] ?? 0);
+  return [izquierda + corrido, izquierda + corrido + 180];
+}
+
+test("junto a un mensaje corto de la otra persona, el menú queda entero dentro de la pantalla", async () => {
+  assert.deepEqual(await alAbrirse(-79), [8, 188]);
+  assert.deepEqual(await alAbrirse(150), [150, 330], "si ya cabe, no se mueve");
+  assert.deepEqual(await alAbrirse(220, 300), [308, 488], "en la computadora la orilla es la de la conversación");
+});
 
 const ANA = "00000000-0000-4000-8000-000000000002";
 const PERFIL_DE_ANA: Props = { targetType: "user", targetId: ANA, targetLabel: "Ana Torres", blockableUserId: ANA };

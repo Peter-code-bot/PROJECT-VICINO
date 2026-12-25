@@ -23,11 +23,13 @@ interface Opciones {
   sinMensajes?: boolean;
   /** Lo que cambia en la fila de la conversacion. */
   conversacion?: Record<string, unknown>;
+  /** La fila de su numero, o null si no se pudo leer. */
+  canal?: { estado: string; conexion?: string } | null;
   /** Lo que trae cada fila de los mensajes, ademas de su id y su hora. */
   mensaje?: Record<string, unknown>;
 }
 
-async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false, conversacion, mensaje: columnas }: Opciones = {}) {
+async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false, conversacion, canal = { estado: "activo" }, mensaje: columnas }: Opciones = {}) {
   process.env.NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP = "1";
   const pasos: Record<string, Paso[]> = {};
   const respuestas: Record<string, unknown> = {
@@ -35,7 +37,7 @@ async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false, conv
       id: CONV, canal_id: "c1", wa_id: "5215512345678", nombre_perfil: "Clara", ultimo_entrante_at: ACTUALIZADA,
       no_leidos: noLeidos, updated_at: ACTUALIZADA, ...conversacion,
     },
-    canales_whatsapp: { estado: "activo" },
+    canales_whatsapp: canal,
     mensajes_whatsapp: mensajes(filas).map((m) => ({ ...m, ...columnas })),
   };
   const from = (tabla: string) => {
@@ -59,11 +61,11 @@ async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false, conv
       },
     },
     aislarEntrada: {
-      reales: ["zod", "next/navigation", "@vicino/shared", "@/lib/whatsapp/bandera", "@/lib/whatsapp/presentacion"],
+      reales: ["zod", "next/navigation", "@vicino/shared", "@/lib/whatsapp/bandera", "@/lib/whatsapp/presentacion", "../../estado-del-canal"],
     },
   });
   const elemento = await pagina.default({ params: Promise.resolve({ id: CONV }), searchParams: Promise.resolve({ antes }) });
-  const pedido = (paso: string) => (pasos.mensajes_whatsapp ?? []).filter((p) => p[0] === paso).map((p) => p.slice(1));
+  const pedido = (paso: string, tabla = "mensajes_whatsapp") => (pasos[tabla] ?? []).filter((p) => p[0] === paso).map((p) => p.slice(1));
   return { llave: elemento.key, props: elemento.props, pedido };
 }
 
@@ -113,6 +115,19 @@ test("si los mensajes no cargaron no hay nada leido", async () => {
   const { props } = await abrir({ noLeidos: 1, sinMensajes: true });
   assert.equal(props.errorCarga, true);
   assert.equal(props.porLeer, null);
+});
+
+test("el número que su tienda soltó se distingue de uno en pausa, y ninguno se confunde con no haberlo podido leer", async () => {
+  for (const estado of ["activo", "pausado"]) {
+    assert.equal((await abrir({ canal: { estado, conexion: "desconectada" } })).props.estadoCanal, "desconectado");
+  }
+  for (const conexion of ["bien", "reconectar", undefined]) {
+    assert.equal((await abrir({ canal: { estado: "activo", conexion } })).props.estadoCanal, "activo", conexion);
+    assert.equal((await abrir({ canal: { estado: "pausado", conexion } })).props.estadoCanal, "pausado", conexion);
+  }
+  assert.equal((await abrir({ canal: null })).props.estadoCanal, "desconocido");
+  // Por nombre fallaría en una base que todavía no tiene `conexion`.
+  assert.deepEqual((await abrir()).pedido("select", "canales_whatsapp"), [["*"]]);
 });
 
 test("arriba van el nombre y el número; sin número, el nombre de usuario y nunca el identificador", async () => {

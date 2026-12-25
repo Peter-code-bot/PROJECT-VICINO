@@ -3,12 +3,14 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { guardarCorreoAuth, limpiarCorreoAuth, useCorreoAuth, hrefAuth } from "@/lib/auth/contexto-temporal";
 import { useRouter, useSearchParams } from "next/navigation";
+import { anotarLlegada } from "@/lib/auth/llegada";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { vieneAVender } from "@/lib/auth/viene-a-vender";
 import Link from "next/link";
 import { signUp } from "../actions";
 import { useEntrarConProveedor, type ProveedorDeEntrada } from "@/hooks/use-entrar-con-proveedor";
 import { conTope, esTope } from "@/lib/auth/con-tope";
+import { SIN_CUPO_DE_CORREOS, seAcaboElCupoDeCorreos } from "@/lib/auth/otp-formato";
 import {
   borrarPendiente,
   guardarPendiente,
@@ -196,6 +198,10 @@ export function RegisterForm() {
         setError("Demasiados intentos. Espera un momento e intenta de nuevo.");
         setAtorado(true);
         setLoading(false);
+      } else if (seAcaboElCupoDeCorreos(msg)) {
+        setError(SIN_CUPO_DE_CORREOS);
+        setAtorado(true);
+        setLoading(false);
       } else if (msg.includes("rate limit") || msg.includes("sending confirmation email")) {
         setError(
           "No pudimos enviar el correo de confirmación en este momento. Espera unos minutos e intenta de nuevo.",
@@ -217,7 +223,8 @@ export function RegisterForm() {
     if (result.alreadyLoggedIn || result.hasSession) {
       // Si el servidor detecto sesion activa o la cuenta se creo con sesion emitida,
       // redirige al destino seguro previniendo bucles hacia login o register.
-      router.push(destinoAutenticadoSeguro(destino));
+      anotarLlegada(destino);
+      router.replace(destinoAutenticadoSeguro(destino));
       router.refresh();
       return;
     }

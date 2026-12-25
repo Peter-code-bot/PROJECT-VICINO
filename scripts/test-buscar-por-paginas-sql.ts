@@ -4,6 +4,9 @@
 // los topes de search_nearby_products_v4 salga la única que cumple; que entre dos páginas ninguna se repita ni se salte; y
 // que cada quien vea lo mismo que hoy: lo que dan esa función en una zona y las reglas de lectura de la tabla sin ella.
 //
+// 20261229000900_buscar_por_palabras: que encuentre como escribe la gente (en plural, con las palabras sueltas, con faltas)
+// sin traer lo que no viene al caso. Todo lo anterior se prueba ya con ella.
+//
 //   pnpm exec tsx scripts/test-buscar-por-paginas-sql.ts
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -22,7 +25,8 @@ const tramo = (texto: string, desde: string, hasta: string) => {
   assert.ok(i >= 0 && j >= 0, `no está en la migración: ${desde}`);
   return texto.slice(i, j + hasta.length);
 };
-const MIGRACION = "20261229000100_buscar_por_paginas";
+const POR_PAGINAS = "20261229000100_buscar_por_paginas";
+const POR_PALABRAS = "20261229000900_buscar_por_palabras";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [VENDE, TIENDA, ANA, EQUIPO] = [1, 2, 3, 4].map(id) as [string, string, string, string];
@@ -93,9 +97,12 @@ const muchas = (cuantas: number) => db.exec(`
   INSERT INTO public.product_categories (product_id, categoria_id, is_primary)
   SELECT p.id, '${COMIDA}', p.precio <> 11 FROM public.products_services p;`);
 
-const aplicar = async () => db.exec(`BEGIN; ${await migracion(MIGRACION)}
-  INSERT INTO supabase_migrations.schema_migrations VALUES ('20261229000100') ON CONFLICT DO NOTHING; COMMIT;`);
-const funciones = async () => (await db.query<{ n: number }>("SELECT count(*)::integer AS n FROM pg_proc WHERE proname = 'buscar_publicaciones'")).rows[0]!.n;
+const aplicar = async (nombre: string) => db.exec(`BEGIN; ${await migracion(nombre)}
+  INSERT INTO supabase_migrations.schema_migrations VALUES ('${nombre.slice(0, 14)}') ON CONFLICT DO NOTHING; COMMIT;`);
+const revertir = async (nombre: string) => db.exec(await leer(`docs/rollback/${nombre}_rollback.sql`));
+/** Las funciones del buscador que hay, con la huella de la principal. */
+const funciones = async () => (await db.query<{ nombre: string }>(`SELECT proname || CASE proname WHEN 'buscar_publicaciones'
+  THEN ' ' || left(md5(prosrc), 6) ELSE '' END AS nombre FROM pg_proc WHERE proname LIKE 'buscar\\_%' ORDER BY 1`)).rows.map(({ nombre }) => nombre);
 
 before(async () => {
   db = new PGlite();
@@ -153,7 +160,8 @@ before(async () => {
   await db.exec(tramo(await migracion("20260913130000_catalogo_coordenada_exacta_y_vendedor_suspendido"), 'ALTER POLICY "block_aware_products_select"', "\n  );"));
   await db.exec(tramo(await migracion("20261206230000_cerca_de_ti_sobre_el_punto_publico"), "CREATE OR REPLACE FUNCTION public.search_nearby_products_v4(", "$function$;"));
   await db.exec(`INSERT INTO public.categories VALUES ('${COMIDA}', 'comida', 'Comida', true), ('${BELLEZA}', 'belleza', 'Belleza', true), ('${APAGADA}', 'apagada', 'Apagada', false);`);
-  await aplicar();
+  await aplicar(POR_PAGINAS);
+  await aplicar(POR_PALABRAS);
 });
 after(() => db.close());
 beforeEach(() => db.exec(`
@@ -300,11 +308,84 @@ test("el texto se busca en el título, la descripción y el nombre que enseña l
   await publicar(2, { de: TIENDA, titulo: "Maceta", descripcion: "Barro_negro" });
   await publicar(3, { titulo: "Otra cosa" });
   const con = (p_texto: string) => numeros({ p_texto });
-  for (const texto of ["pinata", "PIÑATA", "piñâtás", " okami ", "jabon", "50%"]) assert.deepEqual(await con(texto), [1], texto);
-  for (const texto of ["jardin", "andrea", "barro_n"]) assert.deepEqual(await con(texto), [2], texto);
+  for (const texto of ["pinata", "inata", "PIÑATA", "piñâtás", " okami ", "jabon", "50%", "50_", "%"]) assert.deepEqual(await con(texto), [1], texto);
+  for (const texto of ["jardin", "andrea", "barro_n", "barro%"]) assert.deepEqual(await con(texto), [2], texto);
   // El nombre de la persona detrás de una tienda no se busca: nadie lo ve.
-  for (const texto of ["María", "50_", "barro%", "\\", ".*", "o'"]) assert.deepEqual(await con(texto), [], texto);
+  for (const texto of ["María", "\\", ".*", "o'", "b%z"]) assert.deepEqual(await con(texto), [], texto);
   assert.deepEqual(await con("   "), [3, 2, 1], "en blanco no filtra");
+});
+
+test("encuentra como escribe la gente, y no lo que no viene al caso", async () => {
+  const titulos = ["Taza de barro", "Tacos al pastor", "Departamento amueblado a dos calles de la BUAP", "Reparación de celulares", "Plomería y gas",
+    "Lápices de colores", "Hamburguesa doble", "Funda para iPhone 13", "Uñas acrílicas", "Una mesa con algunas marcas", "Veladora artesanal",
+    "Clases de guitarra a domicilio", "Luz para tu recámara", "Ropa de niño", "Fotógrafo de bodas", "Celular Samsung", "Pan con gluten", "Pan sin gluten", "Flores para ti",
+    "Pares de aretes"];
+  for (const [i, titulo] of titulos.entries()) await publicar(i + 1, { titulo });
+  const casos: Record<string, number[]> = {
+    "tazas": [1], "taza barro": [1], "Barro, TAZA": [1], "tasa de barro": [1], "venta de tazas": [1], "taza  de  barro": [1],
+    "taco": [2], "tacos pastor": [2],
+    "depas": [3], "busco departamentos cerca de la buap": [3],
+    "celulares": [4, 16], "celular": [4, 16], "reparar celular": [4], "reparasion de celulares": [4], "samsung celulares": [16],
+    "plomero": [5], "plomeros": [5], "plomerias": [5], "plomeria gas": [5],
+    "lapiz": [6], "lápiz de color": [6],
+    "hamburgesas": [7], "amburguesa": [7],
+    // Lo contrario de lo que pide, no.
+    "pan sin gluten": [18], "panes sin gluten": [18], "pan gluten": [17, 18],
+    "pares": [20], "par de aretes": [20],
+    "iphone13": [8], "IPHONE 13": [8], "fundas iphone": [8],
+    "uñas": [9], "uña": [9], "unas acrilicas": [9],
+    "mesas": [10],
+    "beladoras": [11],
+    "clase guitarras": [12],
+    "luces": [13],
+    "ninos": [14], "ropa niña": [14],
+    "fotografía": [15], "fotografia de bodas": [15],
+    // Solo palabras que unen: la frase tal cual.
+    "de la": [3],
+    // Tienen que estar todas las palabras; con una de más, no es eso.
+    "taza pastor": [], "tacos de guitarra": [], "reloj": [], "taza de vidrio": [],
+  };
+  for (const [texto, esperadas] of Object.entries(casos)) {
+    assert.deepEqual((await numeros({ p_texto: texto })).sort((a, b) => a - b), esperadas, texto);
+  }
+});
+
+test("primero las que dicen lo que se busca y luego las de la misma raíz, en cualquier orden", async () => {
+  await publicar(1, { titulo: "Mes de gimnasio", dias: 0, precio: 10, ventas: 9 });
+  await publicar(2, { titulo: "Mesas para fiesta", dias: 5, precio: 90, km: 3 });
+  for (const p_orden of ORDENES) assert.deepEqual(await numeros({ p_texto: "mesa", p_orden, ...CENTRO }), [2, 1], p_orden);
+});
+
+test("palabra por palabra se mira el principio de una descripción larguísima; la frase, en toda", async () => {
+  await publicar(1, { titulo: "Varios", descripcion: `${"cosas y más cosas ".repeat(200)} Taza de barro` });
+  assert.deepEqual(await numeros({ p_texto: "taza de barro" }), [1]);
+  assert.deepEqual(await numeros({ p_texto: "barro taza" }), []);
+});
+
+test("el nombre de la categoría también vale, y esas van después de las que lo dicen, en cualquier orden", async () => {
+  await publicar(1, { titulo: "Gelatina de limón", dias: 0, precio: 10 });
+  await publicar(2, { titulo: "Comida corrida", dias: 5, precio: 90, km: 3 });
+  await publicar(3, { titulo: "Corte de cabello", categorias: [["belleza", true]] });
+  await publicar(4, { titulo: "Otra cosa", categorias: [["apagada", true]] });
+  // «Comer» es de la misma raíz: la que lo dice sigue yendo antes que la que solo está en la categoría.
+  for (const p_orden of ORDENES) {
+    for (const p_texto of ["comida", "comer"]) {
+      assert.deepEqual(await numeros({ p_texto, p_orden, ...CENTRO }), [2, 1], `${p_texto} ${p_orden}`);
+    }
+  }
+  assert.deepEqual(await numeros({ p_texto: "apagada" }), [], "una categoría apagada no se busca");
+  assert.deepEqual(await numeros({ p_texto: "comida limon" }), [1]);
+  assert.deepEqual(await numeros({ p_texto: "belleza" }), [3]);
+  assert.deepEqual(await numeros({ p_texto: "comida", p_categoria: "belleza" }), []);
+  assert.deepEqual(await buscar({ p_texto: "comida", p_cuantas: 1, p_desde: 1 }), { total: 2, ids: [pub(1)] });
+});
+
+test("un texto enorme no cuelga la búsqueda", async () => {
+  await muchas(300);
+  const antes = performance.now();
+  assert.equal((await buscar({ p_texto: "pan recién hecho ".repeat(20_000) })).total, 300);
+  assert.equal((await buscar({ p_texto: "z9".repeat(200_000) })).total, 0);
+  assert.ok(performance.now() - antes < 20_000, "tardó demasiado");
 });
 
 test("las de una universidad: solo de esas cuentas, y ninguna cuenta es ninguna publicación", async () => {
@@ -369,21 +450,41 @@ test("la llama cualquiera, con sesión o sin ella; la zona de una publicación s
       has_function_privilege('anon', p.oid, 'EXECUTE') AS anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS con_sesion
     FROM pg_proc p WHERE p.proname = 'buscar_publicaciones'`);
   assert.deepEqual(rows, [{ prosecdef: true, provolatile: "s", proconfig: ['search_path=""', "plan_cache_mode=force_custom_plan"], anon: true, con_sesion: true }]);
+  // Las que usa por dentro no se llaman desde la API.
+  const { rows: dentro } = await db.query(`SELECT count(*)::integer AS cuantas, count(*) FILTER (WHERE has_function_privilege('anon', p.oid, 'EXECUTE')
+      OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))::integer AS abiertas
+    FROM pg_proc p WHERE p.pronamespace = 'vicino_guard'::regnamespace AND p.proname LIKE 'buscar\\_%'`);
+  assert.deepEqual(dentro, [{ cuantas: 4, abiertas: 0 }]);
   await assert.rejects(como(ANA, (tx) => tx.query("SELECT ubicacion_mapa FROM public.products_services")), (error) => codigo(error) === "42501");
 });
 
-test("se puede repetir, no pisa una versión posterior, y su reversión la quita", async () => {
-  await aplicar();
-  assert.equal(await funciones(), 1);
+test("se pueden repetir, no pisan una versión posterior, y su reversión deja la de antes", async () => {
+  const [conPalabras, soloPaginas] = [
+    ["buscar_coincide", "buscar_letras", "buscar_palabras", "buscar_publicaciones 623032", "buscar_raices"], ["buscar_publicaciones 4522ee"],
+  ];
+  await publicar(1, { titulo: "Taza de barro" });
+  await aplicar(POR_PALABRAS);
+  assert.deepEqual(await funciones(), conPalabras);
+  await assert.rejects(aplicar(POR_PAGINAS), /FRENO: buscar_publicaciones ya existe con otro cuerpo/);
+  await db.exec("ROLLBACK");
 
-  const reversion = await leer(`docs/rollback/${MIGRACION}_rollback.sql`);
-  await db.exec(reversion);
-  assert.equal(await funciones(), 0);
+  await revertir(POR_PALABRAS);
+  assert.deepEqual(await funciones(), soloPaginas);
+  assert.deepEqual([await numeros({ p_texto: "tazas" }), await numeros({ p_texto: "taza de" })], [[], [1]]);
+  await aplicar(POR_PAGINAS);
+  assert.deepEqual(await funciones(), soloPaginas);
+
+  await revertir(POR_PAGINAS);
+  assert.deepEqual(await funciones(), []);
   assert.deepEqual((await db.query("SELECT * FROM supabase_migrations.schema_migrations")).rows, []);
-
-  await db.exec("CREATE FUNCTION public.buscar_publicaciones(p_texto text) RETURNS integer LANGUAGE sql AS 'SELECT 1'");
-  await assert.rejects(aplicar(), /FRENO: buscar_publicaciones ya existe con otro cuerpo/);
-  await db.exec("ROLLBACK; DROP FUNCTION public.buscar_publicaciones(text)");
-  await aplicar();
-  assert.equal(await funciones(), 1);
+  await assert.rejects(aplicar(POR_PALABRAS), /FRENO: buscar_publicaciones no es la esperada/);
+  await db.exec("ROLLBACK; CREATE FUNCTION public.buscar_publicaciones(p_texto text) RETURNS integer LANGUAGE sql AS 'SELECT 1'");
+  for (const nombre of [POR_PAGINAS, POR_PALABRAS]) {
+    await assert.rejects(aplicar(nombre), /FRENO/, nombre);
+    await db.exec("ROLLBACK");
+  }
+  await db.exec("DROP FUNCTION public.buscar_publicaciones(text)");
+  await aplicar(POR_PAGINAS);
+  await aplicar(POR_PALABRAS);
+  assert.deepEqual(await funciones(), conPalabras);
 });

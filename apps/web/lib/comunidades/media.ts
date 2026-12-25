@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { comprimirFoto, FIRMA_TTL_SEGUNDOS } from "@/lib/chat/attachments";
 import { nuevoUuid } from "@/lib/nuevo-uuid";
+import { encogerSiPesa, MAX_BYTES_POR_IMAGEN } from "./foto-grande";
 
 /**
  * Imagenes de las publicaciones y los comentarios de comunidades.
@@ -31,13 +32,6 @@ export const COMMUNITY_BUCKET = "community-media";
  * cuando ya se sabe que va a rebotar.
  */
 export const MAX_IMAGENES_POR_PUBLICACION = 4;
-
-/**
- * Tope de ENTRADA por imagen, antes de comprimir: lo que acaba subiendo pesa
- * mucho menos. Se rechaza aqui y no despues de comprimir porque decodificar un
- * archivo enorme es justo lo que cuelga un movil de gama baja.
- */
-export const MAX_BYTES_POR_IMAGEN = 5 * 1024 * 1024;
 
 /** Espejo del largo maximo de ruta que valida el servidor antes de la RPC. */
 export const MAX_LARGO_RUTA = 512;
@@ -127,7 +121,7 @@ export function admitirImagenes(actuales: File[], nuevas: File[]): AdmisionImage
 
   const avisos: string[] = [];
   if (porTipo > 0) avisos.push("solo se pueden subir imágenes");
-  if (porPeso > 0) avisos.push("cada imagen debe pesar 5 MB o menos");
+  if (porPeso > 0) avisos.push("cada imagen debe pesar 150 MB o menos");
   if (sobrantes > 0) avisos.push(`el máximo es ${MAX_IMAGENES_POR_PUBLICACION} por publicación`);
 
   return {
@@ -161,7 +155,7 @@ export async function subirImagenesComunidad(
   const rutas: string[] = [];
   try {
     for (const file of files) {
-      const { blob } = await comprimirFoto(file);
+      const { blob } = await comprimirFoto(await encogerSiPesa(file));
       const ruta = `${prefijoImagenesComunidad(communityId, userId)}${nuevoUuid()}.webp`;
 
       const { error } = await supabase.storage

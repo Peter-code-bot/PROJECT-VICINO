@@ -8,8 +8,10 @@ import assert from "node:assert/strict";
 import { after, before, mock, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { aplicar } from "./lib/pglite-moderacion";
-import { MIGRACION, SOLTAR, TEXTOS, cargarCofre, crearBaseDeRedes, nuevaTienda, pagina, telefono, usuarioDe, type Cofre, type Fila } from "./lib/pglite-redes";
-import { CONECTAR, Navegador, VICINO, boletoDe, codigoDeMeta, comprobanteDe, encender, regresoDe, textoDe, type OpcionesDelServidor, type Servidor } from "./lib/viaje-de-redes";
+import { MIGRACION, SOLTAR, TEXTOS, cargarCofre, crearBaseDeRedes, nuevaTienda, pagina, telefono, usuarioDe, type Cofre, type Cuenta, type Fila } from "./lib/pglite-redes";
+import {
+  CONECTAR, CONFIGURADO, Navegador, VICINO, boletoDe, codigoDeMeta, comprobanteDe, encender, regresoDe, textoDe, type OpcionesDelServidor, type Servidor,
+} from "./lib/viaje-de-redes";
 
 let db: PGlite;
 let cofre: Cofre;
@@ -32,6 +34,8 @@ const canalesDe = (tienda: string) => filas("select plataforma, cuenta_id, conex
 
 /** Lo que lee quien trae un comprobante que no sirve: repetir no lo arregla. */
 const YA_NO_SIRVE = { error: TEXTOS.noLaEncontramos, vencida: true };
+/** Y lo que lee la pagina de un viaje que ya no puede terminar. */
+const SE_VENCIO = { error: "Esto se venció. Empieza de nuevo en «Mis redes»." };
 
 /** Una tienda con su sesion abierta en su navegador. */
 async function tiendaEnSuNavegador(datos: Parameters<typeof nuevaTienda>[1] = {}, donde: "web" | "app" = "web") {
@@ -54,15 +58,31 @@ const cambiarBoleto = (navegador: Navegador, boleto: string, servidor = s) =>
 /** Meta regresa al navegador con lo que la persona decidio ahi. */
 const volverDeMeta = (navegador: Navegador, estado: string, resultado: string, servidor = s) =>
   servidor.visitar(navegador, `${CONECTAR}/api/redes/vuelta?state=${estado}&${resultado}`, { desde: "https://www.facebook.com/" });
+/** Lo que hace la pagina de WhatsApp cuando la ventana le da un codigo: la ventana no regresa a ninguna direccion. */
+const mandarCodigo = (navegador: Navegador, estado: string, codigo: string, { servidor = s, ...pedido }: { servidor?: Servidor; cuerpo?: string; desde?: string | null } = {}) =>
+  servidor.pedir(navegador, `${CONECTAR}/api/redes/whatsapp/codigo`, {
+    metodo: "POST", cuerpo: JSON.stringify({ estado, codigo }), desde: `${CONECTAR}/conectar/whatsapp`, ...pedido,
+  });
+const verListo = (navegador: Navegador, estado: string, servidor = s) => servidor.visitar(navegador, `${CONECTAR}/conectar/listo?v=${estado.slice(0, 8)}`);
 const cancelar = (navegador: Navegador, estado: string, servidor = s) =>
   servidor.visitar(navegador, `${CONECTAR}/api/redes/cancelar`, { metodo: "POST", cuerpo: `v=${estado.slice(0, 8)}`, cabeceras: { "content-type": "application/x-www-form-urlencoded" }, desde: `${CONECTAR}/conectar/listo` });
 
 /** El viaje entero hasta «Listo». `en` es donde se da el permiso: en la app, el navegador del telefono. */
-async function hastaListo(quien: Quien, { cuentas = [pagina()], red = "instagram", en = quien.navegador, servidor = s } = {}) {
+async function hastaListo(quien: Quien, { cuentas = [pagina()] as Cuenta[], red = "instagram", en = quien.navegador, servidor = s } = {}) {
   const { boleto, estado } = await empezar(quien, red, servidor);
   assert.equal((await cambiarBoleto(en, boleto, servidor)).status, 200);
-  const listo = await volverDeMeta(en, estado, `code=${codigoDeMeta(cuentas)}`, servidor);
+  const codigo = codigoDeMeta(cuentas);
+  if (red === "whatsapp") assert.equal((await mandarCodigo(en, estado, codigo, { servidor })).status, 200);
+  const listo = red === "whatsapp" ? await verListo(en, estado, servidor) : await volverDeMeta(en, estado, `code=${codigo}`, servidor);
   return { boleto, estado, cuentas, listo, comprobante: comprobanteDe(listo.html) };
+}
+
+/** Con el boleto abierto, justo antes de la ventana de Meta. */
+async function anteLaVentana(red: string, servidor = s) {
+  const ana = await tiendaEnSuNavegador();
+  const { boleto, estado } = await empezar(ana, red, servidor);
+  assert.equal((await cambiarBoleto(ana.navegador, boleto, servidor)).status, 200);
+  return { ...ana, boleto, estado };
 }
 
 /** Las cookies del viaje que tiene ese navegador. */
@@ -417,20 +437,178 @@ test("cada final malo se guarda con su motivo, se explica y no deja llave", asyn
   }
 });
 
-test("una red que todavía no se conecta con Meta: enseña la tienda sin a dónde ir, y la vuelta dice que Meta no contestó", async () => {
-  const servidor = await encender(db, cofre, { meta: { fetch: () => assert.fail("no hay nada que preguntarle a Meta") } });
+test("a una red le falta algo del servidor: enseña la tienda sin a dónde ir, y lo que regrese dice que Meta no contestó", async () => {
+  const CASOS: Array<[red: "messenger" | "whatsapp", falta: OpcionesDelServidor, sinIr: Fila]> = [
+    ["messenger", { env: { META_LOGIN_CONFIG_MESSENGER: undefined } }, { destino: null }],
+    ["whatsapp", { env: { WHATSAPP_APP_SECRET: undefined } }, { ventana: null }], ["whatsapp", { bandejaDeWhatsApp: "" }, { ventana: null }],
+  ];
+  for (const [red, falta, sinIr] of CASOS) {
+    const servidor = await encender(db, cofre, { ...falta, meta: { fetch: () => assert.fail("no hay nada que preguntarle a Meta") } });
+    const ana = await tiendaEnSuNavegador();
+    const { boleto, estado } = await empezar(ana, red, servidor);
+    const cambio = await (await cambiarBoleto(ana.navegador, boleto, servidor)).json() as Fila;
+    assert.deepEqual(cambio, { red, tienda: "Panadería Ana", usuario: usuarioDe(ana.tienda), desde: "1 de marzo de 2026", ...sinIr });
+    if (red === "whatsapp") await mandarCodigo(ana.navegador, estado, "cualquiera", { servidor });
+    else await volverDeMeta(ana.navegador, estado, "code=cualquiera", servidor);
+    assert.match(textoDe((await verListo(ana.navegador, estado, servidor)).html), /Meta no contestó No se conectó nada/, red);
+    assert.deepEqual((await intentosDe(ana.tienda)).map(({ motivo }) => motivo), ["meta_no_responde"], red);
+  }
+});
+
+// --- WhatsApp: la ventana la abre un guion, y el codigo lo manda la pagina ---
+
+test("WhatsApp: el boleto dice con qué abrir la ventana, el código va a su ruta y «Listo» es el de las otras redes", async () => {
   const ana = await tiendaEnSuNavegador();
-  const { boleto, estado } = await empezar(ana, "whatsapp", servidor);
-  const cambio = await (await cambiarBoleto(ana.navegador, boleto, servidor)).json() as Fila;
-  assert.deepEqual([cambio.tienda, cambio.destino], ["Panadería Ana", null]);
-  const { html } = await volverDeMeta(ana.navegador, estado, "code=cualquiera", servidor);
-  assert.match(textoDe(html), /Meta no contestó No se conectó nada/);
-  assert.deepEqual((await intentosDe(ana.tienda)).map(({ motivo }) => motivo), ["meta_no_responde"]);
+  const { irA, boleto, estado } = await empezar(ana, "whatsapp");
+  assert.match(irA, /^https:\/\/conectar\.vicinomarket\.com\/conectar\/whatsapp#boleto=/);
+  assert.deepEqual(await (await cambiarBoleto(ana.navegador, boleto)).json(), {
+    red: "whatsapp", tienda: "Panadería Ana", usuario: usuarioDe(ana.tienda), desde: "1 de marzo de 2026",
+    ventana: { app: CONFIGURADO.META_APP_ID, version: "v27.0", configuracion: CONFIGURADO.META_LOGIN_CONFIG_WHATSAPP, estado },
+  });
+
+  const numero = telefono();
+  const codigo = codigoDeMeta([{ ...numero, convive: true }]);
+  // Lo que diga la ventana de que cuenta es no cuenta: solo valen el estado y el codigo.
+  const cuerpo = JSON.stringify({ estado, codigo, red: "instagram", waba_id: "1".repeat(15), phone_number_id: "2".repeat(15), destino: "https://otro.example" });
+  const respuesta = await mandarCodigo(ana.navegador, estado, codigo, { cuerpo });
+  assert.equal(respuesta.status, 200);
+  assert.deepEqual(await respuesta.json(), { clave: estado.slice(0, 8) }, "solo a donde ir");
+  assert.match(respuesta.headers.get("cache-control") ?? "", /no-store/);
+  assert.deepEqual(delViaje(ana.navegador), [`__Host-vicino-listo-${estado.slice(0, 8)}`, `__Host-vicino-red-${estado.slice(0, 8)}`]);
+
+  const { html } = await verListo(ana.navegador, estado);
+  assert.match(textoDe(html), /la tienda Panadería Ana \(@[^)]+\) reciba y conteste los mensajes de \+52 222 000 0000 en WhatsApp/);
+  const comprobante = comprobanteDe(html);
+  assert.deepEqual(await s.enMisRedes(ana.navegador, (a) => a.verConexion(comprobante)), { red: "whatsapp", cuentas: [{ id: numero.cuenta_id, nombre: "+52 222 000 0000" }] });
+  assert.ok("conexion" in (await s.enMisRedes(ana.navegador, (a) => a.confirmarConexion(comprobante, numero.cuenta_id))));
+  assert.deepEqual(await filas("select phone_number_id, waba_id, numero_mostrado, origen, convive_con_telefono from public.canales_whatsapp where negocio_id = $1", [ana.tienda]),
+    [{ phone_number_id: numero.cuenta_id, waba_id: numero.waba_id, numero_mostrado: "+52 222 000 0000", origen: "vendedor", convive_con_telefono: true }]);
+  sinPases(s, [ana.navegador], [boleto, comprobante, codigo]);
+});
+
+test("quien dio el permiso de WhatsApp lo cancela en «Listo», y la llave se tira", async () => {
+  const ana = await tiendaEnSuNavegador();
+  const { estado, comprobante } = await hastaListo(ana, { red: "whatsapp", cuentas: [telefono()] });
+  assert.match(textoDe((await cancelar(ana.navegador, estado)).html), /No se conectó nada/);
+  assert.deepEqual(await llavesDe(ana.tienda), [{ estado: "retirada", retirada_por: "cancelada", llave_cifrada: null }]);
+  assert.deepEqual(await s.enMisRedes(ana.navegador, (a) => a.verConexion(comprobante)), YA_NO_SIRVE);
+});
+
+test("cada red vuelve por su puerta: por la otra no se conecta nada, no se le pregunta a Meta y no queda nada a medias", async () => {
+  const servidor = await encender(db, cofre, { meta: { fetch: () => assert.fail("no se canjea nada por la puerta de otra red") } });
+  for (const red of ["instagram", "messenger", "whatsapp"]) {
+    const { navegador, tienda, estado } = await anteLaVentana(red, servidor);
+    const antes = servidor.sentry.captureException.llamadas.length;
+    if (red === "whatsapp") await volverDeMeta(navegador, estado, "code=uno-de-whatsapp", servidor);
+    else assert.deepEqual(await (await mandarCodigo(navegador, estado, "uno-de-otra-red", { servidor })).json(), { clave: estado.slice(0, 8) });
+
+    const { html } = await verListo(navegador, estado, servidor);
+    assert.match(textoDe(html), /Esto se venció No se conectó nada/, red);
+    assert.doesNotMatch(html, /conexion=|<form/, red);
+    assert.deepEqual((await intentosDe(tienda)).map(({ paso, motivo }) => [paso, motivo]), [["fallido", "vencida"]], red);
+    assert.deepEqual(await llavesDe(tienda), [], red);
+    assert.deepEqual(delViaje(navegador), [`__Host-vicino-listo-${estado.slice(0, 8)}`], `${red}: no queda nada que cancelar`);
+    assert.deepEqual(servidor.sentry.captureException.llamadas.slice(antes).map(([, contexto]) => (contexto as { tags: Fila }).tags),
+      [{ action: "viaje-de-redes", paso: "volver", codigo: "otra_red" }], red);
+  }
+});
+
+test("un código de WhatsApp solo vale en el navegador que abrió el boleto, y el viaje de los demás no se gasta", async () => {
+  const { navegador, tienda, estado } = await anteLaVentana("whatsapp");
+  const codigo = codigoDeMeta([telefono()]);
+  const antes = s.argumentos.length;
+  const otro = new Navegador("web");
+  const deOtro = await mandarCodigo(otro, estado, codigo);
+  assert.deepEqual([deOtro.status, await deOtro.json()], [410, SE_VENCIO], "no hay nada que enseñarle en «Listo»");
+  assert.match(textoDe((await verListo(otro, estado)).html), /Esta página ya no sirve/);
+  assert.deepEqual([s.argumentos.length, otro.cookies.length], [antes, 0], "sin su cookie no se pregunta nada a la base");
+  // Con la de otro viaje, la base dice que no.
+  const ajeno = await anteLaVentana("whatsapp");
+  assert.equal((await mandarCodigo(ajeno.navegador, estado, codigo)).status, 410);
+  assert.match(textoDe((await verListo(ajeno.navegador, estado)).html), /Esta página ya no sirve/);
+  assert.deepEqual((await intentosDe(tienda)).map(({ paso }) => paso), ["abierto"]);
+
+  await mandarCodigo(navegador, estado, codigo);
+  assert.match(textoDe((await verListo(navegador, estado)).html), /Falta confirmarlo en VICINO/, "el bueno sigue valiendo");
+});
+
+test("el mismo código dos veces, seguidas o a la vez: se conecta una y la otra no estropea nada", async () => {
+  for (const aLaVez of [false, true]) {
+    const { navegador, tienda, estado } = await anteLaVentana("whatsapp");
+    const codigo = codigoDeMeta([telefono()]);
+    const mandar = () => mandarCodigo(navegador, estado, codigo);
+    const respuestas = aLaVez ? await Promise.all([mandar(), mandar()]) : [await mandar(), await mandar()];
+    // A la vez, la segunda llega cuando su navegador todavia no sabe como termino la primera.
+    assert.deepEqual(respuestas.map(({ status }) => status).sort(), aLaVez ? [200, 410] : [200, 200]);
+    assert.match(textoDe((await verListo(navegador, estado)).html), /Falta confirmarlo en VICINO/, `a la vez: ${aLaVez}`);
+    assert.deepEqual((await intentosDe(tienda)).map(({ paso }) => paso), ["por_confirmar"]);
+    assert.deepEqual((await llavesDe(tienda)).map(({ estado: suyo }) => suyo), ["pendiente"]);
+
+    // Como si la primera respuesta se hubiera perdido: aqui ya no hay como terminar, y se dice.
+    navegador.olvidar("__Host-vicino-listo-");
+    const perdida = await mandar();
+    assert.deepEqual([perdida.status, await perdida.json()], [410, SE_VENCIO]);
+  }
+});
+
+test("un código de WhatsApp que no sirve termina en «Listo» con su motivo, y no deja llave", async () => {
+  for (const [motivo, dice] of [
+    ["codigo_vencido", /Esto se venció/], ["sin_cuentas", /No encontramos ningún número para conectar/],
+    ["falta_permiso", /Falta un permiso/], ["meta_no_responde", /Meta no contestó/],
+  ] as const) {
+    const { navegador, tienda, estado } = await anteLaVentana("whatsapp");
+    assert.deepEqual(await (await mandarCodigo(navegador, estado, codigoDeMeta(motivo))).json(), { clave: estado.slice(0, 8) }, "el motivo lo dice «Listo»");
+    const { html } = await verListo(navegador, estado);
+    assert.match(textoDe(html), dice, motivo);
+    assert.doesNotMatch(html, /conexion=|<form/, motivo);
+    assert.deepEqual((await intentosDe(tienda)).map(({ paso, motivo: guardado }) => [paso, guardado]), [["fallido", motivo]]);
+    assert.deepEqual([await llavesDe(tienda), delViaje(navegador)], [[], [`__Host-vicino-listo-${estado.slice(0, 8)}`]], motivo);
+  }
+});
+
+test("lo que no es un código, o no lo manda su página, no llega a la base y el viaje sigue vivo", async () => {
+  const { navegador, estado } = await anteLaVentana("whatsapp");
+  const codigo = codigoDeMeta([telefono()]);
+  const antes = s.argumentos.length;
+  const con = (cuerpo: object) => JSON.stringify({ estado, codigo, ...cuerpo });
+  for (const cuerpo of [
+    "", "{", "null", "[]", "{}", con({ codigo: undefined }), con({ codigo: "" }), con({ codigo: [codigo] }), con({ codigo: `${codigo}\n` }), con({ codigo: "con espacio" }),
+    con({ codigo: "x".repeat(2_049) }), con({ estado: undefined }), con({ estado: estado.toUpperCase() }), con({ estado: `${estado}0` }), con({ relleno: "x".repeat(5_000) }),
+  ]) {
+    const respuesta = await mandarCodigo(navegador, estado, codigo, { cuerpo });
+    assert.equal(respuesta.status, 400, cuerpo.slice(0, 60));
+    assert.deepEqual(await respuesta.json(), SE_VENCIO);
+  }
+  for (const desde of ["https://otro.example/", VICINO, null]) assert.equal((await mandarCodigo(navegador, estado, codigo, { desde })).status, 403, String(desde));
+  assert.equal(s.argumentos.length, antes);
+  // Uno tan largo como el tope si cabe.
+  assert.equal((await mandarCodigo(navegador, estado, "x".repeat(2_048))).status, 200);
+  assert.match(textoDe((await verListo(navegador, estado)).html), /Esto se venció/);
+});
+
+test("si el servidor no puede con el código, lo dice, y con el mismo se intenta otra vez", async () => {
+  let [frenado, cae] = [false, false];
+  const servidor = await encender(db, cofre, {
+    frenado: () => frenado, alLlamar: (funcion) => { if (cae && funcion === "recibir_vuelta_de_red") throw Object.assign(new Error("fetch failed"), { code: "" }); },
+  });
+  const { navegador, estado } = await anteLaVentana("whatsapp", servidor);
+  const codigo = codigoDeMeta([telefono()]);
+  const antes = servidor.argumentos.length;
+  frenado = true;
+  const muchas = await mandarCodigo(navegador, estado, codigo, { servidor });
+  assert.deepEqual([muchas.status, await muchas.json()], [429, { error: "Hay muchas visitas desde tu internet. Espera un minuto y toca Reintentar." }]);
+  assert.equal(servidor.argumentos.length, antes);
+  [frenado, cae] = [false, true];
+  const sinBase = await mandarCodigo(navegador, estado, codigo, { servidor });
+  assert.deepEqual([sinBase.status, await sinBase.json()], [503, { error: "No pudimos terminar tu conexión. Inténtalo de nuevo en un momento." }]);
+  cae = false;
+  assert.equal((await mandarCodigo(navegador, estado, codigo, { servidor })).status, 200);
+  assert.match(textoDe((await verListo(navegador, estado, servidor)).html), /Falta confirmarlo en VICINO/);
 });
 
 test("pasados los 15 minutos no abre, no vuelve y no se confirma", async () => {
   const vencer = (tienda: string) => filas("update redes_privadas.intentos set vence_at = now() - interval '1 second' where negocio_id = $1", [tienda]);
-  const [ana, beto, caro] = [await tiendaEnSuNavegador(), await tiendaEnSuNavegador(), await tiendaEnSuNavegador()];
+  const [ana, beto, caro, dani] = [await tiendaEnSuNavegador(), await tiendaEnSuNavegador(), await tiendaEnSuNavegador(), await anteLaVentana("whatsapp")];
   const sinAbrir = await empezar(ana);
   await vencer(ana.tienda);
   assert.equal((await cambiarBoleto(ana.navegador, sinAbrir.boleto)).status, 410);
@@ -439,6 +617,11 @@ test("pasados los 15 minutos no abre, no vuelve y no se confirma", async () => {
   await cambiarBoleto(beto.navegador, sinVolver.boleto);
   await vencer(beto.tienda);
   assert.match(textoDe((await volverDeMeta(beto.navegador, sinVolver.estado, `code=${codigoDeMeta([pagina()])}`)).html), /Esta página ya no sirve/);
+
+  // En WhatsApp se entera la pagina que manda el codigo, que es la que tiene enfrente.
+  await vencer(dani.tienda);
+  const tarde = await mandarCodigo(dani.navegador, dani.estado, codigoDeMeta([telefono()]));
+  assert.deepEqual([tarde.status, await tarde.json(), await llavesDe(dani.tienda)], [410, SE_VENCIO, []]);
 
   const { comprobante, cuentas, estado } = await hastaListo(caro);
   await vencer(caro.tienda);
@@ -471,7 +654,9 @@ test("al confirmar se dice por qué no: de otra tienda, ya tiene una, ya se usó
   const deCaro = await hastaListo(caro, { red: "whatsapp", cuentas: [numero] });
   assert.ok("conexion" in (await confirmar(caro, deCaro.comprobante, numero.cuenta_id)));
   const otroNumero = await hastaListo(caro, { red: "whatsapp", cuentas: [segundo] });
-  assert.deepEqual(await confirmar(caro, otroNumero.comprobante, segundo.cuenta_id), { error: TEXTOS.yaTienesNumero });
+  assert.deepEqual(await confirmar(caro, otroNumero.comprobante, segundo.cuenta_id), {
+    error: "Tu tienda ya tiene otro número en VICINO. Para cambiarlo, escríbenos a admin@vicinomarket.com.",
+  });
 
   const deDani = await hastaListo(dani);
   await filas("update public.profiles set is_hidden = true where id = $1", [dani.tienda]);
@@ -485,7 +670,10 @@ test("con la bandera apagada no existe nada: ni las direcciones ni las acciones"
   for (const bandera of ["", "0", "true"]) {
     const servidor = await encender(db, cofre, { bandera });
     const ana = await tiendaEnSuNavegador();
-    for (const ruta of ["/conectar/instagram", "/conectar/listo", "/conectar/viaje.js", "/api/redes/boleto", "/api/redes/vuelta", "/api/redes/cancelar"]) {
+    for (const ruta of [
+      "/conectar/instagram", "/conectar/whatsapp", "/conectar/listo", "/conectar/viaje.js", "/conectar/whatsapp.js",
+      "/api/redes/boleto", "/api/redes/vuelta", "/api/redes/whatsapp/codigo", "/api/redes/cancelar",
+    ]) {
       for (const sitio of [CONECTAR, VICINO]) for (const metodo of ["GET", "POST"]) {
         assert.equal((await servidor.pedir(ana.navegador, `${sitio}${ruta}`, { metodo })).status, 404, `${bandera}: ${metodo} ${sitio}${ruta}`);
       }
@@ -500,7 +688,10 @@ test("con la bandera apagada no existe nada: ni las direcciones ni las acciones"
 
 test("cada ruta se cierra sola, aunque el proxy no corra delante", async () => {
   const ana = await tiendaEnSuNavegador();
-  const RUTAS = [["GET", "/conectar/instagram"], ["GET", "/conectar/listo"], ["POST", "/api/redes/boleto"], ["GET", "/api/redes/vuelta"], ["POST", "/api/redes/cancelar"]] as const;
+  const RUTAS = [
+    ["GET", "/conectar/instagram"], ["GET", "/conectar/listo"], ["POST", "/api/redes/boleto"], ["GET", "/api/redes/vuelta"], ["POST", "/api/redes/whatsapp/codigo"],
+    ["POST", "/api/redes/cancelar"],
+  ] as const;
   for (const [bandera, sitios] of [["", [CONECTAR, VICINO]], ["1", [VICINO, "https://vicino-git-rama.vercel.app"]]] as const) {
     const servidor = await encender(db, cofre, { bandera, sinProxy: true });
     for (const sitio of sitios) for (const [metodo, ruta] of RUTAS) {
@@ -601,23 +792,26 @@ test("si la base contesta otra cosa no se enseña nada a medias, y se avisa sin 
 });
 
 test("si el canje con Meta truena, no se conecta nada y no queda ninguna llave: ni la que alcanzó a guardarse", async () => {
-  const CASOS: Array<[caso: string, codigo: () => string, motivo: string, llaves: Fila[]]> = [
+  const CASOS: Array<[caso: string, codigo: (cuenta: Cuenta) => string, motivo: string, llaves: Fila[]]> = [
     // La base no acepta una lista vacia: truena antes de guardar.
     ["antes de guardarla", () => codigoDeMeta([]), "meta_no_responde", []],
-    ["después de guardarla", () => codigoDeMeta([pagina()], { truena: true }), "cancelada", [{ estado: "retirada", retirada_por: "cancelada", llave_cifrada: null }]],
+    ["después de guardarla", (cuenta) => codigoDeMeta([cuenta], { truena: true }), "cancelada", [{ estado: "retirada", retirada_por: "cancelada", llave_cifrada: null }]],
   ];
-  for (const [caso, codigo, motivo, llaves] of CASOS) {
+  for (const red of ["instagram", "whatsapp"]) for (const [cuando, nuevo, motivo, llaves] of CASOS) {
+    const caso = `${red}, ${cuando}`;
     const servidor = await encender(db, cofre);
-    const ana = await tiendaEnSuNavegador();
-    const { boleto, estado } = await empezar(ana, "instagram", servidor);
-    await cambiarBoleto(ana.navegador, boleto, servidor);
-    const { html } = await volverDeMeta(ana.navegador, estado, `code=${codigo()}`, servidor);
+    const { navegador, tienda, boleto, estado } = await anteLaVentana(red, servidor);
+    const codigo = nuevo(red === "whatsapp" ? telefono() : pagina());
+    if (red === "whatsapp") assert.deepEqual(await (await mandarCodigo(navegador, estado, codigo, { servidor })).json(), { clave: estado.slice(0, 8) });
+    else await volverDeMeta(navegador, estado, `code=${codigo}`, servidor);
+    const { html } = await verListo(navegador, estado, servidor);
     assert.match(textoDe(html), /Meta no contestó No se conectó nada/, caso);
     assert.doesNotMatch(html, /conexion=|<form/, caso);
-    assert.deepEqual((await intentosDe(ana.tienda)).map(({ paso, motivo: guardado }) => [paso, guardado]), [["fallido", motivo]], caso);
-    assert.deepEqual(await llavesDe(ana.tienda), llaves, caso);
+    assert.deepEqual((await intentosDe(tienda)).map(({ paso, motivo: guardado }) => [paso, guardado]), [["fallido", motivo]], caso);
+    assert.deepEqual(await llavesDe(tienda), llaves, caso);
     assert.deepEqual(servidor.sentry.captureException.llamadas.map(([, contexto]) => (contexto as { tags: Fila }).tags.paso), ["canjear"], caso);
-    sinPases(servidor, [ana.navegador], [boleto]);
+    // Instagram regresa con el codigo en la direccion: en WhatsApp no sale ni ahi.
+    sinPases(servidor, [navegador], red === "whatsapp" ? [boleto, codigo] : [boleto]);
   }
 });
 
@@ -638,6 +832,8 @@ test("nada de esto se guarda en ninguna caché, y un cuerpo que no es un boleto 
     await s.pedir(ana.navegador, `${CONECTAR}/api/redes/vuelta?state=${estado}&error=access_denied`), await s.pedir(ana.navegador, `${CONECTAR}/conectar/listo?v=${estado.slice(0, 8)}`),
     await s.pedir(ana.navegador, `${CONECTAR}/conectar/listo?v=../..`), await s.pedir(ana.navegador, `${CONECTAR}/api/redes/vuelta`),
     await s.pedir(ana.navegador, `${CONECTAR}/api/redes/cancelar`, { metodo: "POST", cuerpo: "v=x", desde: `${CONECTAR}/conectar/listo` }),
+    await s.pedir(ana.navegador, `${CONECTAR}/conectar/whatsapp`), await mandarCodigo(ana.navegador, estado, "x"), await mandarCodigo(ana.navegador, "x", "x"),
+    await mandarCodigo(ana.navegador, estado, "x", { desde: null }),
   ];
   for (const [i, respuesta] of respuestas.entries()) assert.match(respuesta.headers.get("cache-control") ?? "", /no-store/, String(i));
 });

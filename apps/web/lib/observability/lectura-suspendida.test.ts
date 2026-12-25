@@ -128,6 +128,15 @@ test("contestada, fallida, cortada o cancelada, la lectura no deja ningun reloj 
   assert.equal(abiertos.size, 0);
 });
 
+// Lo decide la base (20261229001200): a la segunda persona del equipo se le dice que ya estaba cerrado.
+test("resolver un reporte que ya estaba cerrado no es un fallo", async () => {
+  enviados = [];
+  Sentry.captureException(new Error("reporte ya decidido"));
+  Sentry.captureException(new Error("reporte ya decidido por otra vía"));
+  await Sentry.flush(2_000);
+  assert.deepEqual(enviados, ["reporte ya decidido por otra vía"]);
+});
+
 // Un texto de `ignoreErrors` casa por trozo: callaria cualquier error que lo cite.
 test("otro error que cite ese texto se reporta igual", async () => {
   enviados = [];

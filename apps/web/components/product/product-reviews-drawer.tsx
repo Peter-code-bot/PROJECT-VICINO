@@ -6,6 +6,7 @@ import { MessageCircle, X, ShieldCheck } from "lucide-react";
 import Image from "next/image";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { ReviewProductLink } from "@/components/shared/review-product-link";
+import { FotosDeResena } from "@/components/shared/fotos-de-resena";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { loadSellerReviews } from "@/app/(marketplace)/reviews/actions";
@@ -101,7 +102,7 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
         </div>
         <button type="button" onClick={onClose} aria-label="Cerrar reseñas" className="flex min-h-12 min-w-12 items-center justify-center rounded-full hover:bg-card-2 focus-visible:ring-2 focus-visible:ring-brand"><X className="h-5 w-5" aria-hidden="true" /></button>
       </div>
-      <div className="flex-1 overflow-y-auto space-y-3 px-4 py-4 pb-[calc(env(safe-area-inset-bottom)_+_2rem)]">
+      <div className="flex-1 overflow-y-auto break-words space-y-3 px-4 py-4 pb-[calc(env(safe-area-inset-bottom)_+_2rem)]">
         {items.length === 0 ? <p className="py-12 text-center text-sm text-fg-muted">Aún no hay reseñas para este local.</p> : items.map((review) => {
           const reviewer = Array.isArray(review.profiles) ? review.profiles[0] : review.profiles;
           const product = Array.isArray(review.products_services) ? review.products_services[0] : review.products_services;
@@ -116,6 +117,7 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
               {currentUserId && !own ? <ReportMenuButton targetType="review" targetId={review.id} targetLabel={review.comentario == null ? `Reseña de ${publicProfileName(reviewer, "usuario")}` : cortarTexto(review.comentario, 60)} iconSize={14} ariaLabel="Reportar reseña" /> : null}
             </div>
             {review.comentario ? <p className="text-sm leading-relaxed text-fg-muted">{review.comentario}</p> : null}
+            <FotosDeResena fotos={review.fotos} />
             {review.respuesta ? <div className="rounded-lg bg-card-2 p-3 text-sm"><div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-brand-texto"><MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />Respuesta del vendedor</div><p className="text-fg-muted">{review.respuesta}</p></div> : null}
             {product && product.id !== currentProductId ? <div className="border-t border-border pt-2"><ReviewProductLink product={{ ...product, imagen_principal: product.imagen_principal ?? null }} /></div> : null}
           </article>;

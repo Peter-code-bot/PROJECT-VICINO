@@ -15,6 +15,7 @@ import {
   textoDeFallo,
   todaviaNoSePuede,
   vistaDeConexion,
+  whatsappSinMeta,
   type EstadoDeConexion,
 } from "./estados-de-conexion";
 
@@ -117,8 +118,20 @@ test("cuando se corta la conexión se dice qué pasa con las conversaciones", ()
       assert.match(descripcion, /conversaciones se quedan en Mensajes/, red);
       // Antes de soltarla se sabe que no hay vuelta atrás, no después.
       assert.equal(/por ahora no podrás volver a conectarl[oa]/i.test(descripcion), !sePuedeConectar, descripcion);
+      // Un WhatsApp puede seguir conectado en el teléfono aunque VICINO ya no lo use.
+      assert.equal(/en la app WhatsApp Business, ve a Ajustes > Cuenta > Plataforma de negocio > Desconectar\.$/.test(descripcion), red === "whatsapp", descripcion);
     }
   }
+});
+
+test("un WhatsApp que ahora no está conectado con Meta pide esperar primero, y nombra el botón que se ve", () => {
+  const DICE = "Tu WhatsApp no está conectado con Meta en este momento. Si acabas de cambiar de teléfono, espera unos minutos y toca " +
+    "«Comprobar de nuevo». Si sigue igual, desconéctalo y vuelve a conectarlo.";
+  // «Comprobar de nuevo» está en «Opciones»; mientras se conecta, el que pregunta es el botón principal.
+  for (const estado of ["conectado", "falta_permiso", "mensajes_apagados", "en_pausa"] as const) assert.equal(whatsappSinMeta(estado), DICE, estado);
+  assert.equal(whatsappSinMeta("conectando"), DICE.replace("Comprobar de nuevo", "Reintentar"));
+  // Cuando ya no se puede conectar, no se le pide que la suelte: no podría volver.
+  assert.equal(whatsappSinMeta("conectado", false), DICE.replace("desconéctalo y vuelve a conectarlo", "escríbenos"));
 });
 
 test("los permisos que dio se distinguen de los que faltan", () => {

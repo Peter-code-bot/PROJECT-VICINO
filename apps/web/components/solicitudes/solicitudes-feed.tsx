@@ -9,7 +9,7 @@ import { readRequestCollection, requestCollectionURL } from "@/lib/solicitudes/r
 import { createClient } from "@/lib/supabase/client";
 import { RequestCard, type RequestCardData } from "./request-card";
 import { RequestCarousel } from "./request-rows";
-import { CreateRequestDrawer } from "./create-request-drawer";
+import { CreateRequestDrawer, type BorradorDeSolicitud } from "./create-request-drawer";
 import { FiltroCategoriasDrawer } from "@/components/shared/filtro-categorias-drawer";
 import { useOportunidades } from "@/hooks/use-oportunidades";
 import { OPORTUNIDADES_MAX } from "@/lib/solicitudes/oportunidades";
@@ -172,8 +172,13 @@ export function SolicitudesFeed({ userLat, userLng, radiusMeters, userId, esVend
   const [atendido, setAtendido] = useState<string | null>(null);
   if (pedido === null && atendido !== null) setAtendido(null);
   const porPedir = pedido !== null && pedido !== atendido;
-  const cerrarHoja = () => {
+  const titulo = porPedir ? cortarTexto(pedido, TITULO_DE_SOLICITUD_MAXIMO) : "";
+  // Un toque fuera cierra la hoja: lo escrito se queda aquí, y solo para quien lo escribió.
+  const [borrador, setBorrador] = useState<{ de: string | null; escrito: BorradorDeSolicitud } | null>(null);
+  const sirve = borrador?.de === userId && (!titulo || titulo === borrador.escrito.title);
+  const cerrarHoja = (escrito: BorradorDeSolicitud | null) => {
     setDrawerOpen(false);
+    if (escrito) setBorrador({ de: userId, escrito });
     if (pedido === null) return;
     setAtendido(pedido);
     const resto = new URLSearchParams(search.toString());
@@ -197,6 +202,6 @@ export function SolicitudesFeed({ userLat, userLng, radiusMeters, userId, esVend
     </div>
     {/* FAB de vidrio de glisse: 56 px en el mismo sitio de siempre (globals.css, .boton-flotante-vidrio). */}
     {userId && <Button onClick={() => setDrawerOpen(true)} icon={<Plus aria-hidden="true" strokeWidth={2.5} />} aria-label="Crear solicitud" data-interaccion-control="abrir_crear_solicitud" className="boton-flotante-vidrio" />}
-    {userId && (drawerOpen || porPedir) && <CreateRequestDrawer tituloInicial={porPedir ? cortarTexto(pedido, TITULO_DE_SOLICITUD_MAXIMO) : ""} onClose={cerrarHoja} onCreated={() => { cerrarHoja(); setRevision(revision+1); }} />}
+    {userId && (drawerOpen || porPedir) && <CreateRequestDrawer tituloInicial={titulo} borrador={sirve ? borrador.escrito : null} onClose={cerrarHoja} onCreated={() => { cerrarHoja(null); setBorrador(null); setRevision(revision+1); }} />}
   </div>;
 }

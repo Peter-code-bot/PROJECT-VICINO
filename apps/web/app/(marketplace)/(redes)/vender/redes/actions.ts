@@ -16,12 +16,12 @@ import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
 import { huellaDePase } from "@/lib/redes/cofre";
 import { prepararApagado } from "@/lib/redes/apagar-avisos";
 import { codigoDeLaBase, conexionDe, esDelEquipo, leerCanales, type CanalDeMeta } from "@/lib/redes/conexiones";
+import { configuracionDeLaVentana } from "@/lib/redes/config";
 import { origenDelViaje } from "@/lib/redes/dominio-del-viaje";
 import { finalSinConectar } from "@/lib/redes/finales-del-viaje";
-import { NOMBRE_DE_RED, REDES_CONECTABLES, todaviaNoSeDesconecta, todaviaNoSePuede, type ConexionDeRed } from "@/lib/redes/estados-de-conexion";
+import { NOMBRE_DE_RED, REDES_CONECTABLES, todaviaNoSePuede, whatsappSinMeta, type ConexionDeRed, type RedConectable } from "@/lib/redes/estados-de-conexion";
 import { RE_PASE, cookieDeInicio } from "@/lib/redes/pases-del-viaje";
 import { prenderAvisos } from "@/lib/redes/prender-avisos";
-import type { Red } from "@/lib/redes/presentacion";
 import {
   NO_LA_ENCONTRAMOS, empezarViaje, reportarPaso, soltarCuenta, terminarViaje, verConexionPorConfirmar, type ConexionPorConfirmar, type Superficie,
 } from "@/lib/redes/viaje";
@@ -62,6 +62,8 @@ export async function empezarConexion(red: unknown): Promise<{ irA: string } | C
   if ("error" in quien) return quien;
   const pedida = redSchema.safeParse(red);
   if (!pedida.success) return { error: "Esa red no se puede conectar." };
+  // Se enciende aparte de las otras dos: con su configuración de Meta.
+  if (pedida.data === "whatsapp" && !configuracionDeLaVentana(pedida.data)) return { error: todaviaNoSePuede(pedida.data) };
 
   const cabeceras = await headers();
   const host = cabeceras.get("host");
@@ -89,7 +91,7 @@ export async function verConexion(comprobante: unknown): Promise<ConexionPorConf
  * La cuenta que la tienda de la sesión tiene en esa red; null si no tiene. Apagada la bandera,
  * para quien no conectó ninguna por su cuenta nada de esto existe.
  */
-async function laSuya({ supabase, user }: Quien, red: Red, paso: "comprobar" | "desconectar"): Promise<CanalDeMeta | null | "sin_base"> {
+async function laSuya({ supabase, user }: Quien, red: RedConectable, paso: "comprobar" | "desconectar"): Promise<CanalDeMeta | null | "sin_base"> {
   let canales: CanalDeMeta[];
   try {
     canales = await leerCanales(supabase, user.id);
@@ -102,13 +104,13 @@ async function laSuya({ supabase, user }: Quien, red: Red, paso: "comprobar" | "
 }
 
 /** La quitaron con esta pantalla abierta. */
-const yaNoLaTiene = (red: Red): { conexion: ConexionDeRed } => ({ conexion: { red, estado: "no_conectado", cuenta: null, permisos: [] } });
+const yaNoLaTiene = (red: RedConectable): { conexion: ConexionDeRed } => ({ conexion: { red, estado: "no_conectado", cuenta: null, permisos: [] } });
 
 /**
  * El último paso: que Meta empiece a mandar los mensajes de la cuenta que la tienda tiene en
  * esa red. Dice cómo quedó; con un error, sigue como estaba y se puede repetir.
  */
-async function ponerAlDia(quien: Quien, red: Red): Promise<{ conexion: ConexionDeRed } | { error: string }> {
+async function ponerAlDia(quien: Quien, red: RedConectable): Promise<{ conexion: ConexionDeRed } | { error: string }> {
   const NO_SE_PUDO = { error: `No pudimos comprobar ${NOMBRE_DE_RED[red]}. Inténtalo de nuevo en un momento.` };
   const suya = await laSuya(quien, red, "comprobar");
   if (suya === "sin_base") return NO_SE_PUDO;
@@ -116,9 +118,10 @@ async function ponerAlDia(quien: Quien, red: Red): Promise<{ conexion: ConexionD
   if (suya.conexion === "desconectada") return { conexion: conexionDe(suya) };
   if (esDelEquipo(suya)) return { error: "Esta cuenta la conectó el equipo de VICINO. Si algo no funciona, escríbenos." };
 
-  const quedo = await prenderAvisos({ id: suya.id, pagina: suya.pagina_id }, red, quien.user.id);
+  const quedo = await prenderAvisos(suya, red, quien.user.id);
   if (quedo === "fallo") return NO_SE_PUDO;
   if (quedo === "sin_respuesta") return { error: "Meta no contestó. Inténtalo de nuevo en un momento." };
+  if (quedo === "fuera_de_la_nube") return { error: whatsappSinMeta(conexionDe(suya).estado, CONECTAR_REDES_ACTIVO) };
   if (quedo === "cuenta_personal") {
     const { titulo, texto } = finalSinConectar(quedo, red);
     return { conexion: { ...conexionDe({ ...suya, conexion: "reconectar" }), aviso: `${titulo}. ${texto}` } };
@@ -141,9 +144,9 @@ export async function confirmarConexion(comprobante: unknown, cuenta: unknown): 
   if (falla !== null) return { error: falla.rechazo };
   if (vista === "no_vale") return { error: NO_LA_ENCONTRAMOS };
   // Ya es suya. Si lo que falta no se pudo, se queda «Conectando…», con su Reintentar.
-  const quedo = vista.red === "whatsapp" ? null : await ponerAlDia(quien, vista.red);
+  const quedo = await ponerAlDia(quien, vista.red);
   revalidatePath(ESTA_PANTALLA);
-  if (quedo && "conexion" in quedo) return quedo;
+  if ("conexion" in quedo) return quedo;
   const suya = vista.cuentas.find(({ id }) => id === pedido.data.cuenta);
   // Sin todos los permisos, el canje con Meta no llega hasta aquí.
   return { conexion: { red: vista.red, estado: "conectando", cuenta: suya?.nombre ?? null, permisos: ["ver_cuenta", "mensajes"] } };
@@ -154,9 +157,8 @@ export async function comprobarConexion(red: unknown): Promise<{ conexion: Conex
   const quien = await quienPide({ aunApagada: true });
   if ("error" in quien) return quien;
   const pedida = redSchema.safeParse(red);
-  if (!CONECTAR_REDES_ACTIVO && (!pedida.success || pedida.data === "whatsapp")) notFound();
+  if (!CONECTAR_REDES_ACTIVO && !pedida.success) notFound();
   if (!pedida.success) return { error: "Esa red no se puede comprobar." };
-  if (pedida.data === "whatsapp") return { error: todaviaNoSePuede(pedida.data) };
   const quedo = await ponerAlDia(quien, pedida.data);
   if ("conexion" in quedo) revalidatePath(ESTA_PANTALLA);
   return quedo;
@@ -166,7 +168,7 @@ export async function comprobarConexion(red: unknown): Promise<{ conexion: Conex
  * Se le pide a Meta que deje de avisar y después se suelta en la base, que en ese momento tira
  * la llave. Lo de Meta no impide soltarla; si la base falla, la cuenta se queda como estaba.
  */
-async function soltar(quien: Quien, red: Red): Promise<{ conexion: ConexionDeRed } | { error: string }> {
+async function soltar(quien: Quien, red: RedConectable): Promise<{ conexion: ConexionDeRed } | { error: string }> {
   const nombre = NOMBRE_DE_RED[red];
   const suya = await laSuya(quien, red, "desconectar");
   if (suya === "sin_base") return { error: `No pudimos desconectar ${nombre}. Inténtalo de nuevo en un momento.` };
@@ -179,7 +181,7 @@ async function soltar(quien: Quien, red: Red): Promise<{ conexion: ConexionDeRed
   const soltada = await soltarCuenta(quien.supabase, { red, canal: suya.id });
   if (soltada === "sin_base") {
     // Que le sigan llegando sus mensajes. Si sí se soltó y solo se perdió la respuesta, ya no hay llave con qué prenderlos.
-    if (sePidio) await prenderAvisos({ id: suya.id, pagina: suya.pagina_id }, red, quien.user.id);
+    if (sePidio) await prenderAvisos(suya, red, quien.user.id);
     return { error: `No sabemos si ${nombre} se desconectó. Inténtalo de nuevo en un momento.` };
   }
   return soltada ? { conexion: conexionDe({ ...suya, conexion: "desconectada" }) } : yaNoLaTiene(red);
@@ -190,9 +192,8 @@ export async function desconectarConexion(red: unknown): Promise<{ conexion: Con
   const quien = await quienPide({ aunApagada: true });
   if ("error" in quien) return quien;
   const pedida = redSchema.safeParse(red);
-  if (!CONECTAR_REDES_ACTIVO && (!pedida.success || pedida.data === "whatsapp")) notFound();
+  if (!CONECTAR_REDES_ACTIVO && !pedida.success) notFound();
   if (!pedida.success) return { error: "Esa red no se puede desconectar." };
-  if (pedida.data === "whatsapp") return { error: todaviaNoSeDesconecta(pedida.data) };
   const quedo = await soltar(quien, pedida.data);
   if ("conexion" in quedo) revalidatePath(ESTA_PANTALLA);
   return quedo;

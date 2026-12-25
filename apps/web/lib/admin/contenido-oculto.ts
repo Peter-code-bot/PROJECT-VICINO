@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { publicProfileName, type ReportReason, type ReportTargetType } from "@vicino/shared";
+import { fotosNuestras } from "@/components/shared/fotos-de-resena";
 import { leerCuentasInternas } from "@/lib/admin/cuentas-internas";
 import { publicacionesConservadas } from "@/lib/admin/publicaciones-conservadas";
 import { otrasMitades, reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
@@ -124,13 +125,13 @@ const LECTORES: Record<ReportTargetType, Lector> = {
       const { data, error } = await sesion
         .from("reviews")
         .select(`
-          id, reviewer_id, rating, comentario,
+          id, reviewer_id, rating, comentario, fotos,
           reviewer:profiles!reviewer_id(nombre, es_vendedor, seller_type, nombre_negocio),
           reviewed:profiles!reviewed_id(nombre, es_vendedor, seller_type, nombre_negocio)
         `)
         .in("id", ids)
         .eq("is_hidden", true);
-      const leidos = (data ?? []).map(({ id, reviewer_id, rating, comentario, reviewer, reviewed }) => ({
+      const leidos = (data ?? []).map(({ id, reviewer_id, rating, comentario, fotos, reviewer, reviewed }) => ({
         id,
         dueno: reviewer_id,
         titulo: null,
@@ -139,7 +140,7 @@ const LECTORES: Record<ReportTargetType, Lector> = {
           `De ${publicProfileName(reviewer, "?")} sobre ${publicProfileName(reviewed, "?")}`,
           `${rating} de 5`,
         ),
-        fotos: [],
+        fotos: fotosNuestras(fotos),
       }));
       return { leidos, error };
     },

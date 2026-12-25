@@ -20,6 +20,7 @@ async function abrir(quien: string | null, solicitud: Fila = {}) {
   const { cliente } = crearSupabaseFalso({
     usuario: quien ? { id: quien } : null,
     tablas: { purchase_requests: [{ ...ABIERTA, ...solicitud }], purchase_request_categories: [], request_responses: [] },
+    rpc: { contar_ofertas: () => ({ status: 200, body: 0 }) },
   });
   const CerrarSolicitud = () => null;
   const { default: Solicitud } = await cargarReal<Pagina>("app/(marketplace)/solicitudes/[id]/page.tsx", {

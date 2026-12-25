@@ -205,6 +205,24 @@ test("en la web, otro motivo sin codigo no viaja a la pantalla, y un canje que f
   assert.equal(await enLaWeb(`code=sintetico&${CANCELADO.Google}`, canje), "/login?error=auth_callback_failed&next=%2F");
 });
 
+/** El enlace del correo abierto en otro aparato: quien no tiene a la mano el primero sigue desde este. */
+test("en otro aparato, el enlace para la contraseña deja pedir otro y los demas dejan entrar", async () => {
+  const { GET } = await cargarReal<typeof import("./route")>("app/auth/callback-server/route.ts", {
+    stubs: { "@/lib/supabase/server": { createClient: async () => ({ auth: { exchangeCodeForSession: async () => ({ error: { code: "", message: "PKCE code verifier not found in storage." } }) } }) } },
+  });
+  for (const [regreso, dice, boton, ruta] of [
+    [RECUPERAR, "Si no puedes, pide otro desde aquí.", "Pedir otro enlace", "/forgot-password?next=%2Fbuscar%3Fq%3Dmesa"],
+    ["next=%2Fbuscar%3Fq%3Dmesa", "Si no puedes, entra desde aquí.", "Entrar aquí", "/login?next=%2Fbuscar%3Fq%3Dmesa"],
+    ["next=%2F%2Fotro.example", "Si no puedes, entra desde aquí.", "Entrar aquí", "/login?next=%2F"],
+  ] as const) {
+    const respuesta = await GET(new Request(`${SITIO}/auth/callback-server?code=sintetico&${regreso}`));
+    const html = await respuesta.text();
+    assert.ok(html.includes(dice), html);
+    assert.ok(html.includes(`<a href="${ruta}" class="secondary">${boton}</a>`), html);
+    assert.equal(await saltoDelProxy(ruta, false), null, "se abre sin sesion");
+  }
+});
+
 test("un inicio con Google que caduco no habla de enlaces", async () => {
   const canje = { code: "flow_state_expired", message: "invalid flow state, flow state has expired" };
   const ruta = await enLaApp("code=sintetico", canje, "vicino://auth/callback");

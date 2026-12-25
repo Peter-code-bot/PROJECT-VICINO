@@ -93,7 +93,7 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
       {
         id: "quien-ve-mi-solicitud",
         pregunta: "¿Quién ve mi solicitud y las ofertas que recibo?",
-        texto: "Tu solicitud la puede ver cualquiera, incluso sin cuenta, y las ofertas que recibes también las ven otras personas: no pongas ahí tu teléfono ni tu dirección. Tu ubicación exacta no se muestra. Para contestar una oferta en privado, toca «Escribirle».",
+        texto: "Tu solicitud la puede ver cualquiera, incluso sin cuenta: no pongas ahí tu teléfono ni tu dirección. Tu ubicación exacta no se muestra. Cada oferta solo la ven tú y quien te la hizo. Para contestarla, toca «Escribirle».",
       },
       {
         id: "cerrar-una-solicitud",

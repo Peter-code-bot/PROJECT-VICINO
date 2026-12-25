@@ -46,6 +46,7 @@ test("la foto de la solicitud que no carga dice que no esta disponible, con su c
       purchase_request_categories: [{ categories: { slug: "hogar", nombre: "Hogar" } }],
       request_responses: [],
     },
+    rpc: { contar_ofertas: () => ({ status: 200, body: 0 }) },
   });
   const pintor = pintorDeCliente();
   const { default: Solicitud } = await cargarReal<Pagina>("app/(marketplace)/solicitudes/[id]/page.tsx", {

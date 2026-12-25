@@ -21,6 +21,8 @@ interface Escena {
   usuario?: { id: string } | null;
   perfil?: Fila[];
   canales?: Fila[];
+  /** Su WhatsApp, que vive en otra tabla. */
+  numeros?: Fila[];
   /** Tabla -> cómo falla. */
   fallos?: Record<string, RespuestaFalsa>;
 }
@@ -39,11 +41,15 @@ const canal = (datos: Fila = {}): Fila => ({
   estado: "activo", origen: "vendedor", conexion: "bien", ...datos,
 });
 const DEL_EQUIPO = canal({ id: "c2", plataforma: "instagram", nombre_mostrado: "@panaderia", origen: "equipo" });
+const numero = (datos: Fila = {}): Fila => ({
+  id: "c3", negocio_id: ANA, phone_number_id: "400000000000004", waba_id: "600000000000006", numero_mostrado: "+52 1 222 555 0101",
+  estado: "activo", origen: "vendedor", conexion: "bien", ...datos,
+});
 
-async function cargar({ bandera, usuario = { id: ANA }, perfil = [{ es_vendedor: true }], canales = [], fallos }: Escena) {
+async function cargar({ bandera, usuario = { id: ANA }, perfil = [{ es_vendedor: true }], canales = [], numeros = [], fallos }: Escena) {
   if (bandera === undefined) delete process.env[BANDERA];
   else process.env[BANDERA] = bandera;
-  const { cliente, peticiones } = crearSupabaseFalso({ usuario, tablas: { profiles: perfil, canales_meta: canales }, errores: fallos });
+  const { cliente, peticiones } = crearSupabaseFalso({ usuario, tablas: { profiles: perfil, canales_meta: canales, canales_whatsapp: numeros }, errores: fallos });
   const MisRedes = () => null;
   const { default: Pagina, metadata, maxDuration } = await cargarReal<{ default: () => Promise<unknown>; metadata: unknown; maxDuration?: number }>("app/(marketplace)/(redes)/vender/redes/page.tsx", {
     stubs: {
@@ -69,7 +75,7 @@ for (const bandera of [undefined, "0", "true"]) {
     const { Pagina, peticiones } = await cargar({ bandera, usuario: null });
     await assert.rejects(Pagina(), NO_EXISTE);
     assert.deepEqual(peticiones, [], "sin sesión no consulta nada");
-    for (const canales of [[], [DEL_EQUIPO]]) await assert.rejects((await cargar({ bandera, canales })).Pagina(), NO_EXISTE);
+    for (const canales of [[], [DEL_EQUIPO]]) await assert.rejects((await cargar({ bandera, canales, numeros: [numero({ origen: "equipo" })] })).Pagina(), NO_EXISTE);
     // La tabla puede no existir todavía: sigue siendo un 404 y no un error.
     await assert.rejects((await cargar({ bandera, fallos: { canales_meta: SIN_TABLA } })).Pagina(), NO_EXISTE);
   });
@@ -81,6 +87,7 @@ test("apagada, quien ya conectó alguna por su cuenta entra y ve solo las que ti
   }
   const dos = await cargar({ canales: [canal({ conexion: "desconectada" }), DEL_EQUIPO] });
   assert.deepEqual((await dos.lista()).redes, [["instagram", "conectado", "@panaderia"], ["messenger", "desconectado", "Panadería Ana"]]);
+  assert.deepEqual((await (await cargar({ numeros: [numero()] })).lista()).redes, [["whatsapp", "conectado", "+52 1 222 555 0101"]]);
   const arbol = textoDe(await dos.Pagina());
   assert.match(arbol, /Por ahora no se pueden conectar más redes/);
   assert.doesNotMatch(arbol, /Recibe y contesta/);
@@ -125,8 +132,10 @@ test("si no se puede leer el perfil, falla en vez de decir que la página no exi
 
 test("si no se pueden leer sus cuentas, falla en vez de decir que no tiene ninguna", async () => {
   for (const bandera of ["1", undefined]) {
-    const { Pagina } = await cargar({ bandera, fallos: { canales_meta: SIN_BASE } });
-    await assert.rejects(Pagina(), { name: "PostgrestError", code: "PGRST000" });
+    for (const tabla of ["canales_meta", "canales_whatsapp"]) {
+      const { Pagina } = await cargar({ bandera, fallos: { [tabla]: SIN_BASE } });
+      await assert.rejects(Pagina(), { name: "PostgrestError", code: "PGRST000" });
+    }
   }
 });
 
@@ -152,14 +161,13 @@ test("quien vende ve sus tres redes sin conectar, y cómo volver a Configuració
 });
 
 test("con una cuenta conectada la enseña en su red, y solo pide las de esa tienda", async () => {
-  const canales = [canal({ conexion: "conectando" })];
-  const { Pagina, MisRedes, peticiones } = await cargar({ bandera: "1", canales });
+  const { Pagina, MisRedes, peticiones } = await cargar({ bandera: "1", canales: [canal({ conexion: "conectando" })], numeros: [numero({ conexion: "reconectar" })] });
   const redes = buscarElementos(await Pagina(), MisRedes)[0]?.props?.redes as ConexionDeRed[];
   assert.deepEqual(redes.map(({ red, estado, cuenta }) => [red, estado, cuenta]), [
-    ["instagram", "no_conectado", null], ["messenger", "conectando", "Panadería Ana"], ["whatsapp", "no_conectado", null],
+    ["instagram", "no_conectado", null], ["messenger", "conectando", "Panadería Ana"], ["whatsapp", "reconectar", "+52 1 222 555 0101"],
   ]);
-  const [suyas] = peticiones.filter(({ recurso }) => recurso === "canales_meta");
-  assert.equal(new URL(suyas!.url).searchParams.get("negocio_id"), `eq.${ANA}`);
-  // Al navegador solo va lo que se pinta: ni el id de la cuenta en Meta ni el de la fila.
-  assert.doesNotMatch(JSON.stringify(redes), /500000000000005|c1/);
+  const suyas = peticiones.filter(({ recurso }) => recurso.startsWith("canales_"));
+  assert.deepEqual(suyas.map(({ url }) => new URL(url).searchParams.get("negocio_id")), [`eq.${ANA}`, `eq.${ANA}`]);
+  // Al navegador solo va lo que se pinta: ni los ids de la cuenta en Meta ni el de la fila.
+  assert.doesNotMatch(JSON.stringify(redes), /500000000000005|400000000000004|600000000000006|c1|c3/);
 });

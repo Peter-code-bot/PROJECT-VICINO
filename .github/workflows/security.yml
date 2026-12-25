@@ -157,6 +157,8 @@ jobs:
   type-check:
     name: TypeScript type check
     runs-on: ubuntu-latest
+    # Tarda unos 20. Una prueba colgada lo dejaba esperando horas sin decir nada.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -541,6 +543,7 @@ jobs:
           pnpm exec tsx scripts/test-restaurar-y-resenas-sql.ts
           pnpm exec tsx scripts/test-seguridad-infantil-lo-decide-un-admin-sql.ts
           pnpm exec tsx scripts/test-reportes-ritmo-por-motivo-sql.ts
+          pnpm exec tsx scripts/test-reportes-otra-vez-sql.ts
 
       # Al eliminar una publicacion o un comentario de comunidad, lo que esta en
       # revision por seguridad infantil se conserva oculto, y se termina de
@@ -734,6 +737,15 @@ jobs:
       - name: Conteo de seguidores
         run: pnpm exec tsx scripts/test-contar-seguidores-sql.ts
 
+      # Quien sigue a quien (20261229000600): lo leen quien sigue y la tienda; seguir y dejar de seguir quedan igual.
+      - name: Seguidores de una tienda por sus dos lados
+        run: pnpm exec tsx scripts/test-seguidores-de-sus-dos-lados-sql.ts
+
+      # Las ofertas de una solicitud (20261229000700 y 20261229000800): cada una la leen quien la hizo y quien publico la
+      # solicitud, y los demas ven cuantas hay.
+      - name: Ofertas de una solicitud por sus dos lados
+        run: pnpm exec tsx scripts/test-ofertas-de-sus-dos-lados-sql.ts
+
       # Recordatorios de los eventos de comunidades (20261229000200): la vispera y dos horas antes, una vez por fecha,
       # solo a quien marco «Asistire» y todavia puede abrir el evento.
       - name: Recordatorios de los eventos de comunidades
@@ -885,6 +897,7 @@ jobs:
         run: |
           node scripts/test-listing-actions.cjs
           pnpm exec tsx --test scripts/test-navigation-critical.ts
+          pnpm exec tsx --test scripts/test-onboarding-draft.ts
 
       # Registro, sesion y vista de invitado: modulos de la app sin red ni cuentas.
       - name: Registro, sesion y vista de invitado
@@ -1005,6 +1018,7 @@ jobs:
   unitarias:
     name: Pruebas unitarias (apps/web)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 

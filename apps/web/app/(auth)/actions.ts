@@ -16,7 +16,9 @@ import { signUpSchema } from "@vicino/shared";
 import {
   LARGO_CODIGO,
   normalizarCorreo,
+  seAcaboElCupoDeCorreos,
   segundosDeEspera,
+  SIN_CUPO_DE_CORREOS,
   soloDigitos,
   type ResultadoOtp,
 } from "@/lib/auth/otp-formato";
@@ -337,6 +339,7 @@ export async function reenviarCodigo(email: string): Promise<ResultadoOtp> {
         segundos: segundosDeEspera(error.message),
       };
     }
+    if (seAcaboElCupoDeCorreos(msg)) return { ok: false, motivo: "limite", mensaje: SIN_CUPO_DE_CORREOS };
     if (msg.includes("rate limit") || msg.includes("too many")) {
       return {
         ok: false,

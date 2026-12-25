@@ -11,6 +11,7 @@ import { crearSupabaseFalso, type Peticion, type RespuestaFalsa } from "../../li
 
 const OFERTA = { id: "o1", seller_id: "v2", message_offer: "Va", linked_product_id: null, created_at: null, profiles: { nombre: "Ana" } };
 type Oferta = typeof OFERTA & { price_offer?: number | null };
+const QUIEN_LAS_VE = "Cada oferta solo la ven quien la hizo y quien publicó la solicitud.";
 const DE_LUIS = { ...OFERTA, id: "o3", seller_id: "v3", message_offer: "Yo tengo uno" };
 /** La propia, como la devuelve la base al guardarla. */
 const MIA = { ...OFERTA, id: "o2", seller_id: "v1", message_offer: "Te lo llevo hoy", price_offer: null };
@@ -47,7 +48,7 @@ async function abrir(codigo?: string, responses: Oferta[] = [], getUser?: () => 
   });
   // Al actualizar la página cambian las props y el componente conserva su estado.
   const pintado = pintor.montar(() => OffersList({
-    requestId: "s1", requestTitle: "Busco una bici", responses: enServidor, isOwner: false, isOpen: abierta, userId: "v1",
+    requestId: "s1", requestTitle: "Busco una bici", responses: enServidor, total: enServidor.length, isOwner: false, isOpen: abierta, userId: "v1",
     userHasOffer: enServidor.some(({ seller_id }) => seller_id === "v1"),
   }), null);
   // Con una oferta propia en la lista no se puede agregar otra.
@@ -82,7 +83,7 @@ async function abrir(codigo?: string, responses: Oferta[] = [], getUser?: () => 
       return boton.props;
     },
     /** El mensaje de cada oferta de la lista, en orden. */
-    lista: () => buscarElementos(pintado.arbol(), "p").map(textoDe),
+    lista: () => buscarElementos(pintado.arbol(), "p").map(textoDe).filter((texto) => texto !== QUIEN_LAS_VE),
     /** Lo que trae el servidor al actualizar la página. */
     llegan: (ofertas: Oferta[]) => { enServidor = ofertas; },
     /** Lo que le pasa al siguiente envío. */
