@@ -4,29 +4,35 @@ import { useRef } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { NOMBRE_DE_RED, confirmacionDeDesconectar, type RedConectable } from "@/lib/redes/estados-de-conexion";
+import { NOMBRE_DE_RED, confirmacionDeSoltar, type FormaDeSoltar, type RedConectable } from "@/lib/redes/estados-de-conexion";
+
+const BOTON_ROJO: Record<FormaDeSoltar, { texto: string; enCurso: string }> = {
+  desconectar: { texto: "Desconectar", enCurso: "Desconectando…" },
+  quitar: { texto: "Quitar y borrar", enCurso: "Quitando…" },
+};
 
 /**
  * Con la letra del sistema al doble, el alto fijo de `Button` cortaría su texto. Y
- * `aria-disabled`, no `disabled` ni `loading`: mientras se desconecta, el foco se queda.
+ * `aria-disabled`, no `disabled` ni `loading`: mientras contesta, el foco se queda.
  */
 const BOTON = "h-auto min-h-12 flex-wrap px-2 py-3 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:px-6";
 
 /**
- * El botón rojo puede salir justo donde estaba el «Desconectar» de la fila: sin esta
+ * El botón rojo puede salir justo donde estaba el que lo abrió en la fila: sin esta
  * pausa, el segundo toque de un doble toque confirma sin que nadie lea la pregunta.
  */
 const PAUSA_TRAS_ABRIR_MS = 500;
 
 /**
- * Se porta como ConfirmacionCuenta: foco inicial en Cancelar, Escape y retorno del
- * foco. No es esa porque no se desplaza ni crecen sus botones: con la letra al
- * doble, en un teléfono, la pregunta se saldría de la pantalla.
+ * La de «Desconectar» y la de «Quitar y borrar». Se porta como ConfirmacionCuenta: foco
+ * inicial en Cancelar, Escape y retorno del foco. No es esa porque sus botones no crecen:
+ * con la letra al doble, en un teléfono, cortarían «Quitar y borrar».
  */
-export function PreguntaDesconectar({ red, abierta, desconectando, sePuedeConectar, onCerrar, onConfirmar, restaurarFoco }: {
+export function PreguntaDesconectar({ como, red, abierta, soltando, sePuedeConectar, onCerrar, onConfirmar, restaurarFoco }: {
+  como: FormaDeSoltar;
   red: RedConectable;
   abierta: boolean;
-  desconectando: boolean;
+  soltando: boolean;
   /** Si no, se dice antes de confirmar que por ahora no hay cómo volver. */
   sePuedeConectar: boolean;
   onCerrar: () => void;
@@ -35,8 +41,9 @@ export function PreguntaDesconectar({ red, abierta, desconectando, sePuedeConect
 }) {
   const cancelarRef = useRef<HTMLButtonElement>(null);
   const abiertaEnRef = useRef(0);
-  const { titulo, descripcion } = confirmacionDeDesconectar(red, sePuedeConectar);
-  const cerrar = () => { if (!desconectando) onCerrar(); };
+  const { titulo, descripcion } = confirmacionDeSoltar(como, red, sePuedeConectar);
+  const { texto, enCurso } = BOTON_ROJO[como];
+  const cerrar = () => { if (!soltando) onCerrar(); };
   return (
     <Dialog open={abierta} onOpenChange={(sigue) => { if (!sigue) cerrar(); }}>
       <DialogContent showClose={false}
@@ -55,15 +62,15 @@ export function PreguntaDesconectar({ red, abierta, desconectando, sePuedeConect
           <DialogDescription>{descripcion}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button ref={cancelarRef} type="button" variant="secondary" size="lg" className={BOTON} aria-disabled={desconectando} onClick={cerrar}>Cancelar</Button>
-          <Button type="button" variant="danger" size="lg" className={BOTON} aria-disabled={desconectando}
+          <Button ref={cancelarRef} type="button" variant="secondary" size="lg" className={BOTON} aria-disabled={soltando} onClick={cerrar}>Cancelar</Button>
+          <Button type="button" variant="danger" size="lg" className={BOTON} aria-disabled={soltando}
             onClick={() => { if (performance.now() - abiertaEnRef.current >= PAUSA_TRAS_ABRIR_MS) onConfirmar(); }}>
-            {desconectando && <Loader2 className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />}
-            Desconectar
+            {soltando && <Loader2 className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />}
+            {texto}
           </Button>
         </DialogFooter>
         {/* Con la pregunta abierta, un lector de pantalla no lee el estado de la fila. */}
-        <p role="status" className="sr-only">{desconectando && `Desconectando… ${NOMBRE_DE_RED[red]}`}</p>
+        <p role="status" className="sr-only">{soltando && `${enCurso} ${NOMBRE_DE_RED[red]}`}</p>
       </DialogContent>
     </Dialog>
   );

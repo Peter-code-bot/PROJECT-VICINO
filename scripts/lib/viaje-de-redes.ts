@@ -204,6 +204,7 @@ export interface Acciones {
   confirmarConexion(comprobante: unknown, cuenta: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
   comprobarConexion(red: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
   desconectarConexion(red: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
+  quitarConexion(red: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
 }
 type Conexiones = typeof import("../../apps/web/lib/redes/conexiones");
 type AccionesDelPanel = typeof import("../../apps/web/app/admin/redes/actions") & typeof import("../../apps/web/app/admin/whatsapp/actions");
@@ -312,7 +313,7 @@ export async function encender(
   // Nada de aqui sale a la red: quien contesta por Meta es siempre fingido.
   const opciones = { stubs, globales: { fetch: meta?.fetch ?? metaQueDiceQueSi() } };
 
-  const { rutas, acciones, proxy, conexiones } = await conEntorno({ [BANDERA]: bandera, [BANDEJA_DE_WHATSAPP]: conSuBandeja }, async () => ({
+  const { rutas, acciones, proxy, conexiones } = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: "1", [BANDEJA_DE_WHATSAPP]: conSuBandeja }, async () => ({
     rutas: new Map(await Promise.all(Object.entries(RUTAS).map(async ([ruta, [archivo]]) => [ruta, await cargarReal<Record<string, Ruta>>(archivo, opciones)] as const))),
     acciones: await cargarReal<Acciones>("app/(marketplace)/(redes)/vender/redes/actions.ts", opciones),
     proxy: (await cargarReal<{ proxy: (peticion: NextRequest) => Promise<Response> }>("proxy.ts", opciones)).proxy,

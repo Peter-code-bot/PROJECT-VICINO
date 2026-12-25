@@ -648,14 +648,16 @@ test("al confirmar se dice por qué no: de otra tienda, ya tiene una, ya se usó
   assert.deepEqual(await confirmar(beto, deBeto.comprobante, cuenta.cuenta_id), { error: `${TEXTOS.deOtraTienda} Si es tuya, escríbenos.` });
 
   const otra = await hastaListo(ana);
-  assert.deepEqual(await confirmar(ana, otra.comprobante, otra.cuentas[0]!.cuenta_id), { error: TEXTOS.yaTienesCuenta });
+  assert.deepEqual(await confirmar(ana, otra.comprobante, otra.cuentas[0]!.cuenta_id), {
+    error: "Ya tienes otra cuenta de esa red. Primero quítala abajo con «Quitar y borrar»: con «Desconectar» no basta.",
+  });
 
   const [numero, segundo] = [telefono(), telefono()];
   const deCaro = await hastaListo(caro, { red: "whatsapp", cuentas: [numero] });
   assert.ok("conexion" in (await confirmar(caro, deCaro.comprobante, numero.cuenta_id)));
   const otroNumero = await hastaListo(caro, { red: "whatsapp", cuentas: [segundo] });
   assert.deepEqual(await confirmar(caro, otroNumero.comprobante, segundo.cuenta_id), {
-    error: "Tu tienda ya tiene otro número en VICINO. Para cambiarlo, escríbenos a admin@vicinomarket.com.",
+    error: "Ya tienes otro número. Primero quítalo abajo con «Quitar y borrar»: con «Desconectar» no basta.",
   });
 
   const deDani = await hastaListo(dani);

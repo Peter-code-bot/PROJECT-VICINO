@@ -48,6 +48,7 @@ async function pintar(red: Props["red"], cambios?: Partial<Props>) {
   const { HiloRedes } = await cargarReal<Modulo>("app/(marketplace)/chat/redes/hilo-redes.tsx", {
     stubs: {
       "./actions": nunca,
+      "../borrar-actions": {},
       "@/app/(marketplace)/chat/whatsapp/actions": nunca,
       "next/navigation": { useRouter: () => ({ refresh: () => {} }) },
       "@/lib/supabase/client": {},
@@ -95,6 +96,30 @@ test("la que su tienda soltó se lee y no se contesta: lo dice y lleva a «Mis r
   assert.doesNotMatch(await pintar("instagram", { estadoCanal: "desconectado", viendoAnteriores: true }), /vender\/redes/, "ahí no hay caja que explicar");
 });
 
+test("lo borrado deja su hueco y nada mas: ni «Editado», ni un aviso de su envio, ni un boton para borrarlo otra vez", async () => {
+  for (const red of ["instagram", "messenger"] as const) {
+    const BorrarMensaje = () => null;
+    const f = await abrir(red, "", {}, { "./borrar-en-el-hilo": { BorrarMensaje, OpcionesDeConversacion: () => null } });
+    const arbol = f.arbol({
+      mensajes: [
+        mensaje({ id: "entero" }),
+        mensaje({ id: "suyo", tipo: "deleted", texto: null, editado_at: ANTES }),
+        ...["enviado", "pendiente", "fallido"].map((estado) => mensaje({ id: estado, direccion: "saliente", tipo: "deleted", texto: null, estado })),
+      ],
+    });
+    assert.deepEqual(buscarElementos(arbol, BorrarMensaje).map((b) => b.props), [
+      { red, conversacionId: CONV, mensajeId: "entero", texto: "Hola", estado: "recibido", descritoPor: "mensaje-entero" },
+    ]);
+    const [, ...huecos] = buscarElementos(arbol, "li");
+    assert.equal(huecos.length, 4);
+    for (const hueco of huecos) {
+      const [dice, hora, ...mas] = buscarElementos(hueco, "p");
+      assert.deepEqual([dice?.props?.children, dice?.props?.className, mas], ["[Mensaje eliminado]", "italic", []]);
+      assert.deepEqual((hora?.props?.children as unknown[]).filter(Boolean).length, 1, "solo la hora");
+    }
+  }
+});
+
 /** El hilo con los hooks de React de mentira y lo que haya escrito en la caja. */
 async function abrir(red: Props["red"], escrito = "", react: object = {}, stubs: Record<string, object> = {}) {
   const suyas = acciones();
@@ -117,6 +142,7 @@ async function abrir(red: Props["red"], escrito = "", react: object = {}, stubs:
         ...react,
       },
       "./actions": suyas,
+      "./borrar-en-el-hilo": { BorrarMensaje: () => null, OpcionesDeConversacion: () => null },
       "@/app/(marketplace)/chat/whatsapp/actions": suyas,
       "next/navigation": { useRouter: () => ({ refresh: () => {} }) },
       "@/lib/supabase/client": {},

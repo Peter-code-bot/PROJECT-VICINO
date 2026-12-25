@@ -86,6 +86,8 @@ async function getWhatsAppChats({ supabase, userId }: ContextoChat): Promise<EnL
         .from("conversaciones_whatsapp")
         .select("*")
         .eq("negocio_id", userId)
+        // Sin ningun mensaje esta la que su tienda borro.
+        .not("ultimo_mensaje_at", "is", null)
         .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
         .limit(LIMITE_POR_RED);
     const [canal, conversaciones] = await Promise.all([
@@ -126,6 +128,7 @@ async function getRedesChats({ supabase, userId }: ContextoChat): Promise<EnList
         .from("conversaciones_meta")
         .select("id, plataforma, nombre_perfil, usuario_perfil, perfil_consultado_at, ultimo_mensaje_texto, ultimo_mensaje_at, no_leidos")
         .eq("negocio_id", userId)
+        .not("ultimo_mensaje_at", "is", null)
         .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
         .limit(LIMITE_POR_RED)
         .throwOnError();

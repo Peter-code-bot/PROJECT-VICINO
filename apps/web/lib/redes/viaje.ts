@@ -18,7 +18,7 @@ import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Database, Json } from "@/types/database.types";
 import { generarPase, huellaDePase } from "./cofre";
-import { REDES_CONECTABLES, type RedConectable } from "./estados-de-conexion";
+import { REDES_CONECTABLES, type FormaDeSoltar, type RedConectable } from "./estados-de-conexion";
 import type { MotivoDelViaje } from "./finales-del-viaje";
 
 /** Dónde se tocó «Conectar»: ahí se regresa. */
@@ -37,17 +37,17 @@ const PARA_LA_PERSONA: ReadonlyMap<string, string> = new Map([
     "Esta conexión ya se usó o se venció. Empieza de nuevo.",
     "Esta conexión se venció. Empieza de nuevo.",
     "Esa cuenta no es de las que compartiste.",
-    "Ya tienes otra cuenta conectada. Quita esa primero.",
   ].map((texto) => [texto, texto] as const),
-  // El que ya desconectó sigue ocupando su lugar, y de ahí solo lo quita el equipo.
-  ["Ya tienes otro número conectado. Quita ese primero.", "Tu tienda ya tiene otro número en VICINO. Para cambiarlo, escríbenos a admin@vicinomarket.com."],
+  // La que desconectó sigue apartada para ella: sin el nombre del botón, parece que ya la quitó.
+  ["Ya tienes otro número conectado. Quita ese primero.", "Ya tienes otro número. Primero quítalo abajo con «Quitar y borrar»: con «Desconectar» no basta."],
+  ["Ya tienes otra cuenta conectada. Quita esa primero.", "Ya tienes otra cuenta de esa red. Primero quítala abajo con «Quitar y borrar»: con «Desconectar» no basta."],
   ["Esa cuenta ya está conectada a otra tienda de VICINO.", "Esa cuenta ya está conectada a otra tienda de VICINO. Si es tuya, escríbenos."],
 ]);
 export const NO_LA_ENCONTRAMOS = "No encontramos esta conexión. Empieza de nuevo.";
 
 export type Paso =
   | "empezar" | "abrir" | "volver" | "canjear" | "permisos" | "cuentas" | "portafolio" | "fallar" | "cancelar" | "ver" | "terminar"
-  | "comprobar" | "desconectar" | "de_quien";
+  | "comprobar" | FormaDeSoltar | "de_quien";
 
 /**
  * A Sentry va qué paso falló y un código, en un error hecho aquí. El de Postgres no:
@@ -221,13 +221,15 @@ export async function terminarViaje(
 }
 
 /**
- * La tienda suelta, con su sesión, una cuenta que ella conectó. False: ya no la tiene. Con
- * "sin_base" no se sabe: pudo quedar suelta y perderse la respuesta.
+ * La tienda suelta, con su sesión, una cuenta que ella conectó, o la quita con sus conversaciones.
+ * False: ya no la tiene. Con "sin_base" no se sabe: pudo hacerse y perderse la respuesta.
  */
 export async function soltarCuenta(
   conSuSesion: SupabaseClient<Database>,
-  { red, canal }: { red: RedConectable; canal: string },
+  { red, canal, como }: { red: RedConectable; canal: string; como: FormaDeSoltar },
 ): Promise<boolean | "sin_base"> {
-  const respuesta = await dar("desconectar", () => conSuSesion.rpc("desconectar_mi_red", { p_red: red, p_canal_id: canal }));
+  const suya = { p_red: red, p_canal_id: canal };
+  const respuesta = await dar(como, () =>
+    como === "quitar" ? conSuSesion.rpc("quitar_mi_red", suya) : conSuSesion.rpc("desconectar_mi_red", suya));
   return respuesta === "sin_base" || "rechazo" in respuesta ? "sin_base" : respuesta.dijo;
 }

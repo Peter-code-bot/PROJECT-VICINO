@@ -23,6 +23,9 @@ export const REVERSION_DE_SOLTAR = "docs/rollback/20261228001000_redes_soltar_un
 /** Y la de lo que Meta avisa: alguien quito el permiso, o pide que se borre lo suyo. */
 export const AVISOS = "supabase/migrations/20261229000300_avisos_de_meta.sql";
 export const REVERSION_DE_AVISOS = "docs/rollback/20261229000300_avisos_de_meta_rollback.sql";
+/** Y la de borrar: un mensaje, una conversacion, o una cuenta con todo lo suyo. */
+export const BORRAR = "supabase/migrations/20261229000400_borrar_en_las_redes.sql";
+export const REVERSION_DE_BORRAR = "docs/rollback/20261229000400_borrar_en_las_redes_rollback.sql";
 
 export const PAPELES = ["anon", "authenticated", "service_role"] as const;
 export type Papel = (typeof PAPELES)[number];
@@ -101,6 +104,8 @@ const BANDEJAS = [
   "20261222235500_bandeja_meta.sql",
   "20261223235500_whatsapp_estado_por_id_propio.sql",
   "20261223235800_redes_edicion_y_visto.sql",
+  "20261227000700_whatsapp_sin_numero.sql",
+  "20261227000800_whatsapp_telefono_y_ediciones.sql",
 ].map((archivo) => `supabase/migrations/${archivo}`);
 
 /** Lo que las bandejas usan de otras migraciones: la ultima version de cada funcion, tal como esta ahi. */
@@ -328,11 +333,22 @@ export function pasosEn(db: Base, cofre: Cofre) {
 
 // --- Los avisos de Meta ---
 
-/** Un aviso como lo manda Meta, con su firma. */
-export function avisoDeMeta(secreto: string, red: Exclude<Red, "whatsapp">, cuenta: string, eventos: Fila[], cuando = Date.now()) {
-  const cuerpo = JSON.stringify({ object: red === "instagram" ? "instagram" : "page", entry: [{ id: cuenta, time: cuando, messaging: eventos }] });
+function firmado(secreto: string, aviso: Fila) {
+  const cuerpo = JSON.stringify(aviso);
   return { firma: `sha256=${createHmac("sha256", secreto).update(cuerpo).digest("hex")}`, cuerpo };
 }
+
+/** Un aviso como lo manda Meta, con su firma. */
+export const avisoDeMeta = (secreto: string, red: Exclude<Red, "whatsapp">, cuenta: string, eventos: Fila[], cuando = Date.now()) =>
+  firmado(secreto, { object: red === "instagram" ? "instagram" : "page", entry: [{ id: cuenta, time: cuando, messaging: eventos }] });
+
+/** Lo mismo de WhatsApp. Cada cambio dice de que numero es: un aviso puede traer los de varios. */
+export const avisoDeWhatsApp = (secreto: string, cambios: Array<{ numero: string; field?: string; value: Fila }>) =>
+  firmado(secreto, {
+    object: "whatsapp_business_account",
+    // Con otra cuenta cada vez: el mismo cuerpo dos veces es el mismo aviso, y la base no lo vuelve a leer.
+    entry: [{ id: idDeMeta(), changes: cambios.map(({ numero, field = "messages", value }) => ({ field, value: { metadata: { phone_number_id: numero }, ...value } })) }],
+  });
 
 /** Un mensaje de Instagram. */
 export const avisoDeInstagram = (secreto: string, cuenta: string, mid: string, cuando = Date.now()) =>

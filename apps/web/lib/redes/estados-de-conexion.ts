@@ -28,12 +28,17 @@ export interface ConexionDeRed {
   cuenta: string | null;
   /** Los que dio de verdad, no los que se le pidieron. Ya se saben desde «Conectando…». */
   permisos: readonly PermisoDeRed[];
+  /** Ya desconectada: el último día en que siguen sus conversaciones, escrito para leerse. */
+  siguenHasta?: string;
   /** Qué pasó al volver de la red: canceló, se venció… Sale debajo de ella cada vez que llega: se manda una sola vez. */
   aviso?: string;
 }
 
+/** Dejar de tenerla: sus conversaciones se quedan 30 días, o se borran ahí mismo. Las dos preguntan antes. */
+export type FormaDeSoltar = "desconectar" | "quitar";
+
 /** Lo que la pantalla le pide al servidor. */
-export type AccionDeRed = "conectar" | "comprobar" | "desconectar";
+export type AccionDeRed = "conectar" | "comprobar" | FormaDeSoltar;
 
 /**
  * Cómo quedó esa red, o por qué no se pudo: el motivo se lee tal cual debajo de ella.
@@ -51,7 +56,7 @@ export type TonoDeEstado = "neutro" | "en_curso" | "bien" | "atencion" | "pausa"
 
 interface AccionPrincipal {
   /** `abrir_opciones` y `escribir` no le piden nada al servidor. */
-  hace: Exclude<AccionDeRed, "desconectar"> | "abrir_opciones" | "escribir";
+  hace: Exclude<AccionDeRed, FormaDeSoltar> | "abrir_opciones" | "escribir";
   texto: string;
   /** Lo que se le agrega a `texto` para quien lo oye: hay un «Conectar» por red. */
   complemento: string;
@@ -114,27 +119,30 @@ export const SIN_CONEXIONES: readonly ConexionDeRed[] = REDES_CONECTABLES.map((r
 
 export const SIGUE_IGUAL = "Acabamos de comprobarlo: sigue igual.";
 
+const siguenEnMensajes = (hasta?: string): string =>
+  hasta ? `Tus conversaciones siguen en Mensajes hasta el ${hasta}; después se borran.` : "Tus conversaciones siguen en Mensajes.";
+
 /**
  * Lo que cambia cuando ya no se puede conectar: quien conectó alguna antes la puede ver,
  * comprobar y soltar, pero no se le ofrece volver a conectarla.
  */
-const SIN_PODER_CONECTAR: Partial<Record<EstadoDeConexion, (nombre: string) => string>> = {
+const SIN_PODER_CONECTAR: Partial<Record<EstadoDeConexion, (nombre: string, siguenHasta?: string) => string>> = {
   no_conectado: (nombre) => `Por ahora no se puede conectar. Contesta a tus clientes en la app de ${nombre}.`,
   falta_permiso: () => "Falta el permiso para leer y contestar mensajes, y por ahora no se puede volver a conectar.",
   reconectar: () => "No puedes contestar desde VICINO, y por ahora no se puede volver a conectar. Tus conversaciones siguen en Mensajes.",
-  desconectado: (nombre) => `VICINO ya no recibe tus mensajes de ${nombre}, y por ahora no se puede volver a conectar. Tus conversaciones siguen en Mensajes.`,
+  desconectado: (_nombre, siguenHasta) => `Por ahora no se puede volver a conectar. ${siguenEnMensajes(siguenHasta)}`,
 };
 
 const escribirnos = (nombre: string): AccionPrincipal => ({ hace: "escribir", texto: "Escríbenos", complemento: `sobre ${nombre}` });
 
-export function vistaDeConexion(red: RedConectable, estado: EstadoDeConexion, sePuedeConectar = true): VistaDeConexion {
-  const vista = vistaPudiendoConectar(red, estado);
+export function vistaDeConexion(red: RedConectable, estado: EstadoDeConexion, sePuedeConectar = true, siguenHasta?: string): VistaDeConexion {
+  const vista = vistaPudiendoConectar(red, estado, siguenHasta);
   const explicar = SIN_PODER_CONECTAR[estado];
   if (sePuedeConectar || !explicar) return vista;
-  return { ...vista, explicacion: explicar(NOMBRE_DE_RED[red]), principal: escribirnos(NOMBRE_DE_RED[red]) };
+  return { ...vista, explicacion: explicar(NOMBRE_DE_RED[red], siguenHasta), principal: escribirnos(NOMBRE_DE_RED[red]) };
 }
 
-function vistaPudiendoConectar(red: RedConectable, estado: EstadoDeConexion): VistaDeConexion {
+function vistaPudiendoConectar(red: RedConectable, estado: EstadoDeConexion, siguenHasta?: string): VistaDeConexion {
   const nombre = NOMBRE_DE_RED[red];
   const volverAConectar: AccionPrincipal = { hace: "conectar", texto: "Volver a conectar", complemento: nombre };
   switch (estado) {
@@ -196,7 +204,7 @@ function vistaPudiendoConectar(red: RedConectable, estado: EstadoDeConexion): Vi
       return {
         etiqueta: "Desconectado",
         tono: "neutro",
-        explicacion: `VICINO ya no recibe tus mensajes de ${nombre}. Tus conversaciones siguen en Mensajes.`,
+        explicacion: `VICINO ya no recibe tus mensajes de ${nombre}. ${siguenEnMensajes(siguenHasta)}`,
         pasos: [],
         principal: volverAConectar,
         conOpciones: false,
@@ -233,14 +241,23 @@ export function permisosDeRed(dados: readonly PermisoDeRed[]): ReadonlyArray<{ p
   }));
 }
 
-export function confirmacionDeDesconectar(red: RedConectable, sePuedeConectar = true): { titulo: string; descripcion: string } {
+export function confirmacionDeSoltar(como: FormaDeSoltar, red: RedConectable, sePuedeConectar = true): { titulo: string; descripcion: string } {
   const nombre = NOMBRE_DE_RED[red];
-  const loQuePasa = [
-    `Dejarás de recibir y contestar en VICINO los mensajes de ${nombre}. Tus conversaciones se quedan en Mensajes.`,
+  const { titulo, loQuePasa } = como === "quitar"
+    ? {
+        titulo: `¿Quitar ${nombre} y borrar sus conversaciones?`,
+        loQuePasa: `Se borran ahora mismo de VICINO y no se pueden recuperar. En la app de ${nombre} siguen.`,
+      }
+    : {
+        titulo: `¿Desconectar ${nombre}?`,
+        loQuePasa: `Dejarás de recibir y contestar en VICINO los mensajes de ${nombre}. Tus conversaciones se quedan en Mensajes 30 días; después se borran.`,
+      };
+  const descripcion = [
+    loQuePasa,
     ...(sePuedeConectar ? [] : ["Por ahora no podrás volver a conectarlo."]),
     ...(red === "whatsapp" ? [`Para desconectar el número también en la app WhatsApp Business, ve a ${DESCONECTAR_EN_WHATSAPP_BUSINESS}.`] : []),
-  ];
-  return { titulo: `¿Desconectar ${nombre}?`, descripcion: loQuePasa.join(" ") };
+  ].join(" ");
+  return { titulo, descripcion };
 }
 
 /**
@@ -254,6 +271,7 @@ export function textoDeFallo(accion: AccionDeRed, red: RedConectable): string {
     comprobar: `No pudimos comprobar ${nombre}.`,
     // La baja pudo hacerse y perderse solo la respuesta. Repetirla no hace daño.
     desconectar: `No sabemos si ${nombre} se desconectó.`,
+    quitar: `No sabemos si ${nombre} se quitó.`,
   };
   return `${QUE_PASO[accion]} Revisa tu internet e inténtalo de nuevo.`;
 }

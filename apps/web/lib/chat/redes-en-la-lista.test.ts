@@ -31,13 +31,14 @@ interface Respuesta {
 }
 const ok = (data: unknown): Respuesta => ({ data, error: null });
 const CAIDA: Respuesta = { data: null, error: { message: "caida" } };
-/** Las que se ven: las 100 mas recientes del negocio. */
+/** Las que se ven: las 100 mas recientes del negocio, sin las que borro. */
 const A_LA_VISTA = [
   ["conversaciones_meta", "eq", "negocio_id", NEGOCIO],
+  ["conversaciones_meta", "not", "ultimo_mensaje_at", "is", null],
   ["conversaciones_meta", "order", "ultimo_mensaje_at", { ascending: false, nullsFirst: false }],
   ["conversaciones_meta", "limit", 100],
 ];
-const FILTRAN = new Set<unknown>(["eq", "gt", "order", "limit"]);
+const FILTRAN = new Set<unknown>(["eq", "gt", "not", "order", "limit"]);
 const TODO_BIEN: Record<string, Respuesta> = { chats: ok([CHAT]), canales_meta: ok([{ id: "k-1" }]), conversaciones_meta: ok([CONVERSACION]) };
 
 async function cargar<T>(archivo: string, cambios: Record<string, Respuesta> = {}, encendida = true) {
@@ -118,7 +119,8 @@ test("sin cuentas conectadas, o con la bandeja apagada, la lista no las lleva", 
 test("el globo suma los no leidos de Instagram y Messenger; si su lectura falla, cuenta los de VICINO", async () => {
   const bien = await cargarAcciones();
   assert.equal((await bien.modulo.getTotalUnreadChats()).count, 7);
-  const sinLeer = A_LA_VISTA.toSpliced(1, 0, ["conversaciones_meta", "gt", "no_leidos", 0]);
+  // La que se borro no tiene nada sin leer: aqui no hace falta quitarla.
+  const sinLeer = A_LA_VISTA.toSpliced(1, 1, ["conversaciones_meta", "gt", "no_leidos", 0]);
   assert.deepEqual(bien.filtros(), sinLeer, "cuenta las que se pueden abrir desde la lista: otra dejaria el globo encendido");
   const f = await cargarAcciones({ conversaciones_meta: CAIDA });
   assert.deepEqual(await f.modulo.getTotalUnreadChats(), { userId: NEGOCIO, count: 2, error: null });

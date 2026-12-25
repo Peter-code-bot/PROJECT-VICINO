@@ -335,6 +335,7 @@ export type Database = {
       }
       canales_whatsapp: {
         Row: {
+          conectada_at: string | null
           conectado_por: string | null
           conexion: string
           conexion_at: string | null
@@ -351,6 +352,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          conectada_at?: string | null
           conectado_por?: string | null
           conexion?: string
           conexion_at?: string | null
@@ -366,6 +368,7 @@ export type Database = {
           waba_id: string
         }
         Update: {
+          conectada_at?: string | null
           conectado_por?: string | null
           conexion?: string
           conexion_at?: string | null
@@ -1270,6 +1273,7 @@ export type Database = {
       }
       conversaciones_meta: {
         Row: {
+          borrada_hasta: string | null
           canal_id: string
           contacto_id: string
           created_at: string
@@ -1289,6 +1293,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          borrada_hasta?: string | null
           canal_id: string
           contacto_id: string
           created_at?: string
@@ -1307,6 +1312,7 @@ export type Database = {
           usuario_perfil?: string | null
         }
         Update: {
+          borrada_hasta?: string | null
           canal_id?: string
           contacto_id?: string
           created_at?: string
@@ -1343,6 +1349,7 @@ export type Database = {
       }
       conversaciones_whatsapp: {
         Row: {
+          borrada_hasta: string | null
           bsuid: string | null
           canal_id: string
           created_at: string
@@ -1360,6 +1367,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          borrada_hasta?: string | null
           bsuid?: string | null
           canal_id: string
           created_at?: string
@@ -1376,6 +1384,7 @@ export type Database = {
           wa_id?: string | null
         }
         Update: {
+          borrada_hasta?: string | null
           bsuid?: string | null
           canal_id?: string
           created_at?: string
@@ -5199,6 +5208,14 @@ export type Database = {
           vigente_desde: string
         }[]
       }
+      borrar_conversacion_de_red: {
+        Args: { p_conversacion_id: string; p_hasta: string; p_red: string }
+        Returns: boolean
+      }
+      borrar_mensaje_de_red: {
+        Args: { p_mensaje_id: string; p_red: string }
+        Returns: boolean
+      }
       buscar_comunidades_admin: {
         Args: { p_limite?: number; p_texto?: string }
         Returns: {
@@ -7292,6 +7309,10 @@ export type Database = {
       purgar_verificacion_ia_consumo: {
         Args: Record<PropertyKey, never>
         Returns: undefined
+      }
+      quitar_mi_red: {
+        Args: { p_canal_id: string; p_red: string }
+        Returns: boolean
       }
       quitar_moderador_comunidad: {
         Args: { p_community_id: string; p_user_id: string }

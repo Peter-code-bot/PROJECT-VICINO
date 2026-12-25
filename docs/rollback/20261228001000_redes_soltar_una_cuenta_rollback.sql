@@ -11,7 +11,7 @@
 -- Lo que Meta mande de una cuenta desconectada se vuelve a guardar: antes conviene quitarle sus avisos. Quien pidio que se borre
 -- lo suyo cuenta con que no: por eso va despues de la de 20261229000300, y con esa migracion puesta se detiene.
 --
--- Para quitar tambien 20261228000000, esta va primero.
+-- Antes va la de 20261229000400, que cambio las mismas dos. Para quitar tambien 20261228000000, esta va primero.
 -- Se corre a mano como postgres, entera. Se puede correr dos veces.
 
 BEGIN;

@@ -9,7 +9,7 @@ import {
   TAREAS, metaFalso, type InstagramFalso, type NumeroFalso, type OpcionesDeMeta, type PaginaFalsa, type PeticionAMeta, type WhatsAppFalso,
 } from "../../apps/web/lib/pruebas/meta-falso";
 import { aplicar } from "./pglite-moderacion";
-import { ADMIN, AVISOS, MIGRACION, SOLTAR, cargarCofre, crearBaseDeRedes, entorno, idDeMeta, llamar, nuevaTienda, type Cofre, type Fila } from "./pglite-redes";
+import { ADMIN, AVISOS, BORRAR, MIGRACION, SOLTAR, cargarCofre, crearBaseDeRedes, entorno, idDeMeta, llamar, nuevaTienda, type Cofre, type Fila } from "./pglite-redes";
 import {
   CONECTAR, CONFIGURADO, Navegador, boletoDe, comprobanteDe, encender, type OpcionesDelServidor, type Servidor,
 } from "./viaje-de-redes";
@@ -25,7 +25,7 @@ const escribir = (algo: unknown): string => JSON.stringify(algo, (_clave, valor:
 export async function abrirBase(): Promise<void> {
   for (const nivel of ["log", "info", "warn", "error", "debug"] as const) mock.method(console, nivel, (...que: unknown[]) => { consola.push(que); });
   db = await crearBaseDeRedes();
-  for (const migracion of [MIGRACION, SOLTAR, AVISOS]) await aplicar(db, migracion);
+  for (const migracion of [MIGRACION, SOLTAR, AVISOS, BORRAR]) await aplicar(db, migracion);
   cofre = await cargarCofre();
 }
 export async function cerrarBase(): Promise<void> {
@@ -116,9 +116,10 @@ export async function preparar({ red = "messenger", deMeta = {}, servidor = {} }
   const confirmar = (comprobante: string, cuenta = cuentas[0]!.id, quien = navegador) => vicino.enMisRedes(quien, (a) => a.confirmarConexion(comprobante, cuenta));
   const comprobar = (quien = navegador, cual: unknown = red) => vicino.enMisRedes(quien, (a) => a.comprobarConexion(cual));
   const desconectar = (quien = navegador, cual: unknown = red) => vicino.enMisRedes(quien, (a) => a.desconectarConexion(cual));
+  const quitar = (quien = navegador, cual: unknown = red) => vicino.enMisRedes(quien, (a) => a.quitarConexion(cual));
 
   return {
-    meta, vicino, tienda, navegador, cuentas, enVivo, hastaMeta, volver, hastaListo, confirmar, comprobar, desconectar,
+    meta, vicino, tienda, navegador, cuentas, enVivo, hastaMeta, volver, hastaListo, confirmar, comprobar, desconectar, quitar,
     /** Con su cuenta ya conectada. */
     async conectada() {
       const terminada = await confirmar(await hastaListo());

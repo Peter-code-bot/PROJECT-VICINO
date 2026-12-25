@@ -17,7 +17,7 @@ const canal = (cambios: Partial<CanalDeMeta> = {}): CanalDeMeta => ({
 /** Una fila de canales_whatsapp, como la guarda la base. */
 const numero = (cambios: Fila = {}): Fila => ({
   id: "numero", negocio_id: ANA, phone_number_id: "400000000000004", waba_id: "600000000000006", numero_mostrado: "+52 1 222 555 0101",
-  estado: "activo", origen: "vendedor", conexion: "bien", convive_con_telefono: true,
+  estado: "activo", origen: "vendedor", conexion: "bien", conexion_at: null, convive_con_telefono: true,
   ...cambios,
 });
 
@@ -42,6 +42,23 @@ test("la pausa del equipo se dice antes que lo demás, menos en una cuenta ya de
     assert.equal(conexionDe(canal({ estado: "pausado", conexion })).estado, "en_pausa");
   }
   assert.equal(conexionDe(canal({ estado: "pausado", conexion: "desconectada" })).estado, "desconectado");
+});
+
+test("una desconectada dice hasta qué día siguen sus conversaciones: nunca uno en que ya se hayan borrado", async () => {
+  const { conexionDe } = await cargar();
+  const soltada = (conexion_at: string | null, cambios: Partial<CanalDeMeta> = {}) => ({ ...canal({ conexion: "desconectada", ...cambios }), conexion_at });
+  for (const [cuando, dia] of [
+    // La limpieza corre de 3:00 a 3:55, hora de Puebla, y borra la que ya cumplió los 30 días.
+    ["2026-12-24T18:00:00Z", "23 de enero de 2027"],
+    ["2026-12-25T08:59:00Z", "23 de enero de 2027"],
+    ["2026-12-25T10:00:00Z", "24 de enero de 2027"],
+  ] as const) {
+    assert.equal(conexionDe(soltada(cuando)).siguenHasta, dia, cuando);
+  }
+  // Las del equipo no se borran solas, y una conectada no se borra.
+  for (const sinDia of [soltada(null), soltada("2026-12-24T18:00:00Z", { origen: "equipo" }), soltada("2026-12-24T18:00:00Z", { conexion: "reconectar" })]) {
+    assert.ok(!("siguenHasta" in conexionDe(sinDia)));
+  }
 });
 
 test("salen las tres redes: con su cuenta la que la tiene, y sin conectar las demás", async () => {
@@ -69,6 +86,14 @@ test("el número de WhatsApp sale en su red, con los mismos estados que las otra
       ["instagram", "no_conectado", null], ["messenger", "no_conectado", null], ["whatsapp", estado, cuenta],
     ]);
   }
+});
+
+test("un número desconectado también dice hasta qué día siguen sus conversaciones", async () => {
+  const { conexionesDe, leerCanales } = await cargar();
+  const suelto = numero({ conexion: "desconectada", conexion_at: "2026-12-24T18:00:00Z" });
+  const { cliente } = crearSupabaseFalso({ usuario: { id: ANA }, tablas: { canales_whatsapp: [suelto] } });
+  const whatsapp = conexionesDe(await leerCanales(cliente as never, ANA)).find(({ red }) => red === "whatsapp");
+  assert.equal(whatsapp?.siguenHasta, "23 de enero de 2027");
 });
 
 test("una cuenta que conectó el equipo, en una base sin esas columnas, sale conectada", async () => {
@@ -119,7 +144,7 @@ test("se leen solo las de esa tienda, y un fallo no se ve como «sin conectar»"
   const { leerCanales } = await cargar();
   const bien = crearSupabaseFalso({ usuario: { id: ANA }, tablas: { canales_meta: [canal() as unknown as Fila], canales_whatsapp: [numero()] } });
   // Del número, con los mismos nombres que las otras: por su cuenta de WhatsApp llegan los avisos, como por la página de un Messenger.
-  const suNumero = canal({ id: "numero", plataforma: "whatsapp", cuenta_id: "400000000000004", pagina_id: "600000000000006", nombre_mostrado: "+52 1 222 555 0101" });
+  const suNumero = canal({ id: "numero", plataforma: "whatsapp", cuenta_id: "400000000000004", pagina_id: "600000000000006", nombre_mostrado: "+52 1 222 555 0101", conexion_at: null });
   assert.deepEqual(await leerCanales(bien.cliente as never, ANA), [canal(), suNumero]);
   assert.deepEqual(bien.peticiones.map(({ recurso, url }) => `${recurso} ${new URL(url).searchParams.get("negocio_id")}`).sort(), [`canales_meta eq.${ANA}`, `canales_whatsapp eq.${ANA}`]);
 

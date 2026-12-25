@@ -26,8 +26,8 @@ interface ChatItemCardProps {
   /**
    * De donde viene la conversacion. Las de WhatsApp, Instagram y Messenger salen
    * en la misma lista que los chats de VICINO, con una etiqueta que lo dice,
-   * abren su propio hilo y no tienen menu de eliminar: no hay una accion para
-   * ocultarlas.
+   * abren su propio hilo y no tienen menu de eliminar aqui: se borran desde el
+   * hilo, con la conversacion a la vista.
    */
   origen?: "vicino" | CanalExterno;
   chat: {

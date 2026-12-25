@@ -1,30 +1,34 @@
-// Las conexiones de «Mis redes» (20261228000000, 20261228001000 y 20261229000300) cuando dos cosas pasan a la vez: abrir, confirmar,
-// cancelar, desconectar, revisar, vencer y lo que Meta avisa. La primera hace lo suyo y todavia no guarda; la segunda tiene que esperarla
-// y decidir con lo que quedo.
+// Las conexiones de «Mis redes» (20261228000000, 20261228001000, 20261229000300 y 20261229000400) cuando dos cosas pasan a la vez:
+// abrir, confirmar, cancelar, desconectar, revisar, vencer, borrar y lo que Meta avisa. La primera hace lo suyo y todavia no guarda; la
+// segunda tiene que esperarla y decidir con lo que quedo.
 //
 // Corre en un PostgreSQL de verdad. Con un servidor encendido, una base vacia y las variables PG* puestas:
 //   pnpm exec tsx scripts/test-redes-dos-conexiones.ts
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { Conexion, correrGuion } from "./lib/conexion-psql";
+import { conversacionesEn, tabla } from "./lib/conversaciones-de-redes";
 import {
-  AVISOS, MIGRACION, SOLTAR, TEXTOS, cargarCofre, idDeMeta, leerMigracion, nuevaTienda, pagina, pasosDeLaBase, pasosEn, rechaza, telefono,
-  type Cofre, type Cuenta, type Fila, type Red,
+  AVISOS, BORRAR, MIGRACION, SOLTAR, TEXTOS, cargarCofre, idDeMeta, leerMigracion, nuevaLlave, nuevaTienda, pagina, pasosDeLaBase, pasosEn, rechaza,
+  telefono, type Cofre, type Cuenta, type Fila, type Red,
 } from "./lib/pglite-redes";
 
 type Pasos = ReturnType<typeof pasosEn>;
+type Conversaciones = ReturnType<typeof conversacionesEn>;
 
 let cofre: Cofre;
 let vigia: Conexion;
 let una: Conexion;
 let otra: Conexion;
 let r: Pasos;
+const SECRETO = nuevaLlave();
 
 before(async () => {
-  correrGuion([...(await pasosDeLaBase()), ...(await Promise.all([MIGRACION, SOLTAR, AVISOS].map(leerMigracion)))].join("\n"));
+  correrGuion([...(await pasosDeLaBase()), ...(await Promise.all([MIGRACION, SOLTAR, AVISOS, BORRAR].map(leerMigracion)))].join("\n"));
   cofre = await cargarCofre();
   [vigia, una, otra] = [new Conexion("vigia"), new Conexion("una"), new Conexion("otra")];
   r = pasosEn(vigia, cofre);
+  await vigia.query("insert into vault.secrets (name, secret) values ('meta_app_secret', $1), ('whatsapp_app_secret', $1)", [SECRETO]);
 });
 after(() => [vigia, una, otra].forEach((conexion) => conexion?.cerrar()));
 
@@ -226,6 +230,50 @@ test("los dos avisos de Meta a la vez: la cuenta queda desconectada, y repetir e
   const nadie = idDeMeta();
   const [primero, repetido] = await aLaVez((r) => avisa<Fila>(r, borrar, nadie), (r) => avisa<Fila>(r, borrar, nadie));
   assert.deepEqual(await repetido, primero);
+});
+
+// --- Borrar ---
+
+async function limpiar(db: Conexion): Promise<void> {
+  await db.exec("begin");
+  await db.query("select redes_privadas.limpiar_mis_redes()");
+  await db.exec("commit");
+}
+
+test("entre la limpieza y volver a conectar una cuenta vieja: o sigue la de siempre con todo, o queda una nueva", async () => {
+  for (const [red, cuenta] of POR_RED) {
+    const [tienda, a] = [await nuevaTienda(vigia), cuenta()];
+    const { canal } = await r.conectar(tienda, red, a);
+    const soltarHaceUnMes = async () => {
+      await r.desconectar(tienda, red, canal);
+      await vigia.query(`update ${tabla(red, "canales")} set conexion_at = now() - interval '31 days' where id = $1`, [canal]);
+    };
+    await soltarHaceUnMes();
+    const { viaje: primero, llave: deSiempre } = await r.hastaConfirmar(tienda, red, [a]);
+    const [volvio, limpieza] = await aLaVez((r) => r.terminar(primero, a.cuenta_id), () => limpiar(otra));
+    await limpieza;
+    assert.equal(volvio, canal);
+    assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "conectando", llave: deSiempre.id }]);
+
+    await soltarHaceUnMes();
+    const { viaje: segundo, llave: suya } = await r.hastaConfirmar(tienda, red, [a]);
+    const [, volver] = await aLaVez(() => limpiar(una), (r) => r.terminar(segundo, a.cuenta_id));
+    assert.notEqual(await volver, canal);
+    assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "conectando", llave: suya.id }]);
+  }
+});
+
+test("borrar una conversacion mientras su tienda contesta en ella se lleva tambien esa respuesta", async () => {
+  const [mira, contesta, borra] = [vigia, una, otra].map((conexion) => conversacionesEn(conexion, cofre, SECRETO)) as [Conversaciones, Conversaciones, Conversaciones];
+  for (const [red] of POR_RED) {
+    const suya = await mira.conCuenta(red);
+    assert.equal(await mira.pasa(suya, { que: "escribe" }), "nuevos");
+    const { id } = await mira.laConversacion(suya);
+    const [, borrada] = await aLaVez(() => contesta.preparar(suya, id, "Te lo aparto"), () => borra.borrarConversacion(suya, id));
+    assert.equal(await borrada, true);
+    assert.deepEqual(await mira.mensajes(suya), []);
+    assert.equal((await mira.laConversacion(suya)).ultimo_mensaje_at, null);
+  }
 });
 
 test("el viaje que se confirma justo antes de vencer no lo cierra la limpieza", async () => {

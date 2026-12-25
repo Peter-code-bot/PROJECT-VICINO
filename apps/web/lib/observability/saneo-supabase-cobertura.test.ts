@@ -208,6 +208,10 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "desconectar_mi_red",
   "otra_tienda_usa_la_cuenta_de_whatsapp",
   "habilitar_redes_de_vendedor",
+  // Borrar lo suyo: tambien, la red y el id de su fila.
+  "quitar_mi_red",
+  "borrar_conversacion_de_red",
+  "borrar_mensaje_de_red",
   // La revision de cada dia: un limite, y nada.
   "llaves_de_red_por_revisar",
   "vencer_conexiones_de_red",

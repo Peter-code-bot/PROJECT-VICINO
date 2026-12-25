@@ -8,7 +8,8 @@
 -- contesto desde el telefono y lo editado o eliminado se quedan como estan. Lo que llegue
 -- despues por esas vias se ignora, como antes. La web funciona igual: no hay orden.
 --
--- Para regresar tambien 20261227000700, esta va primero.
+-- Antes va el regreso de 20261229000400, que cambio la primera. Para regresar tambien
+-- 20261227000700, esta va primero.
 -- Se corre a mano como postgres, entera. Se puede correr dos veces.
 
 BEGIN;

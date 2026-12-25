@@ -10,7 +10,7 @@ import {
   NOMBRE_DE_RED,
   REDES_CONECTABLES,
   SIN_CONEXIONES,
-  confirmacionDeDesconectar,
+  confirmacionDeSoltar,
   permisosDeRed,
   textoDeFallo,
   todaviaNoSePuede,
@@ -113,13 +113,30 @@ test("cuando se corta la conexión se dice qué pasa con las conversaciones", ()
       for (const estado of ["reconectar", "desconectado"] as const) {
         assert.match(vistaDeConexion(red, estado, sePuedeConectar).explicacion, /conversaciones siguen en Mensajes/, `${red}, ${estado}`);
       }
-      const { titulo, descripcion } = confirmacionDeDesconectar(red, sePuedeConectar);
-      assert.equal(titulo, `¿Desconectar ${NOMBRE_DE_RED[red]}?`);
-      assert.match(descripcion, /conversaciones se quedan en Mensajes/, red);
+      const desconectar = confirmacionDeSoltar("desconectar", red, sePuedeConectar);
+      assert.equal(desconectar.titulo, `¿Desconectar ${NOMBRE_DE_RED[red]}?`);
+      assert.match(desconectar.descripcion, /conversaciones se quedan en Mensajes 30 días; después se borran\./, red);
+      const quitar = confirmacionDeSoltar("quitar", red, sePuedeConectar);
+      assert.equal(quitar.titulo, `¿Quitar ${NOMBRE_DE_RED[red]} y borrar sus conversaciones?`);
+      assert.match(quitar.descripcion, new RegExp(`no se pueden recuperar\\. En la app de ${NOMBRE_DE_RED[red]} siguen\\.`), red);
       // Antes de soltarla se sabe que no hay vuelta atrás, no después.
-      assert.equal(/por ahora no podrás volver a conectarl[oa]/i.test(descripcion), !sePuedeConectar, descripcion);
-      // Un WhatsApp puede seguir conectado en el teléfono aunque VICINO ya no lo use.
-      assert.equal(/en la app WhatsApp Business, ve a Ajustes > Cuenta > Plataforma de negocio > Desconectar\.$/.test(descripcion), red === "whatsapp", descripcion);
+      for (const { descripcion } of [desconectar, quitar]) {
+        assert.equal(/por ahora no podrás volver a conectarl[oa]/i.test(descripcion), !sePuedeConectar, descripcion);
+        // Un WhatsApp puede seguir conectado en el teléfono aunque VICINO ya no lo use.
+        assert.equal(/en la app WhatsApp Business, ve a Ajustes > Cuenta > Plataforma de negocio > Desconectar\.$/.test(descripcion), red === "whatsapp", descripcion);
+      }
+    }
+  }
+});
+
+test("ya desconectada se dice hasta qué día siguen las conversaciones, y que después se borran", () => {
+  // La fecha más larga que puede tocar: también tiene que caber en una frase.
+  const hasta = "23 de septiembre de 2027";
+  for (const red of REDES_CONECTABLES) {
+    for (const sePuedeConectar of [true, false]) {
+      const { explicacion } = vistaDeConexion(red, "desconectado", sePuedeConectar, hasta);
+      assert.match(explicacion, /conversaciones siguen en Mensajes hasta el 23 de septiembre de 2027; después se borran\.$/, red);
+      assert.ok(explicacion.length <= 140, `${red}: ${explicacion.length} letras`);
     }
   }
 });
@@ -145,6 +162,7 @@ test("si la acción no contesta, el texto no asegura lo que no sabe", () => {
   assert.match(textoDeFallo("comprobar", "messenger"), /^No pudimos comprobar Messenger\./);
   // La baja pudo hacerse y perderse solo la respuesta.
   assert.match(textoDeFallo("desconectar", "instagram"), /^No sabemos si Instagram se desconectó\./);
+  assert.match(textoDeFallo("quitar", "instagram"), /^No sabemos si Instagram se quitó\./);
 });
 
 test("hoy las tres están sin conectar, y conectar contesta que todavía no se puede", () => {

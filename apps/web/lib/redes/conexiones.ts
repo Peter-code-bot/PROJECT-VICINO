@@ -12,6 +12,7 @@ import { BANDEJA_META_ACTIVA } from "./bandera";
 import { CONECTAR_REDES_ACTIVO } from "./bandera-conectar";
 import { SIN_CONEXIONES, type ConexionDeRed, type EstadoDeConexion, type PermisoDeRed, type RedConectable } from "./estados-de-conexion";
 import { redDe } from "./presentacion";
+import { fechaLarga } from "./paginas-del-viaje";
 
 type Tablas = Database["public"]["Tables"];
 
@@ -19,7 +20,7 @@ type Tablas = Database["public"]["Tables"];
 export type CanalDeMeta = Pick<
   Tablas["canales_meta"]["Row"],
   "id" | "plataforma" | "cuenta_id" | "pagina_id" | "nombre_mostrado" | "estado" | "origen" | "conexion"
->;
+> & Partial<Pick<Tablas["canales_meta"]["Row"], "conexion_at">>;
 
 /**
  * Un número, con los nombres de las otras dos. En `pagina_id` va su cuenta de WhatsApp: por
@@ -34,6 +35,7 @@ export const comoLasOtras = (numero: Tablas["canales_whatsapp"]["Row"]): CanalDe
   estado: numero.estado,
   origen: numero.origen,
   conexion: numero.conexion,
+  conexion_at: numero.conexion_at,
 });
 
 /** Con la sesión de la tienda. El filtro hace falta: un administrador puede leer las de todos. */
@@ -100,11 +102,24 @@ const ESTADOS: Record<string, { estado: EstadoDeConexion; permisos: readonly Per
   desconectada: { estado: "desconectado", permisos: [] },
 };
 
-export function conexionDe({ plataforma, nombre_mostrado: cuenta, estado: delEquipo, conexion }: CanalDeMeta): ConexionDeRed {
+function comoEsta({ plataforma, nombre_mostrado: cuenta, estado: delEquipo, conexion }: CanalDeMeta): ConexionDeRed {
   // Antes de esa migración todas eran del equipo, y estaban bien.
   const { estado, permisos } = ESTADOS[conexion ?? "bien"] ?? { estado: "conectando", permisos: TODOS };
   const enPausa = delEquipo === "pausado" && estado !== "desconectado";
   return { red: redDelCanal(plataforma), estado: enPausa ? "en_pausa" : estado, cuenta, permisos };
+}
+
+/**
+ * Una cuenta desconectada se borra a los 30 días, en la limpieza de las 3 de la mañana
+ * (20261229000400). Con esas 4 horas de menos no se promete un día que ya no estaría.
+ */
+const SIGUEN_MS = (30 * 24 - 4) * 60 * 60 * 1000;
+
+export function conexionDe(canal: CanalDeMeta): ConexionDeRed {
+  const conexion = comoEsta(canal);
+  // Las del equipo no se borran solas.
+  if (conexion.estado !== "desconectado" || !canal.conexion_at || esDelEquipo(canal)) return conexion;
+  return { ...conexion, siguenHasta: fechaLarga(new Date(Date.parse(canal.conexion_at) + SIGUEN_MS).toISOString()) };
 }
 
 /** Las tres redes, en su orden: con su cuenta la que la tiene. */

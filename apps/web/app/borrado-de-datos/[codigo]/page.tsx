@@ -58,7 +58,7 @@ function Marco({ titulo, texto, children }: MarcoProps): ReactElement {
   );
 }
 
-/** No promete un plazo: los que VICINO publica son de otras solicitudes, y esta la termina una persona. */
+/** No promete un plazo: los que VICINO publica son de otras solicitudes, y una muy grande tarda más de una noche. */
 function QueSeHizo({ encontrada, terminada }: SolicitudDeBorrado): ReactElement {
   if (!encontrada) {
     return <p className={TARJETA}>No encontramos ninguna cuenta que hayas conectado a VICINO, así que no quitamos ni borramos nada.</p>;

@@ -181,6 +181,11 @@ export function useSessionData<T>(key: string, seed?: SessionSeed<T>) {
     : value;
   return { ...shown, retry: () => cache.load(key, true), mutate: (update: (data: T) => T) => cache.mutate(key, update), extend: (base: T, value: T, url: string) => cache.extend(key, base, value, url), userId: cache.userId };
 }
+/** Para cambiar lo guardado desde una pantalla que no lo ensena: ni lo pide ni se suscribe. */
+export function useSessionMutate() {
+  const cache = useContext(Context);
+  return <T,>(key: string, update: (data: T) => T): void => cache?.mutate(key, update);
+}
 const subscribeLocation = (listener: () => void) => {
   window.addEventListener("vicino_location_updated", listener);
   return () => window.removeEventListener("vicino_location_updated", listener);

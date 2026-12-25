@@ -15,6 +15,7 @@ lista de chats de VICINO, junto a los de WhatsApp, y lo contesta desde ahí.
 - Lo que el negocio contesta desde su teléfono, en Instagram o en Facebook, también aparece.
 - Muestra entregado y leído (Instagram solo avisa de leído), las ediciones y los borrados: si la
   persona borra un mensaje, su texto se borra aquí también.
+- El negocio borra un mensaje o la conversación entera, solo en VICINO: en la app de la persona siguen.
 
 ## Qué no hace
 
@@ -31,6 +32,7 @@ lista de chats de VICINO, junto a los de WhatsApp, y lo contesta desde ahí.
 | --- | --- |
 | Migración y cómo se revierte | `supabase/migrations/20261222235500_bandeja_meta.sql`, `docs/rollback/20261222235500_bandeja_meta_rollback.sql` |
 | La segunda, que corrige dos funciones de la primera | `supabase/migrations/20261223235800_redes_edicion_y_visto.sql`, `docs/rollback/20261223235800_redes_edicion_y_visto_rollback.sql` |
+| La de borrar, que es la misma para WhatsApp | `supabase/migrations/20261229000400_borrar_en_las_redes.sql`, `docs/rollback/20261229000400_borrar_en_las_redes_rollback.sql` |
 | Prueba de la migración, en un Postgres embebido | `node scripts/sql/arnes-bandeja-meta/arnes.mjs` |
 | Por donde entran los mensajes | `/api/webhooks/meta`, una sola dirección para las dos redes |
 | Lista y conversación | `/chat` y `/chat/redes/<id>` |
@@ -65,10 +67,10 @@ sistema. Los tokens se copian directo de Meta a Vercel; nunca pasan por un chat 
    Solo aceptan lo que Meta firma con el App Secret:
    - Quitó el permiso. Se agrega en ese momento: **Facebook Login for Business → Settings →
      Deauthorize callback URL**, `https://vicinomarket.com/api/redes/meta/desautorizar`.
-   - Pidió que se borre lo suyo. **Todavía no se pone**: desconecta sus cuentas, pero nada borra solo lo
-     que se guardó de ellas. Cuando algo lo borre, cambia la de eliminación: **Settings → Basic → User
-     Data Deletion**, como **Data Deletion Request URL** y no como dirección de instrucciones,
-     `https://vicinomarket.com/api/redes/meta/borrado`.
+   - Pidió que se borre lo suyo. Esta espera a que también esté aplicada
+     `20261229000400_borrar_en_las_redes.sql`: sin ella se desconectan sus cuentas, pero nada borra lo que
+     se guardó. Cambia la de eliminación: **Settings → Basic → User Data Deletion**, como **Data Deletion
+     Request URL** y no como dirección de instrucciones, `https://vicinomarket.com/api/redes/meta/borrado`.
 
 **C. El token** (`https://business.facebook.com/latest/settings` → Usuarios → Usuarios del sistema
 → `vicino-bandeja`)
@@ -154,11 +156,84 @@ Meta: solo su huella, para no contarlo dos veces. Lo lee únicamente el negocio 
 un administrador ve qué cuenta es de qué negocio, no los mensajes.
 
 Se borra solo: los avisos a los 7 días; los mensajes a los 180; las conversaciones, a los 180 sin
-actividad. También al desconectar la cuenta o al darse de baja el negocio.
+actividad. También al desconectar la cuenta desde el panel o al darse de baja el negocio.
 
-En esos dos casos se le pide a Meta que deje de avisar de la página. Si Meta no lo hace, la cuenta se
-borra igual y Sentry recibe el identificador de la página, para quitar los avisos a mano. También lo
-recibe si una baja se corta sin saberse si terminó. Lo que siga llegando no se guarda.
+Con `20261229000400_borrar_en_las_redes.sql` y la web que la usa, el negocio también borra:
+
+- **Un mensaje.** Queda su hueco, que dice que se borró.
+- **Una conversación.** Se van sus mensajes y el nombre de la persona. La fila vacía dura 8 días, para que
+  un aviso repetido de Meta no la llene otra vez. Si la persona vuelve a escribir, se abre de nuevo.
+- **La cuenta que conectó él**, desde «Mis redes». «Desconectar» la aparta 30 días con sus conversaciones,
+  y después se borra. «Quitar y borrar» se lleva todo en ese momento y la deja libre.
+
+Lo que espera 8 o 30 días lo quita la tarea `limpiar-mis-redes` de pg_cron, de 3:00 a 3:55 en Puebla.
+También borra lo de quien lo pidió desde Facebook, si se encontró algo suyo. Las cuentas que conectó el
+equipo no las quita.
+
+Al quitar una cuenta o darse de baja el negocio se le pide a Meta que deje de avisar de la página. Si Meta
+no lo hace, la cuenta se borra igual y Sentry recibe el identificador de la página, para quitar los avisos
+a mano. También lo recibe si una baja se corta sin saberse si terminó. Lo que siga llegando no se guarda.
+
+## Si Sentry avisa «Alguien pidió en Meta que se borre lo suyo»
+
+No es un fallo: es una solicitud, y hay que ver que se termine. Si se encontró algo suyo la termina la
+tarea `limpiar-mis-redes`, en la madrugada siguiente; si no, alguien del equipo. Mientras siga abierta, la
+página que Meta le dio a esa persona lo dice. En Supabase, las abiertas:
+
+```sql
+SELECT codigo, encontrada, recibida_at, cortada_at
+  FROM redes_privadas.solicitudes_de_borrado WHERE terminada_at IS NULL ORDER BY recibida_at;
+```
+
+**Con `encontrada`**, el acceso ya se quitó y sus cuentas quedaron desconectadas. Si al otro día sigue
+abierta, la tarea está fallando, y aquí dice por qué:
+
+```sql
+SELECT start_time, status, return_message FROM cron.job_run_details
+ WHERE command LIKE '%limpiar_mis_redes%' ORDER BY start_time DESC LIMIT 12;
+```
+
+Las cuentas que conectó esa persona, y lo que la tarea borra de cada una:
+
+```sql
+SELECT DISTINCT c.id, c.plataforma, c.nombre_mostrado, c.conexion, l.retirada_por
+  FROM redes_privadas.solicitudes_de_borrado s
+  JOIN redes_privadas.llaves l USING (usuario_meta_id)
+  JOIN public.canales_meta c ON c.id = l.canal_meta_id
+ WHERE s.codigo = '<código>';
+```
+
+- `conexion` dice `desconectada`: se borra la cuenta, y con ella sus conversaciones y sus mensajes.
+- La volvió a conectar alguien: solo lo que se guardó hasta `cortada_at`, o hasta que la conectó otra
+  persona, si fue antes.
+- Solo sale como `reemplazada`: ya la tenía otra persona, y se queda como está.
+
+**Sin `encontrada`** no se quitó nada, porque ninguna llave dice ser de esa persona. Puede que no
+terminara de conectar. O que su cuenta se guardara sin anotar de quién es, y esa sigue conectada: al
+conectarla, Sentry avisó con el paso `de_quien`. Las que están así:
+
+```sql
+SELECT id, red, negocio_id, created_at
+  FROM redes_privadas.llaves WHERE estado = 'activa' AND usuario_meta_id IS NULL;
+```
+
+Si la persona escribe con su código y se comprueba que una es suya, se anota y se repite la solicitud.
+Con eso se desconecta, y ya sale como `encontrada`:
+
+```sql
+SELECT public.anotar_usuario_de_llave('<id de la llave>', usuario_meta_id)
+  FROM redes_privadas.solicitudes_de_borrado WHERE codigo = '<código>';
+SELECT public.pedir_borrado_de_meta(usuario_meta_id, now())
+  FROM redes_privadas.solicitudes_de_borrado WHERE codigo = '<código>';
+```
+
+**Si se acabó a mano**, se termina la solicitud. Su página lo dice, y la base quita de quién era, también
+de las llaves que se le tiraron:
+
+```sql
+UPDATE redes_privadas.solicitudes_de_borrado SET terminada_at = now(), usuario_meta_id = NULL
+ WHERE codigo = '<código>';
+```
 
 ## Si Sentry avisa «Alguien pidió en Meta que se borre lo suyo»
 
@@ -219,8 +294,8 @@ UPDATE redes_privadas.solicitudes_de_borrado SET terminada_at = now(), usuario_m
   que se guardan 180 días. Va en el aviso nuevo que se está redactando.
 - `/eliminar-cuenta` explica cómo borrar una cuenta de VICINO. Le falta decir qué hace quien no la
   tiene y solo escribió por Instagram o Messenger.
-- Falta una forma de borrar la conversación de **una** persona sin desconectar al negocio: una función
-  solo para administradores, en otra migración. Hoy solo se borra al desconectar la cuenta entera.
+- La conversación de **una** persona la borra el negocio, no el equipo de VICINO: quien quiera que se borre
+  la suya se lo pide a él.
 - `/api/cron/whatsapp-latido`, que avisa si una cuenta deja de recibir, solo mira WhatsApp, y
   `/api/cron/redes-revision`, que comprueba que Meta siga mandando los mensajes, solo mira las cuentas
   que conectó cada tienda desde «Mis redes». Las que conecta el equipo no las revisa nadie todavía.

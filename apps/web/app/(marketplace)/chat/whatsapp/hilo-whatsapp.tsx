@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { useVisibleWhatsAppRead } from "@/hooks/use-visible-whatsapp-read";
 import { createClient } from "@/lib/supabase/client";
 import { canalesGestionados } from "@/lib/realtime/canales-gestionados";
+import type { RedConectable } from "@/lib/redes/estados-de-conexion";
 import { guardarBorrador, leerBorrador, type EnvioDudoso } from "@/lib/whatsapp/borrador";
 import {
   MENSAJE_DEMASIADO_LARGO,
@@ -21,6 +22,7 @@ import { etiquetaVentana, ventanaWhatsApp, type EstadoVentana } from "@/lib/what
 import { cn } from "@/lib/utils";
 import { useRouter } from "next/navigation";
 import { marcarLeidaWhatsApp, responderWhatsApp, type ResultadoResponder } from "./actions";
+import { BorrarMensaje, OpcionesDeConversacion } from "./borrar-en-el-hilo";
 
 export interface MensajeHilo {
   id: string;
@@ -33,7 +35,7 @@ export interface MensajeHilo {
   marca_tiempo: string;
   /** La hora de su ultima edicion: el texto ya es el nuevo. */
   editado_at?: string | null;
-  /** Quien lo mando lo elimino para todos: ya no trae texto. */
+  /** Quien lo mando lo elimino para todos, o lo borro su tienda: ya no trae texto. En las otras dos redes lo dice su `tipo`. */
   eliminado_at?: string | null;
 }
 
@@ -42,6 +44,7 @@ export type EstadoCanal = "activo" | "pausado" | "desconectado" | "desconocido";
 
 /** Lo que cambia de una red a otra. Instagram y Messenger lo dan en ../redes/hilo-redes.tsx. */
 export interface CanalDeHilo {
+  red: RedConectable;
   ruta: string;
   tablaMensajes: string;
   tablaConversaciones: string;
@@ -98,6 +101,8 @@ const diaYHoraFormatter = new Intl.DateTimeFormat("es-MX", { day: "numeric", mon
 
 /** Un envio normal esta pendiente un momento: Meta contesta en segundos y se le espera 15 como mucho. */
 const ENVIO_NORMAL_MS = 30_000;
+/** Lo que espera la base para dejar borrar uno que quiza se esta mandando. */
+const EN_CAMINO_MS = 2 * 60_000;
 
 /**
  * true solo despues de hidratar. La hora se pinta con la zona del navegador,
@@ -113,6 +118,7 @@ function useHidratado() {
 }
 
 const WHATSAPP: CanalDeHilo = {
+  red: "whatsapp",
   ruta: "/chat/whatsapp",
   tablaMensajes: "mensajes_whatsapp",
   tablaConversaciones: "conversaciones_whatsapp",
@@ -260,9 +266,10 @@ export function HiloWhatsApp({
         )
         .on(
           "postgres_changes",
-          { event: "UPDATE", schema: "public", table: tablaConversaciones, filter: `id=eq.${conversacionId}` },
-          () => {
-            if (vigente()) programar();
+          // Al quitar la red, su fila se borra. Supabase no filtra los DELETE: puede llegar el de otra.
+          { event: "*", schema: "public", table: tablaConversaciones, filter: `id=eq.${conversacionId}` },
+          ({ eventType, old }) => {
+            if (vigente() && (eventType !== "DELETE" || old.id === conversacionId)) programar();
           },
         )
         .subscribe((status) => {
@@ -304,12 +311,20 @@ export function HiloWhatsApp({
 
   return (
     <div ref={hiloRef} className="flex min-w-0 scroll-mb-[calc(env(safe-area-inset-bottom)+0.5rem)] flex-col gap-4">
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="sticky top-0 z-10 -mx-4 -mb-2 flex min-w-0 items-center gap-3 bg-[color:var(--bg)] px-4 pb-2 pt-[calc(env(safe-area-inset-top)+0.75rem)] md:pt-4">
         <BotonRegresar href="/chat" aria-label="Volver a tus mensajes" />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h1 className="text-lg font-bold truncate">{nombre}</h1>
           <p className="text-xs text-[color:var(--fg-dim)] truncate">{numero}</p>
         </div>
+        {/* Viendo los anteriores, o si no cargaron, no se ve lo que ha llegado: se borraria sin haberlo leido. */}
+        {ultimo && !viendoAnteriores ? <OpcionesDeConversacion red={canal.red} conversacionId={conversacionId} hasta={ultimo.marca_tiempo} /> : null}
+        {/* Con teclado: cada mensaje tiene su boton, y puede haber 300 antes de la caja. */}
+        {viendoAnteriores ? null : (
+          <a href="#respuesta-whatsapp" className="sr-only text-sm font-semibold text-brand-texto focus:not-sr-only focus:shrink-0">
+            Ir a la respuesta
+          </a>
+        )}
       </div>
 
       {viendoAnteriores ? null : (
@@ -344,8 +359,13 @@ export function HiloWhatsApp({
       <ol className="flex flex-col gap-2" aria-label="Mensajes">
         {mensajes.map((m) => {
           const saliente = m.direccion === "saliente";
+          const borrado = Boolean(m.eliminado_at) || m.tipo === "deleted";
+          const pendiente = m.estado === "pendiente";
+          const haceMs = hidratado ? ahora - Date.parse(m.marca_tiempo) : 0;
+          const suTexto = `mensaje-${m.id}`;
           return (
-            <li key={m.id} className={cn("flex", saliente ? "justify-end" : "justify-start")}>
+            // Al borrar el mensaje, el foco pasa a su hueco.
+            <li key={m.id} tabIndex={-1} className={cn("group flex items-end gap-1", saliente && "flex-row-reverse")}>
               <div
                 className={cn(
                   "max-w-[85%] rounded-[var(--r-xl)] px-3 py-2 text-sm whitespace-pre-wrap break-words",
@@ -354,19 +374,22 @@ export function HiloWhatsApp({
                     : "bg-[color:var(--sidebar-bg)] text-[color:var(--fg)] rounded-bl-sm",
                 )}
               >
-                <p className={m.eliminado_at ? "italic" : undefined}>{canal.textoDeMensaje(m)}</p>
+                <p id={suTexto} className={borrado ? "italic" : undefined}>{canal.textoDeMensaje(m)}</p>
                 <p className={cn("mt-1 flex items-center justify-end gap-1 text-[10px]", saliente ? "text-white/80" : "text-[color:var(--fg-dim)]")}>
-                  {m.editado_at && !m.eliminado_at ? <span>Editado</span> : null}
+                  {m.editado_at && !borrado ? <span>Editado</span> : null}
                   <time dateTime={m.marca_tiempo}>{hidratado ? (viendoAnteriores ? diaYHoraFormatter : horaFormatter).format(new Date(m.marca_tiempo)) : " "}</time>
-                  {saliente && !m.eliminado_at ? <EstadoEnvio estado={m.estado} /> : null}
+                  {saliente && !borrado ? <EstadoEnvio estado={m.estado} /> : null}
                 </p>
-                {saliente && m.estado === "fallido" && !m.eliminado_at ? (
+                {saliente && m.estado === "fallido" && !borrado ? (
                   <p className="mt-1 text-[11px] text-red-100">No se envió: {canal.mensajeParaUsuario(m.error_codigo)}</p>
                 ) : null}
-                {saliente && m.estado === "pendiente" && hidratado && ahora - Date.parse(m.marca_tiempo) > ENVIO_NORMAL_MS ? (
+                {saliente && pendiente && haceMs > ENVIO_NORMAL_MS && !borrado ? (
                   <p className="mt-1 text-[11px] text-white/80">{MENSAJE_SIN_CONFIRMAR}</p>
                 ) : null}
               </div>
+              {!borrado && !(pendiente && haceMs < EN_CAMINO_MS) ? (
+                <BorrarMensaje red={canal.red} conversacionId={conversacionId} mensajeId={m.id} texto={canal.textoDeMensaje(m)} estado={m.estado} descritoPor={suTexto} />
+              ) : null}
             </li>
           );
         })}

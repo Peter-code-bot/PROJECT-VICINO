@@ -12,6 +12,7 @@ import { HiloWhatsApp, type CanalDeHilo, type PropsDeHilo } from "../whatsapp/hi
 import { marcarLeidaRedes, responderRedes } from "./actions";
 
 const canalDe = (red: Red, pausado: string, burbuja: string): CanalDeHilo => ({
+  red,
   ruta: "/chat/redes",
   tablaMensajes: "mensajes_meta",
   tablaConversaciones: "conversaciones_meta",
