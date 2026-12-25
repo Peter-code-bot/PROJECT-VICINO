@@ -1,4 +1,5 @@
 "use client";
+import { loginPara } from "@/lib/auth/acceso-invitado";
 import { restaurarRetornoHome } from "@/lib/auth/retorno-home";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -93,7 +94,7 @@ export function SessionDataProvider({ userId, revision, children }: { userId: st
               cierreDiferido = setTimeout(decidir, 1500);
               return;
             }
-            if (!ahora) window.location.replace("/login");
+            if (!ahora) window.location.replace(loginPara(window.location.pathname + window.location.search));
             else if (ahora === userId) window.location.reload();
             else window.location.replace("/");
           }).catch(() => window.location.replace("/login"));

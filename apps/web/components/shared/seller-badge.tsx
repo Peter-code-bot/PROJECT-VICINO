@@ -5,7 +5,7 @@ import { Shield, Check, Star, Crown, Zap } from "lucide-react";
 /** `relleno`: el dibujo va macizo, para que en chico se reconozca por su forma. */
 const BADGE_CONFIG: Record<TrustLevel, { classes: string; icon: React.ElementType; relleno?: boolean }> = {
   nuevo: {
-    classes: "bg-transparent shadow-[inset_0_0_0_1px_rgba(160,164,161,0.4)] text-[#A0A4A1]",
+    classes: "bg-transparent shadow-[inset_0_0_0_1px_rgba(160,164,161,0.4)] text-fg-muted",
     icon: Shield,
   },
   // El nivel «Activo» (ver leerConfianza): ni el morado ni la palomita, que son del sello de identidad.

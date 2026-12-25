@@ -2,12 +2,13 @@ import { escaparAtributoHtml as escapar } from "../auth/callback-html";
 import { REGRESO_A_LA_APP } from "./comprobante";
 import { NOMBRE_DE_RED, type RedConectable } from "./estados-de-conexion";
 import { finalSinConectar } from "./finales-del-viaje";
+import { AL_MANDAR_EL_CODIGO, CON_UNA_VENTANA, LO_QUE_CAMBIA_EN_EL_TELEFONO } from "./pagina-de-whatsapp";
 import type { FinalDelViaje } from "./pases-del-viaje";
 
 /**
  * Las páginas de conectar.vicinomarket.com («Mis redes»). Son HTML suelto y no
  * páginas de la app porque el layout de VICINO busca la sesión, y en ese dominio no
- * hay: ni cabecera, ni menú, ni más guion que el de /conectar/viaje.js.
+ * hay: ni cabecera, ni menú, ni más guiones que los de public/conectar.
  *
  * Mismo diseño que lib/pagina-de-aviso.ts. La política de contenido de estas
  * direcciones está en next.config.ts.
@@ -35,7 +36,7 @@ h2 { font-size: 16px; margin: 24px 0 8px; }
 p { margin: 0 0 12px; }
 .grande { font-size: 18px; }
 .menor { color: var(--fg-muted); }
-ol { margin: 0; padding-left: 24px; }
+ol, ul { margin: 0; padding-left: 24px; }
 li { margin: 0 0 8px; }
 .boton {
   display: flex; align-items: center; justify-content: center;
@@ -48,7 +49,7 @@ li { margin: 0 0 8px; }
 .aviso { border: 2px solid var(--fg-muted); border-radius: 12px; padding: 12px; }
 `;
 
-function pagina({ titulo, cuerpo, guion = "" }: { titulo: string; cuerpo: string; guion?: string }): string {
+function pagina({ titulo, cuerpo, guiones = [] }: { titulo: string; cuerpo: string; guiones?: readonly string[] }): string {
   return `<!doctype html>
 <html lang="es">
 <head>
@@ -56,7 +57,7 @@ function pagina({ titulo, cuerpo, guion = "" }: { titulo: string; cuerpo: string
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${titulo} — VICINO</title>
 <link rel="icon" href="data:,">
-<style>${ESTILOS}</style>${guion}
+<style>${ESTILOS}</style>${guiones.map((guion) => `\n<script src="/conectar/${guion}" defer></script>`).join("")}
 </head>
 <body>
 <main>
@@ -100,13 +101,15 @@ const LO_QUE_PIDE_META: Record<RedConectable, readonly string[]> = {
 
 /**
  * /conectar/[red]: lleva todas sus partes y public/conectar/viaje.js enseña la que
- * toca. `data-red`, los `id` y los `data-dato` son lo que ese guion busca.
+ * toca. `data-red`, los `id` y los `data-dato` son lo que ese guion busca. En WhatsApp
+ * sigue whatsapp.js, que tiene que estar cargado cuando viaje.js le pase la ventana.
  */
 export function paginaParaAbrir({ red, vicino }: { red: RedConectable; vicino: string }): string {
   const laRed = NOMBRE_DE_RED[red];
+  const conVentana = red === "whatsapp";
   return pagina({
     titulo: `Conectar ${laRed}`,
-    guion: `\n<script src="/conectar/viaje.js" defer></script>`,
+    guiones: conVentana ? ["whatsapp.js", "viaje.js"] : ["viaje.js"],
     cuerpo: `<noscript>
 <style>#abriendo { display: none; }</style>
 <h1>Falta JavaScript</h1>
@@ -120,13 +123,13 @@ export function paginaParaAbrir({ red, vicino }: { red: RedConectable; vicino: s
 <h1 tabindex="-1">Vas a conectar tu ${laRed} a <bdi data-dato="tienda"></bdi></h1>
 <p>Es la tienda <bdi data-dato="usuario"></bdi>, en VICINO desde el <span data-dato="desde"></span>.</p>
 <p><strong>Si tú no empezaste esto, cierra esta página.</strong></p>
-<h2>Lo que Meta te va a pedir</h2>
+${conVentana ? LO_QUE_CAMBIA_EN_EL_TELEFONO : ""}<h2>Lo que Meta te va a pedir</h2>
 <ol>
 ${LO_QUE_PIDE_META[red].map((paso) => `<li>${paso}</li>`).join("\n")}
 </ol>
-<a class="boton" id="seguir" hidden>Continuar con Meta</a>
+${conVentana ? CON_UNA_VENTANA : `<a class="boton" id="seguir" hidden>Continuar con Meta</a>`}
 <p class="aviso" id="sin-meta" hidden>Ahora no podemos abrir la ventana de Meta. No se conectó nada. Inténtalo más tarde.</p>
-</section>
+</section>${conVentana ? AL_MANDAR_EL_CODIGO : ""}
 <section id="vencida" hidden>
 <h1 tabindex="-1">Esto se venció</h1>
 <p>Empieza de nuevo en «Mis redes». Si venías de la app de VICINO, cierra esta página.</p>
@@ -172,7 +175,7 @@ export function paginaDeFinal({ final, clave, vicino }: { final: FinalDelViaje; 
 
   if (como.que === "sin_conectar") {
     const { titulo, texto } = finalSinConectar(como.motivo, final.red);
-    return pagina({ titulo, cuerpo: `<h1>${titulo}</h1>\n<p>${texto}</p>\n${VOLVER(regreso)}` });
+    return pagina({ titulo, cuerpo: `<h1>${titulo}</h1>\n<p>${escapar(texto)}</p>\n${VOLVER(regreso)}` });
   }
   if (como.que === "ya_confirmada") {
     return pagina({

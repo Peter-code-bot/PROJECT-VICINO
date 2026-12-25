@@ -16,22 +16,23 @@ const VENTA = {
 const FOTO = "https://supabase-falso.invalid/storage/v1/object/public/review-media/a/v1/1-0.jpg";
 const RESENA = { rating: 4, comentario: "Llegó a tiempo.\nMuy amable.", fotos: [FOTO], visible: true };
 
-async function abrir(resena?: Fila) {
+const DEL_HISTORIAL = { sale: "v1", type: "buyer_to_seller", tab: "compras", comprasPage: "2" };
+
+async function abrir(resena?: Fila, params: Record<string, string> = DEL_HISTORIAL, usuario = COMPRADOR) {
   const { cliente, peticiones } = crearSupabaseFalso({
-    usuario: COMPRADOR,
+    usuario,
     tablas: { sale_confirmations: [VENTA], reviews: resena ? [resena] : [], profiles: [{ nombre: "Vendedora de prueba" }] },
   });
   const { default: Pagina } = await cargarReal<{
     default: (props: { searchParams: Promise<Record<string, string>> }) => Promise<ReactElement>;
   }>("app/(account)/historial/review/page.tsx", {
     stubs: {
-      "next/navigation": { redirect: (a: string) => assert.fail(`no deberia redirigir a ${a}`) },
+      "next/navigation": { redirect: (a: string) => { throw new Error(`redirige a ${a}`); } },
       "next/link": { default: ({ href, className, children }: { href: string; className: string; children: ReactNode }) => createElement("a", { href, className }, children) },
       "@/lib/supabase/server": { createClient: async () => cliente },
-      "./review-form": { ReviewForm: () => "FORMULARIO" },
+      "./review-form": { ReviewForm: ({ reviewType, returnHref }: Record<string, string>) => `FORMULARIO ${reviewType} ${returnHref}` },
     },
   });
-  const params = { sale: "v1", type: "buyer_to_seller", tab: "compras", comprasPage: "2" };
   const html = renderToStaticMarkup(await Pagina({ searchParams: Promise.resolve(params) }));
   const lectura = new URL(peticiones.find(({ recurso }) => recurso === "reviews")!.url).searchParams;
   return { html, lectura };
@@ -67,4 +68,25 @@ test("una venta sin reseña abre el formulario", async () => {
   const { html } = await abrir();
   assert.match(html, /Dejar reseña<\/h1>/);
   assert.match(html, /FORMULARIO/);
+});
+
+// El aviso de «¡Venta completada!» les llega a las dos partes y no dice de qué lado va cada una.
+for (const [quien, usuario, tipo, pestana] of [
+  ["quien compró", COMPRADOR, "buyer_to_seller", "compras"],
+  ["quien vendió", { id: VENTA.seller_id }, "seller_to_buyer", "ventas"],
+] as const) {
+  test(`desde el aviso, ${quien} califica a la otra persona y regresa a sus ${pestana}`, async () => {
+    const { html, lectura } = await abrir(undefined, { sale: "v1" }, usuario);
+    assert.ok(html.includes(`FORMULARIO ${tipo} /historial?tab=${pestana}`), html);
+    assert.equal(lectura.get("review_type"), `eq.${tipo}`);
+  });
+}
+
+test("un tipo inventado o el del otro lado regresan al historial", async () => {
+  await assert.rejects(abrir(undefined, { sale: "v1", type: "otro" }), /redirige a \/historial\?tab=ventas/);
+  await assert.rejects(abrir(undefined, { sale: "v1", type: "seller_to_buyer" }), /redirige a \/historial\?tab=ventas/);
+});
+
+test("desde el aviso, quien no es parte de la venta no la puede calificar", async () => {
+  await assert.rejects(abrir(undefined, { sale: "v1" }, { id: "00000000-0000-4000-8000-0000000000c1" }), /redirige a \/historial/);
 });

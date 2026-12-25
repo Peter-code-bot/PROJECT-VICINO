@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { CommunityBackButton } from "../community-back-button";
+import { ConfirmarDialog } from "../confirmar-dialog";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Lock, Globe, MapPin, Loader2, Save } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { COMMUNITY_DESCRIPCION_MAX } from "@vicino/shared";
-import { editarDescripcion, editarVisibilidad } from "@/app/(marketplace)/comunidades/actions";
+import { cargarSolicitudes, editarDescripcion, editarVisibilidad } from "@/app/(marketplace)/comunidades/actions";
 import { avisarError } from "@/lib/avisar-error";
 import { cortarTexto } from "@/lib/cortar-texto";
 import { sinLanzar } from "@/lib/sin-lanzar";
@@ -94,6 +95,9 @@ export function AdminPanel({
   const [guardandoDesc, setGuardandoDesc] = useState(false);
   const [privada, setPrivada] = useState(detalle.es_privada);
   const [cambiandoVis, setCambiandoVis] = useState(false);
+  const [preguntarVis, setPreguntarVis] = useState(false);
+  /** Las solicitudes que se cancelarian al hacerla publica. */
+  const [porResponder, setPorResponder] = useState({ cuantas: 0, hayMas: false });
   const [centro, setCentro] = useState<CentroComunidad | null>(centroInicial);
   const [moverAbierto, setMoverAbierto] = useState(false);
   // Un solo padron para Miembros y Moderadores.
@@ -148,8 +152,30 @@ export function AdminPanel({
     router.refresh();
   }
 
-  async function cambiarVisibilidad() {
+  /**
+   * Hacerla publica cancela lo que hay en la cola sin avisarle a nadie: si hay
+   * algo, se pregunta. Se lee en el momento, porque pudo llegar otra solicitud
+   * con esta pagina abierta.
+   */
+  async function pedirCambioDeVisibilidad() {
     if (cambiandoVis) return;
+    if (!privada) return cambiarVisibilidad();
+    setCambiandoVis(true);
+    const cola = await sinLanzar(
+      cargarSolicitudes({ community_id: detalle.id, cursor: null }),
+      "No se pudieron revisar las solicitudes. La comunidad sigue privada; inténtalo de nuevo.",
+    );
+    setCambiandoVis(false);
+    if (cola.error !== undefined || !("items" in cola)) {
+      avisarError(cola.error ?? MENSAJE_GENERICO);
+      return;
+    }
+    if (cola.items.length === 0) return cambiarVisibilidad();
+    setPorResponder({ cuantas: cola.items.length, hayMas: cola.nextCursor !== null });
+    setPreguntarVis(true);
+  }
+
+  async function cambiarVisibilidad() {
     const siguiente = !privada;
     setCambiandoVis(true);
     setPrivada(siguiente);
@@ -160,6 +186,7 @@ export function AdminPanel({
       MENSAJE_SE_PUEDE_REPETIR,
     );
     setCambiandoVis(false);
+    setPreguntarVis(false);
     if ("error" in r) {
       setPrivada(!siguiente);
       avisarError(r.error);
@@ -282,7 +309,7 @@ export function AdminPanel({
               type="button"
               role="switch"
               aria-checked={privada}
-              onClick={() => void cambiarVisibilidad()}
+              onClick={() => void pedirCambioDeVisibilidad()}
               disabled={cambiandoVis}
               className="flex w-full items-center gap-3 rounded-2xl bg-[color:var(--card-2)] px-4 py-3 text-left shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-70"
             >
@@ -301,6 +328,24 @@ export function AdminPanel({
                 <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform", privada ? "translate-x-5" : "translate-x-0.5")} />
               </span>
             </button>
+            <ConfirmarDialog
+              open={preguntarVis}
+              onOpenChange={setPreguntarVis}
+              titulo={
+                porResponder.cuantas === 1
+                  ? "Hay 1 solicitud por responder"
+                  : `Hay ${porResponder.cuantas}${porResponder.hayMas ? " o más" : ""} solicitudes por responder`
+              }
+              cuerpo={
+                porResponder.cuantas === 1
+                  ? "Si haces pública la comunidad, esa solicitud se cancela y no le avisamos a quien la envió. Podrá entrar por su cuenta con «Únete»."
+                  : "Si haces pública la comunidad, esas solicitudes se cancelan y no les avisamos a quienes las enviaron. Podrán entrar por su cuenta con «Únete»."
+              }
+              confirmar="Hacer pública"
+              cancelar="Responder antes"
+              pendiente={cambiandoVis}
+              onConfirmar={() => void cambiarVisibilidad()}
+            />
           </Seccion>
 
           <Seccion

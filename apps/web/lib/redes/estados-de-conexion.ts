@@ -79,6 +79,12 @@ export const NOMBRE_DE_RED: Record<RedConectable, string> = {
   whatsapp: "WhatsApp",
 };
 
+/**
+ * Lo que se desconecta en VICINO puede seguir conectado en el teléfono: esto lo quita ahí. Meta lo
+ * publica en inglés, «Settings > Account > Business Platform > Disconnect Account».
+ */
+export const DESCONECTAR_EN_WHATSAPP_BUSINESS = "Ajustes > Cuenta > Plataforma de negocio > Desconectar";
+
 /** Lo que pide cada red, dicho antes de empezar y no cuando ya falló. */
 const QUE_CONECTAR: Record<RedConectable, string> = {
   instagram: "Conecta la cuenta de tu negocio. Tiene que ser profesional, no personal.",
@@ -215,6 +221,17 @@ function vistaPudiendoConectar(red: RedConectable, estado: EstadoDeConexion, sig
   }
 }
 
+/**
+ * Se comprobó un WhatsApp y ahora mismo no está conectado con Meta. Primero se espera, porque al
+ * cambiar de teléfono puede volver solo. Nombra el botón que se ve en ese estado.
+ */
+export function whatsappSinMeta(estado: EstadoDeConexion, sePuedeConectar = true): string {
+  const { principal } = vistaDeConexion("whatsapp", estado);
+  const boton = principal.hace === "comprobar" ? principal.texto : "Comprobar de nuevo";
+  return "Tu WhatsApp no está conectado con Meta en este momento. Si acabas de cambiar de teléfono, " +
+    `espera unos minutos y toca «${boton}». Si sigue igual, ${sePuedeConectar ? "desconéctalo y vuelve a conectarlo" : "escríbenos"}.`;
+}
+
 /** Todos los permisos que hacen falta, y cuáles dio. */
 export function permisosDeRed(dados: readonly PermisoDeRed[]): ReadonlyArray<{ permiso: PermisoDeRed; texto: string; dado: boolean }> {
   return (["ver_cuenta", "mensajes"] as const).map((permiso) => ({
@@ -235,7 +252,12 @@ export function confirmacionDeSoltar(como: FormaDeSoltar, red: RedConectable, se
         titulo: `¿Desconectar ${nombre}?`,
         loQuePasa: `Dejarás de recibir y contestar en VICINO los mensajes de ${nombre}. Tus conversaciones se quedan en Mensajes 30 días; después se borran.`,
       };
-  return { titulo, descripcion: sePuedeConectar ? loQuePasa : `${loQuePasa} Por ahora no podrás volver a conectarlo.` };
+  const descripcion = [
+    loQuePasa,
+    ...(sePuedeConectar ? [] : ["Por ahora no podrás volver a conectarlo."]),
+    ...(red === "whatsapp" ? [`Para desconectar el número también en la app WhatsApp Business, ve a ${DESCONECTAR_EN_WHATSAPP_BUSINESS}.`] : []),
+  ].join(" ");
+  return { titulo, descripcion };
 }
 
 /**
@@ -257,8 +279,4 @@ export function textoDeFallo(accion: AccionDeRed, red: RedConectable): string {
 export function todaviaNoSePuede(red: RedConectable): string {
   const nombre = NOMBRE_DE_RED[red];
   return `Todavía no se puede conectar ${nombre}. Por ahora, contesta a tus clientes en la app de ${nombre}.`;
-}
-
-export function todaviaNoSeDesconecta(red: RedConectable): string {
-  return `Todavía no se puede desconectar ${NOMBRE_DE_RED[red]} desde aquí. Si lo necesitas, escríbenos.`;
 }

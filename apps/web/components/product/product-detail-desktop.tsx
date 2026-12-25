@@ -12,6 +12,7 @@ import { priceFallbackLabel } from "@/lib/price-mode";
 import { registrarToqueCompra } from "@/lib/atribucion/compra-panel-captura";
 import { enlaceAlChat, textoDeCompra } from "@/lib/chat/entrada-chat";
 import { AppointmentButton } from "./appointment-button";
+import { CompartirPublicacion } from "./compartir-publicacion";
 import { CuandoAtiende } from "./cuando-atiende";
 import { ProductCoupons, ProductReviews } from "./product-extras";
 import { DescriptionBlock } from "./description-block";
@@ -41,6 +42,7 @@ export function ProductDetailDesktop({
   user,
   isFavorite,
   isOwner,
+  sePuedeCompartir = true,
   deliveryLabel,
   categoryName,
 }: ProductDetailDesktopProps) {
@@ -99,7 +101,7 @@ export function ProductDetailDesktop({
         {/* `sticky` encierra el z-index de lo que lleva dentro: sin `lg:z-20`, las reseñas (que van
             después) tapan las hojas que se abren desde aquí. Con una hoja abierta sube también sobre
             la franja de estado y el encabezado. Siempre por debajo del visor de fotos, z-50. */}
-        <div className="flex flex-col gap-5 lg:sticky lg:top-24 lg:z-20 lg:self-start lg:has-[[data-modal-open=true]]:z-[45]">
+        <div className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-24 lg:z-20 lg:self-start lg:has-[[data-modal-open=true]]:z-[45]">
           <div>
             <MetaRow
               categoria={product.categoria}
@@ -110,17 +112,20 @@ export function ProductDetailDesktop({
 
           <div>
             <div className="flex items-start gap-2">
-              <h1 className="flex-1 font-display text-3xl font-semibold leading-tight text-fg">
+              <h1 className="min-w-0 flex-1 break-words font-display text-3xl font-semibold leading-tight text-fg">
                 {product.titulo}
               </h1>
-              {user && !effectiveIsOwner ? (
-                <ReportMenuButton
-                  targetType="listing"
-                  targetId={product.id}
-                  targetLabel={product.titulo}
-                  ariaLabel="Reportar esta publicación"
-                />
-              ) : null}
+              <div className="-my-1 flex shrink-0 items-center">
+                {sePuedeCompartir && <CompartirPublicacion titulo={product.titulo} />}
+                {user && !effectiveIsOwner ? (
+                  <ReportMenuButton
+                    targetType="listing"
+                    targetId={product.id}
+                    targetLabel={product.titulo}
+                    ariaLabel="Reportar esta publicación"
+                  />
+                ) : null}
+              </div>
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <PriceDisplay

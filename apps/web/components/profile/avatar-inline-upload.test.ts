@@ -35,7 +35,7 @@ function pantallaConFoto() {
  * Carga la foto real una sola vez: quien regresa y vuelve a entrar monta otra,
  * pero del mismo archivo. Cada subida se queda en marcha hasta que la prueba la termina.
  */
-async function cargarFoto() {
+async function cargarFoto(auth: { data: { user: { id: string } | null }; error: object | null } = { data: { user: { id: "u1" } }, error: null }) {
   type Efecto = { deps: unknown[]; limpiar?: () => void };
   let enPantalla: { react: Record<string, unknown>; useEffect: (efecto: () => void, deps: unknown[]) => void };
   const delaQuePinta = (hook: string) => (...args: unknown[]) => (enPantalla.react[hook] as (...a: unknown[]) => unknown)(...args);
@@ -59,7 +59,7 @@ async function cargarFoto() {
         "@/lib/observability/reportar": { reportarError },
         "@/lib/supabase/client": {
           createClient: () => ({
-            auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
+            auth: { getUser: async () => auth },
             storage: {
               from: (almacen: string) => ({
                 upload: (ruta: string) => new Promise((listo) => {
@@ -72,7 +72,7 @@ async function cargarFoto() {
           }),
         },
       },
-      aislarEntrada: { reales: ["@/lib/storage/cache"] },
+      aislarEntrada: { reales: ["@/lib/storage/cache", "@/lib/auth/falta-de-sesion", "@/lib/perfil/sin-sesion"] },
       globales: {
         // El reintento espera segundo y medio; aquí, nada.
         setTimeout: (seguir: () => void) => setImmediate(seguir),
@@ -293,3 +293,17 @@ test("si no se puede borrar una descartada, se reporta y la persona no ve un err
   assert.equal(pantalla.error(), "");
   assert.deepEqual(reportarError.llamadas.map(([error]) => error), [alBorrar.error]);
 });
+
+for (const [caso, error, dice] of [
+  ["con la sesión cerrada pide entrar", { name: "AuthSessionMissingError", status: 400 }, /^Tu sesión se cerró\. Entra otra vez para guardar\.$/],
+  ["sin señal no dice que la sesión se cerró", { name: "AuthRetryableFetchError", status: 0 }, /Revisa tu conexión/],
+] as const) {
+  test(`${caso}, y no sube nada`, async () => {
+    const pantalla = pantallaConFoto();
+    const { montar, subidas } = await cargarFoto({ data: { user: null }, error });
+    await montar(pantalla).elegir();
+    assert.match(pantalla.error(), dice);
+    assert.deepEqual(subidas, []);
+    assert.equal(pantalla.ocupada(), false);
+  });
+}

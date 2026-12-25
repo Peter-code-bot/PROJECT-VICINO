@@ -1,100 +1,23 @@
 /**
- * public/conectar/viaje.js, el único guion de conectar.vicinomarket.com, corrido sobre
- * la página real. Toma el boleto del fragmento, lo borra de la barra y lo cambia por
- * la tienda.
- *
- * No hay jsdom en el repo: cada elemento con `id`, `data-dato` o `tabindex` del HTML
- * es un objeto con lo que el guion usa. Nada de esto pasó por un navegador.
+ * public/conectar/viaje.js, el guion que abre las tres redes, corrido sobre la página real
+ * (lib/pruebas/pagina-fingida.ts). Toma el boleto del fragmento, lo borra de la barra y lo
+ * cambia por la tienda. Lo que sigue en WhatsApp está en guion-de-whatsapp.test.ts.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import path from "node:path";
 import { test } from "node:test";
-import vm from "node:vm";
-import { WEB } from "../pruebas/cargar-real";
+import { LO_QUE_NO_USAN, abrirPagina, leerGuion, loLeeSafari154, type PaginaFingida } from "../pruebas/pagina-fingida";
 import type { RedConectable } from "./estados-de-conexion";
 import { paginaParaAbrir } from "./paginas-del-viaje";
 
-const GUION = readFileSync(path.join(WEB, "public", "conectar", "viaje.js"), "utf8");
+const GUION = leerGuion("viaje.js");
 const BOLETO = `${"Ab-_9".repeat(8)}xyz`;
 const TIENDA = { red: "instagram", tienda: "Panadería <b>Ana</b>", usuario: "panaderia-ana", desde: "1 de marzo de 2026", destino: "https://www.facebook.com/dialog/oauth?state=x" };
-
-interface Elemento {
-  etiqueta: string; id: string; hidden: boolean; textContent: string; href?: string;
-  dataset: Record<string, string>; seccion: string; enfocado: number;
-  focus(): void; addEventListener(evento: string, alPasar: () => void): void; tocar(): void;
-}
-
-/** Los elementos que el guion puede buscar, tomados del HTML que manda el servidor. */
-function elementosDe(html: string): Elemento[] {
-  const elementos: Elemento[] = [];
-  let seccion = "";
-  for (const [, etiqueta = "", atributos = ""] of html.replace(/<noscript>[\s\S]*?<\/noscript>/g, "").matchAll(/<([a-z][a-z0-9]*)((?:\s[^>]*)?)>/g)) {
-    const de = (nombre: string) => new RegExp(`\\s${nombre}="([^"]*)"`).exec(atributos)?.[1];
-    if (etiqueta === "section") seccion = de("id") ?? "";
-    const oyentes: Array<() => void> = [];
-    const elemento: Elemento = {
-      etiqueta, id: de("id") ?? "", hidden: /\shidden(?=\s|$)/.test(atributos), textContent: "", href: de("href"),
-      dataset: { ...(de("data-dato") ? { dato: de("data-dato")! } : {}), ...(de("data-red") ? { red: de("data-red")! } : {}) },
-      seccion, enfocado: 0,
-      focus() { elemento.enfocado += 1; },
-      addEventListener(evento, alPasar) { if (evento === "click") oyentes.push(alPasar); },
-      tocar() { for (const oyente of oyentes) oyente(); },
-    };
-    elementos.push(elemento);
-  }
-  return elementos;
-}
 
 type Contesta = (cuerpo: string) => Response | Promise<Response>;
 const conTienda = (cambios: object = {}): Contesta => () => Response.json({ ...TIENDA, ...cambios });
 
-async function abrir({ red = "instagram", fragmento = `#boleto=${BOLETO}`, consulta = "", contesta = conTienda() }: { red?: RedConectable; fragmento?: string; consulta?: string; contesta?: Contesta } = {}) {
-  const elementos = elementosDe(paginaParaAbrir({ red, vicino: "https://vicinomarket.com" }));
-  const pedidos: Array<{ url: string; opciones: RequestInit; barra: string }> = [];
-  const location = { pathname: `/conectar/${red}`, search: consulta, hash: fragmento };
-  const barra = () => location.pathname + location.search + location.hash;
-  const consola: unknown[] = [];
-  const buscar = (selector: string): Elemento[] => {
-    const [, id, etiqueta] = /^#([\w-]+) ([a-z0-9]+)$/.exec(selector) ?? [];
-    if (id) return elementos.filter((e) => e.seccion === id && e.etiqueta === etiqueta);
-    const [, dato] = /^\[data-dato="(\w+)"\]$/.exec(selector) ?? [];
-    if (dato) return elementos.filter((e) => e.dataset.dato === dato);
-    if (selector === "section") return elementos.filter((e) => e.etiqueta === "section");
-    throw new Error(`El guion busca ${selector}: agrégalo a este DOM fingido`);
-  };
-  const anotar = (...que: unknown[]) => { consola.push(que); };
-  vm.runInNewContext(GUION, {
-    location,
-    history: {
-      replaceState: (_estado: unknown, _titulo: string, url: string) => {
-        const [, pathname = "", search = "", hash = ""] = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(url) ?? [];
-        Object.assign(location, { pathname, search, hash });
-      },
-    },
-    document: {
-      getElementById: (id: string) => elementos.find((e) => e.id === id) ?? null,
-      querySelector: (selector: string) => buscar(selector)[0] ?? null,
-      querySelectorAll: (selector: string) => buscar(selector),
-    },
-    fetch: async (url: string, opciones: RequestInit) => {
-      pedidos.push({ url, opciones, barra: barra() });
-      return contesta(String(opciones.body));
-    },
-    AbortController, setTimeout, clearTimeout,
-    console: { log: anotar, warn: anotar, error: anotar, info: anotar },
-  });
-  const asentar = async () => { for (let i = 0; i < 20; i++) await new Promise<void>((seguir) => setImmediate(seguir)); };
-  await asentar();
-  const uno = (id: string) => elementos.find((e) => e.id === id)!;
-  return {
-    uno, pedidos, consola, asentar, barra,
-    seVe: () => elementos.filter((e) => e.etiqueta === "section" && !e.hidden).map((e) => e.id),
-    dato: (nombre: string) => elementos.filter((e) => e.dataset.dato === nombre).map((e) => e.textContent),
-    conFoco: () => elementos.filter((e) => e.enfocado > 0).map((e) => `${e.seccion} ${e.etiqueta}`),
-  };
-}
+const abrir = ({ red = "instagram", fragmento = `#boleto=${BOLETO}`, consulta = "", contesta = conTienda() }: { red?: RedConectable; fragmento?: string; consulta?: string; contesta?: Contesta } = {}): Promise<PaginaFingida> =>
+  abrirPagina({ html: paginaParaAbrir({ red, vicino: "https://vicinomarket.com" }), guiones: ["viaje.js"], direccion: `/conectar/${red}${consulta}${fragmento}`, contesta });
 
 test("cambia el boleto por la tienda y deja continuar con Meta", async () => {
   const pagina = await abrir();
@@ -120,7 +43,7 @@ test("el boleto sale de la barra antes de mandarse, y no queda en ningún otro l
   assert.equal(pagina.barra(), "/conectar/instagram");
   assert.deepEqual(pagina.consola, []);
   // Nada de guardarlo: ni sessionStorage, ni localStorage, ni una cookie, ni el historial.
-  assert.doesNotMatch(GUION, /Storage|document\.cookie|indexedDB|pushState|innerHTML|insertAdjacentHTML|eval\(/);
+  assert.doesNotMatch(GUION, LO_QUE_NO_USAN);
 });
 
 test("sin un boleto entero no se pide nada: se venció", async () => {
@@ -173,12 +96,18 @@ test("si todavía no se puede ir a Meta, enseña la tienda y lo dice, sin un bot
   assert.equal(pagina.uno("sin-meta").hidden, false);
 });
 
-test("lo lee un Safari 15.4 tal como está, sin compilar", () => {
-  const requireWeb = createRequire(path.join(WEB, "package.json"));
-  const { transformSync } = requireWeb(requireWeb.resolve("esbuild", { paths: [requireWeb.resolve("tsx")] })) as {
-    transformSync(codigo: string, opciones: { target: string }): { code: string };
-  };
-  // Si algo fuera más nuevo, esbuild lo reescribiría para ese navegador.
-  assert.equal(transformSync(GUION, { target: "safari15.4" }).code, transformSync(GUION, { target: "esnext" }).code);
-  assert.doesNotMatch(GUION, /AbortSignal\.(?:any|timeout)|toSorted|requestSubmit|replaceChildren|structuredClone|\(\?<[=!]/);
+test("si el guion de WhatsApp no cargó, no hay botón y se dice por qué", async () => {
+  // Esta página se abre sin whatsapp.js, que es quien recibe la ventana y pone el botón.
+  const pagina = await abrir({ red: "whatsapp", contesta: conTienda({ red: "whatsapp", destino: undefined, ventana: { app: "100000000000001" } }) });
+  assert.deepEqual([pagina.seVe(), pagina.uno("seguir").hidden, pagina.uno("sin-meta").hidden], [["tienda"], true, false]);
 });
+
+test("lo que regrese a la dirección, en un navegador que no abre ventanas, se borra y no cuenta como conectar", async () => {
+  // Meta no dice si pasa ni con qué regresa: la página no lo lee, sea lo que sea.
+  for (const red of ["instagram", "whatsapp"] as const) for (const [consulta, fragmento] of [["?code=uno&state=dos", ""], ["", "#access_token=uno&code=dos"], ["?code=uno", "#access_token=dos"]] as const) {
+    const pagina = await abrir({ red, consulta, fragmento });
+    assert.deepEqual([pagina.seVe(), pagina.barra(), pagina.pedidos], [["vencida"], `/conectar/${red}`, []], consulta + fragmento);
+  }
+});
+
+test("lo lee un Safari 15.4 tal como está, sin compilar", () => loLeeSafari154(GUION));

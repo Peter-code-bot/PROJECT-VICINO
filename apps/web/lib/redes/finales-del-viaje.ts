@@ -1,4 +1,4 @@
-import type { RedConectable } from "./estados-de-conexion";
+import { DESCONECTAR_EN_WHATSAPP_BUSINESS, type RedConectable } from "./estados-de-conexion";
 
 /**
  * Cómo puede terminar un viaje a Meta sin conectar nada. Es una lista cerrada: la
@@ -16,20 +16,30 @@ export const MOTIVOS_DEL_VIAJE = [
 ] as const;
 export type MotivoDelViaje = (typeof MOTIVOS_DEL_VIAJE)[number];
 
-/** Lo que se comparte en cada red, para quien no administra ninguna. Un Instagram personal tampoco aparece. */
+/**
+ * Lo que se comparte en cada red, para quien no administra ninguna. Un Instagram personal
+ * tampoco aparece, ni un número que no esté ya en la app WhatsApp Business.
+ */
 const SIN_CUENTAS: Record<RedConectable, { titulo: string; texto: string }> = {
   instagram: {
     titulo: "No encontramos ninguna cuenta profesional",
     texto: "Si tu Instagram es personal, cámbialo a profesional en su app y vuelve a intentarlo. Si lo administra otra persona, pídele que lo conecte.",
   },
   messenger: { titulo: "No encontramos ninguna página que administres", texto: "Pídele a quien la administra que la conecte." },
-  whatsapp: { titulo: "No encontramos ningún número que administres", texto: "Pídele a quien lo administra que lo conecte." },
+  whatsapp: {
+    titulo: "No encontramos ningún número para conectar",
+    texto: "Tiene que ser el que ya usas en la app WhatsApp Business. Inténtalo con ese, o pídele a quien lo administra que lo conecte.",
+  },
 };
 
 export function finalSinConectar(motivo: MotivoDelViaje, red: RedConectable): { titulo: string; texto: string } {
   switch (motivo) {
-    case "cancelada":
-      return { titulo: "No se conectó nada", texto: "Puedes intentarlo cuando quieras." };
+    case "cancelada": {
+      const texto = "Puedes intentarlo cuando quieras.";
+      // Quien cancela ya terminó en la ventana de Meta: su teléfono puede seguir conectado.
+      const enElTelefono = `Para desconectar el número en WhatsApp Business: ${DESCONECTAR_EN_WHATSAPP_BUSINESS}.`;
+      return { titulo: "No se conectó nada", texto: red === "whatsapp" ? `${texto} ${enElTelefono}` : texto };
+    }
     case "vencida":
     case "codigo_vencido":
       return { titulo: "Esto se venció", texto: "No se conectó nada. Empieza de nuevo en «Mis redes»." };

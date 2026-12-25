@@ -71,6 +71,12 @@ test("la insignia de «Activo» se lee, y se distingue del fondo en los dos tema
   }
 });
 
+test("«Nuevo» no lleva fondo: su letra es un gris que se lee sobre las tarjetas en los dos temas", () => {
+  // Que ese gris se lee sobre cada fondo lo mide app/verde-de-texto.test.ts.
+  assert.match(nivel("nuevo"), /class="[^"]*\btext-fg-muted\b/);
+  assert.doesNotMatch(nivel("nuevo"), /text-\[#/);
+});
+
 test("quien tiene la identidad aprobada enseña el sello, venda o no venda", () => {
   for (const trust_level of [...NIVELES, null, "new"]) {
     for (const showLabel of [true, false]) {

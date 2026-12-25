@@ -21,6 +21,7 @@ const REGRESO = "https://conectar.vicinomarket.com/api/redes/vuelta";
 const APP = "100000000000001";
 const CONFIGURACION = "200000000000002";
 const CONFIGURACION_DE_INSTAGRAM = "400000000000004";
+const CONFIGURACION_DE_WHATSAPP = "900000000000009";
 const PORTAFOLIO = "300000000000003";
 /** De mentira y hechos al correr la prueba. */
 const SECRETO = randomBytes(16).toString("hex");
@@ -28,21 +29,28 @@ const ENTORNO = {
   META_APP_ID: APP,
   META_LOGIN_CONFIG_MESSENGER: CONFIGURACION,
   META_LOGIN_CONFIG_INSTAGRAM: CONFIGURACION_DE_INSTAGRAM,
+  META_LOGIN_CONFIG_WHATSAPP: CONFIGURACION_DE_WHATSAPP,
   META_APP_SECRET: SECRETO,
+  WHATSAPP_APP_SECRET: SECRETO,
   META_GRAPH_VERSION: "v27.0",
   REDES_LLAVE_MAESTRA_1: randomBytes(32).toString("base64"),
   REDES_LLAVE_MAESTRA_ACTIVA: "1",
 };
 const VUELTA = { intento: randomUUID(), tienda: randomUUID(), red: "messenger" } as const;
 const DE_INSTAGRAM = { ...VUELTA, red: "instagram" } as const;
+const DE_WHATSAPP = { ...VUELTA, red: "whatsapp" } as const;
 const ESTADO = randomBytes(32).toString("hex");
 const PANADERIA = { id: "500000000000005", name: "Panadería Ana", tasks: TAREAS };
 const CAFE = { id: "600000000000006", name: "Café Ana", tasks: TAREAS };
 const SU_INSTAGRAM = { id: "17841400000000001", username: "panaderia.ana" };
+const EN_LOS_DOS = { is_on_biz_app: true, platform_type: "CLOUD_API" };
+const SU_NUMERO = { id: "106540350000001", display_phone_number: "+52 222 555 0101", ...EN_LOS_DOS };
+const SU_WHATSAPP = { id: "102290120000001", numeros: [SU_NUMERO] };
 
 type DeLaBase = { error: { code: string; message: string } | null };
 
-async function cargar(base: DeLaBase = { error: null }, alAnotar: DeLaBase | Error = { error: null }) {
+/** `bandeja`: si la de WhatsApp está encendida. */
+async function cargar(base: DeLaBase = { error: null }, alAnotar: DeLaBase | Error = { error: null }, bandeja = true) {
   const sentry = sentryEspia();
   const guardadas: Argumentos[] = [];
   /** De quién dijo Meta que es cada llave, si ya estaba guardada. */
@@ -63,18 +71,23 @@ async function cargar(base: DeLaBase = { error: null }, alAnotar: DeLaBase | Err
     },
   });
   const modulo = await cargarReal<MetaLogin>("lib/redes/meta-login.ts", {
-    stubs: { "@sentry/nextjs": sentry, "@/lib/supabase/admin": { createAdminClient } },
+    stubs: { "@sentry/nextjs": sentry, "@/lib/supabase/admin": { createAdminClient }, "@/lib/whatsapp/bandera": { BANDEJA_WHATSAPP_ACTIVA: bandeja } },
   });
   return { ...modulo, sentry, guardadas, anotadas, avisos: () => sentry.captureException.llamadas.map(([, que]) => que?.tags as Record<string, string>) };
 }
 
 /** Una persona aceptó en la ventana, y Meta la regresa con su código. */
-async function canjear({ base, alAnotar, env = ENTORNO, codigo, vuelta = VUELTA, ...opciones }: Partial<OpcionesDeMeta> & {
-  base?: DeLaBase; alAnotar?: DeLaBase | Error; env?: Record<string, string | undefined>; codigo?: string; vuelta?: typeof VUELTA | typeof DE_INSTAGRAM;
+async function canjear({ base, alAnotar, bandeja, env = ENTORNO, codigo, vuelta = VUELTA, ...opciones }: Partial<OpcionesDeMeta> & {
+  base?: DeLaBase; alAnotar?: DeLaBase | Error; bandeja?: boolean; env?: Record<string, string | undefined>; codigo?: string;
+  vuelta?: typeof VUELTA | typeof DE_INSTAGRAM | typeof DE_WHATSAPP;
 } = {}) {
-  const suyas = vuelta.red === "instagram" ? { instagram: [SU_INSTAGRAM] } : { paginas: [PANADERIA] };
-  const meta = metaFalso({ app: APP, secreto: SECRETO, regreso: REGRESO, ...suyas, ...opciones });
-  const modulo = await cargar(base, alAnotar);
+  const suyas = {
+    messenger: { regreso: REGRESO, paginas: [PANADERIA] },
+    instagram: { regreso: REGRESO, instagram: [SU_INSTAGRAM] },
+    whatsapp: { regreso: null, whatsapp: [SU_WHATSAPP] },
+  }[vuelta.red];
+  const meta = metaFalso({ app: APP, secreto: SECRETO, ...suyas, ...opciones });
+  const modulo = await cargar(base, alAnotar, bandeja);
   const pedir = () => modulo.canjearEnMeta(vuelta, codigo ?? meta.nuevoCodigo(), { vicino: VICINO, env, fetch: meta.fetch });
   return { ...modulo, meta, pedir };
 }
@@ -116,7 +129,42 @@ test("cada red necesita su propia configuración: sin la suya no hay ventana, y 
   }
 });
 
+test("la de WhatsApp no es una dirección: la abre el script con la app, la versión, su configuración y el estado", async () => {
+  const { direccionEnMeta, ventanaDeWhatsApp, sentry } = await cargar();
+  assert.deepEqual(ventanaDeWhatsApp(ESTADO, VICINO, ENTORNO), { app: APP, version: "v27.0", configuracion: CONFIGURACION_DE_WHATSAPP, estado: ESTADO });
+  assert.equal(direccionEnMeta("whatsapp", ESTADO, VICINO, ENTORNO), null);
+  assert.equal(sentry.captureException.llamadas.length, 0, "no es un descuido de nadie");
+});
+
+test("sin lo suyo WhatsApp no tiene ventana, y las otras dos siguen", async () => {
+  // Con el secreto de las otras no se podría contestar ni comprobar un aviso.
+  for (const falta of [
+    { META_APP_ID: undefined }, { META_LOGIN_CONFIG_WHATSAPP: undefined }, { META_LOGIN_CONFIG_WHATSAPP: "la-mia" }, { WHATSAPP_APP_SECRET: undefined },
+    { REDES_LLAVE_MAESTRA_1: undefined },
+  ]) {
+    const { ventanaDeWhatsApp, avisos } = await cargar();
+    assert.equal(ventanaDeWhatsApp(ESTADO, VICINO, { ...ENTORNO, ...falta }), null, inspect(falta));
+    assert.deepEqual(avisos(), [{ action: "viaje-de-redes", paso: "abrir", codigo: "sin_configurar" }]);
+  }
+  const { direccionEnMeta, ventanaDeWhatsApp } = await cargar();
+  const sinWhatsApp = { ...ENTORNO, META_LOGIN_CONFIG_WHATSAPP: undefined, WHATSAPP_APP_SECRET: undefined };
+  for (const red of ["instagram", "messenger"] as const) assert.ok(direccionEnMeta(red, ESTADO, VICINO, sinWhatsApp), red);
+  assert.ok(ventanaDeWhatsApp(ESTADO, VICINO, { ...ENTORNO, META_LOGIN_CONFIG_MESSENGER: undefined, META_LOGIN_CONFIG_INSTAGRAM: undefined }));
+});
+
+test("con su bandeja apagada WhatsApp no se conecta, porque lo que llegara no se vería; las otras dos siguen", async () => {
+  const { direccionEnMeta, ventanaDeWhatsApp, avisos } = await cargar(undefined, undefined, false);
+  assert.equal(ventanaDeWhatsApp(ESTADO, VICINO, ENTORNO), null);
+  assert.deepEqual(avisos(), [{ action: "viaje-de-redes", paso: "abrir", codigo: "sin_configurar" }], "el equipo se entera de que falta algo");
+  for (const red of ["instagram", "messenger"] as const) assert.ok(direccionEnMeta(red, ESTADO, VICINO, ENTORNO), red);
+
+  const { pedir, meta, guardadas } = await canjear({ vuelta: DE_WHATSAPP, bandeja: false });
+  assert.deepEqual(await pedir(), { motivo: "meta_no_responde" });
+  assert.deepEqual([meta.peticiones.length, guardadas.length], [0, 0]);
+});
+
 test("sin algo que hace falta para terminar no hay ventana, y el equipo se entera", async () => {
+  const sinElDeWhatsApp = { ...ENTORNO, WHATSAPP_APP_SECRET: undefined };
   const mal: Array<Partial<Record<keyof typeof ENTORNO, string | undefined>>> = [
     { META_APP_ID: undefined }, { META_APP_ID: "la-app" },
     { META_LOGIN_CONFIG_MESSENGER: undefined }, { META_LOGIN_CONFIG_MESSENGER: " " },
@@ -126,13 +174,13 @@ test("sin algo que hace falta para terminar no hay ventana, y el equipo se enter
   ];
   for (const falta of mal) {
     const { direccionEnMeta, avisos, sentry } = await cargar();
-    assert.equal(direccionEnMeta("messenger", ESTADO, VICINO, { ...ENTORNO, ...falta }), null, inspect(falta));
+    assert.equal(direccionEnMeta("messenger", ESTADO, VICINO, { ...sinElDeWhatsApp, ...falta }), null, inspect(falta));
     assert.deepEqual(avisos(), [{ action: "viaje-de-redes", paso: "abrir", codigo: "sin_configurar" }]);
     assert.ok(!inspect(sentry.captureException.llamadas, { depth: 9 }).includes("no-es-una-clave"));
   }
   // El App Secret puede ser el de WhatsApp: es la misma app.
   const { direccionEnMeta } = await cargar();
-  assert.ok(direccionEnMeta("messenger", ESTADO, VICINO, { ...ENTORNO, META_APP_SECRET: undefined, WHATSAPP_APP_SECRET: SECRETO }));
+  assert.ok(direccionEnMeta("messenger", ESTADO, VICINO, { ...ENTORNO, META_APP_SECRET: undefined }));
 });
 
 test("sin configurar tampoco se canjea un código: no se le pregunta nada a Meta", async () => {
@@ -231,19 +279,21 @@ test("cuándo vence: lo que diga Meta de la llave; si no caduca, no se guarda ni
 });
 
 test("un código vencido, ya usado o que Meta no reconoce termina en «se venció»", async () => {
-  for (const subcodigo of [36007, 36009, undefined]) {
-    const { pedir, guardadas, avisos } = await canjear({ enSuLugar: en("oauth/access_token", () => errorDeMeta(100, { subcodigo })) });
-    assert.deepEqual(await pedir(), { motivo: "codigo_vencido" });
-    assert.equal(guardadas.length, 0);
-    assert.deepEqual(avisos(), [{ action: "viaje-de-redes", paso: "canjear", codigo: subcodigo ? `100/${subcodigo}` : "100" }]);
+  for (const vuelta of [VUELTA, DE_WHATSAPP]) {
+    for (const subcodigo of [36007, 36009, undefined]) {
+      const { pedir, guardadas, avisos } = await canjear({ vuelta, enSuLugar: en("oauth/access_token", () => errorDeMeta(100, { subcodigo })) });
+      assert.deepEqual(await pedir(), { motivo: "codigo_vencido" });
+      assert.equal(guardadas.length, 0);
+      assert.deepEqual(avisos(), [{ action: "viaje-de-redes", paso: "canjear", codigo: subcodigo ? `100/${subcodigo}` : "100" }]);
+    }
+    // El mismo código dos veces: la segunda ya no vale.
+    const { pedir, canjearEnMeta, meta } = await canjear({ vuelta, codigo: "" });
+    await pedir();
+    const codigo = meta.nuevoCodigo();
+    const conEse = () => canjearEnMeta(vuelta, codigo, { vicino: VICINO, env: ENTORNO, fetch: meta.fetch });
+    assert.ok("comprobante" in await conEse());
+    assert.deepEqual(await conEse(), { motivo: "codigo_vencido" });
   }
-  // El mismo código dos veces: la segunda ya no vale.
-  const { pedir, canjearEnMeta, meta } = await canjear({ codigo: "" });
-  await pedir();
-  const codigo = meta.nuevoCodigo();
-  const conEse = () => canjearEnMeta(VUELTA, codigo, { vicino: VICINO, env: ENTORNO, fetch: meta.fetch });
-  assert.ok("comprobante" in await conEse());
-  assert.deepEqual(await conEse(), { motivo: "codigo_vencido" });
 });
 
 test("lo que no se entiende termina en «Meta no contestó», en cualquiera de los pasos", async () => {
@@ -260,6 +310,7 @@ test("lo que no se entiende termina en «Meta no contestó», en cualquiera de l
   for (const [paso, ruta, vuelta] of [
     ["canjear", "oauth/access_token", VUELTA], ["permisos", "", VUELTA], ["cuentas", "me/assigned_pages", VUELTA],
     ["cuentas", "me/assigned_instagram_accounts", DE_INSTAGRAM],
+    ["cuentas", `${SU_WHATSAPP.id}/phone_numbers`, DE_WHATSAPP], ["cuentas", SU_NUMERO.id, DE_WHATSAPP],
   ] as const) {
     for (const [como, contesta] of raras) {
       const { pedir, guardadas, avisos } = await canjear({ vuelta, enSuLugar: en(ruta, contesta) });
@@ -292,6 +343,14 @@ test("Instagram pide sus dos permisos, y los de las páginas ni hacen falta ni b
   const [ver, mensajes] = ["instagram_basic", "instagram_manage_messages"];
   for (const permisos of [[ver], [mensajes], [], ["pages_messaging", "pages_manage_metadata", "pages_show_list", "pages_read_engagement"]] as string[][]) {
     const { pedir, guardadas, meta } = await canjear({ vuelta: DE_INSTAGRAM, permisos });
+    assert.deepEqual(await pedir(), { motivo: "falta_permiso" }, permisos.join());
+    assert.deepEqual([guardadas.length, meta.pedidas()], [0, ["GET /oauth/access_token", "POST /"]]);
+  }
+});
+
+test("WhatsApp pide sus dos permisos", async () => {
+  for (const permisos of [["whatsapp_business_management"], ["whatsapp_business_messaging"], []]) {
+    const { pedir, guardadas, meta } = await canjear({ vuelta: DE_WHATSAPP, permisos });
     assert.deepEqual(await pedir(), { motivo: "falta_permiso" }, permisos.join());
     assert.deepEqual([guardadas.length, meta.pedidas()], [0, ["GET /oauth/access_token", "POST /"]]);
   }
@@ -374,13 +433,134 @@ test("sigue pidiendo páginas hasta cien, y si una parte de la lista falla no se
   assert.equal(sinFin.meta.pedidas().filter((ruta) => ruta === "GET /me/assigned_pages").length, 10);
 });
 
-test("entre todas las preguntas Meta tiene un tope: si se pasa no se guarda nada, y cabe en lo que dura la ruta", async (t) => {
-  const { maxDuration } = await cargarReal<{ maxDuration?: number }>("app/api/redes/vuelta/route.ts", {
-    stubs: { "@sentry/nextjs": sentryEspia(), "@/lib/supabase/admin": { createAdminClient: () => assert.fail("no tocaba la base") } },
+test("en WhatsApp se guarda el número, su cuenta y si sigue en el teléfono, y el código se canjea sin dirección", async () => {
+  const deOtraCuenta = { id: "106540350000002", display_phone_number: "+52 222 555 0102", platform_type: "CLOUD_API" };
+  const { pedir, meta, guardadas, anotadas, sentry } = await canjear({
+    vuelta: DE_WHATSAPP, whatsapp: [SU_WHATSAPP, { id: "102290120000002", numeros: [deOtraCuenta] }], portafolio: PORTAFOLIO,
   });
+  const canje = await pedir();
+  assert.ok("comprobante" in canje);
+  assert.deepEqual(canje.cuentas, ["+52 222 555 0101", "+52 222 555 0102"]);
+  assert.deepEqual(meta.pedidas(), [
+    "GET /oauth/access_token", "POST /",
+    `GET /${SU_WHATSAPP.id}/phone_numbers`, `GET /${SU_NUMERO.id}`, "GET /102290120000002/phone_numbers", `GET /${deOtraCuenta.id}`,
+    "GET /me",
+  ]);
+  assert.deepEqual([...meta.peticiones[0]!.url.searchParams.keys()], ["client_id", "client_secret", "code"]);
+
+  const cofre = await cargarReal<Cofre>("lib/redes/cofre.ts");
+  const { p_llave_id: fila, p_llave_cifrada: cifrada, ...resto } = guardadas[0]!;
+  assert.deepEqual(resto, {
+    p_intento_id: DE_WHATSAPP.intento,
+    p_permisos: ["whatsapp_business_management", "whatsapp_business_messaging"],
+    p_opciones: [
+      { cuenta_id: SU_NUMERO.id, nombre: "+52 222 555 0101", waba_id: SU_WHATSAPP.id, convive: true },
+      { cuenta_id: deOtraCuenta.id, nombre: "+52 222 555 0102", waba_id: "102290120000002", convive: false },
+    ],
+    p_comprobante_hash: cofre.huellaDePase(canje.comprobante),
+    p_negocio_meta_id: PORTAFOLIO,
+    p_configuracion_id: CONFIGURACION_DE_WHATSAPP,
+    p_vence_at: undefined,
+  });
+  const lugar = { fila: String(fila), tienda: VUELTA.tienda, red: "whatsapp" } as const;
+  assert.equal(cofre.abrirLlave(String(cifrada), lugar, ENTORNO).revelar(), meta.llave);
+  assert.throws(() => cofre.abrirLlave(String(cifrada), { ...lugar, red: "messenger" }, ENTORNO));
+  assert.deepEqual(anotadas, [{ p_llave_id: fila, p_usuario_meta_id: USUARIO_DE_SISTEMA }]);
+  assert.equal(sentry.captureException.llamadas.length, 0);
+});
+
+test("solo se ofrece un número que ya funciona en la nube", async () => {
+  const con = (id: number, como: object) => ({ id: String(106540350000000 + id), display_phone_number: `+52 222 555 010${id}`, ...como });
+  const { pedir, guardadas, avisos } = await canjear({
+    vuelta: DE_WHATSAPP,
+    whatsapp: [{ id: SU_WHATSAPP.id, numeros: [
+      con(1, { is_on_biz_app: true, platform_type: "OTRA_COSA" }),
+      con(2, EN_LOS_DOS),
+      con(3, { is_on_biz_app: false, platform_type: "NOT_APPLICABLE" }),
+      { id: "106540350000004", ...EN_LOS_DOS },
+      { id: "no-es-un-id", ...EN_LOS_DOS },
+    ] }],
+  });
+  assert.ok("comprobante" in await pedir());
+  assert.deepEqual((guardadas[0]!.p_opciones as Array<{ cuenta_id: string; nombre: string | null }>).map(({ cuenta_id, nombre }) => [cuenta_id.slice(-1), nombre]), [["2", "+52 222 555 0102"], ["4", null]]);
+  assert.deepEqual(avisos(), []);
+});
+
+test("si no compartió ningún número, o ninguno funciona en la nube, no hay nada que conectar", async () => {
+  for (const whatsapp of [[], [{ id: SU_WHATSAPP.id }]]) {
+    const { pedir, guardadas, avisos } = await canjear({ vuelta: DE_WHATSAPP, whatsapp });
+    assert.deepEqual(await pedir(), { motivo: "sin_cuentas" });
+    assert.deepEqual([guardadas.length, avisos()], [0, []]);
+  }
+  // Si hay y ninguno sirve, el equipo se entera: Meta no publica qué otros valores existen.
+  const nuevo = { ...SU_NUMERO, is_on_biz_app: false, platform_type: "NOT_APPLICABLE" };
+  const { pedir, guardadas, avisos } = await canjear({ vuelta: DE_WHATSAPP, whatsapp: [{ id: SU_WHATSAPP.id, numeros: [nuevo] }] });
+  assert.deepEqual(await pedir(), { motivo: "sin_cuentas" });
+  assert.deepEqual([guardadas.length, avisos()], [0, [{ action: "viaje-de-redes", paso: "cuentas", codigo: "ninguno_en_la_nube" }]]);
+});
+
+test("si Meta no dice a qué cuentas de WhatsApp dio permiso, no se sabe: no se dice que no tiene números", async () => {
+  const dice = (granular_scopes: unknown) => () => Response.json([{ code: 200, body: JSON.stringify({ data: {
+    app_id: APP, is_valid: true, scopes: ["whatsapp_business_management", "whatsapp_business_messaging"], user_id: USUARIO_DE_SISTEMA, granular_scopes,
+  } }) }]);
+  const deMensajes = { scope: "whatsapp_business_messaging", target_ids: [SU_WHATSAPP.id] };
+  for (const alcances of [undefined, "todas", [], [{ scope: "whatsapp_business_management" }], [{ scope: "whatsapp_business_management", target_ids: "102290120000001" }], [deMensajes]]) {
+    const { pedir, guardadas, avisos } = await canjear({ vuelta: DE_WHATSAPP, enSuLugar: en("", dice(alcances)) });
+    assert.deepEqual(await pedir(), { motivo: "meta_no_responde" }, inspect(alcances));
+    assert.deepEqual([guardadas.length, avisos()], [0, [{ action: "viaje-de-redes", paso: "cuentas", codigo: "sin_target_ids" }]], inspect(alcances));
+  }
+  // Un id con otra forma se pondría en la dirección tal cual.
+  const { pedir, meta } = await canjear({ vuelta: DE_WHATSAPP, enSuLugar: en("", dice([{ scope: "whatsapp_business_management", target_ids: ["../me", SU_WHATSAPP.id] }])) });
+  assert.ok("comprobante" in await pedir());
+  assert.deepEqual(meta.pedidas().slice(2, 4), [`GET /${SU_WHATSAPP.id}/phone_numbers`, `GET /${SU_NUMERO.id}`]);
+});
+
+test("la cuenta de WhatsApp que se acaba de compartir se lee entera o no se ofrece nada; una vieja que ya no abre no estorba", async () => {
+  const vieja = { id: "102290120000002", numeros: [{ ...SU_NUMERO, id: "106540350000002" }] };
+  const noAbre = () => errorDeMeta(100, { subcodigo: 33 });
+  const todas = [SU_WHATSAPP, vieja];
+  for (const ruta of [`${SU_WHATSAPP.id}/phone_numbers`, SU_NUMERO.id]) {
+    const { pedir, guardadas, avisos } = await canjear({ vuelta: DE_WHATSAPP, whatsapp: todas, enSuLugar: en(ruta, noAbre) });
+    assert.deepEqual(await pedir(), { motivo: "meta_no_responde" }, ruta);
+    assert.deepEqual([guardadas.length, avisos().map(({ codigo }) => codigo)], [0, ["100/33"]], ruta);
+  }
+  for (const ruta of [`${vieja.id}/phone_numbers`, vieja.numeros[0]!.id]) {
+    const { pedir, guardadas, avisos } = await canjear({ vuelta: DE_WHATSAPP, whatsapp: todas, enSuLugar: en(ruta, noAbre) });
+    assert.ok("comprobante" in await pedir(), ruta);
+    assert.deepEqual((guardadas[0]!.p_opciones as Array<{ cuenta_id: string }>).map(({ cuenta_id }) => cuenta_id), [SU_NUMERO.id], ruta);
+    assert.deepEqual(avisos().map(({ codigo }) => codigo), ["100/33"], "el equipo se entera");
+  }
+  // Sin nada que ofrecer y con una sin leer, no se sabe.
+  const { pedir } = await canjear({ vuelta: DE_WHATSAPP, whatsapp: [{ id: SU_WHATSAPP.id }, vieja], enSuLugar: en(`${vieja.id}/phone_numbers`, noAbre) });
+  assert.deepEqual(await pedir(), { motivo: "meta_no_responde" });
+});
+
+test("de WhatsApp se miran las cinco cuentas más nuevas y hasta veinte números", async () => {
+  const cuentas = Array.from({ length: 7 }, (_, c) => ({
+    id: String(102290120000001 + c),
+    numeros: Array.from({ length: 5 }, (_, n) => ({ ...SU_NUMERO, id: String(106540350000000 + c * 10 + n) })),
+  }));
+  const { pedir, guardadas, meta } = await canjear({ vuelta: DE_WHATSAPP, whatsapp: cuentas });
+  assert.ok("comprobante" in await pedir());
+  const opciones = guardadas[0]!.p_opciones as Array<{ cuenta_id: string; waba_id: string }>;
+  assert.deepEqual([opciones.length, opciones[0]!.waba_id, opciones[19]!.waba_id], [20, cuentas[0]!.id, cuentas[3]!.id]);
+  assert.ok(meta.peticiones.length <= 3 + 5 + 20, String(meta.peticiones.length));
+
+  const deUno = cuentas.map(({ id, numeros }) => ({ id, numeros: numeros.slice(0, 1) }));
+  const pocos = await canjear({ vuelta: DE_WHATSAPP, whatsapp: deUno });
+  await pocos.pedir();
+  assert.deepEqual((pocos.guardadas[0]!.p_opciones as Array<{ waba_id: string }>).map(({ waba_id }) => waba_id), deUno.slice(0, 5).map(({ id }) => id));
+});
+
+test("entre todas las preguntas Meta tiene un tope: si se pasa no se guarda nada, y cabe en lo que duran las dos rutas", async (t) => {
+  const duran = await Promise.all(["app/api/redes/vuelta/route.ts", "app/api/redes/whatsapp/codigo/route.ts"].map(async (ruta) => (await cargarReal<{ maxDuration?: number }>(ruta, {
+    stubs: { "@sentry/nextjs": sentryEspia(), "@/lib/supabase/admin": { createAdminClient: () => assert.fail("no tocaba la base") } },
+  })).maxDuration));
+  const maxDuration = duran.includes(undefined) ? undefined : Math.min(...(duran as number[]));
   const veinte = Array.from({ length: 20 }, (_, i) => ({ ...PANADERIA, id: String(700000000000000 + i) }));
   for (const [vuelta, suyas, lista] of [
     [VUELTA, { paginas: veinte }, "GET /me/assigned_pages"], [DE_INSTAGRAM, { instagram: veinte }, "GET /me/assigned_instagram_accounts"],
+    [DE_WHATSAPP, { whatsapp: [{ id: SU_WHATSAPP.id, numeros: veinte.map(({ id }) => ({ ...SU_NUMERO, id })) }] }, `GET /${SU_WHATSAPP.id}/phone_numbers`],
   ] as const) {
     // Cada respuesta llega a tiempo, y siempre dice que hay más.
     const reloj = relojDeMentira(t.mock);
@@ -444,9 +624,11 @@ test("si Meta dice que falta un permiso al leer las cuentas, es eso y no que no 
       assert.equal(guardadas.length, 0);
     }
   }
-  // Lo de una cuenta personal solo lo dice Instagram: con esas palabras, en Messenger sigue siendo un permiso.
+  // Lo de una cuenta personal solo lo dice Instagram: con esas palabras, en las otras dos sigue siendo un permiso.
   const deMessenger = await canjear({ enSuLugar: en("me/assigned_pages", deCuentaPersonal) });
   assert.deepEqual(await deMessenger.pedir(), { motivo: "falta_permiso" });
+  const deWhatsApp = await canjear({ vuelta: DE_WHATSAPP, enSuLugar: en(`${SU_WHATSAPP.id}/phone_numbers`, deCuentaPersonal) });
+  assert.deepEqual(await deWhatsApp.pedir(), { motivo: "falta_permiso" });
   // Una llave recién dada que Meta no reconoce no es un permiso que la persona pueda prender.
   const { pedir } = await canjear({ enSuLugar: en("me/assigned_pages", () => errorDeMeta(190, { status: 401 })) });
   assert.deepEqual(await pedir(), { motivo: "meta_no_responde" });
@@ -509,7 +691,9 @@ test("la llave no sale en un aviso, en la consola, en lo que se contesta ni en u
     () => new Response(`<html>${llave}</html>`),
   ];
   const nada: EnSuLugar = () => undefined;
-  const casos = ([[VUELTA, "me/assigned_pages"], [DE_INSTAGRAM, "me/assigned_instagram_accounts"]] as const).flatMap(([vuelta, cuentas]) => [
+  const casos = ([
+    [VUELTA, "me/assigned_pages"], [DE_INSTAGRAM, "me/assigned_instagram_accounts"], [DE_WHATSAPP, SU_NUMERO.id],
+  ] as const).flatMap(([vuelta, cuentas]) => [
     { vuelta, enSuLugar: nada },
     ...["oauth/access_token", "", cuentas, "me"].flatMap((ruta) => conElla.map((contesta) => ({ vuelta, enSuLugar: en(ruta, contesta) }))),
   ]);
@@ -526,10 +710,4 @@ test("la llave no sale en un aviso, en la consola, en lo que se contesta ni en u
     }
   }
   assert.deepEqual(consola, []);
-});
-
-test("WhatsApp todavía no tiene ventana", async () => {
-  const { direccionEnMeta, sentry } = await cargar();
-  assert.equal(direccionEnMeta("whatsapp", ESTADO, VICINO, ENTORNO), null);
-  assert.equal(sentry.captureException.llamadas.length, 0, "no es un descuido de nadie");
 });

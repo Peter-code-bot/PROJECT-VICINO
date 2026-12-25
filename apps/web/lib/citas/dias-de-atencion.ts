@@ -44,6 +44,18 @@ export function diaDelTurno(fecha: string, hora: string, horario: HorarioDeAtenc
   return diaDeLaSemana(deMadrugada ? diaAnterior(fecha) : fecha);
 }
 
+/** De una hora a otra, "20:00" a "02:00" son 360. */
+function minutosEntre(desde: string, hasta: string): number {
+  const minutos = (hora: string) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3, 5));
+  return (minutos(hasta) - minutos(desde) + 24 * 60) % (24 * 60);
+}
+
+/** Si un turno empieza y termina dentro del horario, también del que pasa de medianoche. */
+export function cabeEnElHorario(turno: { empieza: string; termina: string }, horario: HorarioDeAtencion): boolean {
+  const { empieza, termina } = enMinutos(horario);
+  return minutosEntre(empieza, turno.empieza) + minutosEntre(turno.empieza, turno.termina) <= minutosEntre(empieza, termina);
+}
+
 /** "1,2,5", como lo manda el formulario. null si no se entiende o no trae ningún día. */
 export function diasDelFormulario(texto: string): { dias: number[] | null } | null {
   if (!/^[1-7](,[1-7])*$/.test(texto)) return null;

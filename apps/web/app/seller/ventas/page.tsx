@@ -46,7 +46,7 @@ export default async function VentasPage() {
     pending_confirmation: {
       label: "Pendiente",
       color:
-        "bg-orange-500 text-white rounded-[var(--r-pill)] text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 font-medium",
+        "bg-orange-700 text-white rounded-[var(--r-pill)] text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 font-medium",
     },
     completed: {
       label: "Completada",

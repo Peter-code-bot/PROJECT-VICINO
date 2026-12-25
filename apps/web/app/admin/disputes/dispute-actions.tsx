@@ -50,7 +50,7 @@ export function DisputeActions({ id }: { id: string }) {
           className="text-xs font-medium text-muted-foreground"
         >
           Justificación{" "}
-          <span className="text-muted-foreground/70">
+          <span className="text-muted-foreground">
             (obligatoria para resolver a favor de una parte; opcional al cerrar)
           </span>
         </label>

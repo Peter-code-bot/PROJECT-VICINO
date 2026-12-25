@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useVolverOSalir } from "@/lib/navigation/volver-o-salir";
 import { toast } from "sonner";
 import { Flag, Loader2, Lock, Trash2 } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
@@ -17,6 +18,7 @@ import { sinLanzar } from "@/lib/sin-lanzar";
 import { cortarTexto } from "@/lib/cortar-texto";
 import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 import type { PostComunidad, ComentarioComunidad, CursorComunidad } from "@/lib/comunidades/tipos";
+import type { EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 import { PostCard, ImagenesPublicacion } from "./post-card";
 import { PostComposer, type EnvioDeMuro } from "./post-composer";
 import { leerImagenes } from "@/lib/comunidades/media";
@@ -26,11 +28,20 @@ import { markCommunityNavigationReplace } from "@/lib/navigation/retorno-comunid
 const PAGINA = 30;
 // Estable entre renders: useInfiniteCursor la usa como dependencia de loadMore.
 const claveComentario = (c: ComentarioComunidad) => c.id;
+/** El aviso de un comentario lo lleva en su enlace (lib/notificaciones/destino.ts). */
+const idDeComentario = (id: string) => `comentario-${id}`;
+const RECIENTES = "comentarios-recientes";
+const BOTON_DE_LISTA =
+  "inline-flex h-11 items-center gap-2 rounded-full bg-[color:var(--card-2)] px-4 text-[13px] font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] disabled:opacity-60";
 
 interface HiloPublicacionProps {
   post: PostComunidad;
   comentarios: ComentarioComunidad[];
   cursor: CursorComunidad | null;
+  /** Los ultimos de un hilo largo: van al final, despues de lo que falta por cargar. */
+  recientes?: ComentarioComunidad[];
+  /** Si la publicacion es de un evento, su tarjeta en lugar del titulo. */
+  evento?: EventoConFoto;
   currentUser: { id: string; nombre: string; foto: string | null };
   puedoComentar: boolean;
   puedoModerar: boolean;
@@ -57,12 +68,15 @@ export function HiloPublicacion({
   post,
   comentarios: iniciales,
   cursor,
+  recientes,
+  evento,
   currentUser,
   puedoComentar,
   puedoModerar,
   encabezado,
 }: HiloPublicacionProps) {
   const router = useRouter();
+  const volver = useVolverOSalir();
   const [cabecera, setCabecera] = useState<PostComunidad>(post);
   const [aBorrar, setABorrar] = useState<ComentarioComunidad | null>(null);
   const [borrando, setBorrando] = useState(false);
@@ -76,17 +90,25 @@ export function HiloPublicacion({
     hasMore,
     error,
     loadMore,
-    setItems,
     removeItem,
   } = useInfiniteCursor<ComentarioComunidad, CursorComunidad>({
     action: ({ cursor: c, limit }) => cargarComentarios({ post_id: post.id, cursor: c, limit }),
     initialItems: iniciales,
     initialCursor: cursor,
     limit: PAGINA,
-    // Sin esto, un comentario propio agregado en vivo vuelve a llegar al cargar
-    // las paginas siguientes y sale dos veces (misma key de React).
     getKey: claveComentario,
   });
+
+  // Los ultimos y los que se escriben aqui. Mientras falten paginas van despues
+  // del boton: pegados a la lista quedarian en medio, entre el 30 y el 31.
+  const [alFinal, setAlFinal] = useState<ComentarioComunidad[]>(recientes ?? []);
+  const yaEnLista = new Set(comentarios.map(claveComentario));
+  const ultimos = alFinal.filter((c) => !yaEnLista.has(c.id));
+
+  useEffect(() => {
+    if (!window.location.hash.startsWith(`#${idDeComentario("")}`)) return;
+    document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "center" });
+  }, []);
 
   async function comentar({ texto, imagenes, clave }: EnvioDeMuro): Promise<string | null> {
     const r = await comentarPublicacion({ community_id: post.community_id, parent_post_id: post.id, texto, imagenes, clave });
@@ -103,8 +125,11 @@ export function HiloPublicacion({
       puedo_borrar: true,
     };
     // Al repetir un envio que si se habia guardado, «Cargar mas» pudo traerlo ya.
-    setItems((prev) => (prev.some((c) => c.id === propio.id) ? prev : [...prev, propio]));
-    setCabecera((prev) => ({ ...prev, comentarios_count: prev.comentarios_count + 1 }));
+    setAlFinal((prev) => (prev.some((c) => c.id === propio.id) ? prev : [...prev, propio]));
+    // Si ya venia con la pagina, la cuenta de la pagina ya lo trae.
+    if (![...iniciales, ...(recientes ?? [])].some((c) => c.id === propio.id)) {
+      setCabecera((prev) => ({ ...prev, comentarios_count: prev.comentarios_count + 1 }));
+    }
     return null;
   }
 
@@ -118,10 +143,59 @@ export function HiloPublicacion({
       return;
     }
     removeItem((c) => c.id === aBorrar.id);
+    setAlFinal((prev) => prev.filter((c) => c.id !== aBorrar.id));
     setCabecera((prev) => ({ ...prev, comentarios_count: Math.max(0, prev.comentarios_count - 1) }));
     setABorrar(null);
     toast.success("Comentario borrado");
   }
+
+  const filaDeComentario = (c: ComentarioComunidad) => (
+    <li key={c.id} id={idDeComentario(c.id)} className="flex scroll-mt-24 gap-3">
+      <Link href={`/vendedor/${c.author_id}`} aria-label={c.author_nombre} className="shrink-0 pt-0.5">
+        <UserAvatar src={c.author_foto} name={c.author_nombre} size="sm" />
+      </Link>
+      <div className="min-w-0 flex-1 rounded-2xl rounded-tl-md bg-[color:var(--sidebar-bg)] px-3.5 py-2.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <Link href={`/vendedor/${c.author_id}`} className="truncate text-[13px] font-semibold text-[color:var(--fg)]">
+            {c.author_nombre}
+          </Link>
+          <time suppressHydrationWarning dateTime={c.created_at} className="shrink-0 text-[11px] text-[color:var(--fg-dim)]">
+            {formatRelativeTime(c.created_at)}
+          </time>
+        </div>
+        {c.cuerpo && (
+          <p className="mt-0.5 whitespace-pre-wrap break-words text-[14px] leading-relaxed text-[color:var(--fg)]">{c.cuerpo}</p>
+        )}
+        <ImagenesPublicacion
+          rutas={leerImagenes((c as { imagenes?: unknown }).imagenes)}
+          autorNombre={c.author_nombre}
+          className="mt-2"
+        />
+        <div className="mt-1 flex items-center gap-3">
+          {c.author_id !== currentUser.id && (
+            <button
+              type="button"
+              onClick={() => setAReportar(c)}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[color:var(--fg-muted)] hover:text-[color:var(--fg)]"
+            >
+              <Flag className="h-3 w-3" />
+              Reportar
+            </button>
+          )}
+          {(c.puedo_borrar || puedoModerar) && (
+            <button
+              type="button"
+              onClick={() => setABorrar(c)}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[color:var(--fg-muted)] hover:text-red-600"
+            >
+              <Trash2 className="h-3 w-3" />
+              Borrar
+            </button>
+          )}
+        </div>
+      </div>
+    </li>
+  );
 
   return (
     // El padding inferior reserva el hueco del composer fijo + la barra
@@ -130,12 +204,12 @@ export function HiloPublicacion({
       {encabezado ?? (
         <>
           <div className="flex items-center gap-3 px-4 pt-3 pb-2">
-            <BotonRegresar onClick={() => router.back()} aria-label="Volver" />
+            <BotonRegresar onClick={volver} aria-label="Volver" />
             <div className="min-w-0">
               <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brand-texto">Publicación</p>
-              <Link href={`/comunidades/${post.community_id}`} className="flex items-center gap-1 truncate font-heading text-[15px] font-bold text-[color:var(--fg)] hover:underline">
+              <Link href={`/comunidades/${post.community_id}`} className="flex items-center gap-1 font-heading text-[15px] font-bold text-[color:var(--fg)] hover:underline">
                 {post.community_es_privada && <Lock className="h-3.5 w-3.5 shrink-0" />}
-                {post.community_nombre}
+                <span className="truncate">{post.community_nombre}</span>
               </Link>
             </div>
           </div>
@@ -148,6 +222,7 @@ export function HiloPublicacion({
               puedoReaccionar={puedoComentar}
               nombreComunidad={post.community_nombre}
               esCabeceraDeHilo
+              evento={evento}
               onCambio={(_, cambios) => setCabecera((prev) => ({ ...prev, ...cambios }))}
               onBorrada={() => {
                 const destination = `/comunidades/${post.community_id}`;
@@ -160,59 +235,24 @@ export function HiloPublicacion({
       )}
 
       <section className="mt-4 px-4" aria-label="Comentarios">
-        {comentarios.length === 0 && !isLoading && (
+        {comentarios.length + ultimos.length === 0 && !isLoading && (
           <p className="py-8 text-center text-sm text-[color:var(--fg-muted)]">
             {puedoComentar ? "Nadie ha comentado todavía. Sé la primera persona." : "Nadie ha comentado todavía."}
           </p>
         )}
+        {hasMore && ultimos.length > 0 && (
+          <div className="flex justify-center pb-4">
+            <button
+              type="button"
+              onClick={() => document.getElementById(RECIENTES)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              className={BOTON_DE_LISTA}
+            >
+              Ver los más recientes
+            </button>
+          </div>
+        )}
         <ul className="space-y-3">
-          {comentarios.map((c) => (
-            <li key={c.id} className="flex gap-3">
-              <Link href={`/vendedor/${c.author_id}`} aria-label={c.author_nombre} className="shrink-0 pt-0.5">
-                <UserAvatar src={c.author_foto} name={c.author_nombre} size="sm" />
-              </Link>
-              <div className="min-w-0 flex-1 rounded-2xl rounded-tl-md bg-[color:var(--sidebar-bg)] px-3.5 py-2.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <Link href={`/vendedor/${c.author_id}`} className="truncate text-[13px] font-semibold text-[color:var(--fg)]">
-                    {c.author_nombre}
-                  </Link>
-                  <time suppressHydrationWarning dateTime={c.created_at} className="shrink-0 text-[11px] text-[color:var(--fg-dim)]">
-                    {formatRelativeTime(c.created_at)}
-                  </time>
-                </div>
-                {c.cuerpo && (
-                  <p className="mt-0.5 whitespace-pre-wrap break-words text-[14px] leading-relaxed text-[color:var(--fg)]">{c.cuerpo}</p>
-                )}
-                <ImagenesPublicacion
-                  rutas={leerImagenes((c as { imagenes?: unknown }).imagenes)}
-                  autorNombre={c.author_nombre}
-                  className="mt-2"
-                />
-                <div className="mt-1 flex items-center gap-3">
-                  {c.author_id !== currentUser.id && (
-                    <button
-                      type="button"
-                      onClick={() => setAReportar(c)}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[color:var(--fg-muted)] hover:text-[color:var(--fg)]"
-                    >
-                      <Flag className="h-3 w-3" />
-                      Reportar
-                    </button>
-                  )}
-                  {(c.puedo_borrar || puedoModerar) && (
-                    <button
-                      type="button"
-                      onClick={() => setABorrar(c)}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[color:var(--fg-muted)] hover:text-red-600"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                      Borrar
-                    </button>
-                  )}
-                </div>
-              </div>
-            </li>
-          ))}
+          {comentarios.map(filaDeComentario)}
         </ul>
 
         {hasMore && (
@@ -221,7 +261,7 @@ export function HiloPublicacion({
               type="button"
               onClick={() => void loadMore()}
               disabled={isLoading}
-              className="inline-flex h-9 items-center gap-2 rounded-full bg-[color:var(--card-2)] px-4 text-[13px] font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] disabled:opacity-60"
+              className={BOTON_DE_LISTA}
             >
               {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
               Cargar más comentarios
@@ -239,6 +279,12 @@ export function HiloPublicacion({
           </p>
         )}
         {error && <BotonActualizar mensaje={error} />}
+        {ultimos.length > 0 && (
+          <div id={RECIENTES} className="scroll-mt-24 pt-3">
+            {hasMore && <h3 className="pb-3 text-xs font-semibold text-[color:var(--fg-muted)]">Los más recientes</h3>}
+            <ul className="space-y-3">{ultimos.map(filaDeComentario)}</ul>
+          </div>
+        )}
       </section>
 
       {puedoComentar ? (
@@ -251,6 +297,7 @@ export function HiloPublicacion({
               placeholder="Escribe un comentario"
               communityId={post.community_id}
               autorId={currentUser.id}
+              hiloId={post.id}
               onEnviar={comentar}
               compacto
               etiquetaBoton="Comentar"

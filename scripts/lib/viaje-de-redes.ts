@@ -19,14 +19,17 @@ export const VICINO = "https://vicinomarket.com";
 export const CONECTAR = "https://conectar.vicinomarket.com";
 const BANDERA = "NEXT_PUBLIC_VICINO_CONECTAR_REDES";
 const BANDEJA = "NEXT_PUBLIC_VICINO_BANDEJA_META";
+const BANDEJA_DE_WHATSAPP = "NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP";
 const DE_LA_APP = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36 VICINO-Android";
 const DE_LA_WEB = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1";
 
 type Entorno = Record<string, string | undefined>;
+const DE_LA_MISMA_APP = randomBytes(16).toString("hex");
 /** Lo que el servidor tiene configurado para hablar con Meta, inventado en cada corrida. */
 export const CONFIGURADO = {
-  META_APP_ID: idDeMeta(), META_APP_SECRET: randomBytes(16).toString("hex"),
-  META_LOGIN_CONFIG_MESSENGER: idDeMeta(), META_LOGIN_CONFIG_INSTAGRAM: idDeMeta(), CRON_SECRET: randomBytes(16).toString("hex"), ...entorno(1),
+  META_APP_ID: idDeMeta(), META_APP_SECRET: DE_LA_MISMA_APP, WHATSAPP_APP_SECRET: DE_LA_MISMA_APP,
+  META_LOGIN_CONFIG_MESSENGER: idDeMeta(), META_LOGIN_CONFIG_INSTAGRAM: idDeMeta(), META_LOGIN_CONFIG_WHATSAPP: idDeMeta(),
+  CRON_SECRET: randomBytes(16).toString("hex"), ...entorno(1),
 };
 
 /** Corre algo con ese entorno, y despues lo deja como estaba. */
@@ -124,7 +127,8 @@ interface VueltaDeRed { intento: string; tienda: string; red: Red }
 /** Lo que hace lib/redes/meta-login.ts, sin hablar con Meta y con el cofre y la base de verdad. */
 function canjeFingido(db: Base, cofre: Cofre, pases: string[]) {
   return {
-    direccionEnMeta: (red: Red, estado: string) => `https://www.facebook.com/dialog/oauth?config=${red}&state=${estado}`,
+    direccionEnMeta: (red: Red, estado: string) => (red === "whatsapp" ? null : `https://www.facebook.com/dialog/oauth?config=${red}&state=${estado}`),
+    ventanaDeWhatsApp: (estado: string) => ({ app: CONFIGURADO.META_APP_ID, version: "v27.0", configuracion: CONFIGURADO.META_LOGIN_CONFIG_WHATSAPP, estado }),
     canjearEnMeta: async ({ intento, tienda, red }: VueltaDeRed, codigo: string) => {
       const { cuentas, truena } = enMeta.get(codigo) ?? { cuentas: "codigo_vencido", truena: false };
       enMeta.delete(codigo);
@@ -142,14 +146,20 @@ function canjeFingido(db: Base, cofre: Cofre, pases: string[]) {
   };
 }
 
-/** Meta con la cuenta ya conectada: da la llave de cualquier pagina, prende los avisos que se le piden y deja leer los mensajes. */
+/**
+ * Meta con la cuenta ya conectada: da la llave de cualquier pagina, dice que cualquier numero esta en la nube, prende los
+ * avisos que se le piden y deja leer los mensajes. Al prender los de WhatsApp no se manda nada.
+ */
 function metaQueDiceQueSi(): typeof fetch {
   const avisos = new Map<string, string[]>();
   return async (entrada, opciones) => {
     const [, , cuenta = "", que] = new URL(String(entrada)).pathname.split("/");
-    if (que === undefined) return Response.json({ id: cuenta, access_token: nuevaLlave() });
-    if (opciones?.method !== "POST") return Response.json({ data: [{ id: CONFIGURADO.META_APP_ID, subscribed_fields: avisos.get(cuenta) }] });
-    avisos.set(cuenta, (JSON.parse(String(opciones.body)) as { subscribed_fields: string }).subscribed_fields.split(","));
+    if (que === undefined) return Response.json({ id: cuenta, access_token: nuevaLlave(), is_on_biz_app: true, platform_type: "CLOUD_API" });
+    if (opciones?.method !== "POST") {
+      const suya = { id: CONFIGURADO.META_APP_ID, subscribed_fields: avisos.get(cuenta) };
+      return Response.json({ data: [{ ...suya, whatsapp_business_api_data: suya }] });
+    }
+    avisos.set(cuenta, opciones.body ? (JSON.parse(String(opciones.body)) as { subscribed_fields: string }).subscribed_fields.split(",") : []);
     return Response.json({ success: true });
   };
 }
@@ -197,11 +207,12 @@ export interface Acciones {
   quitarConexion(red: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
 }
 type Conexiones = typeof import("../../apps/web/lib/redes/conexiones");
-type AccionesDelPanel = typeof import("../../apps/web/app/admin/redes/actions");
+type AccionesDelPanel = typeof import("../../apps/web/app/admin/redes/actions") & typeof import("../../apps/web/app/admin/whatsapp/actions");
 type Habilitadas = typeof import("../../apps/web/app/admin/redes/tiendas-habilitadas");
 const RUTAS = {
   "/api/redes/boleto": ["app/api/redes/boleto/route.ts", {}],
   "/api/redes/vuelta": ["app/api/redes/vuelta/route.ts", {}],
+  "/api/redes/whatsapp/codigo": ["app/api/redes/whatsapp/codigo/route.ts", {}],
   "/api/redes/cancelar": ["app/api/redes/cancelar/route.ts", {}],
   "/conectar/listo": ["app/conectar/listo/route.ts", {}],
   "/conectar/instagram": ["app/conectar/[red]/route.ts", { red: "instagram" }],
@@ -211,6 +222,8 @@ const RUTAS = {
 
 export interface OpcionesDelServidor {
   bandera?: string;
+  /** La bandeja de WhatsApp. Apagada, WhatsApp no se puede conectar. */
+  bandejaDeWhatsApp?: string;
   /** Lo que cambia de lo configurado. */
   env?: Entorno;
   /** Con el modulo que habla con Meta, contra este. Sin el, el canje es fingido. */
@@ -224,7 +237,9 @@ export interface OpcionesDelServidor {
 }
 
 /** VICINO encendido, sobre esa base. */
-export async function encender(db: Base, cofre: Cofre, { bandera = "1", env = {}, meta, sinProxy = false, frenado = () => false, alLlamar = () => {} }: OpcionesDelServidor = {}) {
+export async function encender(
+  db: Base, cofre: Cofre, { bandera = "1", bandejaDeWhatsApp: conSuBandeja = "1", env = {}, meta, sinProxy = false, frenado = () => false, alLlamar = () => {} }: OpcionesDelServidor = {},
+) {
   const suEntorno: Entorno = { ...CONFIGURADO, ...env };
   const sentry = { ...sentryEspia(), flush: espia<[number]>() };
   /** Todo lo que no puede salir en un aviso, en la consola ni en una direccion. */
@@ -270,6 +285,7 @@ export async function encender(db: Base, cofre: Cofre, { bandera = "1", env = {}
   });
   const nadie = () => null;
 
+  const canje = canjeFingido(db, cofre, pases);
   const stubs = {
     "@sentry/nextjs": sentry,
     "@/lib/supabase/admin": { createAdminClient: () => ({ rpc: rpc("service_role", nadie), from: tablasDe("service_role", nadie).from }) },
@@ -292,12 +308,12 @@ export async function encender(db: Base, cofre: Cofre, { bandera = "1", env = {}
     },
     "next/navigation": { notFound: () => { throw new Error("NEXT_HTTP_ERROR_FALLBACK;404"); } },
     "next/cache": { revalidatePath: (ruta: string) => { revalidadas.push(ruta); } },
-    ...(meta ? {} : { "@/lib/redes/meta-login": canjeFingido(db, cofre, pases) }),
+    ...(meta ? {} : { "@/lib/redes/meta-login": canje, "./meta-login": canje }),
   };
   // Nada de aqui sale a la red: quien contesta por Meta es siempre fingido.
   const opciones = { stubs, globales: { fetch: meta?.fetch ?? metaQueDiceQueSi() } };
 
-  const { rutas, acciones, proxy, conexiones } = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: "1" }, async () => ({
+  const { rutas, acciones, proxy, conexiones } = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: "1", [BANDEJA_DE_WHATSAPP]: conSuBandeja }, async () => ({
     rutas: new Map(await Promise.all(Object.entries(RUTAS).map(async ([ruta, [archivo]]) => [ruta, await cargarReal<Record<string, Ruta>>(archivo, opciones)] as const))),
     acciones: await cargarReal<Acciones>("app/(marketplace)/(redes)/vender/redes/actions.ts", opciones),
     proxy: (await cargarReal<{ proxy: (peticion: NextRequest) => Promise<Response> }>("proxy.ts", opciones)).proxy,
@@ -364,9 +380,10 @@ export async function encender(db: Base, cofre: Cofre, { bandera = "1", env = {}
    * Borra su cuenta de VICINO con la ruta de verdad. `funcion` es la que borra los datos, que corre en Supabase.
    * `despues` corre lo que la ruta deja para cuando ya contesto.
    */
-  async function darDeBaja(navegador: Navegador, funcion: () => Promise<Response>, { bandeja = "1" } = {}) {
+  async function darDeBaja(navegador: Navegador, funcion: () => Promise<Response>, { bandeja = "1", bandejaDeWhatsApp = "1" } = {}) {
     const pendientes: Array<() => unknown> = [];
-    const { POST } = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: bandeja }, () => cargarReal<{ POST: (peticion: Request) => Promise<Response> }>("app/api/account/delete/route.ts", {
+    const banderas = { [BANDERA]: bandera, [BANDEJA]: bandeja, [BANDEJA_DE_WHATSAPP]: bandejaDeWhatsApp };
+    const { POST } = await conEntorno(banderas, () => cargarReal<{ POST: (peticion: Request) => Promise<Response> }>("app/api/account/delete/route.ts", {
       stubs: { ...stubs, "next/server": { NextResponse, after: (tarea: () => unknown) => { pendientes.push(tarea); } } },
       globales: { fetch: (async (entrada, init) => (String(entrada).endsWith("/functions/v1/delete-account") ? funcion() : opciones.globales.fetch(entrada, init))) as typeof fetch },
     }));
@@ -383,16 +400,17 @@ export async function encender(db: Base, cofre: Cofre, { bandera = "1", env = {}
 
   /** El panel del equipo, con las dos bandejas encendidas y la sesion de ese navegador. */
   async function enElPanel<T>(navegador: Navegador, hacer: (panel: AccionesDelPanel & { habilitadas: () => ReturnType<Habilitadas["tiendasHabilitadas"]> }) => Promise<T>): Promise<T> {
-    const [acciones, { tiendasHabilitadas }] = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: "1" }, () => Promise.all([
+    const [acciones, deWhatsApp, { tiendasHabilitadas }] = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: "1", [BANDEJA_DE_WHATSAPP]: "1" }, () => Promise.all([
       cargarReal<AccionesDelPanel>("app/admin/redes/actions.ts", opciones),
+      cargarReal<AccionesDelPanel>("app/admin/whatsapp/actions.ts", opciones),
       cargarReal<Habilitadas>("app/admin/redes/tiendas-habilitadas.ts", opciones),
     ]));
-    return enMisRedes(navegador, async () => hacer({ ...acciones, habilitadas: async () => tiendasHabilitadas((await createClient()) as never) }));
+    return enMisRedes(navegador, async () => hacer({ ...acciones, ...deWhatsApp, habilitadas: async () => tiendasHabilitadas((await createClient()) as never) }));
   }
 
   /** La revision de cada dia, como la pide el reloj de Vercel. `aLaVez`: cuantas corridas empiezan juntas. */
-  async function revisar({ aLaVez = 1, bandeja = "1" } = {}): Promise<Array<{ status: number; cuerpo: Fila }>> {
-    const { GET } = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: bandeja }, () =>
+  async function revisar({ aLaVez = 1, bandeja = "1", bandejaDeWhatsApp = "1" } = {}): Promise<Array<{ status: number; cuerpo: Fila }>> {
+    const { GET } = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: bandeja, [BANDEJA_DE_WHATSAPP]: bandejaDeWhatsApp }, () =>
       cargarReal<{ GET: (peticion: NextRequest) => Promise<Response> }>("app/api/cron/redes-revision/route.ts", opciones));
     return conEntorno(suEntorno, () => Promise.all(Array.from({ length: aLaVez }, async () => {
       const respuesta = await GET(new NextRequest(`${VICINO}/api/cron/redes-revision`, { headers: { authorization: `Bearer ${suEntorno.CRON_SECRET}` } }));

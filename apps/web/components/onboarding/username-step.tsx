@@ -14,8 +14,10 @@ function lookupFailure(status: number): string {
   return "La comprobación no está disponible. Conservamos tu ID para que reintentes.";
 }
 
-export function UsernameStep({ value, onChange, onFeedbackChange, refreshToken = 0 }: {
+export function UsernameStep({ value, actual, onChange, onFeedbackChange, refreshToken = 0 }: {
   value: string;
+  /** El ID que tiene hoy la cuenta: el que se queda si omite este paso. */
+  actual: string;
   onChange: (value: string) => void;
   onFeedbackChange: (feedback: UsernameFeedback) => void;
   refreshToken?: number;
@@ -31,8 +33,8 @@ export function UsernameStep({ value, onChange, onFeedbackChange, refreshToken =
   const formatError = format.success ? "" : format.error.issues[0]!.message;
   const validFormat = format.success;
 
-  // Accounts can arrive with an automatic uppercase ID. Ask only for options,
-  // without sending that invalid draft for an availability check.
+  // A new account arrives with an empty field, and an old one can bring an uppercase ID. Ask only for options,
+  // without sending that draft for an availability check.
   useEffect(() => {
     if (validFormat || suggestions.length > 0) {
       startTransition(() => { setSuggesting(false); setSuggestionsError(""); });
@@ -150,7 +152,7 @@ export function UsernameStep({ value, onChange, onFeedbackChange, refreshToken =
           <RefreshCw className="h-4 w-4" aria-hidden="true" />{error || suggestionsError ? "Reintentar" : "Ver otras opciones"}
         </button>
       </div>
-      <p className="text-sm text-fg-muted">Si omites este paso, conservarás tu ID actual. Podrás cambiarlo después en tu perfil.</p>
+      <p className="text-sm text-fg-muted">Si omites este paso, conservarás tu ID actual, @{actual}. Podrás cambiarlo después en tu perfil.</p>
     </div>
   );
 }

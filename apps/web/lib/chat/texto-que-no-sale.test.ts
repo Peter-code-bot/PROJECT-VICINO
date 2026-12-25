@@ -3,6 +3,7 @@ import test, { type TestContext } from "node:test";
 import { buscarElementos, buscarPorProp, cargarReal, espia } from "../pruebas/cargar-real";
 import { textoDe } from "../pruebas/pintar-cliente";
 import * as reconciliar from "../realtime/reconciliar-chat";
+import { crearAlmacenFalso } from "../cuentas/pruebas-entorno";
 
 type Modulo = typeof import("../../app/(marketplace)/chat/[id]/chat-window");
 type Props = Parameters<Modulo["ChatWindow"]>[0];
@@ -43,7 +44,7 @@ const asentar = async () => {
  * La pantalla del chat con su envio y su tiempo real de verdad, y memoria entre una
  * vuelta y otra. `servidor` es lo que hay guardado: lo que trae cualquier relectura.
  */
-async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = async () => {}, product: Props["product"] = null, vista?: object, rapidas: object[] = [], quien: Partial<Props> = {}) {
+async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = async () => {}, product: Props["product"] = null, vista?: object, rapidas: object[] = [], quien: Partial<Props> = {}, enLaPestana?: object, tecleado = "") {
   const borradas: string[] = [];
   const subidas: string[] = [];
   /** El id del mensaje al que se fue el foco. */
@@ -51,7 +52,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
   const avisos = espia<[string, object?]>();
   const servidor = { mensajes: [...iniciales], falla: false };
   /** Los pedazos de la pantalla que se miden o se mueven. */
-  const caja = { style: { height: "" }, scrollHeight: 36 };
+  const caja = { value: tecleado, style: { height: "" }, scrollHeight: 36 };
   /** La conversacion, abierta en lo ultimo. */
   const lista = { style: {} as { scrollPaddingBottom?: string }, scrollHeight: 1000, clientHeight: 500, scrollTop: 500, querySelectorAll: () => [] };
   const compositor = { alto: 64, getBoundingClientRect: () => ({ height: compositor.alto }) };
@@ -63,6 +64,9 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
   let efectos: Array<() => unknown> = [];
   /** Donde guarda `memoria` cada useLayoutEffect. */
   const deEntrada = new Set<number>();
+  /** Los de la primera pintada esperan a que la caja y lo demas ya esten en la pantalla, como en React. */
+  const alMontar: Array<() => void> = [];
+  let enPantalla = false;
   let turno = 0;
   const recordar = (crear: () => unknown) => {
     const n = turno++;
@@ -108,14 +112,19 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
           const n = turno++;
           const previo = memoria[n] as { deps?: unknown[]; limpiar: unknown } | undefined;
           if (deps && previo?.deps && deps.every((dep, i) => Object.is(dep, previo.deps?.[i]))) return;
-          if (typeof previo?.limpiar === "function") previo.limpiar();
-          memoria[n] = { deps, limpiar: efecto() };
-          deEntrada.add(n);
+          const correr = () => {
+            if (typeof previo?.limpiar === "function") previo.limpiar();
+            memoria[n] = { deps, limpiar: efecto() };
+            deEntrada.add(n);
+          };
+          if (enPantalla) correr();
+          else alMontar.push(correr);
         },
         useTransition: () => [false, (fn: () => unknown) => void fn()],
       },
       sonner: { toast: { error: avisos } },
       ...(vista ? { "@/lib/chat/view-state": vista } : {}),
+      ...(enLaPestana ? { "@/lib/chat/borrador-guardado": enLaPestana } : {}),
       "lucide-react": { Check: Palomita, CheckCheck: Palomita },
       "./ficha-de-cliente": { BotonDeFicha, HojaDeFicha },
       "@/components/shared/sello-verificado": { SelloVerificado },
@@ -179,7 +188,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
     },
     aislarEntrada: {
       reales: [
-        "@vicino/shared", "@/lib/navigation/ruta-de-ficha", "@/hooks/use-optimistic-mutation", "@/lib/auth/con-tope", "@/lib/chat/envio-sin-confirmar",
+        "@vicino/shared", "@/lib/navigation/ruta-de-ficha", "@/hooks/use-optimistic-mutation", "@/lib/auth/con-tope", "@/lib/chat/borrador-guardado", "@/lib/chat/envio-sin-confirmar",
         "@/lib/chat/producto-activo", "@/lib/chat/sin-texto-del-fallo", "@/lib/sin-lanzar", "@/lib/utils",
         "@/hooks/use-respuestas-rapidas", "@/lib/chat/respuestas-rapidas", "@/lib/chat/bandera-fichas", "@/lib/perfil/confianza", "@/hooks/use-seguir-lo-ultimo",
       ],
@@ -197,6 +206,8 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
   ponerRef(conRef.find((d) => d.props?.style)?.props, hueco);
   ponerRef(conRef.find((d) => /overflow-y-auto/.test(String(d.props?.className)))?.props, lista);
   ponerRef(conRef.find((d) => /bottom-0 z-10/.test(String(d.props?.className)))?.props, compositor);
+  enPantalla = true;
+  for (const correr of alMontar) correr();
   const limpiezas = efectos.map((efecto) => efecto());
   await asentar();
   const campo = () => buscarElementos(pintar(), "textarea")[0]?.props as { value: string; onChange: (e: object) => void; onKeyDown: (e: object) => void };
@@ -243,6 +254,14 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
     lista,
     compositor,
     hueco,
+    /** La persona desliza la conversacion hasta ahi. */
+    deslizar: (a: number) => {
+      const [conversacion] = buscarElementos(pintar(), "div").filter((d) => /overflow-y-auto/.test(String(d.props?.className)));
+      lista.scrollTop = a;
+      (conversacion?.props?.onScroll as () => void)();
+    },
+    /** Corre lo que React hace despues de pintar. */
+    despuesDePintar: () => { pintar(); for (const efecto of efectos.splice(0)) efecto(); },
     /** Las veces que la conversacion se fue al final. */
     bajadas: () => bajadas,
     ver: () => ({ campo: campo().value, fotos: (buscarPorProp(pintar(), "ocupado", false)[0]?.fotos as File[]).length }),
@@ -729,6 +748,193 @@ test("si el mismo chat se rehace de golpe, como al cambiar de cuenta, lo escrito
   assert.equal((await abrir()).ver().campo, TEXTO, "y tampoco se pierde despues");
 });
 
+/**
+ * Una pestaña: lo que guarda sigue ahi aunque la pagina se recargue, que es volver a cargar todos los modulos.
+ * Nadie llama a `salir`: al recargarse, la pantalla se va sin avisar.
+ */
+function pestana() {
+  const sessionStorage = crearAlmacenFalso();
+  return {
+    sessionStorage,
+    async cargarPagina() {
+      const globales = { window: { sessionStorage } };
+      const vista = await cargarReal<Vista>("lib/chat/view-state.ts", { globales });
+      const guardado = await cargarReal<typeof import("./borrador-guardado")>("lib/chat/borrador-guardado.ts", { globales });
+      return {
+        vista,
+        abrir: (enviar: Enviar = async () => ({ data: { id: "m9" } }), iniciales = [SALUDO], quien: Partial<Props> = {}, subir?: () => Promise<void>, tecleado?: string) =>
+          abrirChat(enviar, iniciales, subir, MESA, vista, [], quien, guardado, tecleado),
+      };
+    },
+  };
+}
+
+test("si la pagina se recarga, lo que se estaba escribiendo vuelve a la caja; en otro chat o con otra cuenta, no", async () => {
+  const { cargarPagina } = pestana();
+  const antes = await (await cargarPagina()).abrir();
+  antes.escribir(LISTA);
+  antes.pintar();
+  const pagina = await cargarPagina();
+  assert.equal((await pagina.abrir()).ver().campo, LISTA);
+  assert.equal((await pagina.abrir(undefined, [SALUDO], { chatId: "c2" })).ver().campo, "");
+  assert.equal((await pagina.abrir(undefined, [SALUDO], { currentUserId: "u3" })).ver().campo, "");
+});
+
+for (const [caso, antes, tecleado, queda] of [
+  ["sin nada guardado, se queda", "", OTRO, OTRO],
+  ["con algo guardado, va despues", TEXTO, OTRO, `${TEXTO}\n${OTRO}`],
+  ["si es lo mismo, porque lo repuso el navegador al recargar, sale una vez", TEXTO, TEXTO, TEXTO],
+  ["si se siguio escribiendo sobre lo que repuso el navegador, tampoco se repite", TEXTO, `${TEXTO} y luego`, `${TEXTO} y luego`],
+  ["si solo se parece al final de lo guardado, no se pierde", TEXTO, TEXTO.slice(-4), `${TEXTO}\n${TEXTO.slice(-4)}`],
+] as const) {
+  test(`lo que ya estaba en la caja cuando la pagina empezo a responder no se pierde: ${caso}`, async () => {
+    const { cargarPagina } = pestana();
+    const primero = await (await cargarPagina()).abrir();
+    primero.escribir(antes);
+    primero.pintar();
+    const chat = await (await cargarPagina()).abrir(undefined, undefined, undefined, undefined, tecleado);
+    assert.equal(chat.ver().campo, queda);
+    chat.enviar();
+    await asentar();
+    assert.equal(chat.globos().at(-1)?.id, "m9", "y se puede mandar");
+  });
+}
+
+test("la sesion se vence al enviar y la pagina se va a entrar: al volver, el mensaje esta en la caja, antes de lo que se seguia escribiendo", async () => {
+  const { cargarPagina } = pestana();
+  const antes = await (await cargarPagina()).abrir(() => new Promise(() => {}));
+  antes.escribir(TEXTO);
+  antes.enviar();
+  antes.escribir(OTRO);
+  antes.pintar();
+  await asentar();
+  const { abrir } = await cargarPagina();
+  assert.equal((await abrir()).ver().campo, `${TEXTO}\n${OTRO}`);
+  assert.equal((await abrir()).ver().campo, `${TEXTO}\n${OTRO}`, "una sola vez cada uno");
+});
+
+test("si no se supo pero si salio, al volver no esta en la caja: ya se ve en el chat", async () => {
+  const { cargarPagina, sessionStorage } = pestana();
+  const antes = await (await cargarPagina()).abrir(() => new Promise(() => {}));
+  antes.escribir(TEXTO);
+  antes.enviar();
+  antes.pintar();
+  await asentar();
+  const { abrir } = await cargarPagina();
+  assert.equal((await abrir(undefined, [SALUDO, guardado("m1", TEXTO)])).ver().campo, "");
+  assert.equal(sessionStorage.length, 0);
+});
+
+test("lo que se envio bien, o se borro de la caja, no deja nada guardado", async () => {
+  const { cargarPagina, sessionStorage } = pestana();
+  const chat = await (await cargarPagina()).abrir();
+  chat.escribir(TEXTO);
+  chat.pintar();
+  assert.equal(sessionStorage.length, 1);
+  chat.enviar();
+  chat.pintar();
+  await asentar();
+  assert.equal(sessionStorage.length, 0);
+  chat.escribir(OTRO);
+  chat.pintar();
+  chat.escribir("");
+  chat.pintar();
+  assert.equal(sessionStorage.length, 0);
+});
+
+test("un mensaje rechazado que se quedo en el chat vuelve a la caja la proxima vez; uno que sigue en camino, no", async () => {
+  const pagina = await pestana().cargarPagina();
+  const rechazo = await pagina.abrir(rechazado);
+  rechazo.escribir(TEXTO);
+  rechazo.enviar();
+  await asentar();
+  rechazo.salir();
+  assert.equal((await pagina.abrir()).ver().campo, TEXTO);
+
+  const otra = await pestana().cargarPagina();
+  const lento = await otra.abrir(() => new Promise(() => {}));
+  lento.escribir(TEXTO);
+  lento.enviar();
+  await asentar();
+  lento.salir();
+  assert.equal((await otra.abrir()).ver().campo, "");
+});
+
+test("si el globo que fallo se quito porque si habia salido, no vuelve a la caja aunque despues ya no se vea entre los ultimos", async () => {
+  const pagina = await pestana().cargarPagina();
+  const chat = await pagina.abrir(sinRed);
+  chat.escribir(TEXTO);
+  chat.enviar();
+  await asentar();
+  assert.equal(chat.sinSalir().length, 1);
+  await chat.llega(guardado("m1", TEXTO));
+  assert.deepEqual(chat.globos().map((g) => g.id), ["m0", "m1"]);
+  chat.salir();
+  assert.equal((await pagina.abrir()).ver().campo, "");
+});
+
+test("si la pagina se recarga mientras suben las fotos, el texto no se pierde", async () => {
+  const { cargarPagina } = pestana();
+  const antes = await (await cargarPagina()).abrir(undefined, [SALUDO], {}, () => new Promise(() => {}));
+  antes.elegir([FOTO]);
+  antes.escribir(TEXTO);
+  antes.enviar();
+  antes.pintar();
+  await asentar();
+  assert.equal((await (await cargarPagina()).abrir()).ver().campo, TEXTO);
+});
+
+test("al cerrar la sesion, lo guardado de esa cuenta se borra de la pestaña", async () => {
+  const { cargarPagina, sessionStorage } = pestana();
+  const { vista, abrir } = await cargarPagina();
+  const chat = await abrir();
+  chat.escribir(TEXTO);
+  chat.pintar();
+  vista.olvidarChatsDeCuenta("u1");
+  chat.salir();
+  assert.equal(sessionStorage.length, 0);
+});
+
+test("si la cuenta sale mientras suben sus fotos, el mensaje no se vuelve a guardar", async () => {
+  const { cargarPagina, sessionStorage } = pestana();
+  const { vista, abrir } = await cargarPagina();
+  let subidas = () => {};
+  const chat = await abrir(rechazado, [SALUDO], {}, () => new Promise<void>((listo) => { subidas = listo; }));
+  chat.elegir([FOTO]);
+  chat.escribir(TEXTO);
+  chat.enviar();
+  chat.pintar();
+  await asentar();
+  assert.equal(sessionStorage.length, 1);
+  vista.olvidarChatsDeCuenta("u1");
+  chat.salir();
+  subidas();
+  await asentar();
+  assert.equal(sessionStorage.length, 0);
+});
+
+test("sin almacenamiento el chat se abre, se escribe y se envia igual", async () => {
+  const { cargarPagina, sessionStorage } = pestana();
+  sessionStorage.lanzar = true;
+  const chat = await (await cargarPagina()).abrir();
+  chat.escribir(TEXTO);
+  assert.equal(chat.ver().campo, TEXTO);
+  chat.enviar();
+  await asentar();
+  assert.deepEqual(chat.globos().map((g) => g.id), ["m0", "m9"]);
+});
+
+test("quien estaba leyendo arriba y manda un mensaje baja a verlo", async () => {
+  const chat = await abrirChat(async () => ({ data: { id: "m9" } }), [SALUDO]);
+  chat.deslizar(500);
+  chat.deslizar(100);
+  const antes = chat.bajadas();
+  chat.escribir(TEXTO);
+  chat.enviar();
+  chat.despuesDePintar();
+  assert.equal(chat.bajadas(), antes + 1);
+});
+
 for (const [caso, desde, queda] of [
   ["estando en lo ultimo, la conversacion sube con ella", 500, 1000],
   ["leyendo mas arriba, la conversacion no se mueve", 100, 100],
@@ -848,6 +1054,13 @@ test("la cabecera dice si la otra persona tiene la identidad aprobada, y su nive
   };
   assert.deepEqual(await cabecera({ is_verified: true }), { nombre: "Ver perfil verificado de Ana", sellos: 1 });
   assert.deepEqual(await cabecera({ is_verified: false, trust_level: "verificado" }), { nombre: "Ver perfil de Ana", sellos: 0 });
+});
+
+test("con la otra cuenta cerrada o suspendida, la cabecera no lleva a un perfil que no existe", async () => {
+  const chat = await abrirChat(rechazado, [], undefined, null, undefined, [], { otherUser: null });
+  const arbol = chat.pintar();
+  assert.deepEqual(buscarPorProp(arbol, "href", "/vendedor/"), []);
+  assert.equal(buscarElementos(arbol, "textarea").length, 1, "el chat se sigue abriendo");
 });
 
 test("la hoja de etiquetas nombra a quien compra como el chat: a una tienda, por su negocio", async (contexto) => {

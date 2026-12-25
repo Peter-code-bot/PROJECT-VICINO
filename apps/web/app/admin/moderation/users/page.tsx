@@ -67,7 +67,7 @@ export default async function UsersModerationPage() {
                   <span className="text-xs text-muted-foreground">
                     Reportado por {nombreDeReportero(reporterById, rep.reporter_id)} · {formatDate(rep.created_at)}
                   </span>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600">
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-warning/10 text-foreground">
                     {REPORT_REASON_LABELS[rep.reason as ReportReason] ?? rep.reason}
                   </span>
                 </div>
@@ -89,7 +89,7 @@ export default async function UsersModerationPage() {
                         <span className="text-xs text-muted-foreground">@{profile.username}</span>
                       )}
                       {profile.user_id && profile.user_id !== profile.username && (
-                        <span className="text-[10px] font-mono text-muted-foreground/70">
+                        <span className="text-[10px] font-mono text-muted-foreground">
                           {profile.user_id}
                         </span>
                       )}

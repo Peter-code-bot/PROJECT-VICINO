@@ -63,7 +63,7 @@ test("los codigos de Meta se agrupan por lo que hay que hacer", () => {
   for (const [codigo, motivo] of [
     [2534022, "ventana"], [2018278, "ventana"], [551, "persona"], [2018108, "persona"], [230, "persona"], [2018300, "otra_app"],
     [190, "permiso"], [10, "permiso"], [200, "permiso"], [299, "permiso"], [613, "ritmo"], [4, "ritmo"],
-    [341, "ritmo"], [80001, "ritmo"], [80002, "ritmo"], [80006, "ritmo"], [80004, "otro"],
+    [341, "ritmo"], [80001, "ritmo"], [80002, "ritmo"], [80006, "ritmo"], [80007, "ritmo"], [80004, "otro"],
     [2, "temporal"], [1200, "temporal"], [368, "sancion"], [100, "otro"], [null, "otro"],
   ] as const) assert.equal(motivoDeMeta(codigo), motivo, String(codigo));
 });
@@ -78,7 +78,7 @@ test("los mensajes apagados y la cuenta personal se distinguen de un permiso que
     ["(#200) Requires pages_messaging permission", null], ["", null],
   ] as const) {
     assert.equal(codigoPorElTexto("instagram", texto), codigo, texto);
-    assert.equal(codigoPorElTexto("messenger", texto), null, "solo lo dice de un Instagram");
+    for (const red of ["messenger", "whatsapp"] as const) assert.equal(codigoPorElTexto(red, texto), null, "solo lo dice de un Instagram");
   }
   // Son propios: ninguna tabla de Meta los explica.
   for (const codigo of [CODIGO_MENSAJES_APAGADOS, CODIGO_CUENTA_PERSONAL]) assert.equal(motivoDeMeta(codigo), "otro");

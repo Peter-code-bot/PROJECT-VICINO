@@ -6,6 +6,7 @@ import type { Cuenta } from "@/lib/cuentas/boveda";
 import { nombreVisible } from "@/lib/cuentas/cambio";
 import { reportarCuentas, revocarCuentaGuardada } from "@/lib/cuentas/puertos";
 import { borrarFundacion } from "@/lib/comunidades/fundacion-en-duda";
+import { borrarAvance } from "@/lib/onboarding/avance-del-alta";
 import { borrarRespaldo } from "@/lib/publicaciones/respaldo-de-publicar";
 import { ConfirmacionCuenta } from "./confirmacion-cuenta";
 
@@ -68,6 +69,7 @@ export function useQuitarCuenta({ activa, enfocarSinFila }: OpcionesQuitar): Qui
         return;
       }
       borrarRespaldo(cuenta.userId);
+      borrarAvance(cuenta.userId);
       borrarFundacion(cuenta.userId);
       cerrar();
       toast.success(`${nombreVisible(cuenta)} ya no está en este dispositivo`);

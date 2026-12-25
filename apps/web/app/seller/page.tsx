@@ -9,6 +9,8 @@ import { periodoEnCdmx } from "@/lib/rankings/periodos";
 import { formatPrice } from "@vicino/shared";
 import { TRUST_LEVELS } from "@vicino/shared";
 import { leerConfianza } from "@/lib/perfil/confianza";
+import { tamanoDelTotal } from "@/lib/precio/tamano-del-total";
+import { cn } from "@/lib/utils";
 import { AvisoEnRevision } from "@/components/shared/aviso-en-revision";
 import { SelloVerificado } from "@/components/shared/sello-verificado";
 import { Star, ChevronRight } from "lucide-react";
@@ -83,7 +85,7 @@ export default async function SellerOverviewPage() {
     }),
   ]);
 
-  const monthTotal = monthlySales?.reduce((sum, s) => sum + Number(s.precio_acordado), 0) ?? 0;
+  const vendidoEsteMes = formatPrice(monthlySales?.reduce((sum, s) => sum + Number(s.precio_acordado), 0) ?? 0);
   const reviewedIds = new Set(sellerReviews?.map((r) => r.sale_confirmation_id) ?? []);
   const pendingReviews = completedSales?.filter((s) => !reviewedIds.has(s.id)).length ?? 0;
   const sinResenas = !profile?.reviews_count;
@@ -132,8 +134,8 @@ export default async function SellerOverviewPage() {
             <h3 className="font-bold text-xl text-[color:var(--fg)]">Mes Actual</h3>
             <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">Vendido y confirmado</p>
           </div>
-          <p className="text-3xl sm:text-4xl font-heading font-extrabold text-[color:var(--fg)] tabular-nums">
-            {formatPrice(monthTotal)}
+          <p className={cn(tamanoDelTotal(vendidoEsteMes), "sm:text-4xl font-heading font-extrabold text-[color:var(--fg)] tabular-nums")}>
+            {vendidoEsteMes}
           </p>
         </div>
 

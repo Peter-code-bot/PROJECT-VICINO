@@ -44,6 +44,8 @@ interface Opciones {
    * scripts/test-soltar-mis-redes.ts.
    */
   canales?: { pagina_id: string; plataforma?: string; origen?: string; conexion?: string }[] | Error;
+  /** Su WhatsApp, que esta en otra tabla. Igual: sin esto, la bandeja de WhatsApp esta apagada. */
+  numeros?: { waba_id: string; origen?: string; conexion?: string }[] | Error;
   /** Meta no quiere quitar los avisos. */
   metaRechaza?: true;
   /** La funcion que borra no llega a contestar: no se sabe si borro. */
@@ -66,7 +68,7 @@ async function preparar(opciones: Opciones = {}) {
     lecturasDeCanales: [] as unknown[],
   };
   const despues: Array<() => unknown> = [];
-  const { canales } = opciones;
+  const { canales, numeros } = opciones;
   const usuario = {
     id: ANA,
     email: opciones.correo ?? CORREO,
@@ -85,6 +87,7 @@ async function preparar(opciones: Opciones = {}) {
       "@sentry/nextjs": sentry,
       "next/server": { NextResponse, after: (tarea: () => unknown) => { despues.push(tarea); } },
       "@/lib/redes/bandera": { BANDEJA_META_ACTIVA: canales !== undefined },
+      "@/lib/whatsapp/bandera": { BANDEJA_WHATSAPP_ACTIVA: numeros !== undefined },
       "@/lib/redes/config": { configuracionMeta: () => ({ token: "TOKEN" }) },
       "@/lib/redes/graph": {
         clienteDePagina: async () => ({ ok: true, cliente: {} }),
@@ -103,10 +106,14 @@ async function preparar(opciones: Opciones = {}) {
         createClient: async () => ({
           from: (tabla: string) => ({
             select: (columnas: string) => ({
-              eq: async (columna: string, valor: string) => {
-                s.lecturasDeCanales.push([tabla, columnas, columna, valor, s.baja.length === 0 ? "antes de borrar" : "tarde"]);
-                return canales instanceof Error ? { data: null, error: canales } : { data: canales, error: null };
-              },
+              eq: (columna: string, valor: string) => ({
+                throwOnError: async () => {
+                  s.lecturasDeCanales.push([tabla, columnas, columna, valor, s.baja.length === 0 ? "antes de borrar" : "tarde"]);
+                  const filas = (tabla === "canales_whatsapp" ? numeros : canales) ?? [];
+                  if (filas instanceof Error) throw filas;
+                  return { data: filas, error: null };
+                },
+              }),
             }),
           }),
           auth: {
@@ -369,13 +376,15 @@ test("sin la palabra, sin sesión o con datos que no cuadran no se hace nada", a
 
 const PAGINA = "100200300400500";
 const OTRA_PAGINA = "100200300400999";
+const WABA = "600000000000006";
+const SE_LEEN = ["canales_meta", "canales_whatsapp"].map((tabla) => [tabla, "*", "negocio_id", ANA, "antes de borrar"]);
 
 test("al borrar la cuenta, Meta deja de avisar de sus páginas: una vez por página y ya con los datos borrados", async () => {
   const { s, pedir } = await preparar({
     token: RECIENTE, canales: [{ pagina_id: PAGINA }, { pagina_id: PAGINA }, { pagina_id: OTRA_PAGINA }],
   });
   assert.equal((await pedir()).status, 200);
-  assert.deepEqual(s.lecturasDeCanales, [["canales_meta", "*", "negocio_id", ANA, "antes de borrar"]]);
+  assert.deepEqual(s.lecturasDeCanales, SE_LEEN);
   assert.deepEqual(s.aMeta, [`${PAGINA} tras 1 baja`, `${OTRA_PAGINA} tras 1 baja`]);
   assert.deepEqual([s.sentry.captureException.llamadas, s.sentry.captureMessage.llamadas], [[], []]);
 });
@@ -393,7 +402,30 @@ test("con el token de VICINO solo se piden las que conectó el equipo; las de la
   assert.equal((await pedir()).status, 200);
   assert.deepEqual(s.aMeta, [`${PAGINA} tras 1 baja`]);
   assert.deepEqual(s.deLaTienda, [["se prepara", OTRA_PAGINA, "instagram", ANA, 0], ["se pide", OTRA_PAGINA, 1]]);
-  assert.equal(s.lecturasDeCanales.length, 1);
+  assert.deepEqual(s.lecturasDeCanales, SE_LEEN);
+});
+
+test("de su WhatsApp se piden los avisos solo si lo conectó su tienda y no lo había soltado; el del equipo no se toca", async () => {
+  for (const [numero, sePide] of [
+    [{ waba_id: WABA, origen: "vendedor", conexion: "bien" }, true],
+    [{ waba_id: WABA, origen: "vendedor", conexion: "desconectada" }, false],
+    [{ waba_id: WABA, origen: "equipo", conexion: "bien" }, false],
+    [{ waba_id: WABA }, false],
+  ] as const) {
+    // Con una de las dos bandejas encendida, o con las dos.
+    for (const canales of [undefined, []]) {
+      const { s, pedir } = await preparar({ token: RECIENTE, canales, numeros: [numero] });
+      assert.equal((await pedir()).status, 200);
+      assert.deepEqual(s.aMeta, [], "con el token de VICINO no se pide nada");
+      assert.deepEqual(s.deLaTienda, sePide ? [["se prepara", WABA, "whatsapp", ANA, 0], ["se pide", WABA, 1]] : [], JSON.stringify(numero));
+    }
+  }
+});
+
+test("si la base todavía no tiene esas tablas no hay nada que quitar, y no se registra ningún fallo", async () => {
+  const { s, pedir } = await preparar({ token: RECIENTE, canales: Object.assign(new Error("no existe"), { code: "PGRST205" }), numeros: [] });
+  assert.equal((await pedir()).status, 200);
+  assert.deepEqual([s.baja.length, s.aMeta, s.sentry.captureException.llamadas], [1, [], []]);
 });
 
 test("si la cuenta quedó a medio borrar, Meta también deja de avisar: sus datos ya no están", async () => {
@@ -430,10 +462,12 @@ test("si Meta no quita los avisos o no se sabe qué páginas eran, la cuenta se 
   assert.match(mensaje, /no quito los avisos/);
   assert.deepEqual([contexto.tags, contexto.extra], [{ action: "account/delete", codigo: "190" }, { paginaId: PAGINA, detalle: "sintetico" }]);
 
-  const sinLeer = await preparar({ token: RECIENTE, canales: new Error("sin red") });
-  assert.equal((await sinLeer.pedir()).status, 200);
-  assert.equal(sinLeer.s.baja.length, 1);
-  assert.equal(sinLeer.s.sentry.captureException.llamadas.length, 1);
+  for (const falla of [{ canales: new Error("sin red") }, { numeros: new Error("sin red") }]) {
+    const sinLeer = await preparar({ token: RECIENTE, ...falla });
+    assert.equal((await sinLeer.pedir()).status, 200);
+    assert.equal(sinLeer.s.baja.length, 1);
+    assert.equal(sinLeer.s.sentry.captureException.llamadas.length, 1);
+  }
 });
 
 test("si no se supo si la cuenta se borró, queda anotado de qué páginas era", async () => {

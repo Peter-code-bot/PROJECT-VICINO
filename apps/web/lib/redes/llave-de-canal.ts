@@ -13,7 +13,6 @@ import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { direccionDeGraph, secretoAppWhatsApp } from "@/lib/whatsapp/config";
 import type { ClienteDeTienda } from "@/lib/whatsapp/graph";
 import {
   CODIGO_HAY_QUE_RECONECTAR,
@@ -26,7 +25,7 @@ import {
   type LugarDeLlave, type RedConLlave,
 } from "./cofre";
 import { esDelEquipo } from "./conexiones";
-import { direccionDeMeta, secretoAppMeta } from "./config";
+import { appDeLaRed } from "./config";
 
 interface CuentaConectada {
   id: string;
@@ -126,14 +125,14 @@ const abierta = (admin: Admin, cuenta: string, cifrada: string, lugar: LugarDeLl
 /** Todo lo que puede faltar se mira aqui, antes de preparar ningun envio. */
 function armarCliente(admin: Admin, cuenta: string, cifrada: string, lugar: LugarDeLlave): ClienteDeTienda {
   const llave = abrirLlave(cifrada, lugar);
-  const esWhatsApp = lugar.red === "whatsapp";
-  const appSecret = esWhatsApp ? secretoAppWhatsApp() : secretoAppMeta();
-  if (!appSecret) throw new CofreSinConfigurar("Falta el App Secret.");
+  const { secreto, version, baseUrl } = appDeLaRed(lugar.red);
+  if (!secreto) throw new CofreSinConfigurar("Falta el App Secret.");
   return {
-    ...(esWhatsApp ? direccionDeGraph() : direccionDeMeta()),
+    version,
+    baseUrl,
     token: llave,
     tienda: {
-      prueba: (de) => pruebaDelAppSecret(de, appSecret),
+      prueba: (de) => pruebaDelAppSecret(de, secreto),
       rechazada: () => darPorPerdida(admin, cuenta, lugar),
     },
   };

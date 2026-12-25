@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NEGOCIO_CON_CORREO } from "@vicino/shared";
+import { crearAlmacenFalso } from "../../../lib/cuentas/pruebas-entorno";
 import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
@@ -51,10 +52,11 @@ function historial(inicial: string, antes: string[], mudo: boolean, estado: unkn
 
 const esperar = () => new Promise((seguir) => setTimeout(seguir, 5));
 
-async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/perfil"], mudo = false, estado = null as unknown, activar = async (): Promise<object> => ({ success: true }) } = {}) {
+async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/perfil"], mudo = false, estado = null as unknown, telefono = undefined as ReturnType<typeof crearAlmacenFalso> | undefined, activar = async (): Promise<object> => ({ success: true }), sesionCerrada = false } = {}) {
   const pintor = pintorDeCliente();
   const navegador = historial(direccion, antes, mudo, estado);
   const replace = espia<[string]>();
+  const avisarSesionCerrada = espia<[]>();
   const efectos: Array<() => void | (() => void)> = [];
   /** Lo que se mandó a guardar en cada intento de activar. */
   const mandado: Array<Record<string, unknown>> = [];
@@ -62,20 +64,39 @@ async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/
     "app/(onboarding)/empezar-a-vender/alta-vendedor.tsx",
     {
       stubs: {
-        react: { ...pintor.react, useEffect: (efecto: (typeof efectos)[number]) => { efectos.push(efecto); } },
+        react: {
+          ...pintor.react,
+          useEffect: (efecto: (typeof efectos)[number], mira?: unknown[]) => {
+            const antes = (pintor.react.useRef as (inicial: unknown) => { current: unknown[] | null })(null);
+            if (antes.current && mira?.every((valor, i) => valor === antes.current![i])) return;
+            antes.current = mira ?? [];
+            efectos.push(efecto);
+          },
+        },
         "next/navigation": { useRouter: () => ({ replace }) },
+        "@/lib/auth/sesion-cerrada": { seCerroLaSesion: async () => sesionCerrada },
+        "@/lib/avisar-error": { avisarSesionCerrada },
         "./actions": { activarModoVendedor: (datos: Record<string, unknown>) => { mandado.push(datos); return activar(); } },
       },
-      aislarEntrada: { reales: ["@/lib/auth/con-tope", "@/lib/perfil/inicial-de-nombre", "@vicino/shared"] },
-      globales: { window: navegador.window },
+      aislarEntrada: { reales: ["@/lib/auth/con-tope", "@/lib/onboarding/avance-del-alta", "@/lib/perfil/inicial-de-nombre", "@vicino/shared"] },
+      globales: { window: navegador.window, ...(telefono && { localStorage: telefono }) },
     },
   );
-  const { arbol } = pintor.montar(AltaVendedor, { nombre: "Ana", ...props });
+  const { arbol: pintar } = pintor.montar(AltaVendedor, { userId: "ana", nombre: "Ana", ...props });
+  let montada = false;
+  /** Como React: después de cada pintada corren los efectos de lo que cambió. */
+  const arbol = () => {
+    const pintado = pintar();
+    if (montada) for (const efecto of efectos.splice(0)) efecto();
+    return pintado;
+  };
   arbol();
   // Los efectos de la primera pintada, como al montar en desarrollo: React los corre, los limpia y los repite.
-  const alMontar = [...efectos];
+  const alMontar = efectos.splice(0);
   for (const limpiar of alMontar.map((efecto) => efecto())) limpiar?.();
   const limpiezas = alMontar.map((efecto) => efecto());
+  montada = true;
+  if (telefono) { await esperar(); arbol(); }
   const control = (prop: string) => {
     const formulario = buscarElementos(arbol(), "form")[0]!;
     return [formulario.props!.children].flat(9).filter(Boolean).flatMap((nodo) => conProp(nodo, prop))[0]!;
@@ -91,6 +112,8 @@ async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/
     navegador,
     replace,
     mandado,
+    /** Las veces que se dijo que la sesión se cerró, con el botón para entrar. */
+    avisosDeSesion: () => avisarSesionCerrada.llamadas.length,
     titulo: () => armazon().title,
     ocupado: () => armazon().busy,
     error: () => armazon().error,
@@ -109,6 +132,8 @@ async function montar({ props = {}, direccion = "/empezar-a-vender", antes = ["/
     control,
     valor: (id: string) => buscarPorProp(arbol(), "id", id)[0]?.value,
     texto: () => textoDe(arbol()),
+    /** La foto con la que se enseña el perfil en el último paso. */
+    fotoAlFinal: () => buscarPorProp(arbol(), "activo", false)[0]?.foto,
   };
 }
 
@@ -203,9 +228,9 @@ test("al recargar a la mitad se empieza por el primer paso, porque lo escrito ya
 });
 
 /** Lo que hace el navegador al recargar: la dirección, el historial y su estado siguen; lo escrito, no. */
-async function recargar(pantalla: Pantalla, props: object = {}) {
+async function recargar(pantalla: Pantalla, props: object = {}, telefono?: ReturnType<typeof crearAlmacenFalso>) {
   const entradas = pantalla.navegador.entradas();
-  const nueva = await montar({ props, direccion: entradas.at(-1)!, antes: entradas.slice(0, -1), estado: pantalla.navegador.window.history.state });
+  const nueva = await montar({ props, direccion: entradas.at(-1)!, antes: entradas.slice(0, -1), estado: pantalla.navegador.window.history.state, telefono });
   await esperar();
   return nueva;
 }
@@ -228,6 +253,59 @@ test("al recargar a la mitad, Atrás ya no saca los pasos viejos y vacíos", asy
   assert.equal(pantalla.titulo(), "¿Qué vendes?");
   await pantalla.atrasDelTelefono();
   assert.deepEqual(pantalla.navegador.entradas(), ["/perfil"], "y de ahí ya sale a donde estaba");
+});
+
+const CLAVE_DEL_ALTA = "vicino:publicar:alta:ana";
+
+test("al recargar a la mitad sigue en su paso, con lo que había escrito", async () => {
+  const telefono = crearAlmacenFalso();
+  const antes = await montar({ telefono });
+  await llegarAPagos(antes);
+  antes.poner("onChange", ["Efectivo"]);
+  antes.titulo();
+  const pantalla = await recargar(antes, {}, telefono);
+  assert.equal(pantalla.titulo(), "¿Cómo aceptas pagos?");
+  assert.deepEqual(pantalla.navegador.entradas(), antes.navegador.entradas(), "no suma ni quita entradas");
+  await pantalla.atrasDelTelefono();
+  assert.deepEqual([pantalla.titulo(), pantalla.valor("descripcion-negocio")], ["Describe tu negocio", "Tacos de canasta en el centro"]);
+  await pantalla.seguir();
+  await pantalla.seguir();
+  await pantalla.seguir();
+  await esperar();
+  assert.deepEqual(pantalla.mandado, [{ categoria: "comida", tipo: "business", nombreNegocio: "Tacos Ana", descripcionNegocio: "Tacos de canasta en el centro", metodosPago: "Efectivo", foto: "" }]);
+  assert.equal(telefono.datos.has(CLAVE_DEL_ALTA), false, "activado, ya no queda nada");
+});
+
+test("si el teléfono cerró la app, al abrirla de nuevo sigue donde iba y Atrás regresa un paso", async () => {
+  const telefono = crearAlmacenFalso();
+  const antes = await montar({ telefono });
+  await llegarAPagos(antes);
+  await antes.atrasDelTelefono();
+  antes.poner("onChange", { target: { value: "A medio escribir" } });
+  antes.titulo();
+  const guardado = telefono.datos.get(CLAVE_DEL_ALTA);
+
+  const pantalla = await montar({ telefono, antes: [] });
+  assert.deepEqual([pantalla.titulo(), pantalla.valor("descripcion-negocio")], ["Describe tu negocio", "A medio escribir"]);
+  assert.equal(telefono.datos.get(CLAVE_DEL_ALTA), guardado, "abrir no alarga las 24 horas");
+  assert.deepEqual(pantalla.navegador.entradas(), ["", "?paso=tipo", "?paso=nombre", "?paso=foto", "?paso=descripcion"].map((paso) => `/empezar-a-vender${paso}`));
+  await pantalla.atrasDelTelefono();
+  await pantalla.atrasDelTelefono();
+  assert.deepEqual([pantalla.titulo(), pantalla.valor("nombre-negocio")], ["¿Cómo se llama tu negocio?", "Tacos Ana"]);
+});
+
+test("a quien ya vende no le vuelve nada de aquello", async () => {
+  const telefono = crearAlmacenFalso();
+  await llegarAPagos(await montar({ telefono }));
+  const pantalla = await montar({ telefono, props: { yaEsVendedor: true, categoriaInicial: "comida" } });
+  assert.deepEqual([pantalla.titulo(), telefono.datos.size], ["Tu perfil para vender", 0]);
+});
+
+test("sin tocar nada no se guarda nada", async () => {
+  const telefono = crearAlmacenFalso();
+  const pantalla = await montar({ telefono });
+  pantalla.titulo();
+  assert.equal(telefono.datos.size, 0);
 });
 
 test("si se activó y se recarga, Atrás no regresa a los pasos que ya contestó", async () => {
@@ -279,6 +357,32 @@ test("si se activó pero la respuesta no llegó, «Crear publicación» tampoco 
   await pantalla.seguir();
   assert.deepEqual(pantalla.replace.llamadas, [["/vender"]]);
   assert.deepEqual(pantalla.navegador.entradas(), ["/perfil", "/empezar-a-vender"]);
+});
+
+for (const [caso, activar] of [
+  ["la acción contesta que no hay sesión", async () => ({ error: "No autenticado" })],
+  ["la petición se fue a la pantalla de entrar", async () => { throw new Error("An unexpected response was received from the server."); }],
+] as const) {
+  test(`si la sesión se cerró, activar lo dice con el botón para entrar: ${caso}`, async () => {
+    const pantalla = await montar({ activar, sesionCerrada: true });
+    pantalla.poner("onChange", "comida");
+    await pantalla.seguir();
+    await pantalla.seguir();
+    assert.equal(pantalla.titulo(), "Tu perfil para vender");
+    await pantalla.seguir();
+    assert.deepEqual([pantalla.avisosDeSesion(), pantalla.error()], [1, ""]);
+    assert.equal(pantalla.replace.llamadas.length, 0, "se queda en su paso");
+  });
+}
+
+test("si activar falla por otra cosa, lo dice en la pantalla y no culpa a la sesión", async () => {
+  const pantalla = await montar({ activar: async () => { throw new TypeError("Failed to fetch"); } });
+  pantalla.poner("onChange", "comida");
+  await pantalla.seguir();
+  await pantalla.seguir();
+  await pantalla.seguir();
+  assert.equal(pantalla.avisosDeSesion(), 0);
+  assert.match(String(pantalla.error()), /^No pudimos activar el Modo Vendedor\./);
 });
 
 test("a quien ya vende, Atrás no le enseña el primer paso mientras carga la otra pantalla", async () => {
@@ -367,7 +471,7 @@ test("foto del alta: si termina de subirse justo al tocar «Continuar», queda e
   assert.deepEqual([pantalla.mandado.map(({ foto }) => foto), pantalla.borradas], [[direccion("A")], []]);
 });
 
-test("foto del alta: tras omitir una, al regresar está la de antes y es la que se manda", async () => {
+test("foto del alta: tras omitir una, al regresar está la de antes y no se manda ninguna: la base conserva la suya", async () => {
   const pantalla = await enLaFoto();
   pantalla.subir("A");
   await pantalla.omitir();
@@ -375,7 +479,37 @@ test("foto del alta: tras omitir una, al regresar está la de antes y es la que 
   await pantalla.seguir();
   await pantalla.alFinal();
   await pantalla.seguir();
-  assert.deepEqual([pantalla.mandado.map(({ foto }) => foto), pantalla.borradas], [[DEL_PERFIL], ["A"]]);
+  assert.deepEqual([pantalla.mandado.map(({ foto }) => foto), pantalla.borradas], [[""], ["A"]]);
+});
+
+test("foto del alta: si cambió la de su perfil antes de regresar, sale la nueva y activar no le pone la de antes", async () => {
+  const telefono = crearAlmacenFalso();
+  const negocio = { tipoInicial: "business", categoriaInicial: "comida", nombreNegocioInicial: "Tacos Ana" };
+  const antes = await montar({ telefono, props: { ...negocio, fotoInicial: DEL_PERFIL } });
+  for (let i = 0; i < 3; i += 1) await antes.seguir();
+  await antes.omitir();
+  assert.equal(antes.titulo(), "Describe tu negocio");
+  assert.doesNotMatch(telefono.datos.get(CLAVE_DEL_ALTA)!, /la-del-perfil/);
+
+  const pantalla = await montar({ telefono, antes: [], props: { ...negocio, fotoInicial: direccion("nueva") } });
+  while (pantalla.titulo() !== "Tu perfil para vender") await pantalla.omitir();
+  assert.equal(pantalla.fotoAlFinal(), direccion("nueva"));
+  await pantalla.seguir();
+  assert.deepEqual(pantalla.mandado.map(({ foto }) => foto), [""]);
+});
+
+test("foto del alta: la que se subió aquí sigue elegida aunque el teléfono haya cerrado la app", async () => {
+  const telefono = crearAlmacenFalso();
+  const props = { tipoInicial: "business", categoriaInicial: "comida", nombreNegocioInicial: "Tacos Ana", fotoInicial: DEL_PERFIL };
+  const antes = await montar({ telefono, props });
+  for (let i = 0; i < 3; i += 1) await antes.seguir();
+  antes.control("onUploadSuccess")(direccion("A"), () => {});
+  await antes.seguir();
+  assert.equal(antes.titulo(), "Describe tu negocio");
+  const pantalla = await montar({ telefono, antes: [], props });
+  while (pantalla.titulo() !== "Tu perfil para vender") await pantalla.omitir();
+  await pantalla.seguir();
+  assert.deepEqual(pantalla.mandado.map(({ foto }) => foto), [direccion("A")]);
 });
 
 for (const [caso, contestar] of [

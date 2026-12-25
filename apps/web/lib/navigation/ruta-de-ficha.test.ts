@@ -228,8 +228,8 @@ test("sin sesion el <head> de una ficha real tampoco lleva nada de ella", async 
 
 test("con sesion el <head> busca la publicacion por su slug", async () => {
   const { pagina, consultas } = await cargarPagina({ id: "00000000-0000-4000-8000-000000000002" });
-  // El doble no encuentra nada: sale el titulo de "no encontrado" DESPUES de consultar.
-  assert.deepEqual(await pagina.generateMetadata(params("comida")), { title: "Producto no encontrado" });
+  // El doble no encuentra nada: sale el titulo de «no disponible» DESPUES de consultar.
+  assert.deepEqual(await pagina.generateMetadata(params("comida")), { title: "Publicación no disponible" });
   assert.equal(consultas.length, 1);
   assert.equal(consultas[0]?.tabla, "products_services");
   assert.deepEqual(consultas[0]?.filtros, [["eq", "slug", SLUG]]);

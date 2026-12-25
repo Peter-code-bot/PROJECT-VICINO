@@ -41,7 +41,7 @@ const DE_VICINO = [
 /** Se parecen a las del viaje y no lo son. */
 const PARECIDAS = [
   "/conectar", "/conectar/", "/conectar/tiktok", "/conectar/instagram/otra", "/conectar/instagram.rsc", "/conectar/%69nstagram",
-  "/api/redes", "/api/redes/boleto/otra", "/api/redes/boletos",
+  "/conectar/whatsapp.js/otra", "/api/redes", "/api/redes/boleto/otra", "/api/redes/boletos", "/api/redes/whatsapp", "/api/redes/whatsapp/codigos",
 ];
 
 // ---------------------------------------------------------------------------
@@ -64,11 +64,11 @@ test("en cualquier otro dominio, lo del viaje no existe y lo demás sigue igual"
     for (const ruta of RUTAS_DEL_VIAJE) assert.equal(lugarDeLaPeticion({ host, ruta, activo: true }), "no_existe", `${host}${ruta}`);
     for (const ruta of DE_VICINO) assert.equal(lugarDeLaPeticion({ host, ruta, activo: true }), "vicino", `${host}${ruta}`);
   }
-  // Todo /conectar es del viaje, también escrito de otra forma. De /api/redes, solo las tres suyas.
+  // Todo /conectar es del viaje, también escrito de otra forma. De /api/redes, solo las suyas.
   for (const ruta of ["/conectar", "/conectar/", "/conectar/tiktok", "/conectar/instagram/otra", "/%63onectar/instagram", "/conectar%2Finstagram", "//conectar/instagram"]) {
     assert.equal(lugarDeLaPeticion({ host: VICINO, ruta, activo: true }), "no_existe", ruta);
   }
-  for (const ruta of ["/conectarte", "/conectar-redes", "/api/redes", "/api/redes/meta/borrado", "/api/redes/boletos", "/comida/conectar"]) {
+  for (const ruta of ["/conectarte", "/conectar-redes", "/api/redes", "/api/redes/meta/borrado", "/api/redes/boletos", "/api/redes/whatsapp", "/comida/conectar"]) {
     assert.equal(lugarDeLaPeticion({ host: VICINO, ruta, activo: true }), "vicino", ruta);
   }
 });
@@ -331,13 +331,23 @@ test("las direcciones del viaje: apagada, 404 en todos lados; encendida, solo en
   }
 });
 
-test("el 404 es una página que se lee, y no se guarda", async () => {
+test("el 404 es una página que se lee, lleva de vuelta a VICINO y no se guarda", async () => {
   const { proxy } = await proxyCon("1");
-  const respuesta = await proxy(peticion({ quien: "", ruta: "/login", host: CONECTAR, metodo: "GET" }));
-  assert.equal(respuesta.status, 404);
-  assert.equal(respuesta.headers.get("content-type"), "text/html; charset=utf-8");
-  assert.equal(respuesta.headers.get("cache-control"), "private, no-store");
-  assert.match(await respuesta.text(), /<h1>Esta página no existe<\/h1>/);
+  for (const { host, ruta, inicio } of [
+    { host: CONECTAR, ruta: "/login", inicio: `https://${VICINO}/` },
+    { host: "conectar.localhost:3000", ruta: "/login", inicio: "http://localhost:3000/" },
+    // Fuera de conectar. se regresa al mismo sitio: también en una vista previa.
+    { host: VICINO, ruta: "/conectar/instagram", inicio: "/" },
+    { host: "startup-marketplace-web.vercel.app", ruta: "/conectar/instagram", inicio: "/" },
+  ]) {
+    const respuesta = await proxy(peticion({ quien: "", ruta, host, metodo: "GET" }));
+    assert.equal(respuesta.status, 404, host);
+    assert.equal(respuesta.headers.get("content-type"), "text/html; charset=utf-8");
+    assert.equal(respuesta.headers.get("cache-control"), "private, no-store");
+    const html = await respuesta.text();
+    assert.match(html, /<h1>Esta página no existe<\/h1>/);
+    assert.ok(html.includes(`<a href="${inicio}">Volver a VICINO</a>`), host);
+  }
 });
 
 test("el matcher nombra los mismos dominios que la lista, y Next lo acepta", () => {

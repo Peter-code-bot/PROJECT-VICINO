@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { signInWithPassword } from "../actions";
+import { anotarLlegada } from "@/lib/auth/llegada";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { useEntrarConProveedor, type ProveedorDeEntrada } from "@/hooks/use-entrar-con-proveedor";
 import { hapticLight } from "@/lib/haptics";
@@ -95,7 +96,9 @@ export function LoginForm() {
       }
       limpiarCorreoAuth();
       borrarPendiente();
-      router.push(destinoAutenticadoSeguro(destino));
+      // Reemplaza: si esta página queda en el historial, «atrás» cae en ella y vuelve a mandar al mismo sitio.
+      anotarLlegada(destino);
+      router.replace(destinoAutenticadoSeguro(destino));
       router.refresh();
     } catch (err) {
       setError(esTope(err)

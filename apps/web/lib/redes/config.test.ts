@@ -64,3 +64,24 @@ test("la ventana de Meta: el id de la app y la configuracion de cada red son sol
   }
   assert.equal(c.configuracionDeLaVentana("whatsapp", env), null);
 });
+
+test("WhatsApp se enciende con su propia configuracion, y no presta la de las otras", async () => {
+  const c = await cargar();
+  const todas = { META_LOGIN_CONFIG_MESSENGER: "200000000000002", META_LOGIN_CONFIG_INSTAGRAM: "400000000000004", META_LOGIN_CONFIG_WHATSAPP: " 900000000000009 " };
+  assert.equal(c.configuracionDeLaVentana("whatsapp", todas), "900000000000009");
+  assert.equal(c.configuracionDeLaVentana("messenger", { META_LOGIN_CONFIG_WHATSAPP: "900000000000009" }), null);
+  for (const mal of [undefined, "", "1234", "la-de-whatsapp"]) {
+    assert.equal(c.configuracionDeLaVentana("whatsapp", { ...todas, META_LOGIN_CONFIG_WHATSAPP: mal }), null, String(mal));
+  }
+});
+
+test("la llave de una tienda se usa con el secreto y la version de su red", async () => {
+  const c = await cargar();
+  const env = { ...WHATSAPP, META_GRAPH_VERSION: "v29.0", META_APP_SECRET: "otro-secreto-de-prueba" };
+  assert.deepEqual(c.appDeLaRed("whatsapp", env), { secreto: "secreto-de-whatsapp-0123", version: "v28.0", baseUrl: "https://graph.facebook.com" });
+  for (const red of ["instagram", "messenger"] as const) {
+    assert.deepEqual(c.appDeLaRed(red, env), { secreto: "otro-secreto-de-prueba", version: "v29.0", baseUrl: "https://graph.facebook.com" });
+  }
+  // Con el de las otras dos no se comprobaria ningun aviso de WhatsApp.
+  assert.equal(c.appDeLaRed("whatsapp", { META_APP_SECRET: "otro-secreto-de-prueba" }).secreto, null);
+});

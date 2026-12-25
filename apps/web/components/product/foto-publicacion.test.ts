@@ -70,7 +70,7 @@ const TARJETAS: Record<string, Tarjeta> = {
       "@dnd-kit/sortable": { SortableContext: Pasa, useSortable: () => ({ transform: null, isDragging: false }) },
       "@dnd-kit/utilities": { CSS: { Transform: { toString: () => undefined } } },
     },
-    hueco: (arbol) => textoDe(arbol).includes("📷"),
+    hueco: (arbol) => textoDe(arbol).includes("Pozol"),
   },
   "favorito en pausa": {
     archivo: "app/(marketplace)/favoritos/favorito-inactivo-card.tsx",

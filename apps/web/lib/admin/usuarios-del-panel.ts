@@ -19,7 +19,7 @@ type Rol = Database["public"]["Enums"]["app_role"];
  * servicio lo puede leer.
  */
 const COLUMNAS =
-  "id, nombre, user_id, username, es_vendedor, trust_level, trust_points, is_verified, total_sales, created_at, seller_type, nombre_negocio, email";
+  "id, nombre, user_id, username, es_vendedor, trust_level, trust_points, is_verified, total_sales, created_at, seller_type, nombre_negocio, email, is_hidden";
 
 /** Lo que PostgREST entrega como maximo por respuesta (max_rows de Supabase). */
 const TRAMO = 1000;
@@ -41,6 +41,8 @@ export type UsuarioDelPanel = {
   seller_type: string | null;
   nombre_negocio: string | null;
   email: string | null;
+  /** Suspendida. */
+  is_hidden: boolean;
   /** Solo al buscar: en que campos aparecio lo buscado. */
   coincidencias?: CampoBuscable[];
   /**

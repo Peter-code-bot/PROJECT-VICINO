@@ -3,7 +3,7 @@ import { updateSession } from "@/lib/supabase/middleware";
 import { paginaConLimite, type PrefijoDeLimite } from "@/lib/pagina-con-limite";
 import { paginaDeAviso } from "@/lib/pagina-de-aviso";
 import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
-import { escribeDesdeOtroSubdominio, lugarDeLaPeticion } from "@/lib/redes/dominio-del-viaje";
+import { escribeDesdeOtroSubdominio, lugarDeLaPeticion, origenDeVicino } from "@/lib/redes/dominio-del-viaje";
 import {
   oauthCallbackRateLimit,
   paginaRateLimit,
@@ -55,7 +55,7 @@ export async function proxy(request: NextRequest) {
   // la bandera como este: en ese dominio no hay sesion ni sitio que servir, solo
   // lo de su lista, y esa lista no existe en ningun otro.
   const lugar = lugarDeLaPeticion({ host, ruta: path, activo: CONECTAR_REDES_ACTIVO });
-  if (lugar === "no_existe") return noExiste();
+  if (lugar === "no_existe") return noExiste(host);
   if (lugar === "viaje") return NextResponse.next();
 
   // Desde que conectar. sirve paginas, nadie escribe en VICINO desde otro
@@ -181,12 +181,13 @@ function demasiadasPaginas(reintentar?: string): NextResponse {
   );
 }
 
-/** Una direccion que en este dominio no existe. */
-function noExiste(): NextResponse {
+/** Una direccion que en este dominio no existe. Desde conectar. se regresa al sitio; en los demas, a su propio inicio. */
+function noExiste(host: string | null): NextResponse {
   return new NextResponse(
     paginaDeAviso({
       titulo: "Esta página no existe",
       texto: "Revisa la dirección, o vuelve a VICINO y empieza desde ahí.",
+      volver: `${origenDeVicino(host) ?? ""}/`,
     }),
     {
       status: 404,

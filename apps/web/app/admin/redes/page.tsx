@@ -5,8 +5,9 @@ import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
 import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
 import { conexionDe, esDelEquipo } from "@/lib/redes/conexiones";
-import { vistaDeConexion, type TonoDeEstado } from "@/lib/redes/estados-de-conexion";
+import { vistaDeConexion } from "@/lib/redes/estados-de-conexion";
 import { NOMBRE_DE_RED, redDe } from "@/lib/redes/presentacion";
+import { COLOR_DE_TONO } from "../whatsapp/color-de-tono";
 import { AccionesCanal } from "../whatsapp/conectar-form";
 import { PestanasDeRedes } from "../whatsapp/pestanas-de-redes";
 import { cambiarEstadoCanalMeta, eliminarCanalMeta } from "./actions";
@@ -15,15 +16,6 @@ import { QuienPuedeConectar } from "./quien-puede-conectar";
 import { tiendasHabilitadas } from "./tiendas-habilitadas";
 
 export const metadata = { title: "Instagram y Messenger" };
-
-const POR_ATENDER = "bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300";
-const COLOR_DE_TONO: Record<TonoDeEstado, string> = {
-  bien: "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300",
-  neutro: "bg-[color:var(--bg-elev-2)] text-[color:var(--fg-muted)]",
-  en_curso: POR_ATENDER,
-  atencion: POR_ATENDER,
-  pausa: POR_ATENDER,
-};
 
 export default async function AdminRedesPage() {
   if (!BANDEJA_META_ACTIVA) notFound();

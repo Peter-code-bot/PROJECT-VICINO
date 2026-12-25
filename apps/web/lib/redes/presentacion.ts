@@ -91,7 +91,8 @@ const MOTIVOS: ReadonlyMap<number, MotivoDeMeta> = new Map<number, MotivoDeMeta>
   [0, "permiso"], [3, "permiso"], [10, "permiso"], [190, "permiso"], [2018028, "permiso"],
   [4, "ritmo"], [17, "ritmo"], [32, "ritmo"], [341, "ritmo"], [613, "ritmo"], [2534040, "ritmo"],
   // Los de una página, los de Instagram y los de Messenger (docs/graph-api/overview/rate-limiting, 23-dic-2026).
-  [80001, "ritmo"], [80002, "ritmo"], [80006, "ritmo"],
+  // El último es el de una cuenta de WhatsApp, que también se revisa cada día.
+  [80001, "ritmo"], [80002, "ritmo"], [80006, "ritmo"], [80007, "ritmo"],
   [1, "temporal"], [2, "temporal"], [1200, "temporal"],
   [368, "sancion"],
 ]);
@@ -112,8 +113,8 @@ const POR_SU_TEXTO: ReadonlyArray<readonly [texto: RegExp, codigo: number]> = [
   [/account type is not business or creator/i, CODIGO_CUENTA_PERSONAL],
 ];
 
-/** El codigo propio de ese rechazo, o null si es otro. En Messenger esas palabras no dicen nada de la cuenta. */
-export const codigoPorElTexto = (red: Red, texto: string): number | null =>
+/** El codigo propio de ese rechazo, o null si es otro. En las demas redes esas palabras no dicen nada de la cuenta. */
+export const codigoPorElTexto = (red: Red | "whatsapp", texto: string): number | null =>
   red === "instagram" ? (POR_SU_TEXTO.find(([este]) => este.test(texto))?.[1] ?? null) : null;
 
 /**

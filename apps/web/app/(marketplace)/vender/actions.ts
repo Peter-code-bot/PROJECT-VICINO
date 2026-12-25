@@ -16,6 +16,7 @@ import type { MediaAssetInsert } from "@vicino/shared";
 import { parseProductGallery, validateProductGallery } from "@/lib/media/validate-product-gallery";
 import { cambiosAlEditar, leerEntradaUbicacion, ubicacionAlCrear, type UbicacionGuardada } from "@/lib/geo/escritura-ubicacion";
 import { uuidDeInteraccion } from "@/lib/metricas/interacciones-controles";
+import { avisoDeSuspension } from "@/lib/perfil/cuenta-en-revision";
 import { guardarConUnidad, publicadaSinUnidad } from "@/lib/precio/guardar-con-unidad";
 import { diasPorGuardar, guardarConDias, publicadaSinDias } from "./dias-al-guardar";
 
@@ -456,7 +457,7 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
       tags: { action: "createProduct" },
       contexts: { supabase: { code: error.code } },
     });
-    return { error: "No se pudo publicar. Inténtalo de nuevo." };
+    return { error: (await avisoDeSuspension(supabase, user.id, error)) ?? "No se pudo publicar. Inténtalo de nuevo." };
   }
 
   // 5b dual-write to media_assets (best-effort; failures captured to Sentry
@@ -772,7 +773,8 @@ export async function updateProductFull(
     // Un 42501 no implica que el usuario no sea el dueno: ese caso cae en el
     // 0-row de abajo. Aqui es un problema de permisos del lado nuestro.
     if (updateErr.code === "42501") {
-      return { error: "No se pudo guardar por un problema de permisos. Ya lo estamos revisando." };
+      const suspendida = await avisoDeSuspension(supabase, user.id, updateErr);
+      return { error: suspendida ?? "No se pudo guardar por un problema de permisos. Ya lo estamos revisando." };
     }
     // Cobertura de operacion: el pin del mapa quedo fuera de la zona.
     if (updateErr.code === "22023") {
@@ -856,7 +858,7 @@ export async function deleteProduct(id: string) {
 
   if (error) {
     Sentry.captureException(error, { tags: { action: "deleteProduct" } });
-    return { error: "No se pudo eliminar la publicación. Intenta de nuevo." };
+    return { error: (await avisoDeSuspension(supabase, user.id, error)) ?? "No se pudo eliminar la publicación. Intenta de nuevo." };
   }
 
   if (!deleted) return { error: "Esa publicación no está disponible o no te pertenece." };
@@ -924,6 +926,8 @@ export async function toggleProductStatus(id: string, newStatus: (typeof ESTADOS
     .maybeSingle();
 
   if (error) {
+    const suspendida = await avisoDeSuspension(supabase, user.id, error);
+    if (suspendida) return { error: suspendida };
     return { error: traducirError(error, "No se pudo cambiar la visibilidad. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "toggleProductStatus" } })) };
   }
 

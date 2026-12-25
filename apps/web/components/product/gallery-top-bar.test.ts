@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buscarElementos, cargarReal } from "../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal } from "../../lib/pruebas/cargar-real";
 import { pintorDeCliente } from "../../lib/pruebas/pintar-cliente";
 
 type Barra = typeof import("./gallery-top-bar");
@@ -37,6 +37,7 @@ async function tocar(nombre: string | null, ficha: Partial<Parameters<Barra["Gal
     stubs: {
       react: pintor.react,
       "next/navigation": { useRouter: () => ({ refresh: () => undefined }), useSearchParams: () => new URLSearchParams() },
+      "@/lib/navigation/volver-o-salir": { useVolverOSalir: () => () => estados.push(["vuelve o sale"]) },
       "@/app/(marketplace)/vender/actions": { toggleProductStatus: async (...datos: unknown[]) => { estados.push(datos); return contesta(); } },
       sonner: { toast: { success: (texto: string) => avisos.push(`bien: ${texto}`), error: (texto: string) => avisos.push(`mal: ${texto}`) } },
       "@/components/auth/muro-sesion": { useMuroSesion: () => ({ pedirSesion: () => true }) },
@@ -59,10 +60,16 @@ async function tocar(nombre: string | null, ficha: Partial<Parameters<Barra["Gal
     opcion.onSelect();
     await new Promise((listo) => setTimeout(listo, 0));
   }
-  return { copiado, avisos, estados, opciones: opciones.map(({ label }) => label) };
+  return { copiado, avisos, estados, opciones: opciones.map(({ label }) => label), volver: buscarPorProp(barra.arbol(), "aria-label", "Volver")[0]?.onClick as () => void };
 }
 
 const bien = async () => {};
+
+test("«Volver» siempre tiene a dónde ir", async () => {
+  const { estados, volver } = await tocar(null);
+  volver();
+  assert.deepEqual(estados, [["vuelve o sale"]]);
+});
 
 test("sin hoja para compartir, copia el enlace y lo dice", async () => {
   assert.deepEqual(await compartir({ copiar: bien }), { copiado: [ENLACE], avisos: ["bien: Enlace copiado"] });

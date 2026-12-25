@@ -100,7 +100,7 @@ export function ProductDetailMobile({
 
         <div>
           <div className="flex flex-col gap-4">
-            <h1 className="font-display text-[26px] font-semibold leading-tight text-fg">
+            <h1 className="break-words font-display text-[26px] font-semibold leading-tight text-fg">
               {product.titulo}
             </h1>
             <div className="flex flex-wrap items-center gap-2">

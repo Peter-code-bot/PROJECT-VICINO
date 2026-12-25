@@ -56,7 +56,7 @@ async function abrir({ apagada, sinSesion, conversacion = {}, canal = { estado: 
         },
       },
     },
-    aislarEntrada: { reales: ["zod", "@/lib/redes/bandera", "@/lib/redes/presentacion"] },
+    aislarEntrada: { reales: ["zod", "@/lib/redes/bandera", "@/lib/redes/presentacion", "../../estado-del-canal"] },
   });
   const elemento = await pagina.default({ params: Promise.resolve({ id }), searchParams: Promise.resolve({ antes }) });
   return { llave: elemento.key, props: elemento.props, pasos };

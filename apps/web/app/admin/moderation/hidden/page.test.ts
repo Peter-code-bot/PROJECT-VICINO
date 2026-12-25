@@ -19,6 +19,8 @@ const TRES = "00000000-0000-4000-8000-00000000000d";
 const COMUNIDAD = "00000000-0000-4000-8000-00000000000c";
 const AUTOR = "00000000-0000-4000-8000-00000000000e";
 const RUTA = `${COMUNIDAD}/00000000-0000-4000-8000-000000000002/foto.webp`;
+process.env.NEXT_PUBLIC_SUPABASE_URL = "https://supabase-falso.invalid";
+const FOTO_DE_RESENA = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/review-media/u1/v1/1-0.jpg`;
 const FALLO: RespuestaFalsa = { status: 500, body: { code: "XX000", message: "fallo sintetico" } };
 const ANA = { nombre: "Ana Ruiz", user_id: "ana", es_vendedor: false, seller_type: null, nombre_negocio: null };
 
@@ -55,9 +57,9 @@ const CASOS: Record<ReportTargetType, Caso> = {
     tabla: "reviews",
     fila: {
       id: UNO, rating: 2, comentario: "Llego tarde", reviewer_id: AUTOR, reviewer: ANA,
-      reviewed: { ...ANA, nombre: "Beto Paz" },
+      reviewed: { ...ANA, nombre: "Beto Paz" }, fotos: [null, "https://otro.invalid/a.jpg", FOTO_DE_RESENA],
     },
-    dice: ["Llego tarde", "Ana Ruiz", "Beto Paz", "2 de 5"],
+    dice: ["Llego tarde", "Ana Ruiz", "Beto Paz", "2 de 5", FOTO_DE_RESENA],
   },
   community_post: {
     tabla: "community_posts",
@@ -209,6 +211,12 @@ for (const tipo of TIPOS) {
   });
 }
 
+test("de una resena oculta solo se cargan las fotos de nuestro almacen", async () => {
+  const { html } = await abrir({ ocultos: { reviews: [CASOS.review.fila] } });
+  assert.equal(html.match(/<img/g)?.length, 1);
+  assert.doesNotMatch(html, /otro\.invalid|Foto no disponible/);
+});
+
 test("sin poder leer los reportes no se sabe que esta cerrado: lo dice y no ofrece restaurar", async () => {
   const { html } = await abrir({ ocultos: { products_services: [CASOS.listing.fila] }, fallan: ["reports"] });
   assert.match(html, /No se pudo leer esta lista/);
@@ -320,7 +328,7 @@ for (const tipo of TIPOS.filter((cada) => cada !== "user")) {
     assert.match(admin.html, /RESTAURAR/);
     assert.doesNotMatch(admin.html, /<details[^>]* open/);
     const comun = await abrir({ ...escena, infantiles: [] });
-    if (tipo !== "review") assert.match(comun.html, /<details[^>]* open/);
+    assert.match(comun.html, /<details[^>]* open/);
     if (soloAdmin) return;
     // Tampoco cuando no se puede saber cuales son.
     for (const cambio of [{}, { infantiles: [], fallanEnElServidor: ["reports"] }]) {

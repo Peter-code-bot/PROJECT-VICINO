@@ -20,12 +20,16 @@ const VALORES = {
 interface Escena {
   /** Al editar, los días guardados; sin ellos, no se pudieron leer. */
   editar?: { appointment_days?: number[] | null };
-  /** Citas por venir de cada día; null si no se pudieron contar. */
-  citasPorDia?: Record<number, number> | null;
+  /** Cuántas citas hay por venir cada día; null si no se pudieron leer. */
+  citas?: Record<number, number> | null;
 }
 type Componente = (props: object) => unknown;
 
-async function montar({ editar, citasPorDia }: Escena = {}) {
+/** Como las da la página de editar: una por una. */
+const unaPorUna = (porDia: Record<number, number>) => Object.entries(porDia).flatMap(([dia, cuantas]) =>
+  Array.from({ length: cuantas }, () => ({ dia: Number(dia), empieza: "10:00", termina: "11:00" })));
+
+async function montar({ editar, citas }: Escena = {}) {
   const recargar = espia();
   const suyo = pintorDeCliente();
   const { DiasQueAtiende } = await cargarReal<{ DiasQueAtiende: Componente }>("app/(marketplace)/vender/dias-que-atiende.tsx", {
@@ -56,7 +60,7 @@ async function montar({ editar, citasPorDia }: Escena = {}) {
     globales: { FormData: class { constructor() { return delNavegador(); } } },
   });
   const props = {
-    userId: "v1", mode: editar ? "edit" : "create", decimalesAproximada: 2, citasPorDia,
+    userId: "v1", mode: editar ? "edit" : "create", decimalesAproximada: 2, citasPorVenir: citas && unaPorUna(citas),
     initialValues: { ...VALORES, ...editar } as Record<string, unknown>,
   };
   const formulario = pintor.montar(ProductForm, props);
@@ -191,7 +195,7 @@ test("si no se pudieron leer los días guardados lo dice, no los manda y deja re
 });
 
 test("al apagar un día con citas por venir se lee cuántas y que se quedan", async () => {
-  const formulario = await montar({ editar: { appointment_days: null }, citasPorDia: { 3: 1, 6: 1, 7: 2 } });
+  const formulario = await montar({ editar: { appointment_days: null }, citas: { 3: 1, 6: 1, 7: 2 } });
   assert.doesNotMatch(formulario.aviso(), /citas? por venir/);
   // El jueves no tiene.
   await formulario.tocar("jueves");
@@ -209,7 +213,7 @@ test("al apagar un día con citas por venir se lee cuántas y que se quedan", as
 });
 
 test("si no se pudieron contar las citas por venir, lo dice al apagar un día", async () => {
-  const formulario = await montar({ editar: { appointment_days: null }, citasPorDia: null });
+  const formulario = await montar({ editar: { appointment_days: null }, citas: null });
   assert.doesNotMatch(formulario.aviso(), /No pudimos/);
   await formulario.tocar("domingo");
   assert.match(formulario.aviso(), /No pudimos ver si ya tienes citas los días que apagaste\. Si las hay, se quedan apartadas: revísalas en «Mis citas»\./);

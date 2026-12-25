@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { vieneAVender } from "@/lib/auth/viene-a-vender";
+import { tituloDelDestino } from "@/lib/seo/tarjeta-del-destino";
 import { usuarioOInvitado } from "@/lib/session-auth";
 import { cookies } from "next/headers";
 import { COOKIE_AGREGANDO_CUENTA, estaAgregandoCuenta } from "@/lib/cuentas/agregando-cuenta";
@@ -43,14 +44,15 @@ export async function generateMetadata({ searchParams }: RegisterPageProps): Pro
 export default async function RegisterPage({ searchParams }: RegisterPageProps) {
   const supabase = await createClient();
   const user = await usuarioOInvitado(supabase);
+  const params = await searchParams;
 
   // Con sesion solo se entra aqui para AGREGAR otra cuenta (cookie de la hoja
   // de cuentas, ver lib/cuentas/agregando-cuenta.ts). El proxy aplica la misma
   // excepcion; esta es la segunda guarda.
   if (user && !estaAgregandoCuenta((await cookies()).get(COOKIE_AGREGANDO_CUENTA)?.value)) {
-    const params = searchParams ? await searchParams : undefined;
     redirect(destinoAutenticadoSeguro(params?.next));
   }
+  const publicacion = await tituloDelDestino(params?.next);
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-12 relative overflow-hidden bg-auth-page-bg">
@@ -72,6 +74,9 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
               <Image src="/vicino-logo-light-v2.png" alt="VICINO" width={48} height={48} className="shrink-0 show-in-light" priority />
               <Image src="/vicino-logo-dark.png" alt="VICINO" width={48} height={48} className="shrink-0 show-in-dark" priority />
             </AuthHomeLink>
+            {publicacion && (
+              <p className="mt-3 break-words text-sm font-medium text-foreground">Crea tu cuenta gratis para ver «{publicacion}».</p>
+            )}
           </div>
 
           {/* Mismo limite que /login. Hace falta desde que el formulario lee

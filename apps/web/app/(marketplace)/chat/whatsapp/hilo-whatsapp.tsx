@@ -39,7 +39,7 @@ export interface MensajeHilo {
   eliminado_at?: string | null;
 }
 
-/** `desconectado`: su tienda la solto desde «Mis redes». Por ahora solo pasa en Instagram y Messenger. */
+/** `desconectado`: su tienda la solto desde «Mis redes». */
 export type EstadoCanal = "activo" | "pausado" | "desconectado" | "desconocido";
 
 /** Lo que cambia de una red a otra. Instagram y Messenger lo dan en ../redes/hilo-redes.tsx. */

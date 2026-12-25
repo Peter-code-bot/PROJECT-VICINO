@@ -3,7 +3,8 @@
  * cada petición. Es estricto en lo que rompería una conexión de verdad: un código vale una
  * vez y con la misma dirección de regreso, y la llave de una tienda va en la cabecera y con
  * su prueba. Las formas de cada respuesta salen de developers.facebook.com, leído el
- * 23-dic-2026; lo que esa documentación no dice está anotado donde se finge.
+ * 23-dic-2026 (y las de WhatsApp, el 24); lo que esa documentación no dice está anotado
+ * donde se finge.
  *
  * Las llaves se hacen al correr y se reconocen por cómo empiezan.
  */
@@ -31,16 +32,32 @@ export interface InstagramFalso {
   username?: string;
 }
 
+/** Un número de WhatsApp. De `platform_type` Meta solo publica «CLOUD_API»: cualquier otro de una prueba es inventado. */
+export interface NumeroFalso {
+  id: string;
+  display_phone_number?: string;
+  is_on_biz_app?: boolean;
+  platform_type?: string;
+}
+
+/** Una cuenta de WhatsApp compartida, con sus números. Los avisos son de la cuenta, no de cada número. */
+export interface WhatsAppFalso {
+  id: string;
+  numeros?: readonly NumeroFalso[];
+}
+
 /** Lo que contesta en lugar de lo de siempre. Un Error es que no hubo respuesta. */
 export type EnSuLugar = (peticion: PeticionAMeta) => Response | Error | undefined | void;
 
 export interface OpcionesDeMeta {
   app: string;
   secreto: string;
-  /** La dirección de regreso con la que se abrió la ventana. */
-  regreso: string;
+  /** La dirección de regreso con la que se abrió la ventana. Null: la abrió el script, y el canje no lleva ninguna. */
+  regreso: string | null;
   paginas?: readonly PaginaFalsa[];
   instagram?: readonly InstagramFalso[];
+  /** La que se compartió al último va primero. */
+  whatsapp?: readonly WhatsAppFalso[];
   /** Cuántas cuentas da por respuesta. */
   porRespuesta?: number;
   /** Si no se dicen, los de la red de la que hay cuentas. */
@@ -57,6 +74,7 @@ export const PERMISOS_DE_MESSENGER = [
   "pages_messaging", "pages_manage_metadata", "pages_show_list", "pages_read_engagement", "business_management",
 ];
 export const PERMISOS_DE_INSTAGRAM = ["instagram_basic", "instagram_manage_messages"];
+export const PERMISOS_DE_WHATSAPP = ["whatsapp_business_management", "whatsapp_business_messaging"];
 export const USUARIO_DE_SISTEMA = "122000000000001";
 export const TAREAS = ["MESSAGING", "MODERATE", "CREATE_CONTENT", "ANALYZE"];
 /** Los avisos que existen para una cuenta de Instagram. Con uno de otra red, Meta rechaza los demás. */
@@ -96,9 +114,14 @@ export const conMensajesApagados = (): Response =>
 export const deCuentaPersonal = (): Response =>
   errorDeMeta(10, { status: 403, mensaje: "(#10) Access is denied because the instagram account type is not business or creator." });
 
+const permisosDeSuRed = ({ whatsapp, instagram }: Pick<OpcionesDeMeta, "whatsapp" | "instagram">): string[] => {
+  if (whatsapp) return PERMISOS_DE_WHATSAPP;
+  return instagram ? PERMISOS_DE_INSTAGRAM : PERMISOS_DE_MESSENGER;
+};
+
 export function metaFalso({
-  app, secreto, regreso, paginas = [], instagram, porRespuesta = 25,
-  permisos = instagram ? PERMISOS_DE_INSTAGRAM : PERMISOS_DE_MESSENGER, vence = 0, portafolio = null, usuario = USUARIO_DE_SISTEMA, enSuLugar,
+  app, secreto, regreso, paginas = [], instagram, whatsapp, porRespuesta = 25,
+  permisos = permisosDeSuRed({ whatsapp, instagram }), vence = 0, portafolio = null, usuario = USUARIO_DE_SISTEMA, enSuLugar,
 }: OpcionesDeMeta) {
   const llave = nuevaLlaveDeMeta();
   /** La de cada página, que es otra. */
@@ -109,7 +132,7 @@ export function metaFalso({
   const deLaApp = `${app}|${secreto}`;
   /** Las cuentas de Instagram que cambiaron en su app después de compartirse. */
   const [mensajesApagados, personales] = [new Set<string>(), new Set<string>()];
-  /** Por cuenta: qué avisos recibe la app. */
+  /** Por cuenta: qué avisos recibe la app. De una de WhatsApp no se piden por nombre: si está, los recibe. */
   const avisos = new Map<string, string[]>();
   const enviados: Array<{ desde: string; cuerpo: Record<string, unknown> }> = [];
 
@@ -131,10 +154,11 @@ export function metaFalso({
   function lote(cuerpo: URLSearchParams): Response {
     if (cuerpo.get("access_token") !== deLaApp) return errorDeMeta(190);
     const pedidas = JSON.parse(cuerpo.get("batch") ?? "[]") as Array<{ method: string; relative_url: string }>;
+    const aCuales = whatsapp ? { target_ids: whatsapp.map(({ id }) => id) } : {};
     return Response.json(pedidas.map(({ relative_url }) => {
       const suya = new URLSearchParams(relative_url.split("?")[1]).get("input_token");
       const data = suya === llave
-        ? { app_id: app, type: "SYSTEM_USER", application: "VICINO", is_valid: true, scopes: permisos, granular_scopes: permisos.map((scope) => ({ scope })), expires_at: vence, ...(usuario === null ? {} : { user_id: usuario }) }
+        ? { app_id: app, type: "SYSTEM_USER", application: "VICINO", is_valid: true, scopes: permisos, granular_scopes: permisos.map((scope) => ({ scope, ...aCuales })), expires_at: vence, ...(usuario === null ? {} : { user_id: usuario }) }
         : { is_valid: false, scopes: [], error: { code: 190, message: "Malformed access token" } };
       return { code: 200, body: JSON.stringify({ data }) };
     }));
@@ -208,6 +232,29 @@ export function metaFalso({
     return errorDeMeta(100, { mensaje: "(#100) Tried accessing nonexisting field" });
   }
 
+  /** Ver y prender sus avisos no lleva cuerpo ni nombres. Quitarlos es de toda la cuenta. */
+  function deUnaCuentaDeWhatsApp({ id, numeros = [] }: WhatsAppFalso, resto: string | undefined, { metodo, url, bearer, cuerpo }: PeticionAMeta): Response {
+    if (bearer !== llave) return errorDeMeta(200, { mensaje: "(#200) Hace falta la llave de la tienda" });
+    if (metodo === "GET" && resto === "phone_numbers") {
+      return listar(numeros.map((numero) => ({ verified_name: "Una tienda", quality_rating: "GREEN", ...numero })), url);
+    }
+    if (resto !== "subscribed_apps") return errorDeMeta(100, { mensaje: "(#100) Tried accessing nonexisting field" });
+    if (cuerpo !== null) return errorDeMeta(100, { mensaje: "(#100) Aquí no va ningún cuerpo" });
+    if (metodo === "POST") avisos.set(id, []);
+    if (metodo === "DELETE") avisos.delete(id);
+    if (metodo !== "GET") return Response.json({ success: true });
+    const conAvisos = [{ id: "900000000000009", name: "Otra app" }, ...(avisos.has(id) ? [{ id: app, name: "VICINO" }] : [])];
+    return Response.json({ data: conAvisos.map((una) => ({ whatsapp_business_api_data: { ...una, link: "https://www.facebook.com/games/?app_id=1" } })) });
+  }
+
+  /** Solo da lo que se le pide por su nombre. */
+  function deUnNumero(numero: NumeroFalso, resto: string | undefined, { metodo, url, bearer }: PeticionAMeta): Response {
+    if (bearer !== llave) return errorDeMeta(200, { mensaje: "(#200) Hace falta la llave de la tienda" });
+    if (metodo !== "GET" || resto !== undefined) return errorDeMeta(100, { mensaje: "(#100) Unsupported request" });
+    const pedidos = (url.searchParams.get("fields") ?? "").split(",");
+    return Response.json({ ...Object.fromEntries(Object.entries(numero).filter(([campo]) => pedidos.includes(campo))), id: numero.id });
+  }
+
   function contestar(peticion: PeticionAMeta): Response {
     const { metodo, url, bearer, cuerpo } = peticion;
     const [, version = "", ...ruta] = url.pathname.split("/");
@@ -225,6 +272,10 @@ export function metaFalso({
     if (de === "me" && resto === "assigned_instagram_accounts") return listar(instagram ?? [], url);
     if (de === "me") return Response.json({ id: USUARIO_DE_SISTEMA, ...(portafolio ? { client_business_id: portafolio } : {}) });
     if (dePagina.has(de)) return dePaginaConcreta(de, resto, peticion);
+    const deWhatsApp = whatsapp?.find(({ id }) => id === de);
+    if (deWhatsApp) return deUnaCuentaDeWhatsApp(deWhatsApp, resto, peticion);
+    const numero = whatsapp?.flatMap(({ numeros = [] }) => numeros).find(({ id }) => id === de);
+    if (numero) return deUnNumero(numero, resto, peticion);
     return instagram?.some(({ id }) => id === de) ? deUnInstagram(de, resto, peticion) : errorDeMeta(100, { subcodigo: 33 });
   }
 

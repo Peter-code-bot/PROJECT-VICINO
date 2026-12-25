@@ -11,10 +11,10 @@ import { prepararApagado } from "@/lib/redes/apagar-avisos";
 import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
 import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
 import { configuracionMeta } from "@/lib/redes/config";
-import { esDelEquipo, type CanalDeMeta } from "@/lib/redes/conexiones";
+import { SIN_TABLA, codigoDeLaBase, esDelEquipo, leerCanales, redDelCanal, type CanalDeMeta } from "@/lib/redes/conexiones";
 import { clienteDePagina, quitarSuscripcion, type FalloDeMeta } from "@/lib/redes/graph";
-import { redDe } from "@/lib/redes/presentacion";
 import type { createClient } from "@/lib/supabase/server";
+import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 
 type Cliente = Awaited<ReturnType<typeof createClient>>;
 
@@ -29,25 +29,28 @@ export async function quitarAvisos(paginaId: string): Promise<FalloDeMeta | null
 
 /**
  * Las cuentas de quien se da de baja. Se leen antes de borrar: con su perfil se va
- * tambien esa lista. Si no se puede leer, la baja sigue. Apagadas las dos banderas no se
- * consulta: la tabla puede no existir todavia.
+ * tambien esa lista. Si no se puede leer, la baja sigue. Apagadas las tres banderas no se
+ * consulta: las tablas pueden no existir todavia. Si falta una, ninguna tienda pudo conectar nada.
  */
 export async function cuentasDe(supabase: Cliente, negocioId: string): Promise<CanalDeMeta[]> {
-  if (!BANDEJA_META_ACTIVA && !CONECTAR_REDES_ACTIVO) return [];
-  // Con «*»: `origen` y `conexion` llegan con la migracion 20261228000000.
-  const { data, error } = await supabase.from("canales_meta").select("*").eq("negocio_id", negocioId);
-  if (error) {
-    Sentry.captureException(error, { tags: { action: "account/delete", step: "paginas_meta" } });
+  if (!BANDEJA_META_ACTIVA && !BANDEJA_WHATSAPP_ACTIVA && !CONECTAR_REDES_ACTIVO) return [];
+  try {
+    return await leerCanales(supabase, negocioId);
+  } catch (error) {
+    if (codigoDeLaBase(error) !== SIN_TABLA) Sentry.captureException(error, { tags: { action: "account/delete", step: "paginas_meta" } });
     return [];
   }
-  return data;
 }
 
-/** Las paginas que conecto el equipo: sus avisos se quitan con el token de VICINO. */
+/**
+ * Las paginas que conecto el equipo: sus avisos se quitan con el token de VICINO. Su WhatsApp no
+ * va: los avisos de esa cuenta son de todos los numeros que tenga.
+ */
 export function paginasDelEquipo(cuentas: readonly CanalDeMeta[]): string[] {
   if (!BANDEJA_META_ACTIVA) return [];
+  const paginas = cuentas.filter((canal) => esDelEquipo(canal) && canal.plataforma !== "whatsapp").map((canal) => canal.pagina_id);
   // Messenger e Instagram de un negocio comparten pagina.
-  return [...new Set(cuentas.filter(esDelEquipo).map((canal) => canal.pagina_id))];
+  return [...new Set(paginas)];
 }
 
 /** Ya con la baja contestada. Si Meta no quiere, queda anotado de que pagina hay que quitarlos a mano. */
@@ -70,7 +73,7 @@ export function quitarAvisosTrasLaBaja(paginas: string[]): void {
 
 /** Las que conecto su tienda, listas para pedirle a Meta que deje de avisar de ellas. */
 export interface CuentasDeLaTienda {
-  /** Su id en Meta, por si no se supo si la cuenta se borro. */
+  /** De donde quitarlos en Meta, por si no se supo si la cuenta se borro. */
   enMeta: string[];
   /** Ya con la baja contestada. */
   quitarAvisosTrasLaBaja: () => void;
@@ -83,9 +86,9 @@ export interface CuentasDeLaTienda {
  */
 export async function prepararLasDeLaTienda(cuentas: readonly CanalDeMeta[], tienda: string, yaPedidas: readonly string[]): Promise<CuentasDeLaTienda> {
   const suyas = cuentas.filter((cuenta) => !esDelEquipo(cuenta) && cuenta.conexion !== "desconectada" && !yaPedidas.includes(cuenta.pagina_id));
-  const listas = await Promise.all(suyas.map((cuenta) => prepararApagado(cuenta, redDe(cuenta.plataforma), tienda)));
+  const listas = await Promise.all(suyas.map((cuenta) => prepararApagado(cuenta, redDelCanal(cuenta.plataforma), tienda)));
   return {
-    enMeta: suyas.map((cuenta) => cuenta.cuenta_id),
+    enMeta: suyas.map((cuenta) => cuenta.pagina_id),
     quitarAvisosTrasLaBaja: () => {
       if (listas.length === 0) return;
       after(async () => {

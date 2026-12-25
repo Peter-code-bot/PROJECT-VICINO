@@ -24,7 +24,7 @@ async function abrir({ activa = true, conectar = false, respuesta = { data: [], 
   const acciones = { cambiarEstadoCanalMeta: async () => {}, eliminarCanalMeta: async () => {} };
   const tablas: string[] = [];
   const { default: Pagina } = await cargarReal<{ default: () => Promise<unknown> }>("app/admin/redes/page.tsx", {
-    aislarEntrada: { reales: ["@/lib/redes/presentacion", "@/lib/redes/conexiones", "@/lib/redes/estados-de-conexion"] },
+    aislarEntrada: { reales: ["@/lib/redes/presentacion", "@/lib/redes/conexiones", "@/lib/redes/estados-de-conexion", "../whatsapp/color-de-tono"] },
     stubs: {
       "@/lib/redes/bandera": { BANDEJA_META_ACTIVA: activa },
       "@/lib/redes/bandera-conectar": { CONECTAR_REDES_ACTIVO: conectar },

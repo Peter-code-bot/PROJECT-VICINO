@@ -87,7 +87,7 @@ export function ComunidadCard({ comunidad, conBoton = false, vertical = false, o
             keeps joins aligned while retaining all directory metadata. */}
         <div className="flex h-[133px] flex-col px-3 pb-2 pt-3">
           <Link href={`/comunidades/${comunidad.id}`} className="block h-9 shrink-0">
-            <h3 className="line-clamp-2 font-heading text-[14px] font-bold leading-[18px] text-fg">{comunidad.nombre}</h3>
+            <h3 className="line-clamp-2 break-words font-heading text-[14px] font-bold leading-[18px] text-fg">{comunidad.nombre}</h3>
           </Link>
           <div className="mt-1 flex h-3.5 shrink-0 items-center gap-3 text-[10.5px] text-fg-muted">
             <span className="inline-flex items-center gap-1"><Users className="h-3 w-3" aria-hidden="true" />{comunidad.miembros_count} {comunidad.miembros_count === 1 ? "persona" : "personas"}</span>
@@ -114,7 +114,7 @@ export function ComunidadCard({ comunidad, conBoton = false, vertical = false, o
             <BadgeVisibilidad esPrivada={comunidad.es_privada} />
             {"mi_rol" in comunidad && <ChipRol rol={comunidad.mi_rol} />}
           </div>
-          <h3 className={cn("font-heading font-bold leading-snug text-[color:var(--fg)] line-clamp-2", vertical ? "h-10 text-[14px]" : "text-[16px]")}>
+          <h3 className={cn("break-words font-heading font-bold leading-snug text-[color:var(--fg)] line-clamp-2", vertical ? "h-10 text-[14px]" : "text-[16px]")}>
             {comunidad.nombre}
           </h3>
           {(comunidad.descripcion || vertical) && (

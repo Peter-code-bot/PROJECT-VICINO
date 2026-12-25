@@ -1,44 +1,45 @@
 // PostgreSQL en WASM, sin red, cuentas ni llaves reales: el navegador y Meta son fingidos.
 //
 // Soltar una cuenta desde «Mis redes»: primero Meta deja de avisar y despues la base deja de guardar. Se suelta aunque Meta
-// no conteste, no se apagan los avisos de una pagina que otra cuenta usa, y con la bandera apagada quien ya conecto algo lo
-// sigue pudiendo ver, comprobar y soltar. Y al borrar la cuenta de VICINO, Meta tambien deja de avisar de lo que conecto su
-// tienda. Lo que habla con Meta, las acciones, la ruta de la baja y la base son los de verdad.
+// no conteste, no se apagan los avisos de una pagina ni de una cuenta de WhatsApp que alguien mas usa, y con la bandera
+// apagada quien ya conecto algo lo sigue pudiendo ver, comprobar y soltar. Y al borrar la cuenta de VICINO, Meta tambien deja
+// de avisar de lo que conecto su tienda. Lo que habla con Meta, las acciones, la ruta de la baja y la base son los de verdad.
 //
 //   pnpm exec tsx scripts/test-soltar-mis-redes.ts
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { errorDeMeta, type EnSuLugar, type PeticionAMeta } from "../apps/web/lib/pruebas/meta-falso";
-import { ADMIN, idDeMeta, llamar, nuevaTienda, type Fila, type Papel } from "./lib/pglite-redes";
+import { ADMIN, idDeMeta, llamar, nuevaTienda, pasosEn, telefono, type Fila, type Papel } from "./lib/pglite-redes";
 import {
-  CON_META, DE_LOS_AVISOS, LOS_DOS, abrirBase, cerrarBase, cofre, db, filas, llavesDe, preparar, type Escena,
+  CON_META, DE_LOS_AVISOS, LOS_DOS, TABLA, abrirBase, canalDe, cerrarBase, cofre, conectaElEquipo, db, filas, llavesDe, pausaElEquipo, preparar,
+  type Escena, type RedConMeta,
 } from "./lib/tienda-con-meta";
 import { CONFIGURADO, Navegador, encender, type OpcionesDelServidor } from "./lib/viaje-de-redes";
 
 before(abrirBase);
 after(cerrarBase);
 
-type Red = (typeof CON_META)[number];
-const CUENTA = { messenger: "Panadería Ana", instagram: "@panaderia.ana" };
-const NOMBRE = { messenger: "Messenger", instagram: "Instagram" };
+const CUENTA = { messenger: "Panadería Ana", instagram: "@panaderia.ana", whatsapp: "+52 222 555 0101" };
+const NOMBRE = { messenger: "Messenger", instagram: "Instagram", whatsapp: "WhatsApp" };
+/** Preguntarle a la base si esa cuenta de WhatsApp la usa alguien mas. */
+const SI_LA_USA_OTRA = "otra_tienda_usa_la_cuenta_de_whatsapp";
 /** Ya suelta, dice hasta que dia siguen sus conversaciones: 30, sin las ultimas 4 horas. */
 const siguenHasta = () => new Intl.DateTimeFormat("es-MX", { dateStyle: "long", timeZone: "America/Mexico_City" }).format(Date.now() + (30 * 24 - 4) * 3_600_000);
-const enEstado = (red: Red, estado: string, permisos: string[] = []) =>
+const enEstado = (red: RedConMeta, estado: string, permisos: string[] = []) =>
   ({ conexion: { red, estado, cuenta: CUENTA[red], permisos, ...(estado === "desconectado" ? { siguenHasta: siguenHasta() } : {}) } });
-const nada = (red: Red) => ({ conexion: { red, estado: "no_conectado", cuenta: null, permisos: [] } });
+const nada = (red: RedConMeta) => ({ conexion: { red, estado: "no_conectado", cuenta: null, permisos: [] } });
 const EL_TOKEN_DE_LA_APP = `${CONFIGURADO.META_APP_ID}|${CONFIGURADO.META_APP_SECRET}`;
 const NO_EXISTE = /NEXT_HTTP_ERROR_FALLBACK;404/;
 const sinBase = () => { throw Object.assign(new Error("sin base"), { code: "57P01" }); };
-
-const canal = async (tienda: string) => (await filas<{ id: string; estado: string; origen: string; conexion: string }>(
-  "select id, estado, origen, conexion from public.canales_meta where negocio_id = $1", [tienda]))[0]!;
 
 /** Una tienda con su cuenta conectada. Desde ahi, `pasos` dice que se le pide a Meta y a la base, en orden. */
 async function conCuenta(escena: Escena = {}) {
   const pasos: string[] = [];
   const cambia: { enMeta?: EnSuLugar; enLaBase?: (que: string, papel: Papel) => unknown } = {};
   const ana = await preparar({ ...escena, servidor: { ...escena.servidor, alLlamar: (que, papel) => {
-    pasos.push(`${que} (${papel})`);
+    const paso = `${que} (${papel})`;
+    // Las suyas se leen de las dos tablas a la vez, y no siempre en el mismo orden: se apunta una.
+    if (paso !== "canales_whatsapp (authenticated)") pasos.push(paso);
     return cambia.enLaBase?.(que, papel);
   } } });
   ana.enVivo.enSuLugar = (peticion) => {
@@ -48,16 +49,17 @@ async function conCuenta(escena: Escena = {}) {
   await ana.conectada();
   pasos.length = 0;
   ana.meta.peticiones.length = 0;
-  const cuenta = ana.cuentas[0]!.id;
   return {
-    ...ana, pasos, cambia, cuenta,
+    ...ana, pasos, cambia,
+    /** De donde se quitan sus avisos en Meta. */
+    cuenta: ana.cuentas[0]!.avisosEn,
     /** Lo que se dijo de mas en Sentry: lo que fallo, y las cuentas a las que hay que quitarles los avisos a mano. */
     enSentry: () => ({
       fallos: ana.avisosDeSentry(),
       aMano: ana.vicino.sentry.captureMessage.llamadas.map(([, contexto]) => contexto as { level: string; tags: Fila; extra: Fila }),
     }),
     seSolto: async () => {
-      const [{ conexion }, llaves] = [await canal(ana.tienda), await llavesDe(ana.tienda)];
+      const [{ conexion }, llaves] = [await canalDe(ana.tienda), await llavesDe(ana.tienda)];
       assert.equal(conexion, "desconectada");
       assert.deepEqual(llaves.at(-1), { estado: "retirada", retirada_por: "desconectada", llave_cifrada: null });
     },
@@ -75,6 +77,10 @@ test("primero se le pide a Meta que deje de avisar y después se suelta en la ba
       // Los de una pagina los quita la app con su token: la llave de la tienda ni se abre. Antes se mira si alguien mas la usa.
       messenger: ["canales_meta (authenticated)", "canales_meta (service_role)", `Meta: DELETE /${ana.cuenta}/subscribed_apps`, "desconectar_mi_red (authenticated)"],
       instagram: ["canales_meta (authenticated)", "leer_llave_de_red (service_role)", `Meta: DELETE /${ana.cuenta}/subscribed_apps`, "desconectar_mi_red (authenticated)"],
+      whatsapp: [
+        "canales_meta (authenticated)", "leer_llave_de_red (service_role)", `${SI_LA_USA_OTRA} (service_role)`, `Meta: DELETE /${ana.cuenta}/subscribed_apps`,
+        "desconectar_mi_red (authenticated)",
+      ],
     }[red]);
     const [pedida] = ana.meta.peticiones;
     assert.deepEqual([pedida!.bearer, pedida!.conLimite, pedida!.sinGuardar], [red === "messenger" ? EL_TOKEN_DE_LA_APP : ana.meta.llave, true, true]);
@@ -122,11 +128,15 @@ test("si Meta no contesta o no quiere, se suelta igual, y queda qué cuenta es p
 });
 
 test("lo que falta de VICINO tampoco impide soltarla", async () => {
+  // Es la misma app: sin el App Secret de las otras dos vale el de WhatsApp.
+  const SIN_SECRETO = { META_APP_SECRET: "", WHATSAPP_APP_SECRET: "" };
   for (const [red, env, paso, codigo] of [
     ["messenger", { META_APP_ID: "" }, "configurar", "sin_codigo"],
-    ["messenger", { META_APP_SECRET: "" }, "configurar", "sin_codigo"],
-    ["instagram", { META_APP_SECRET: "" }, "llave", "-1"],
+    ["messenger", SIN_SECRETO, "configurar", "sin_codigo"],
+    ["instagram", SIN_SECRETO, "llave", "-1"],
     ["instagram", { REDES_LLAVE_MAESTRA_1: "" }, "llave", "-1"],
+    ["whatsapp", { WHATSAPP_APP_SECRET: "" }, "llave", "-1"],
+    ["whatsapp", { REDES_LLAVE_MAESTRA_1: "" }, "llave", "-1"],
   ] as const) {
     const ana = await conCuenta({ red });
     const aMedias = await encender(db, cofre, { env, meta: ana.meta });
@@ -148,11 +158,11 @@ test("una cuenta que Meta ya había rechazado también se suelta", async () => {
     ana.cambia.enMeta = undefined;
     ana.pasos.length = 0;
     assert.deepEqual(await ana.desconectar(), enEstado(red, "desconectado"));
-    assert.equal((await canal(ana.tienda)).conexion, "desconectada");
-    // Sin llave, los de un Instagram ya no hay con que quitarlos: se dice cual es. Los de una pagina no la necesitan.
+    assert.equal((await canalDe(ana.tienda)).conexion, "desconectada");
+    // Sin llave, los de un Instagram o un WhatsApp ya no hay con que quitarlos: se dice cual es. Los de una pagina no la necesitan.
     const { aMano } = ana.enSentry();
-    assert.deepEqual(aMano.map(({ tags }) => [tags.paso, tags.codigo]), red === "instagram" ? [["llave", "-3"]] : []);
-    assert.equal(ana.pasos.filter((paso) => paso.startsWith("Meta")).length, red === "instagram" ? 0 : 1);
+    assert.deepEqual(aMano.map(({ tags }) => [tags.paso, tags.codigo]), red === "messenger" ? [] : [["llave", "-3"]]);
+    assert.equal(ana.pasos.filter((paso) => paso.startsWith("Meta")).length, red === "messenger" ? 1 : 0);
   }
 });
 
@@ -196,10 +206,54 @@ test("si no se puede saber quién más usa la página, sus avisos se dejan y que
     { level: "warning", tags: { action: "apagarAvisos", red: "messenger", paso: "compartida", codigo: "57P01" }, extra: { cuentaEnMeta: ana.cuenta } }]);
 });
 
+/** Otra tienda con otro numero de esa misma cuenta de WhatsApp. */
+async function otroNumeroDe(suCuenta: string, deQuien: "su tienda" | "el equipo"): Promise<string> {
+  const beto = await nuevaTienda(db, { nombre: "Beto" });
+  if (deQuien === "el equipo") await conectaElEquipo("whatsapp", beto, { id: idDeMeta(), avisosEn: suCuenta });
+  else await pasosEn(db, cofre).conectar(beto, "whatsapp", telefono(suCuenta));
+  return beto;
+}
+
+test("no se quitan los avisos de una cuenta de WhatsApp que otra tienda todavía usa, la haya conectado ella o el equipo", async () => {
+  for (const deQuien of ["su tienda", "el equipo"] as const) {
+    for (const enPausa of [false, true]) {
+      const caso = `la conectó ${deQuien}${enPausa ? ", y está en pausa" : ""}`;
+      const ana = await conCuenta({ red: "whatsapp" });
+      const beto = await otroNumeroDe(ana.cuenta, deQuien);
+      if (enPausa) await pausaElEquipo("whatsapp", (await canalDe(beto)).id);
+      const deBeto = await canalDe(beto);
+      assert.deepEqual(await ana.desconectar(), enEstado("whatsapp", "desconectado"), caso);
+      await ana.seSolto();
+      assert.deepEqual([ana.meta.peticiones, ana.meta.avisos.has(ana.cuenta)], [[], true], caso);
+      assert.deepEqual(ana.enSentry(), SIN_NADA, "no hay nada que quitar a mano");
+      assert.deepEqual(await canalDe(beto), deBeto, caso);
+    }
+  }
+});
+
+test("si la otra tienda ya soltó el suyo, los de esa cuenta de WhatsApp sí se quitan", async () => {
+  const ana = await conCuenta({ red: "whatsapp" });
+  const beto = await otroNumeroDe(ana.cuenta, "su tienda");
+  await pasosEn(db, cofre).desconectar(beto, "whatsapp", (await canalDe(beto)).id);
+  await ana.desconectar();
+  assert.deepEqual([ana.meta.pedidas(), ana.meta.avisos.size], [[`DELETE /${ana.cuenta}/subscribed_apps`], 0]);
+});
+
+test("si no se puede saber quién más usa una cuenta de WhatsApp, sus avisos se dejan y queda cuál es", async () => {
+  const ana = await conCuenta({ red: "whatsapp" });
+  ana.cambia.enLaBase = (que) => (que === SI_LA_USA_OTRA ? sinBase() : undefined);
+  assert.deepEqual(await ana.desconectar(), enEstado("whatsapp", "desconectado"));
+  await ana.seSolto();
+  assert.deepEqual([ana.meta.peticiones, ana.meta.avisos.has(ana.cuenta)], [[], true]);
+  assert.deepEqual(ana.enSentry(), {
+    fallos: [], aMano: [{ level: "warning", tags: { action: "apagarAvisos", red: "whatsapp", paso: "compartida", codigo: "57P01" }, extra: { cuentaEnMeta: ana.cuenta } }],
+  });
+});
+
 test("si la base falla se dice, y la cuenta se queda como estaba: conectada y recibiendo", async () => {
   for (const red of CON_META) {
     const ana = await conCuenta({ red });
-    ana.cambia.enLaBase = (que) => (que === "canales_meta" ? sinBase() : undefined);
+    ana.cambia.enLaBase = (que) => (que === TABLA[red] ? sinBase() : undefined);
     assert.deepEqual(await ana.desconectar(), { error: `No pudimos desconectar ${NOMBRE[red]}. Inténtalo de nuevo en un momento.` });
     assert.deepEqual(ana.meta.peticiones, [], "sin saber qué cuenta es, no se le pide nada a Meta");
 
@@ -221,7 +275,7 @@ test("si la base falla se dice, y la cuenta se queda como estaba: conectada y re
 test("si la base la soltó y solo se perdió la respuesta, no se vuelven a prender", async () => {
   for (const red of CON_META) {
     const ana = await conCuenta({ red });
-    const { id } = await canal(ana.tienda);
+    const { id } = await canalDe(ana.tienda);
     ana.cambia.enLaBase = async (que) => {
       if (que !== "desconectar_mi_red") return undefined;
       await llamar(db, "authenticated", ana.tienda, que, { p_red: red, p_canal_id: id });
@@ -254,11 +308,11 @@ test("una tienda no puede soltar la de otra, ni diciendo cuál es", async () => 
     const administra = new Navegador("web");
     administra.entrar(ADMIN);
     assert.deepEqual(await ana.desconectar(administra), nada(red));
-    const { id } = await canal(ana.tienda);
+    const { id } = await canalDe(ana.tienda);
     for (const rara of [id, { red, canal: id }, [red], ana.cuenta, "", null, "facebook"]) {
       assert.deepEqual(await beto.desconectar(beto.navegador, rara), { error: "Esa red no se puede desconectar." });
     }
-    assert.equal((await canal(ana.tienda)).conexion, "bien");
+    assert.equal((await canalDe(ana.tienda)).conexion, "bien");
     assert.ok(ana.meta.avisos.has(ana.cuenta));
     assert.deepEqual([ana.meta.peticiones, beto.meta.peticiones], [[], []]);
   }
@@ -267,23 +321,17 @@ test("una tienda no puede soltar la de otra, ni diciendo cuál es", async () => 
 test("la que conectó el equipo se le pide al equipo", async () => {
   for (const red of CON_META) {
     const ana = await preparar({ red });
-    const cuenta = ana.cuentas[0]!.id;
-    await llamar(db, "authenticated", ADMIN, "conectar_canal_meta", { p_negocio_id: ana.tienda, p_plataforma: red, p_cuenta_id: cuenta, p_pagina_id: cuenta, p_nombre_mostrado: CUENTA[red] });
+    await conectaElEquipo(red, ana.tienda, ana.cuentas[0]!, CUENTA[red]);
     assert.deepEqual(await ana.desconectar(), { error: "Esta cuenta la conectó el equipo de VICINO. Si quieres quitarla, escríbenos." });
-    assert.deepEqual([ana.meta.peticiones, (await canal(ana.tienda)).conexion], [[], "bien"]);
+    assert.deepEqual([ana.meta.peticiones, (await canalDe(ana.tienda)).conexion], [[], "bien"]);
   }
-});
-
-test("WhatsApp todavía no se suelta desde aquí", async () => {
-  const ana = await preparar();
-  assert.deepEqual(await ana.desconectar(ana.navegador, "whatsapp"), { error: "Todavía no se puede desconectar WhatsApp desde aquí. Si lo necesitas, escríbenos." });
 });
 
 test("con la cuenta suspendida o en pausa también se suelta", async () => {
   for (const red of CON_META) {
     const ana = await conCuenta({ red });
     await db.query("update public.profiles set is_hidden = true where id = $1", [ana.tienda]);
-    await llamar(db, "authenticated", ADMIN, "cambiar_estado_canal_meta", { p_canal_id: (await canal(ana.tienda)).id, p_activo: false });
+    await pausaElEquipo(red, (await canalDe(ana.tienda)).id);
     assert.deepEqual(await ana.desconectar(), enEstado(red, "desconectado"));
     await ana.seSolto();
   }
@@ -294,7 +342,7 @@ test("sin sesión o yendo muy rápido no pasa nada, y se dice", async () => {
   assert.deepEqual(await ana.desconectar(new Navegador("web")), { error: "Necesitas iniciar sesión." });
   const frenado = await encender(db, cofre, { meta: ana.meta, frenado: () => true });
   assert.deepEqual(await frenado.enMisRedes(ana.navegador, (a) => a.desconectarConexion("messenger")), { error: "Demasiadas solicitudes. Espera un momento e intenta de nuevo." });
-  assert.deepEqual([ana.meta.peticiones, (await canal(ana.tienda)).conexion], [[], "bien"]);
+  assert.deepEqual([ana.meta.peticiones, (await canalDe(ana.tienda)).conexion], [[], "bien"]);
 });
 
 test("apagada la bandera no se conecta nada, pero lo que ya se conectó se puede comprobar y soltar", async () => {
@@ -315,8 +363,7 @@ test("apagada la bandera no se conecta nada, pero lo que ya se conectó se puede
 
     // Para quien no conecto nada, no existe: ni con una del equipo.
     const [sinNada, conUnaDelEquipo] = [await preparar({ red }), await preparar({ red })];
-    const suya = conUnaDelEquipo.cuentas[0]!.id;
-    await llamar(db, "authenticated", ADMIN, "conectar_canal_meta", { p_negocio_id: conUnaDelEquipo.tienda, p_plataforma: red, p_cuenta_id: suya, p_pagina_id: suya });
+    await conectaElEquipo(red, conUnaDelEquipo.tienda, conUnaDelEquipo.cuentas[0]!);
     for (const quien of [sinNada.navegador, conUnaDelEquipo.navegador, new Navegador("web")]) {
       await assert.rejects(conEllaApagada((a) => a.comprobarConexion(red), quien), NO_EXISTE);
       await assert.rejects(conEllaApagada((a) => a.desconectarConexion(red), quien), NO_EXISTE);
@@ -356,7 +403,7 @@ const borra = (ana: ConCuenta, contesta = () => Response.json({ success: true })
   await db.query("delete from public.profiles where id = $1", [ana.tienda]);
   return contesta();
 };
-const aMano = (red: Red, paso: string, codigo: string, cuentaEnMeta: string) =>
+const aMano = (red: RedConMeta, paso: string, codigo: string, cuentaEnMeta: string) =>
   ({ level: "warning", tags: { action: "apagarAvisos", red, paso, codigo }, extra: { cuentaEnMeta } });
 
 test("al borrar la cuenta de VICINO, su llave se abre antes y Meta deja de avisar ya con la baja contestada", async () => {
@@ -371,6 +418,7 @@ test("al borrar la cuenta de VICINO, su llave se abre antes y Meta deja de avisa
     assert.deepEqual(ana.pasos, {
       messenger: ["canales_meta (authenticated)", "delete-account", "canales_meta (service_role)", seLePide],
       instagram: ["canales_meta (authenticated)", "leer_llave_de_red (service_role)", "delete-account", seLePide],
+      whatsapp: ["canales_meta (authenticated)", "leer_llave_de_red (service_role)", "delete-account", `${SI_LA_USA_OTRA} (service_role)`, seLePide],
     }[red]);
     assert.equal(ana.meta.peticiones[0]!.bearer, red === "messenger" ? EL_TOKEN_DE_LA_APP : ana.meta.llave);
     assert.equal(ana.meta.avisos.size, 0);
@@ -380,20 +428,20 @@ test("al borrar la cuenta de VICINO, su llave se abre antes y Meta deja de avisa
 });
 
 test("si su llave no abre, la cuenta se borra igual y queda de cuál quitar los avisos a mano", async () => {
-  const CASOS: Array<[caso: string, servidor: OpcionesDelServidor, codigo: string, fallo?: Fila]> = [
-    ["falta la clave maestra", { env: { REDES_LLAVE_MAESTRA_1: "" } }, "-1", { action: "llaveDeCanal", red: "instagram", paso: "abrir" }],
-    ["la base no contesta", { alLlamar: (que) => (que === "leer_llave_de_red" ? sinBase() : undefined) }, "sin_codigo", { action: "llaveDeCanal", red: "instagram", paso: "leer" }],
+  const CASOS: Array<[caso: string, servidor: OpcionesDelServidor, codigo: string, paso?: string]> = [
+    ["falta la clave maestra", { env: { REDES_LLAVE_MAESTRA_1: "" } }, "-1", "abrir"],
+    ["la base no contesta", { alLlamar: (que) => (que === "leer_llave_de_red" ? sinBase() : undefined) }, "sin_codigo", "leer"],
     ["Meta ya la había rechazado", { alLlamar: (que) => (que === "leer_llave_de_red" ? null : undefined) }, "-3"],
   ];
-  for (const [caso, servidor, codigo, fallo] of CASOS) {
-    const ana = await conCuenta({ red: "instagram" });
+  for (const red of ["instagram", "whatsapp"] as const) for (const [caso, servidor, codigo, paso] of CASOS) {
+    const ana = await conCuenta({ red });
     const otro = await encender(db, cofre, { ...servidor, meta: ana.meta });
     const { respuesta, despues } = await otro.darDeBaja(ana.navegador, borra(ana));
     assert.equal(respuesta.status, 200, caso);
     await despues();
     assert.deepEqual(ana.meta.peticiones, [], caso);
-    assert.deepEqual(otro.sentry.captureMessage.llamadas.map(([, contexto]) => contexto), [aMano("instagram", "llave", codigo, ana.cuenta)], caso);
-    assert.deepEqual(otro.sentry.captureException.llamadas.map(([, contexto]) => contexto!.tags), fallo ? [fallo] : [], caso);
+    assert.deepEqual(otro.sentry.captureMessage.llamadas.map(([, contexto]) => contexto), [aMano(red, "llave", codigo, ana.cuenta)], caso);
+    assert.deepEqual(otro.sentry.captureException.llamadas.map(([, contexto]) => contexto!.tags), paso ? [{ action: "llaveDeCanal", red, paso }] : [], caso);
     assert.equal(otro.sentry.flush.llamadas.length, 1, "corre ya contestada la baja: Sentry no lo manda solo");
     ana.sinRastro(otro);
   }
@@ -402,7 +450,7 @@ test("si su llave no abre, la cuenta se borra igual y queda de cuál quitar los 
 test("si no se pueden leer sus cuentas, la cuenta se borra igual", async () => {
   for (const red of CON_META) {
     const ana = await conCuenta({ red });
-    ana.cambia.enLaBase = (que) => (que === "canales_meta" ? sinBase() : undefined);
+    ana.cambia.enLaBase = (que) => (que === TABLA[red] ? sinBase() : undefined);
     const { respuesta, despues } = await ana.vicino.darDeBaja(ana.navegador, borra(ana));
     await despues();
     assert.equal(respuesta.status, 200);
@@ -454,7 +502,7 @@ test("si la cuenta quedó a medio borrar, también se le pide a Meta: sus datos 
   }
 });
 
-test("al borrar la cuenta, lo que ya soltó no se vuelve a pedir y la página que usa otra tienda se queda", async () => {
+test("al borrar la cuenta, lo que ya soltó no se vuelve a pedir, y la página o la cuenta de WhatsApp que usa otra tienda se queda", async () => {
   for (const red of CON_META) {
     const ana = await conCuenta({ red });
     await ana.desconectar();
@@ -462,19 +510,27 @@ test("al borrar la cuenta, lo que ya soltó no se vuelve a pedir y la página qu
     await (await ana.vicino.darDeBaja(ana.navegador, borra(ana))).despues();
     assert.deepEqual([ana.meta.peticiones, ana.enSentry()], [[], SIN_NADA]);
   }
-  const ana = await conCuenta();
-  await instagramPorLaPagina(await nuevaTienda(db, { nombre: "Beto" }), ana.cuenta);
-  await (await ana.vicino.darDeBaja(ana.navegador, borra(ana))).despues();
-  assert.deepEqual([ana.meta.peticiones, ana.meta.avisos.has(ana.cuenta), ana.enSentry()], [[], true, SIN_NADA]);
+  for (const [red, laUsaOtra] of [
+    ["messenger", async (pagina: string) => instagramPorLaPagina(await nuevaTienda(db, { nombre: "Beto" }), pagina)],
+    ["whatsapp", (suCuenta: string) => otroNumeroDe(suCuenta, "su tienda")],
+  ] as const) {
+    const ana = await conCuenta({ red });
+    await laUsaOtra(ana.cuenta);
+    await (await ana.vicino.darDeBaja(ana.navegador, borra(ana))).despues();
+    assert.deepEqual([ana.meta.peticiones, ana.meta.avisos.has(ana.cuenta), ana.enSentry()], [[], true, SIN_NADA], red);
+  }
 });
 
-test("con cualquiera de las dos banderas encendida se le pide a Meta; apagadas las dos, no se consulta nada", async () => {
-  for (const [bandera, bandeja, seConsulta] of [["1", "0", true], ["0", "1", true], ["0", "0", false]] as const) {
-    const ana = await conCuenta();
-    const otro = await encender(db, cofre, { bandera, meta: ana.meta });
-    const { respuesta, despues } = await otro.darDeBaja(ana.navegador, borra(ana), { bandeja });
-    await despues();
-    assert.equal(respuesta.status, 200);
-    assert.deepEqual(ana.meta.pedidas(), seConsulta ? [`DELETE /${ana.cuenta}/subscribed_apps`] : [], `${bandera} y ${bandeja}`);
+test("con cualquiera de las tres banderas encendida se le pide a Meta; apagadas las tres, no se consulta nada", async () => {
+  for (const [bandera, bandeja, bandejaDeWhatsApp] of [["1", "0", "0"], ["0", "1", "0"], ["0", "0", "1"], ["0", "0", "0"]] as const) {
+    for (const red of ["messenger", "whatsapp"] as const) {
+      const ana = await conCuenta({ red });
+      const otro = await encender(db, cofre, { bandera, meta: ana.meta });
+      const { respuesta, despues } = await otro.darDeBaja(ana.navegador, borra(ana), { bandeja, bandejaDeWhatsApp });
+      await despues();
+      assert.equal(respuesta.status, 200);
+      const seConsulta = [bandera, bandeja, bandejaDeWhatsApp].includes("1");
+      assert.deepEqual(ana.meta.pedidas(), seConsulta ? [`DELETE /${ana.cuenta}/subscribed_apps`] : [], `${red}: ${bandera}, ${bandeja} y ${bandejaDeWhatsApp}`);
+    }
   }
 });
