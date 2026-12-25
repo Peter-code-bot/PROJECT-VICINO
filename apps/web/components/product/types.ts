@@ -74,6 +74,8 @@ export interface ProductDetailReview {
   respuesta: string | null;
   respuesta_fecha: string | null;
   reviewer_id: string;
+  /** Las que subió quien la escribió. Se pintan con FotosDeResena, que quita huecos y direcciones ajenas. */
+  fotos?: (string | null)[] | null;
   origen?: string | null;
   sale_confirmation_id?: string | null;
   /** Derived by the read RPC from the completed matching sale. */
