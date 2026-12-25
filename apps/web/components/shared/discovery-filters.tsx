@@ -31,6 +31,7 @@ export interface DiscoveryFiltersProps {
   initialPosition?: GeoPosition | null;
   viewerUniversity?: string | null;
   pending?: boolean;
+  interaccionAplicar?: string;
 }
 
 const VISIBLE_CATEGORIES = CATEGORIES.filter((category) => !category.hidden_in_form);
@@ -47,6 +48,7 @@ export function DiscoveryFilters({
   initialPosition,
   viewerUniversity,
   pending = false,
+  interaccionAplicar,
 }: DiscoveryFiltersProps) {
   const [panel, setPanel] = useState<"closed" | "filters" | "location">("closed");
   const [draft, setDraft] = useState(value);
@@ -382,7 +384,7 @@ export function DiscoveryFilters({
               onClick={() => setDraft({ categories: [], tipo: "", priceMin: "", priceMax: "", nearby: false, radiusMeters: value.radiusMeters })}
             >Limpiar</button>
             <Dialog.Close asChild><button type="button" className="discovery-control px-3">Cancelar</button></Dialog.Close>
-            <button type="button" disabled={!pricesValid || !distanceValid || pending} className="discovery-control discovery-active flex-1" onClick={apply}>Aplicar</button>
+            <button type="button" disabled={!pricesValid || !distanceValid || pending} data-interaccion-control={interaccionAplicar} className="discovery-control discovery-active flex-1" onClick={apply}>Aplicar</button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

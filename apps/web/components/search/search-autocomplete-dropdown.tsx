@@ -62,6 +62,7 @@ export function SearchAutocompleteDropdown({
               >
                 <button
                   type="button"
+                  data-interaccion-control="ejecutar_busqueda"
                   onClick={() => onSelect(entry.query)}
                   className="flex-1 flex items-center gap-3 px-4 py-2.5 text-left text-sm text-foreground min-w-0"
                 >
@@ -103,6 +104,7 @@ export function SearchAutocompleteDropdown({
                 <li key={i} className="hover:bg-muted/60 transition-colors">
                   <button
                     type="button"
+                    data-interaccion-control="ejecutar_busqueda"
                     onClick={() => onSelect(suggestion)}
                     className="w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm text-foreground"
                   >
