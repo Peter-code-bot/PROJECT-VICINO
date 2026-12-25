@@ -14,6 +14,7 @@ const ACCIONES = "@/app/(marketplace)/comunidades/actions";
 export const ACCIONES_MIEMBROS = "@/app/(marketplace)/comunidades/acciones-miembros";
 export const ACCIONES_INVITACIONES = "@/app/(marketplace)/comunidades/acciones-invitaciones";
 export const ACCIONES_EVENTOS = "@/app/(marketplace)/comunidades/acciones-eventos";
+export const ACCIONES_MANDO = "@/app/(marketplace)/comunidades/acciones-mando";
 /** De cada pantalla solo se cargan de verdad estas piezas; lo demas no pinta nada. */
 const REALES = [
   "@/hooks/use-infinite-cursor",

@@ -69,6 +69,8 @@ export const COLUMNAS_REDACTADAS = {
   canjear_invitacion_comunidad: ["p_token"],
   vista_invitacion_comunidad: ["p_token"],
   invitacion_pide_aprobacion: ["p_token"],
+  // Lo que alguien busca puede decir donde vive o a que se dedica.
+  buscar_comunidades: ["p_texto"],
   buscar_comunidades_admin: ["p_texto"],
   // El cursor del directorio de comercios es el nombre visible del ultimo
   // comercio de la pagina: nombra a una persona o a su negocio.

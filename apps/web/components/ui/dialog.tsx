@@ -59,6 +59,8 @@ export const DialogContent = forwardRef<
             "absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-[var(--r-md)] text-fg-muted opacity-70 transition-opacity",
             "hover:bg-card-2 hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-brand-tint-strong",
             "disabled:pointer-events-none",
+            // Se ve de 32 px; la zona para tocar llega a 44.
+            "after:absolute after:-inset-1.5 after:content-['']",
           )}
           aria-label="Cerrar"
         >

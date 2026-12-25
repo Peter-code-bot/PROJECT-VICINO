@@ -241,7 +241,7 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
       {
         id: "unirme-a-una-comunidad",
         pregunta: "¿Qué es una comunidad y cómo me uno?",
-        texto: "Es un grupo de gente de una zona, con su muro y sus eventos. Si es pública, toca «Únete» y ya estás dentro. Si es privada, toca «Solicitar unirse» y espera a que te acepten.",
+        texto: "Es un grupo de gente de una zona, con su muro y sus eventos. En «Descubrir» ves las que te quedan cerca, y arriba puedes buscar una por su nombre. Si es pública, toca «Únete» y ya estás dentro. Si es privada, toca «Solicitar unirse» y espera a que te acepten.",
         enlace: { href: "/comunidades", texto: "Ver comunidades" },
       },
       {
@@ -273,8 +273,8 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
       },
       {
         id: "salir-de-una-comunidad",
-        pregunta: "¿Cómo me salgo de una comunidad o la elimino?",
-        texto: `Dentro de la comunidad, toca el icono de salir y confirma. Si tú la administras, el mando pasa a otra persona; si no hay nadie más, la comunidad se archiva. Para eliminarla, toca «Administrar» y ve a «Eliminar comunidad»: desaparece para todos y se cancelan sus eventos. Si fue un error, escribe a ${CORREO_DE_SOPORTE}.`,
+        pregunta: "¿Cómo me salgo de una comunidad, se la paso a alguien o la elimino?",
+        texto: `Dentro de la comunidad, toca el icono de salir y confirma. Si tú la administras, le toca a quien lleve más tiempo entre los moderadores o, si no hay, entre los miembros; si no hay nadie más, la comunidad se archiva. Para elegir tú a quién, toca antes «Administrar» y ve a «Pasar la comunidad». Para eliminarla, ve ahí mismo a «Eliminar comunidad»: desaparece para todos y se cancelan sus eventos. Si fue un error, escribe a ${CORREO_DE_SOPORTE}.`,
       },
     ],
   },

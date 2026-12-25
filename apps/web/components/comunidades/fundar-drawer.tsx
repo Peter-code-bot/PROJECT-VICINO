@@ -326,7 +326,7 @@ export function FundarDrawer({ userId, onClose, lat, lng, cuotaInicial }: Fundar
                 <span id={`${idPrivada}-ayuda`} className="text-xs text-[color:var(--fg-muted)]">
                   {privada
                     ? "Solo entra quien tú o tus moderadores aprueben."
-                    : "Cualquiera cerca puede ver el muro y unirse."}
+                    : "Cualquiera puede encontrarla por su nombre, ver el muro y unirse."}
                 </span>
               </span>
             </label>

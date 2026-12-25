@@ -11,10 +11,9 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { bloquear, comoUsuario, crearBaseConOrganizadores, esperaError, extraerFuncion, nuevaComunidad, nuevoMiembro,
+import { bloquear, comoUsuario, crearBaseConOrganizadores, esperaError, nuevaComunidad, nuevoMiembro,
   nuevoPerfil } from "./lib/pglite-comunidades";
 
 type Resultado = "miembro" | "solicitud" | "ya_eras_miembro" | "ya_habias_solicitado";
@@ -58,7 +57,6 @@ const RPC_DE_SESION = [
 ] as const;
 const VISTA = "public.vista_invitacion_comunidad(text)";
 const CREAR_FIRMA = "public.crear_invitacion_comunidad(uuid, integer, integer, boolean)";
-const CORRECCIONES = "supabase/migrations/20260912240000_comunidades_correcciones.sql";
 
 let db: PGlite;
 before(async () => { db = await crearBaseConOrganizadores(); });
@@ -634,8 +632,7 @@ test("un enlace creado en una publica no entra directo si la comunidad se cierra
   // En una publica se guarda false aunque se pida true: mientras sea publica se entra igual.
   const enlace = await crearEnlace(owner, comunidad, { entraDirecto: true });
   assert.equal(sola(await listar(owner, comunidad)).entra_directo, false);
-  // La app la cierra con editar_visibilidad_comunidad (el arnes no la trae): ese enlace ya pide entrar.
-  await db.exec(extraerFuncion(await readFile(CORRECCIONES, "utf8"), "public.editar_visibilidad_comunidad") ?? "");
+  // Al cerrarla, ese enlace ya pide entrar.
   await valor(rpc(owner, "editar_visibilidad_comunidad", [comunidad, true]));
   assert.deepEqual(await canjear(vecino, enlace.token), { community_id: comunidad, resultado: "solicitud" });
   assert.deepEqual((await solicitudesDe(comunidad, vecino)).map((s) => s.status), ["pendiente"]);
