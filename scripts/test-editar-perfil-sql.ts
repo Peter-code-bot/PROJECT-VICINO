@@ -98,7 +98,7 @@ async function main() {
         WITH CHECK (auth.uid() = id);`);
     await db.exec(source("20261214014119_el_cliente_no_crea_perfiles.sql"));
     await db.exec(source("20261221182000_perfiles_topes_de_largo.sql"));
-    const integration = source("20261230002000_editar_perfil_parcial.sql");
+    const integration = source("20261230006000_editar_perfil_parcial.sql");
     await db.exec(integration);
     await db.exec(`
       INSERT INTO auth.users VALUES ('${signupId}', 'soy-nuevo@example.test', '{"name":"Nuevo"}', '{"provider":"email"}');
