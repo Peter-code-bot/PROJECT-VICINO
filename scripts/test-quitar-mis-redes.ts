@@ -45,7 +45,8 @@ async function conCuenta(red: Red) {
   const ana = await preparar({ red, servidor: {
     frenado: () => cambia.frenado,
     alLlamar: (que, papel) => {
-      pasos.push(`${que} (${papel})`);
+      // Las suyas estan en dos tablas y se leen a la vez: con una basta.
+      if (!(que === "canales_whatsapp" && papel === "authenticated")) pasos.push(`${que} (${papel})`);
       return cambia.enLaBase?.(que);
     },
   } });
