@@ -149,6 +149,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "admin_set_user_role_secure",
   "consumir_cuota_verificacion_ia",
   "moderate_dismiss_reports_for_target_atomic",
+  "moderate_restore_report_atomic",
   "moderate_review",
   "moderate_set_content_hidden",
   "tiene_consentimiento_biometrico",
@@ -172,6 +173,8 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "preparar_origen_alta",
   // Ids de comercios ya visibles en el directorio y un tope.
   "productos_de_comercios",
+  // El id de una solicitud. Contesta un numero.
+  "contar_ofertas",
   // El id de una tienda. Contesta dos numeros.
   "contar_seguidores",
   "registrar_clic_enlace_negocio",
@@ -201,8 +204,9 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   // Conectar una red: el id del intento y un motivo de una lista cerrada. Las
   // demas de «Mis redes» llevan huellas de pases y tienen su linea.
   "fallar_conexion_de_red",
-  // Soltarla: la red y el id de su fila.
+  // Soltarla: la red y el id de su fila. Y si otra tienda usa esa cuenta de WhatsApp: dos ids.
   "desconectar_mi_red",
+  "otra_tienda_usa_la_cuenta_de_whatsapp",
   "habilitar_redes_de_vendedor",
   // La revision de cada dia: un limite, y nada.
   "llaves_de_red_por_revisar",

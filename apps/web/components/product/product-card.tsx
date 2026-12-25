@@ -317,7 +317,7 @@ export function ProductCard({
 
         {/* Título */}
         <div className="h-[2.6em] overflow-hidden">
-          <h3 className="line-clamp-2 font-heading font-bold text-[14.5px] leading-[1.3] tracking-[-0.3px] product-card-text">
+          <h3 className="line-clamp-2 break-words font-heading font-bold text-[14.5px] leading-[1.3] tracking-[-0.3px] product-card-text">
             {titulo}
           </h3>
         </div>

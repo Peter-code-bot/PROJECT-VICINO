@@ -61,6 +61,7 @@ const SITIOS: Record<string, Sitio> = {
   "la cuadrícula del perfil y de una tienda": {
     archivo: "app/(marketplace)/perfil/profile-tabs.tsx", exporta: "ProfileProducts", dice: "$6,000/mes",
     props: (unidad) => ({ products: [fila(unidad)], isVendedor: false }),
+    reales: ["@/components/product/foto-publicacion"],
     stubs: {
       "next/navigation": { useSearchParams: () => new URLSearchParams(), usePathname: () => "/vendedor/v1", useRouter: () => ({}) },
       "@dnd-kit/core": { DndContext: Pasa, useSensor: nada, useSensors: nada },
@@ -117,7 +118,7 @@ for (const [nombre, sitio] of Object.entries(SITIOS)) {
     assert.ok(conUnidad.includes(sitio.dice), conUnidad);
     const sola = await pintar(sitio);
     assert.match(sola, />\$6,000</);
-    assert.equal(sola.split("$").length, 2, "un solo precio");
+    assert.equal(sola.replace(/<[^>]+>/g, "").split("$").length, 2, "un solo precio a la vista");
   });
 }
 

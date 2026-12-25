@@ -244,7 +244,7 @@ export function CompletarPerfil() {
       <fieldset disabled={ocupado || session.finalPending} className="min-w-0 space-y-5">
         {paso === "categoria" && <Categoria value={draft.categoria} onChange={(value) => update("categoria", value)} />}
         {paso === "tipo" && <Tipo value={draft.tipo} onChange={(value) => update("tipo", value)} />}
-        {paso === "usuario" && <UsernameStep value={draft.username} onChange={(value) => update("username", value)} onFeedbackChange={setUsernameFeedback} refreshToken={usernameLookupRevision} />}
+        {paso === "usuario" && <UsernameStep value={draft.username} actual={profile.username} onChange={(value) => update("username", value)} onFeedbackChange={setUsernameFeedback} refreshToken={usernameLookupRevision} />}
         {paso === "nombre" && <div><label htmlFor="onboarding-name" className="mb-2 block text-sm font-medium">{negocio ? "Nombre del negocio" : "Tu nombre"}</label>
           <input id="onboarding-name" name={negocio ? "nombre_negocio" : "nombre"} autoComplete={negocio ? "organization" : "name"} value={nombreValue} maxLength={negocio ? 100 : 60}
             className={onboardingInputClassName} onChange={(event) => update(negocio ? "nombreNegocio" : "nombre", event.target.value)} /></div>}

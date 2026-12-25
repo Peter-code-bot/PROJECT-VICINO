@@ -1,7 +1,8 @@
 "use client";
 
-import { useRef, useState, useTransition, type RefObject } from "react";
+import { useEffect, useRef, useState, useTransition, type RefObject } from "react";
 import { deleteProduct } from "@/app/(marketplace)/vender/actions";
+import { citasAlDejarDeDarlas } from "@/app/(marketplace)/vender/citas-que-quedan";
 import { esNavegacionDeNext } from "@/lib/next-navigation-error";
 import { Button } from "@/components/ui/button";
 import { BotonDeConfirmar } from "@/components/ui/boton-de-confirmar";
@@ -21,10 +22,25 @@ interface DeleteListingDialogProps {
   triggerRef?: RefObject<HTMLButtonElement | null>;
 }
 
+/** Las citas ya apartadas no se cancelan al eliminar el servicio: se dice cuántas hay. Si no se pudieron leer, null. */
+async function avisoDeCitas(productId: string): Promise<string | null> {
+  const [{ createClient }, { citasPorVenir }] = await Promise.all([import("@/lib/supabase/client"), import("@/lib/citas/citas-por-venir")]);
+  const citas = await citasPorVenir(createClient(), productId, { empieza: "00:00", termina: "00:00" });
+  return citas && citasAlDejarDeDarlas(citas);
+}
+
 export function DeleteListingDialog({ productId, open, onOpenChange, triggerRef }: DeleteListingDialogProps) {
   const [pending, startTransition] = useTransition();
   const inFlight = useRef(false);
   const [error, setError] = useState("");
+  const [citas, setCitas] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let vigente = true;
+    avisoDeCitas(productId).then((aviso) => { if (vigente) setCitas(aviso); }, () => {});
+    return () => { vigente = false; };
+  }, [open, productId]);
 
   function changeOpen(next: boolean) {
     if (pending || inFlight.current) return;
@@ -67,6 +83,7 @@ export function DeleteListingDialog({ productId, open, onOpenChange, triggerRef 
           <DialogTitle>¿Eliminar esta publicación?</DialogTitle>
           <DialogDescription>Esta acción no se puede deshacer.</DialogDescription>
         </DialogHeader>
+        {citas && <p role="status" className="text-sm font-medium">{citas}</p>}
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
         <DialogFooter>
           <Button type="button" variant="secondary" size="lg" disabled={pending} onClick={() => changeOpen(false)}>

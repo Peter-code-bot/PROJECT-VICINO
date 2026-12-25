@@ -15,6 +15,7 @@ import { CATEGORIES } from "@vicino/shared";
 import { buscarPorProp, cargarReal, espia } from "../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
 import { crearSupabaseFalso } from "../../lib/pruebas/supabase-falso";
+import type { BorradorDeSolicitud } from "./create-request-drawer";
 
 const USUARIO = "30000000-0000-4000-8000-000000000001";
 const OPERACION = "30000000-0000-4000-8000-000000000010";
@@ -47,7 +48,7 @@ function jpg(ancho: number, alto: number): Blob {
 
 // --- El formulario -----------------------------------------------------------
 
-async function abrirFormulario(preparar: (archivo: File) => Promise<Blob>) {
+async function abrirFormulario(preparar: (archivo: File) => Promise<Blob>, borrador?: BorradorDeSolicitud) {
   const pintor = pintorDeCliente();
   const enMarcha: Promise<unknown>[] = [];
   const subidas = espia<[string, unknown, Record<string, unknown>]>();
@@ -110,7 +111,8 @@ async function abrirFormulario(preparar: (archivo: File) => Promise<Blob>) {
     },
   });
   const creada = espia();
-  const pantalla = pintor.montar((p: unknown) => CreateRequestDrawer(p), { onClose: () => undefined, onCreated: creada });
+  const cerrada = espia<[BorradorDeSolicitud | null]>();
+  const pantalla = pintor.montar((p: unknown) => CreateRequestDrawer(p), { onClose: cerrada, onCreated: creada, borrador });
   pantalla.arbol();
   await turno();
 
@@ -124,7 +126,7 @@ async function abrirFormulario(preparar: (archivo: File) => Promise<Blob>) {
     (uno("el campo de la foto", (e) => e.type === "input" && e.props.type === "file").props.onChange as (e: unknown) => void)({ target: { files: [archivo] } });
 
   return {
-    pantalla, subidas, creadas, creada, copias, elegirFoto,
+    pantalla, subidas, creadas, creada, cerrada, copias, elegirFoto,
     /** Lo que se ve en la vista previa; dos pintadas, porque la pone un efecto. */
     vistaPrevia: () => { pantalla.arbol(); return elementos(pantalla.arbol()).find((e) => e.props.alt === "Foto de referencia")?.props.src; },
     alerta: () => buscarPorProp(pantalla.arbol(), "role", "alert").map(({ children }) => textoDe(children)).join(),
@@ -226,6 +228,27 @@ test("formulario: elegir otra foto sin quitar la anterior suelta la primera", as
     assert.equal(formulario.vistaPrevia(), copia);
     assert.deepEqual([...formulario.copias.vivas], [copia]);
   }
+});
+
+test("formulario: al cerrarlo sin publicar entrega lo escrito, con su foto, y con eso se puede seguir y publicar", async () => {
+  const sinTocar = await abrirFormulario(async () => jpg(1200, 900));
+  await sinTocar.pantalla.tocar("Cerrar");
+  assert.deepEqual(sinTocar.cerrada.llamadas, [[null]], "si no se tocó nada, no hay qué guardar");
+
+  const foto = new File([new Uint8Array(8)], "IMG_0044.jpg", { type: "image/jpeg" });
+  const primero = await abrirFormulario(async () => jpg(1200, 900));
+  await primero.llenar(foto);
+  await primero.pantalla.tocar("Cerrar");
+  const escrito = primero.cerrada.llamadas[0]?.[0];
+  assert.ok(escrito);
+  assert.deepEqual([escrito.title, escrito.imageFile], ["Busco una silla", foto]);
+
+  const segundo = await abrirFormulario(async () => jpg(1200, 900), escrito);
+  assert.ok(segundo.vistaPrevia(), "la foto se vuelve a ver");
+  await segundo.publicar();
+  const entrada = segundo.creadas.llamadas[0]?.[0];
+  assert.deepEqual([entrada?.request_title, entrada?.request_lat, entrada?.request_lng], ["Busco una silla", 19.04, -98.2]);
+  assert.equal(segundo.subidas.llamadas.length, 1);
 });
 
 // --- El preparador -----------------------------------------------------------

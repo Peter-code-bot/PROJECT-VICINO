@@ -47,11 +47,13 @@ interface Opciones {
   yaEstaba?: number;
   /** La primera vez, ese archivo no se puede leer para compararlo. */
   noSePuedeComparar?: boolean;
+  /** Lo que se averigua después de un fallo: si fue porque la sesión se cerró. */
+  sesionCerrada?: () => Promise<boolean>;
 }
 
 const NUNCA = new Promise<never>(() => {});
 
-async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta = false, seCuelga = {}, fallaLaLimpieza = false, yaEstaba, noSePuedeComparar = false }: Opciones = {}) {
+async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta = false, seCuelga = {}, fallaLaLimpieza = false, yaEstaba, noSePuedeComparar = false, sesionCerrada = async () => false }: Opciones = {}) {
   const pintor = pintorDeCliente();
   const escrito: Record<string, string> = { ...CAMPOS, ...campos };
   const recibidos: FormData[] = [];
@@ -62,6 +64,7 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
   const progresos: string[] = [];
   const plazosDeLectura: unknown[] = [];
   let selecciones = 0;
+  let entradas = 0;
   let falla = fallaLaSubida;
   let soltarSubida = () => {};
   const subidaSuelta = subidaLenta ? new Promise<void>((soltar) => { soltarSubida = soltar; }) : Promise.resolve();
@@ -106,6 +109,7 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
           return new Blob(["uno"], { type: "image/jpeg" });
         },
       },
+      "@/lib/auth/sesion-cerrada": { seCerroLaSesion: sesionCerrada, irAEntrar: () => { entradas += 1; } },
       "./actions": { createProduct: accion, updateProductFull: (_id: string, formData: FormData) => accion(formData) },
     },
     aislarEntrada: {
@@ -164,6 +168,9 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
     },
     /** Cuántas veces se abrió el selector de archivos. */
     selecciones: () => selecciones,
+    /** Cuántas veces se fue a entrar. */
+    entradas: () => entradas,
+    tocar: pintado.tocar,
     yaNoFalla: () => { falla = undefined; },
     soltarSubida: () => soltarSubida(),
     enviarSinEsperar: enviar,
@@ -210,7 +217,7 @@ const seguir = () => new Promise((listo) => setImmediate(listo));
 test("lo que la acción rechazaría por un campo se avisa antes de subir las fotos", async () => {
   const casos: Array<[Record<string, string>, RegExp]> = [
     // Pasa el minLength del campo, y la acción lo cuenta sin los espacios.
-    [{ titulo: "  a  " }, /^Mínimo 3 caracteres$/],
+    [{ titulo: "  a  " }, /^Escribe el título: mínimo 3 letras\.$/],
     [{ categories: JSON.stringify([{ slug: "comida", is_primary: true }, { slug: "educacion", is_primary: false }]) }, /es una categoría de servicio/],
   ];
   for (const [campos, aviso] of casos) {
@@ -244,7 +251,38 @@ test("al editar no se frena lo que la acción no revisa", async () => {
   const conTituloCorto = await montar({ mode: "edit", campos: { titulo: " a " } });
   conTituloCorto.agregarFoto("uno");
   await conTituloCorto.enviar();
-  assert.deepEqual([conTituloCorto.aviso(), conTituloCorto.subidas.length, conTituloCorto.recibidos.length], ["Mínimo 3 caracteres", 0, 0]);
+  assert.deepEqual([conTituloCorto.aviso(), conTituloCorto.subidas.length, conTituloCorto.recibidos.length], ["Escribe el título: mínimo 3 letras.", 0, 0]);
+});
+
+for (const [mode, dice] of [
+  ["create", /^Tu sesión se cerró\. Entra otra vez para publicar\. Lo que escribiste se queda guardado/],
+  ["edit", /^Tu sesión se cerró\. Entra otra vez para guardar/],
+] as const) {
+  test(`si las fotos no suben porque la sesión se cerró, lo dice y deja entrar (${mode})`, async () => {
+    const formulario = await montar({ mode, fallaLaSubida: 1, sesionCerrada: async () => true });
+    formulario.agregarFoto("uno");
+    await formulario.enviar();
+    assert.match(formulario.aviso(), dice);
+    assert.ok(formulario.listo());
+    await formulario.tocar("Entrar");
+    assert.equal(formulario.entradas(), 1);
+  });
+}
+
+test("averiguar si la sesión se cerró no retrasa el aviso ni pisa el del intento siguiente", async () => {
+  let contestar: (cerrada: boolean) => void = () => {};
+  const formulario = await montar({ fallaLaSubida: 1, sesionCerrada: () => new Promise((bien) => { contestar = bien; }) });
+  formulario.agregarFoto("uno");
+  await formulario.empezarAEnviar();
+  assert.equal(formulario.aviso(), "No pudimos subir uno de los archivos. Inténtalo de nuevo.");
+  assert.ok(formulario.listo(), "se puede volver a tocar sin esperar");
+  formulario.escrito.titulo = "a";
+  formulario.enviarSinEsperar();
+  await seguir();
+  assert.equal(formulario.aviso(), "Escribe el título: mínimo 3 letras.");
+  contestar(true);
+  await formulario.terminarDeEnviar();
+  assert.equal(formulario.aviso(), "Escribe el título: mínimo 3 letras.");
 });
 
 test("si la subida de una foto falla a la mitad, no se publica a medias y el reintento sale completo", async () => {

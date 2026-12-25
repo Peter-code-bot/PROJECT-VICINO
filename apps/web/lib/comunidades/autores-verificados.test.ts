@@ -58,7 +58,7 @@ type Publicada = { id: string; author_verificada?: boolean };
 type Lista = { items: Publicada[] };
 const conSello = (filas: Publicada[]) => filas.filter((p) => p.author_verificada === true).map((p) => p.id);
 
-const REALES = ["@vicino/shared", "@/lib/comunidades/tipos", "@/lib/comunidades/errores", "@/lib/comunidades/group-photo", "@/lib/comunidades/eventos/leer-eventos", "@/lib/comunidades/eventos/vista-evento", "@/lib/comunidades/autores-verificados"];
+const REALES = ["@vicino/shared", "@/lib/comunidades/tipos", "@/lib/comunidades/errores", "@/lib/comunidades/group-photo", "@/lib/comunidades/eventos/leer-eventos", "@/lib/comunidades/leer-comentarios", "@/lib/comunidades/eventos/vista-evento", "@/lib/comunidades/autores-verificados"];
 const Pieza = () => null;
 async function pagina(archivo: string, { stubs }: Base, pieza: Record<string, object>, params: object): Promise<Record<string, unknown>> {
   const { default: Pagina } = await cargarReal<{ default: (p: object) => Promise<unknown> }>(archivo, { stubs: { ...stubs, ...pieza }, aislarEntrada: { reales: REALES } });

@@ -8,6 +8,9 @@
  * son las ofertas, la solicitud se sigue viendo y se dice que las ofertas no
  * cargaron, en vez de «Ofertas (0) · Aun no hay ofertas».
  *
+ * Quien no publico la solicitud solo recibe su propia oferta: cuantas hay lo
+ * dice la base en otra consulta, y si esa falla el titulo se queda sin numero.
+ *
  * Vive fuera de la carpeta [id] a proposito: node --test lee los corchetes de
  * una ruta como un patron y se saltaria el archivo sin avisar.
  */
@@ -30,8 +33,9 @@ const deTipo = (arbol: unknown, nombre: string) => elementos(arbol).filter((e) =
 class NoEncontrada extends Error {}
 
 const ID = "30000000-0000-4000-8000-000000000020";
+const DUENA = "30000000-0000-4000-8000-000000000001";
 const SOLICITUD: Fila = {
-  id: ID, buyer_id: "30000000-0000-4000-8000-000000000001", title: "Busco una silla", description: "De madera",
+  id: ID, buyer_id: DUENA, title: "Busco una silla", description: "De madera",
   budget_estimated: 500, image_url: null, status: "open", expires_at: "2099-01-01T00:00:00Z", created_at: "2026-12-20T18:00:00Z",
   profiles: { nombre: "Ana", avatar_url: null, es_vendedor: false, seller_type: null, nombre_negocio: null },
 };
@@ -40,10 +44,11 @@ const OFERTA: Fila = {
   created_at: "2026-12-21T18:00:00Z", profiles: { nombre: "Beto", avatar_url: null, average_rating: 5, reviews_count: 2, es_vendedor: true, seller_type: null, nombre_negocio: null },
 };
 
-async function abrir(opciones: { solicitud?: RespuestaFalsa; ofertas?: RespuestaFalsa } = {}) {
-  const { cliente } = crearSupabaseFalso({
-    usuario: null,
-    tablas: { purchase_requests: [SOLICITUD], purchase_request_categories: [], request_responses: [OFERTA] },
+async function abrir(opciones: { solicitud?: RespuestaFalsa; ofertas?: RespuestaFalsa; quien?: string; lee?: Fila[]; conteo?: RespuestaFalsa } = {}) {
+  const { cliente, peticiones } = crearSupabaseFalso({
+    usuario: opciones.quien ? { id: opciones.quien } : null,
+    tablas: { purchase_requests: [SOLICITUD], purchase_request_categories: [], request_responses: opciones.lee ?? [OFERTA] },
+    rpc: { contar_ofertas: () => opciones.conteo ?? { status: 200, body: 1 } },
     errores: { ...(opciones.solicitud ? { purchase_requests: opciones.solicitud } : {}), ...(opciones.ofertas ? { request_responses: opciones.ofertas } : {}) },
   });
   const sentry = sentryEspia();
@@ -56,16 +61,48 @@ async function abrir(opciones: { solicitud?: RespuestaFalsa; ofertas?: Respuesta
     aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/solicitudes/request-navigation", "@/lib/perfil/inicial-de-nombre"] },
   });
   const pintar = () => Solicitud({ params: Promise.resolve({ id: ID }), searchParams: Promise.resolve({}) });
-  return { pintar, sentry };
+  return { pintar, sentry, peticiones };
 }
 
 test("la solicitud se ve con sus ofertas", async () => {
-  const { pintar } = await abrir();
+  const { pintar } = await abrir({ quien: DUENA });
   const arbol = await pintar();
   assert.match(textoDe(arbol), /Busco una silla/);
   assert.match(textoDe(arbol), /Ofertas \(1\)/);
   assert.equal((deTipo(arbol, "OffersList")[0]?.props.responses as unknown[]).length, 1);
   assert.equal(deTipo(arbol, "CatalogQueryState").length, 0);
+});
+
+test("a quien no la publicó le dice cuántas ofertas hay, aunque no pueda leer ninguna", async () => {
+  const { pintar, peticiones } = await abrir({ quien: "30000000-0000-4000-8000-000000000003", lee: [], conteo: { status: 200, body: 3 } });
+  const arbol = await pintar();
+  assert.match(textoDe(arbol), /Ofertas \(3\)/);
+  const [lista] = deTipo(arbol, "OffersList");
+  assert.deepEqual([lista?.props.responses, lista?.props.total, lista?.props.isOwner], [[], 3, false]);
+  assert.deepEqual(peticiones.filter(({ recurso }) => recurso === "rpc/contar_ofertas").map(({ cuerpo }) => cuerpo), [{ p_solicitud: ID }]);
+});
+
+test("a quien la publicó, el número de su lista", async () => {
+  const { pintar } = await abrir({ quien: DUENA, conteo: { status: 200, body: 5 } });
+  const arbol = await pintar();
+  assert.match(textoDe(arbol), /Ofertas \(1\)/);
+  assert.equal(deTipo(arbol, "OffersList")[0]?.props.total, 1);
+});
+
+test("a quien ofertó, la suya y no las de otros", async () => {
+  const suya = { ...OFERTA, id: "o2", seller_id: "30000000-0000-4000-8000-000000000003" };
+  const { pintar } = await abrir({ quien: suya.seller_id, lee: [OFERTA, suya], conteo: { status: 200, body: 2 } });
+  const [lista] = deTipo(await pintar(), "OffersList");
+  assert.deepEqual([(lista?.props.responses as Fila[]).map(({ id }) => id), lista?.props.total], [["o2"], 2]);
+});
+
+test("si no se pudieron contar, no dice que no hay ninguna", async () => {
+  const { pintar, sentry } = await abrir({ lee: [], conteo: { status: 503, body: { code: "PGRST000", message: "sin conexion con la base" } } });
+  const arbol = await pintar();
+  assert.match(textoDe(arbol), /Ofertas/);
+  assert.doesNotMatch(textoDe(arbol), /Ofertas \(/);
+  assert.equal(deTipo(arbol, "OffersList")[0]?.props.total, null);
+  assert.equal(sentry.captureException.llamadas.length, 1, "el fallo tiene que quedar en Sentry");
 });
 
 test("una solicitud que no existe (o que ya no se puede ver) es un 404", async () => {

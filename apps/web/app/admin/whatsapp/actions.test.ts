@@ -14,6 +14,9 @@ interface Opciones {
   permitir?: boolean;
   perfil?: { id: string; es_vendedor: boolean; nombre_negocio: string | null; username: string } | null;
   errorPerfil?: { code?: string; message?: string };
+  /** Lo que la base tiene de ese numero. Sin `origen` es la de antes de que las tiendas conectaran los suyos. */
+  canal?: { origen?: string; conexion?: string } | null;
+  errorCanal?: { code?: string; message?: string };
   rpc?: Record<string, { data?: unknown; error?: { code?: string; message?: string } }>;
 }
 
@@ -23,10 +26,14 @@ async function cargar(o: Opciones = {}) {
   const revalidadas = espia<[string]>();
   const sentry = sentryEspia();
 
+  const deCadaTabla: Record<string, { data: unknown; error: unknown }> = {
+    profiles: { data: o.perfil === undefined ? { id: NEGOCIO, es_vendedor: true, nombre_negocio: "Panaderia Ana", username: "Panaderia_Ana" } : o.perfil, error: o.errorPerfil ?? null },
+    canales_whatsapp: { data: o.canal === undefined ? { origen: "equipo" } : o.canal, error: o.errorCanal ?? null },
+  };
   const supabase = {
-    from: () => ({
+    from: (tabla: string) => ({
       select: () => {
-        const terminal = { maybeSingle: async () => ({ data: o.perfil === undefined ? { id: NEGOCIO, es_vendedor: true, nombre_negocio: "Panaderia Ana", username: "Panaderia_Ana" } : o.perfil, error: o.errorPerfil ?? null }) };
+        const terminal = { maybeSingle: async () => deCadaTabla[tabla]! };
         return {
           ilike: (columna: string, valor: string) => {
             busquedas.push({ operador: "ilike", columna, valor });
@@ -110,7 +117,10 @@ test("el usuario se busca sin distinguir mayusculas, sin el @ y con el guion baj
   const f = await cargar();
   const r = await f.acciones.conectarCanalWhatsApp(INICIAL, form(FORM_OK));
   assert.deepEqual(r, { ok: true, mensaje: "Número conectado a Panaderia Ana." });
-  assert.deepEqual(f.busquedas, [{ operador: "ilike", columna: "username", valor: "Panaderia\\_Ana" }]);
+  assert.deepEqual(f.busquedas, [
+    { operador: "ilike", columna: "username", valor: "Panaderia\\_Ana" },
+    { operador: "eq", columna: "phone_number_id", valor: "123456789012345" },
+  ]);
   assert.deepEqual(f.llamadas, [
     {
       name: "conectar_canal_whatsapp",
@@ -150,6 +160,33 @@ test("los errores del RPC: el 23505 nuestro se muestra tal cual; un 23505 nativo
   assert.deepEqual(await validacion.acciones.conectarCanalWhatsApp(INICIAL, form(FORM_OK)), { ok: false, mensaje: "Ese perfil no existe o no tiene el modo vendedor activo." });
 });
 
+test("conectar no toca el que conectó su tienda: la base no lo conectaría y aquí se leería que sí; si ya lo soltó, se dice cómo quitarlo", async () => {
+  const deElla = "Ese número lo conectó su tienda, y solo ella lo conecta o lo quita, desde «Mis redes».";
+  for (const [canal, mensaje] of [
+    [{ origen: "vendedor", conexion: "bien" }, deElla],
+    [{ origen: "vendedor", conexion: "reconectar" }, deElla],
+    [
+      { origen: "vendedor", conexion: "desconectada" },
+      "Ese número lo conectó su tienda, y ya lo desconectó. Ella lo puede volver a conectar desde «Mis redes». Para conectarlo aquí, primero quítalo de la lista: se borran sus conversaciones.",
+    ],
+  ] as const) {
+    const f = await cargar({ canal });
+    assert.deepEqual(await f.acciones.conectarCanalWhatsApp(INICIAL, form(FORM_OK)), { ok: false, mensaje });
+    assert.deepEqual([f.llamadas, f.revalidadas.llamadas], [[], []], canal.conexion);
+  }
+});
+
+test("conectar: uno nuevo y uno del equipo sí; si no se pudo leer de quién es, no", async () => {
+  for (const canal of [null, {}, { origen: "equipo", conexion: "bien" }]) {
+    const f = await cargar({ canal });
+    assert.equal((await f.acciones.conectarCanalWhatsApp(INICIAL, form(FORM_OK))).ok, true);
+    assert.deepEqual(f.llamadas.map(({ name }) => name), ["conectar_canal_whatsapp"]);
+  }
+  const sinSaber = await cargar({ canal: null, errorCanal: { code: "57P01", message: "caida" } });
+  assert.deepEqual(await sinSaber.acciones.conectarCanalWhatsApp(INICIAL, form(FORM_OK)), { ok: false, mensaje: "No se pudo completar. Intenta de nuevo." });
+  assert.deepEqual([sinSaber.llamadas, sinSaber.sentry.captureException.llamadas.length], [[], 1]);
+});
+
 test("si el negocio no tiene nombre se nombra por su @ tal cual esta guardado", async () => {
   const f = await cargar({ perfil: { id: NEGOCIO, es_vendedor: true, nombre_negocio: null, username: "Panaderia_Ana" } });
   assert.deepEqual(await f.acciones.conectarCanalWhatsApp(INICIAL, form(FORM_OK)), { ok: true, mensaje: "Número conectado a @Panaderia_Ana." });
@@ -171,14 +208,40 @@ test("pausar y reactivar: uuid invalido o 'activo' que no es booleano no llegan 
 });
 
 test("desconectar: llama al RPC con el uuid y revalida; false = no encontrado", async () => {
-  const f = await cargar({ rpc: { eliminar_canal_whatsapp: { data: true } } });
-  const r = await f.acciones.eliminarCanalWhatsApp(CANAL);
-  assert.equal(r.ok, true);
-  assert.match(r.mensaje ?? "", /se borraron/);
-  assert.deepEqual(f.llamadas, [{ name: "eliminar_canal_whatsapp", args: { p_canal_id: CANAL } }]);
-  assert.deepEqual(f.revalidadas.llamadas, [["/admin/whatsapp"]]);
+  for (const canal of [{ origen: "equipo" }, {}]) {
+    const f = await cargar({ canal, rpc: { eliminar_canal_whatsapp: { data: true } } });
+    const r = await f.acciones.eliminarCanalWhatsApp(CANAL);
+    assert.equal(r.ok, true);
+    assert.match(r.mensaje ?? "", /se borraron/);
+    assert.deepEqual(f.busquedas, [{ operador: "eq", columna: "id", valor: CANAL }]);
+    assert.deepEqual(f.llamadas, [{ name: "eliminar_canal_whatsapp", args: { p_canal_id: CANAL } }]);
+    assert.deepEqual(f.revalidadas.llamadas, [["/admin/whatsapp"]]);
+  }
 
   const noEncontrado = await cargar({ rpc: { eliminar_canal_whatsapp: { data: false } } });
   assert.deepEqual(await noEncontrado.acciones.eliminarCanalWhatsApp(CANAL), { ok: false, mensaje: "No se encontró ese número." });
   assert.deepEqual(await noEncontrado.acciones.eliminarCanalWhatsApp("x"), { ok: false, mensaje: "Datos inválidos." });
+});
+
+test("el que conectó su tienda no se desconecta desde aquí: se borrarían sus conversaciones; y sin saber de quién es, tampoco", async () => {
+  const rpc = { eliminar_canal_whatsapp: { data: true } };
+  const DE_SU_TIENDA = "Este número lo conectó su tienda: solo ella lo desconecta, desde «Mis redes». Aquí lo puedes pausar.";
+  for (const [opciones, mensaje, avisos] of [
+    [{ canal: { origen: "vendedor" } }, DE_SU_TIENDA, 0],
+    [{ canal: { origen: "vendedor", conexion: "bien" } }, DE_SU_TIENDA, 0],
+    [{ canal: { origen: "vendedor", conexion: "reconectar" } }, DE_SU_TIENDA, 0],
+    [{ canal: null }, "No se encontró ese número.", 0],
+    [{ canal: null, errorCanal: { code: "57P01", message: "caida" } }, "No se pudo completar. Intenta de nuevo.", 1],
+  ] as const) {
+    const f = await cargar({ ...opciones, rpc });
+    assert.deepEqual(await f.acciones.eliminarCanalWhatsApp(CANAL), { ok: false, mensaje });
+    assert.deepEqual([f.llamadas, f.revalidadas.llamadas, f.sentry.captureException.llamadas.length], [[], [], avisos]);
+  }
+});
+
+test("el que su tienda ya desconectó sí se quita desde aquí: sigue ocupando su lugar y ella no puede conectar otro", async () => {
+  const f = await cargar({ canal: { origen: "vendedor", conexion: "desconectada" }, rpc: { eliminar_canal_whatsapp: { data: true } } });
+  assert.deepEqual(await f.acciones.eliminarCanalWhatsApp(CANAL), { ok: true, mensaje: "Número quitado; sus conversaciones y mensajes se borraron." });
+  assert.deepEqual(f.llamadas, [{ name: "eliminar_canal_whatsapp", args: { p_canal_id: CANAL } }]);
+  assert.deepEqual(f.revalidadas.llamadas, [["/admin/whatsapp"]]);
 });

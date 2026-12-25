@@ -4,20 +4,21 @@ import * as Sentry from "@sentry/nextjs";
 import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
 import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
 import { revisarCuentas } from "@/lib/redes/revisar-cuentas";
+import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * Revisa cada dia las cuentas de Instagram y Messenger que conecto cada tienda
+ * Revisa cada dia las cuentas de Instagram, Messenger y WhatsApp que conecto cada tienda
  * (lib/redes/revisar-cuentas.ts). Vercel Cron la llama una vez al dia, a las 11:15 UTC
  * (apps/web/vercel.json), con el mismo `Authorization: Bearer ${CRON_SECRET}` que a las
  * demas; tambien se puede llamar a mano con POST. Contesta solo cuantas: nada de quien es
  * cada cuenta. Con 500 si no pudo leerlas o si falta algo configurado.
  *
- * Con «Conectar» apagado sigue corriendo, porque quien ya conecto algo lo sigue usando. Con la
- * bandeja apagada tambien no consulta nada: las tablas pueden no existir todavia.
+ * Con «Conectar» apagado sigue corriendo, porque quien ya conecto algo lo sigue usando. Con las
+ * dos bandejas apagadas tambien no consulta nada: las tablas pueden no existir todavia.
  */
 async function revisar(request: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
@@ -29,7 +30,7 @@ async function revisar(request: NextRequest) {
   if (recibido.length !== esperado.length || !timingSafeEqual(recibido, esperado)) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
-  if (!CONECTAR_REDES_ACTIVO && !BANDEJA_META_ACTIVA) return NextResponse.json({ ok: true, omitido: "redes_apagadas" });
+  if (!CONECTAR_REDES_ACTIVO && !BANDEJA_META_ACTIVA && !BANDEJA_WHATSAPP_ACTIVA) return NextResponse.json({ ok: true, omitido: "redes_apagadas" });
 
   try {
     const revision = await revisarCuentas();

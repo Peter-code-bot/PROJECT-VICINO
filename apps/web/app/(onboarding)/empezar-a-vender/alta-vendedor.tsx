@@ -4,6 +4,9 @@ import { useEffect, useRef, useState, useTransition, type FormEvent, type RefObj
 import { useRouter } from "next/navigation";
 import { NEGOCIO_CON_CORREO, nombreSinCorreo } from "@vicino/shared";
 import { conTope } from "@/lib/auth/con-tope";
+import { seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
+import { avisarSesionCerrada } from "@/lib/avisar-error";
+import { borrarAvance, guardarAvance, leerAvance, olvidarFotos, type AvanceDelAlta, type DatosDelAlta } from "@/lib/onboarding/avance-del-alta";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { activarModoVendedor } from "./actions";
 import { AvatarInlineUpload } from "@/components/profile/avatar-inline-upload";
@@ -22,6 +25,10 @@ const TITULOS: Record<Paso, { title: string; description: string }> = {
   listo: { title: "Tu perfil para vender", description: "Revisa lo que se mostrará antes de entrar." },
 };
 
+/** Los que le tocan a cada quien. */
+const pasosDe = (tipo: SellerType): Paso[] =>
+  tipo === "business" ? ["categoria", "tipo", "nombre", "foto", "descripcion", "pagos", "listo"] : ["categoria", "tipo", "listo"];
+
 /** El paso que dice la dirección; sin él, el primero. */
 const pasoEnDireccion = () => (new URLSearchParams(window.location.search).get("paso") ?? "categoria") as Paso;
 
@@ -39,6 +46,7 @@ function soltarFotos(subidas: RefObject<FotoSubida[]>, elegida?: string) {
 
 /** Existing accounts convert here; new accounts use the shared onboarding. */
 export function AltaVendedor({
+  userId,
   nombre,
   categoriaInicial = null,
   tipoInicial = "casual",
@@ -48,6 +56,7 @@ export function AltaVendedor({
   fotoInicial = "",
   yaEsVendedor = false,
 }: {
+  userId: string;
   nombre: string | null;
   categoriaInicial?: string | null;
   tipoInicial?: SellerType;
@@ -74,13 +83,11 @@ export function AltaVendedor({
   const subidas = useRef<FotoSubida[]>([]);
   const seFue = useRef(false);
   const regreso = useRef(false);
-  const [accepted, setAccepted] = useState({ categoria: categoriaInicial, tipo: tipoInicial, nombre: nombreNegocioInicial,
+  const [accepted, setAccepted] = useState<DatosDelAlta>({ categoria: categoriaInicial, tipo: tipoInicial, nombre: nombreNegocioInicial,
     descripcion: descripcionNegocioInicial, pagos: metodosPagoIniciales, foto: fotoInicial });
   const ocupado = enviando || fotoBusy;
 
-  const pasos: Paso[] = accepted.tipo === "business"
-    ? ["categoria", "tipo", "nombre", "foto", "descripcion", "pagos", "listo"]
-    : ["categoria", "tipo", "listo"];
+  const pasos = pasosDe(accepted.tipo);
   // Tras recargar, la dirección puede pedir un paso que ya no toca: vale el primero.
   const indice = Math.max(0, pasos.indexOf(pedido));
   // Quien ya vende solo tiene el último: los demás ya los contestó.
@@ -106,13 +113,57 @@ export function AltaVendedor({
     return () => window.removeEventListener("popstate", alMoverse);
   }, []);
 
-  // Al recargar a la mitad se empieza de nuevo, pero los pasos de antes seguían detrás:
-  // Atrás los iba sacando uno por uno, vacíos. Se regresa a la entrada del primero.
+  // La foto del perfil no es de este avance: puede cambiarla antes de regresar.
+  const sinLaDelPerfil = (datos: DatosDelAlta): DatosDelAlta => (datos.foto === fotoInicial ? { ...datos, foto: "" } : datos);
+  const conLaDelPerfil = (datos: DatosDelAlta): DatosDelAlta => (datos.foto ? datos : { ...datos, foto: fotoInicial });
+
+  // En el teléfono, abrir la cámara o cambiar de app puede cerrar la página: lo que se lleva se guarda en cada cambio.
+  const escrito: DatosDelAlta = { categoria, tipo, nombre: nombreNegocio, descripcion: descripcionNegocio, pagos: metodosPago, foto: fotoUrl };
+  const avance = JSON.stringify({ paso: pedido, escrito: sinLaDelPerfil(escrito), aceptado: sinLaDelPerfil(accepted) } satisfies AvanceDelAlta);
+  const guardado = useRef(avance);
   useEffect(() => {
+    if (yaEsVendedor || avance === guardado.current) return;
+    guardado.current = avance;
+    guardarAvance(userId, JSON.parse(avance) as AvanceDelAlta);
+  }, [userId, yaEsVendedor, avance]);
+
+  function retomar(anterior: AvanceDelAlta) {
+    const campos = conLaDelPerfil(anterior.escrito);
+    const aceptado = conLaDelPerfil(anterior.aceptado);
+    // Al recargar sigue la dirección con sus pasos detrás. Si se abrió de nuevo, se ponen: Atrás regresa uno por uno.
+    const siguePuesto = new URLSearchParams(window.location.search).has("paso");
+    const suyos = pasosDe(aceptado.tipo);
+    const hasta = siguePuesto ? pasoEnDireccion() : suyos[Math.max(0, suyos.indexOf(anterior.paso as Paso))]!;
+    if (!siguePuesto) {
+      suyos.slice(1, suyos.indexOf(hasta) + 1).forEach((uno, i) => window.history.pushState({ pasosDelAlta: i + 1 }, "", `?paso=${uno}`));
+    }
+    // Abrir no es cambiar nada: volver a guardarlo alargaría las 24 horas.
+    guardado.current = JSON.stringify({ paso: hasta, escrito: sinLaDelPerfil(campos), aceptado: sinLaDelPerfil(aceptado) } satisfies AvanceDelAlta);
+    setAccepted(aceptado);
+    setCategoria(campos.categoria);
+    setTipo(campos.tipo);
+    setNombreNegocio(campos.nombre);
+    setDescripcionNegocio(campos.descripcion);
+    setMetodosPago(campos.pagos);
+    setFotoUrl(campos.foto);
+    setPaso(hasta);
+  }
+
+  useEffect(() => {
+    if (yaEsVendedor) borrarAvance(userId);
+    const anterior = yaEsVendedor ? null : leerAvance(userId);
+    if (anterior) {
+      // Un momento después: Next todavía no lleva la cuenta del historial cuando corre este efecto.
+      const espera = setTimeout(() => retomar(anterior), 0);
+      return () => clearTimeout(espera);
+    }
+    // Sin nada guardado se empieza de nuevo, pero los pasos de antes seguían detrás:
+    // Atrás los iba sacando uno por uno, vacíos. Se regresa a la entrada del primero.
     const dados: unknown = window.history.state?.pasosDelAlta;
     if (regreso.current || typeof dados !== "number" || dados < 1) return;
     regreso.current = true;
     window.history.go(-dados);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al abrir
   }, []);
 
   // Al salir sin activar, por donde sea, lo que se subió sobra.
@@ -120,8 +171,10 @@ export function AltaVendedor({
     seFue.current = false;
     return () => {
       seFue.current = true;
+      olvidarFotos(userId, subidas.current.map(({ url }) => url));
       soltarFotos(subidas);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al salir
   }, []);
 
   function alSubirFoto(url: string, descartar: () => void) {
@@ -134,7 +187,7 @@ export function AltaVendedor({
   function irAPaso(next: Paso) {
     setError("");
     setPaso(next);
-    // Cuántos pasos hay detrás de esta entrada. Sobrevive a una recarga; lo escrito, no.
+    // Cuántos pasos hay detrás de esta entrada. Sobrevive a una recarga.
     window.history.pushState({ pasosDelAlta: indice + 1 }, "", `?paso=${next}`);
   }
 
@@ -178,15 +231,20 @@ export function AltaVendedor({
           nombreNegocio: accepted.tipo === "business" ? accepted.nombre : undefined,
           descripcionNegocio: accepted.tipo === "business" ? accepted.descripcion : undefined,
           metodosPago: accepted.tipo === "business" ? accepted.pagos.join(", ") : undefined,
-          foto: accepted.foto,
+          // Sin otra, la base deja la que tenga el perfil ahora.
+          foto: sinLaDelPerfil(accepted).foto,
         }));
-        if (result.error) {
-          setError(result.error);
-          return;
-        }
+        if (result.error === "No autenticado") return avisarSesionCerrada();
+        if (result.error) return setError(result.error);
+        borrarAvance(userId);
         await irA("/vender");
       } catch {
         setError("No pudimos activar el Modo Vendedor. Tus datos siguen aquí; intenta de nuevo.");
+        // Sin sesión, repetir no sirve. Al entrar se regresa a este paso, con lo escrito.
+        if (await seCerroLaSesion()) {
+          setError("");
+          avisarSesionCerrada();
+        }
       } finally { activating.current = false; }
     });
   }
@@ -213,7 +271,7 @@ export function AltaVendedor({
     if (paso === "descripcion") nextAccepted.descripcion = descripcionNegocio.trim();
     if (paso === "pagos") nextAccepted.pagos = [...metodosPago];
     setAccepted(nextAccepted);
-    const nextSteps: Paso[] = nextAccepted.tipo === "business" ? ["categoria", "tipo", "nombre", "foto", "descripcion", "pagos", "listo"] : ["categoria", "tipo", "listo"];
+    const nextSteps = pasosDe(nextAccepted.tipo);
     irAPaso(nextSteps[nextSteps.indexOf(paso) + 1]!);
   }
 

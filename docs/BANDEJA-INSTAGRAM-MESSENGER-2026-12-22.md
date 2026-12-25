@@ -183,6 +183,8 @@ SELECT DISTINCT c.id, c.plataforma, c.nombre_mostrado, c.conexion, l.retirada_po
 - `conexion` dice `desconectada`: se borra la cuenta, y con ella sus conversaciones y sus mensajes.
 - La volvió a conectar alguien: solo lo que se guardó hasta `cortada_at`.
 - Solo sale como `reemplazada`: ya la tenía otra persona, y se queda como está.
+- Pudo conectar también un número de WhatsApp: se busca con la consulta de
+  `docs/BANDEJA-WHATSAPP-2026-11-08.md`, antes de terminar la solicitud.
 
 **Sin `encontrada`** no se quitó nada, porque ninguna llave dice ser de esa persona. Puede que no
 terminara de conectar. O que su cuenta se guardara sin anotar de quién es, y esa sigue conectada: al
@@ -222,6 +224,9 @@ UPDATE redes_privadas.solicitudes_de_borrado SET terminada_at = now(), usuario_m
 - `/api/cron/whatsapp-latido`, que avisa si una cuenta deja de recibir, solo mira WhatsApp, y
   `/api/cron/redes-revision`, que comprueba que Meta siga mandando los mensajes, solo mira las cuentas
   que conectó cada tienda desde «Mis redes». Las que conecta el equipo no las revisa nadie todavía.
+- Quien pide en Meta que se borre lo suyo pudo conectar también su WhatsApp. Ese número está en
+  `canales_whatsapp` y no sale en una consulta que solo mire `canales_meta`: la que lo trae está en
+  `docs/BANDEJA-WHATSAPP-2026-11-08.md`, en «Si alguien pide en Meta que se borre lo suyo».
 - El paso 15 es también la prueba de algo que no se pudo confirmar sin Meta: que en Instagram el
   identificador del envío sea el mismo que trae su copia. Si no lo fuera, lo enviado desde VICINO
   saldría repetido.

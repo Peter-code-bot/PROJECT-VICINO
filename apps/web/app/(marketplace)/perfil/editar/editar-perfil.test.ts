@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buscarElementos, buscarPorProp, cargarReal, espia, sentryEspia } from "../../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../../lib/pruebas/pintar-cliente";
+import { SIN_SESION, SIN_SESION_Y_LO_ESCRITO } from "../../../../lib/perfil/sin-sesion";
 
 const COMPRADOR = {
   nombre: "Ana", email: "ana@example.invalid", foto: null, bio: "La bio guardada", ubicacion: null,
@@ -14,21 +15,29 @@ const COMPRADOR = {
 };
 const VENDEDOR = { ...COMPRADOR, es_vendedor: true };
 
-/** El formulario montado; `respuesta` es lo que contesta guardar. */
-async function montarFormulario(profile: object, respuesta: object = { success: true }) {
+/** El formulario montado; `respuesta` es lo que contesta guardar. Si es un error, guardar se cae. */
+async function montarFormulario(profile: object, respuesta: object = { success: true }, { sesionCerrada = false, alUsuario = {} } = {}) {
   const pintor = pintorDeCliente();
   const guardar = espia<[FormData]>();
+  const cambiarUsuario = espia<[]>();
+  const entrar = espia<[]>();
+  let hayCambios: () => boolean = () => assert.fail("el formulario no dice si hay cambios");
   let alMontar: Array<() => void> = [];
   const { ProfileForm } = await cargarReal<{ ProfileForm: (props: object) => unknown }>("app/(marketplace)/perfil/profile-form.tsx", {
     stubs: {
       react: { ...pintor.react, useEffect: (efecto: () => void) => { alMontar = [...alMontar, efecto]; } },
       "next/navigation": { useRouter: () => ({ replace: () => {}, refresh: () => {} }) },
-      "./actions": { updateProfile: async (datos: FormData) => { guardar(datos); return respuesta; }, setUsername: async () => ({}) },
+      "./actions": {
+        updateProfile: async (datos: FormData) => { guardar(datos); if (respuesta instanceof Error) throw respuesta; return respuesta; },
+        setUsername: async () => { cambiarUsuario(); return alUsuario; },
+      },
       "@/lib/session-events": { invalidateSessionData: () => {} },
+      "@/lib/auth/sesion-cerrada": { seCerroLaSesion: async () => sesionCerrada, irAEntrar: entrar },
+      "@/hooks/use-salir-sin-guardar": { useSalirSinGuardar: (hay: () => boolean) => { hayCambios = hay; return null; } },
     },
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/perfil/inicial-de-nombre"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/perfil/inicial-de-nombre", "@/lib/perfil/sin-sesion"] },
     // Sin navegador no hay formulario que leer: lo escrito llega ya como FormData.
-    globales: { FormData: class { constructor(escrito: FormData) { return escrito; } } },
+    globales: { FormData: class { constructor(escrito?: FormData) { return escrito ?? new FormData(); } } },
   });
   const props = { profile, activeProductCount: 0 };
   const pintado = pintor.montar(ProfileForm, props);
@@ -42,6 +51,9 @@ async function montarFormulario(profile: object, respuesta: object = { success: 
   };
   return {
     guardar,
+    cambiarUsuario,
+    entrar,
+    hayCambios: () => { pintado.arbol(); return hayCambios(); },
     /** La página trae otro perfil con el formulario ya abierto. */
     repintar: (nuevo: object) => { props.profile = nuevo; },
     arbol: pintado.arbol,
@@ -88,11 +100,89 @@ test("a quien ya comprobó su identidad no se le vuelve a pedir", async () => {
   assert.match(await enlace(false), /Verifica tu identidad/);
 });
 
+test("de Negocio a Casual avisa qué se borra, y al regresar a Negocio lo escrito sigue ahí", async () => {
+  const { arbol, leer, tocar } = await montarFormulario({ ...VENDEDOR, seller_type: "business", nombre_negocio: "Tacos Ana" });
+  const nombres = () => buscarPorProp(arbol(), "name", "nombre_negocio");
+  const escondido = () => buscarElementos(arbol(), "div").some(({ props }) => props?.className === "hidden");
+  const avisa = () => /se borran el nombre y la descripción de tu negocio/.test(leer());
+  assert.deepEqual([nombres().length, escondido(), avisa()], [1, false, false]);
+  await tocar("CasualVende artículos personales");
+  assert.deepEqual([nombres().length, escondido(), avisa()], [1, true, true], "el campo no se quita: ahí está lo escrito");
+  await tocar("NegocioRegistra tu tienda");
+  assert.deepEqual([nombres().length, escondido(), avisa()], [1, false, false]);
+});
+
+test("a quien vende como Casual no se le avisa de un negocio que no tiene", async () => {
+  const { leer } = await montarFormulario(VENDEDOR);
+  assert.doesNotMatch(leer(), /se borran/);
+});
+
 test("si guardar falla, sale el motivo y el formulario no se vacía", async () => {
   const formulario = await montarFormulario(COMPRADOR, { error: "Ese nombre no se puede usar" });
   await formulario.enviar({ username: "ana", nombre: "Ana", bio: "La bio nueva" });
   assert.equal(formulario.guardar.llamadas[0]?.[0].get("bio"), "La bio nueva");
   assert.match(formulario.leer(), /Ese nombre no se puede usar/);
+});
+
+test("con el nombre en blanco pide escribirlo y no guarda nada, ni el @", async () => {
+  // El campo es obligatorio, pero el navegador da por bueno un espacio.
+  const { enviar, guardar, cambiarUsuario, leer, tocar } = await montarFormulario(VENDEDOR);
+  await enviar({ username: "ana_nueva", nombre: "   ", es_vendedor: "on" });
+  assert.match(leer(), /Escribe tu nombre\./);
+  assert.deepEqual([guardar.llamadas, cambiarUsuario.llamadas], [[], []]);
+  await enviar({ username: "ana", nombre: "Ana", es_vendedor: "on" });
+  assert.equal(guardar.llamadas.length, 1, "al corregirlo se puede guardar");
+  await assert.rejects(tocar("Entrar"));
+});
+
+for (const [caso, respuesta, opciones] of [
+  ["el servidor lo dice", { error: "No autenticado" }, {}],
+  ["lo dice al cambiar el @", {}, { alUsuario: { error: "No autenticado" } }],
+  ["la petición se cae", new TypeError("Failed to fetch"), { sesionCerrada: true }],
+] as const) {
+  test(`si la sesión se cerró, lo dice y deja entrar (${caso})`, async () => {
+    const { enviar, entrar, leer, tocar } = await montarFormulario(COMPRADOR, respuesta, opciones);
+    await enviar({ username: caso.includes("@") ? "ana_nueva" : "ana", nombre: "Ana" });
+    // Al irse a entrar se pierde lo escrito, así que lo dice antes.
+    assert.ok(leer().includes(SIN_SESION_Y_LO_ESCRITO), leer());
+    assert.match(SIN_SESION_Y_LO_ESCRITO, /Copia lo que escribiste/);
+    assert.doesNotMatch(leer(), /conexión|No autenticado|3 a 30 caracteres/);
+    await tocar("Entrar");
+    assert.equal(entrar.llamadas.length, 1);
+  });
+}
+
+test("sin conexión sigue diciendo que revise la conexión, sin mandar a entrar", async () => {
+  const { enviar, leer, tocar } = await montarFormulario(COMPRADOR, new TypeError("Failed to fetch"));
+  await enviar({ username: "ana", nombre: "Ana" });
+  assert.match(leer(), /Revisa tu conexión/);
+  await assert.rejects(tocar("Entrar"));
+});
+
+test("solo hay algo sin guardar si algo cambió, y ya no después de guardarlo", async () => {
+  const guardado = { username: "ana", nombre: "Ana", bio: "La bio guardada", foto: "" };
+  const { cargar, enviar, escribir, hayCambios } = await montarFormulario(COMPRADOR);
+  assert.equal(hayCambios(), false, "todavía no carga");
+  cargar(guardado);
+  assert.equal(hayCambios(), false);
+  for (const cambio of [{ bio: "Otra" }, { foto: "https://x.invalid/nueva.jpg" }, { username: "ana_nueva" }]) {
+    escribir({ ...guardado, ...cambio });
+    assert.equal(hayCambios(), true, JSON.stringify(cambio));
+  }
+  escribir(guardado);
+  assert.equal(hayCambios(), false, "lo dejó como estaba");
+  escribir({ ...guardado, bio: "Otra" });
+  await enviar({ ...guardado, bio: "Otra" });
+  assert.equal(hayCambios(), false, "ya se guardó");
+});
+
+test("si no se pudo guardar, sigue sin guardarse", async () => {
+  const guardado = { username: "ana", nombre: "Ana", bio: "La bio guardada" };
+  const { cargar, enviar, escribir, hayCambios } = await montarFormulario(COMPRADOR, { error: "Ese nombre no se puede usar" });
+  cargar(guardado);
+  escribir({ ...guardado, bio: "Otra" });
+  await enviar({ ...guardado, bio: "Otra" });
+  assert.equal(hayCambios(), true);
 });
 
 test("lo enviado antes de que cargue la página no se pierde", async () => {
@@ -202,6 +292,14 @@ test("tocar la foto no quita el aviso de que el perfil no se guardó", async () 
   avisoDeLaFoto("No se pudo subir la foto.");
   assert.match(leer(), /Ese nombre no se puede usar/);
   assert.match(leer(), /No se pudo subir la foto\./);
+});
+
+test("si la sesión se cerró al subir la foto, también dice que copie lo escrito, y deja entrar", async () => {
+  const { arbol, entrar, leer, tocar } = await montarFormulario(COMPRADOR);
+  (buscarPorProp(arbol(), "conRecorte", true)[0]?.onError as (texto: string) => void)(SIN_SESION);
+  assert.ok(leer().includes(SIN_SESION_Y_LO_ESCRITO), leer());
+  await tocar("Entrar");
+  assert.equal(entrar.llamadas.length, 1);
 });
 
 test("cancelar el aviso de desactivar tampoco vacía el formulario ni guarda", async () => {

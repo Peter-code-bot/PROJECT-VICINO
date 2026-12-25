@@ -5,6 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { HiloPublicacion } from "@/components/comunidades/hilo-publicacion";
 import { ComunidadNoDisponible } from "@/components/comunidades/no-disponible";
 import { conAutoresVerificados } from "@/lib/comunidades/autores-verificados";
+import { leerEventoDePublicacion } from "@/lib/comunidades/eventos/leer-eventos";
+import { leerComentarios } from "@/lib/comunidades/leer-comentarios";
 import { esMando } from "@/lib/comunidades/tipos";
 import { esErrorNoDisponible } from "@/lib/comunidades/errores";
 
@@ -16,7 +18,6 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Publicación — Comunidades" };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PAGINA = 30;
 /**
  * No hay RPC "una publicacion por id". feed_muro_comunidad pagina con
  * (created_at, id) < (cursor_time, cursor_id): pasando el created_at de la
@@ -60,14 +61,15 @@ export default async function PublicacionPage({ params }: Props) {
   if (fila?.parent_post_id) redirect(`/comunidades/${id}/publicacion/${fila.parent_post_id}`);
   if (!fila || !detalle) return <ComunidadNoDisponible titulo="Esta publicación no está disponible" />;
 
-  const [postR, comentariosR] = await Promise.all([
+  const [postR, { error: errorComentarios, ...hilo }, evento] = await Promise.all([
     supabase.rpc("feed_muro_comunidad", {
       p_community_id: id,
       cursor_time: fila.created_at,
       cursor_id: UUID_MAXIMO,
       result_limit: 1,
     }),
-    supabase.rpc("comentarios_de_publicacion", { p_post_id: postId, result_limit: PAGINA }),
+    leerComentarios(supabase, postId),
+    leerEventoDePublicacion(supabase, postId),
   ]);
 
   // P0002 = la comunidad esta archivada u oculta (feed_muro_comunidad la
@@ -76,21 +78,18 @@ export default async function PublicacionPage({ params }: Props) {
   if (postR.error && !esErrorNoDisponible(postR.error)) {
     Sentry.captureException(postR.error, { tags: { action: "feed_muro_comunidad@hilo" } });
   }
-  if (comentariosR.error && !esErrorNoDisponible(comentariosR.error)) {
-    Sentry.captureException(comentariosR.error, { tags: { action: "comentarios_de_publicacion" } });
+  if (errorComentarios && !esErrorNoDisponible(errorComentarios)) {
+    Sentry.captureException(errorComentarios, { tags: { action: "comentarios_de_publicacion" } });
   }
 
   const [post] = await conAutoresVerificados(supabase, postR.data ?? []);
   if (!post || post.id !== postId) return <ComunidadNoDisponible titulo="Esta publicación no está disponible" />;
 
-  const comentarios = comentariosR.data ?? [];
-  const ultimo = comentarios[comentarios.length - 1];
-
   return (
     <HiloPublicacion
       post={post}
-      comentarios={comentarios}
-      cursor={comentarios.length === PAGINA && ultimo ? { time: ultimo.created_at, id: ultimo.id } : null}
+      {...hilo}
+      evento={evento}
       currentUser={{ id: user.id, nombre: publicProfileName(perfilR.data, "Tú"), foto: perfilR.data?.foto ?? null }}
       puedoComentar={detalle.soy_miembro && detalle.disponible}
       puedoModerar={esMando(detalle.mi_rol)}

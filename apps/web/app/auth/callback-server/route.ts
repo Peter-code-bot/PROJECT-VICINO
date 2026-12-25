@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { destinoCallbackSeguro } from "@/lib/auth/destino-seguro";
+import { destinoCallbackSeguro, destinoTrasErrorAuth } from "@/lib/auth/destino-seguro";
 import { CANCELACIONES, pantallaTrasErrorAuth } from "@/lib/auth/pantalla-tras-error";
 import { legalStateSchema, rutaConfirmacionCuenta } from "@/lib/auth/confirmacion-legal";
 import {
@@ -42,6 +42,9 @@ export async function GET(request: Request) {
     // can pass the `code` to the app successfully.
     if (error.message.includes("PKCE") || error.message.includes("verifier")) {
       const { reintentoUrl, intentUrl } = construirUrlsAppCallback(request.url);
+      // Quien ya no tiene a la mano el aparato donde lo pidió sigue desde este.
+      const paraContrasena = next.startsWith("/reset-password?");
+      const salidaUrl = `${paraContrasena ? "/forgot-password" : "/login"}?next=${encodeURIComponent(destinoTrasErrorAuth(next))}`;
 
       return new NextResponse(`
         <!DOCTYPE html>
@@ -59,9 +62,10 @@ export async function GET(request: Request) {
         </head>
         <body>
           <h2>Casi listo</h2>
-          <p>Para proteger tu seguridad, este enlace debe abrirse en la aplicación o navegador donde lo solicitaste.</p>
+          <p>Para proteger tu seguridad, este enlace debe abrirse en la aplicación o navegador donde lo solicitaste. ${paraContrasena ? "Si no puedes, pide otro desde aquí." : "Si no puedes, entra desde aquí."}</p>
           <a href="${escaparAtributoHtml(intentUrl)}">Abrir en la app (Android)</a>
           <a href="${escaparAtributoHtml(reintentoUrl)}" class="secondary">Abrir en la app (iOS) / Reintentar</a>
+          <a href="${escaparAtributoHtml(salidaUrl)}" class="secondary">${paraContrasena ? "Pedir otro enlace" : "Entrar aquí"}</a>
           <script>
             // Intentar abrir la app automáticamente en Android
             if (/android/i.test(navigator.userAgent)) {

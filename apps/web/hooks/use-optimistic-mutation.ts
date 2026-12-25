@@ -90,7 +90,7 @@ export function useOptimisticMutation<TArgs, TResult>(
           if (esNavegacionDeNext(err)) throw err;
           if (typeof rollback === "function") rollback();
           const message =
-            err instanceof Error && err.message ? err.message : "Algo salio mal";
+            err instanceof Error && err.message ? err.message : "Algo salió mal";
           setError(message);
           opts.onError?.(err, args);
         } finally {

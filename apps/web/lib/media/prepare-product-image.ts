@@ -252,7 +252,7 @@ export async function prepareProductImage(file: File, options: { signal?: AbortS
     if (signal?.aborted) throw error;
     if (isHeic) throw new Error("Esta foto es HEIC/HEIF. Expórtala como JPG para publicarla.");
     if (error instanceof Error && /100 megap/.test(error.message)) throw error;
-    throw new Error("No pudimos decodificar esta foto. Prueba con otro JPG, PNG o WebP.");
+    throw new Error("No pudimos abrir esa foto. Elige otra.");
   } finally {
     bitmap?.close();
     if (fallback) fallback.src = "";

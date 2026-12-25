@@ -10,7 +10,7 @@ export function PaymentChips({ metodosPagoAceptados }: PaymentChipsProps) {
 
   return (
     <section className="flex flex-col gap-2 px-1">
-      <span className="text-[10px] font-semibold uppercase tracking-wider text-fg-dim">
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
         Métodos de pago
       </span>
       <div className="flex flex-wrap gap-1.5">

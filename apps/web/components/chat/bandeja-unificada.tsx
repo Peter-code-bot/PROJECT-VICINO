@@ -222,7 +222,7 @@ export function AvisoDeCuenta({ texto }: { texto: string }) {
   return (
     <div
       role="status"
-      className="mb-4 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--warning)]"
+      className="mb-4 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--fg)]"
     >
       {texto}
     </div>

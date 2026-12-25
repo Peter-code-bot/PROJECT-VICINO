@@ -5439,6 +5439,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      contar_ofertas: { Args: { p_solicitud: string }; Returns: number }
       contar_seguidores: {
         Args: { p_cuenta: string }
         Returns: {
@@ -6662,6 +6663,10 @@ export type Database = {
           p_report_id: string
           p_status: string
         }
+        Returns: undefined
+      }
+      moderate_restore_report_atomic: {
+        Args: { p_dismiss?: boolean; p_report_id: string }
         Returns: undefined
       }
       moderate_review: {

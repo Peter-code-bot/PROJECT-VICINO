@@ -379,20 +379,35 @@ const cspDirectives = [
 ].join("; ");
 
 /**
- * La de conectar.vicinomarket.com («Mis redes»): solo su guion, su formulario y sus
+ * La de conectar.vicinomarket.com («Mis redes»): solo sus guiones, su formulario y sus
  * estilos en linea. Nada de otro sitio, ni siquiera lo que la app usa. No avisa a
  * Sentry de lo bloqueado: ahi casi todo lo mete el navegador interno de otra app.
  */
-const cspDelViaje = [
-  "default-src 'none'",
-  "script-src 'self'",
-  "style-src 'unsafe-inline'",
-  "img-src data:",
-  "connect-src 'self'",
-  "form-action 'self'",
-  "base-uri 'none'",
-  "frame-ancestors 'none'",
-].join("; ");
+const DEL_VIAJE = {
+  "default-src": "'none'",
+  "script-src": "'self'",
+  "style-src": "'unsafe-inline'",
+  "img-src": "data:",
+  "connect-src": "'self'",
+  "form-action": "'self'",
+  "base-uri": "'none'",
+  "frame-ancestors": "'none'",
+};
+
+/**
+ * La misma para la pagina que abre la ventana de WhatsApp: ahi si cabe el script de
+ * Facebook, y que hable con facebook.com. Meta no publica que politica necesita: falta
+ * verlo con la ventana de verdad.
+ */
+const DE_WHATSAPP = {
+  ...DEL_VIAJE,
+  "script-src": "'self' https://connect.facebook.net",
+  "connect-src": "'self' https://www.facebook.com",
+  "frame-src": "https://www.facebook.com https://staticxx.facebook.com",
+};
+
+const enUnaLinea = (politica: Record<string, string>): string =>
+  Object.entries(politica).map(([directiva, fuentes]) => `${directiva} ${fuentes}`).join("; ");
 
 const securityHeaders = [
   {
@@ -500,10 +515,17 @@ const nextConfig: NextConfig = {
       {
         source: "/conectar/:path*",
         headers: [
-          { key: "Content-Security-Policy", value: cspDelViaje },
+          { key: "Content-Security-Policy", value: enUnaLinea(DEL_VIAJE) },
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
         ],
+      },
+      // Solo en conectar.: en VICINO esta direccion no existe, y ahi tampoco cabe Facebook.
+      // Ninguna pone Cross-Origin-Opener-Policy: cortaria la relacion con la ventana que se abre.
+      {
+        source: "/conectar/whatsapp",
+        has: [{ type: "host", value: "conectar\\.(?:vicinomarket\\.com|localhost)" }],
+        headers: [{ key: "Content-Security-Policy", value: enUnaLinea(DE_WHATSAPP) }],
       },
       // Su «Cancelar» es un formulario. Con no-referrer mandaria Origin: null, y un
       // Safari sin Sec-Fetch-Site no tendria como decir que sale de esta pagina.

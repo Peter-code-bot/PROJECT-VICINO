@@ -12,7 +12,8 @@ import test from "node:test";
 import { MENSAJE_GENERICO } from "../../lib/comunidades/errores";
 import { MENSAJE_OTRA_VERSION } from "../../lib/sin-lanzar";
 import { buscarElementos, buscarPorProp, cargarReal, sentryEspia } from "../../lib/pruebas/cargar-real";
-import { pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
+import { conEfectos, pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
+import { crearAlmacenFalso } from "../../lib/cuentas/pruebas-entorno";
 import type { EnvioDeMuro } from "./post-composer";
 
 const COMUNIDAD = "00000000-0000-4000-8000-000000000001";
@@ -173,6 +174,114 @@ test("si el servidor dijo que no, quitar una foto si borra las que nadie va a us
   assert.deepEqual(c.borradas, ["subida-1/a.png", "subida-1/b.png"]);
 });
 
+// --- Salir de la pantalla con el envio en camino y regresar ------------------------------
+
+/** El muro abierto las veces que haga falta sin recargar la pagina: `subida` la suelta la prueba. */
+async function pagina(respuestas: Respuesta[] = [], subida: () => Promise<void> = async () => {}) {
+  const envios: Array<{ pantalla: number; envio: EnvioDeMuro }> = [];
+  let ganchos: Record<string, unknown> = {};
+  const deAhora = (nombre: string) => (...datos: unknown[]) => (ganchos[nombre] as (...datos: unknown[]) => unknown)(...datos);
+  const { PostComposer } = await cargarReal<{ PostComposer: (props: Record<string, unknown>) => unknown }>(
+    "components/comunidades/post-composer.tsx",
+    {
+      aislarEntrada: {
+        reales: ["@/lib/comunidades/borrador-muro", "@/lib/comunidades/errores", "@/lib/nuevo-uuid", "@/lib/sin-lanzar", "@vicino/shared"],
+      },
+      globales: { sessionStorage: crearAlmacenFalso() },
+      stubs: {
+        react: { useState: deAhora("useState"), useRef: deAhora("useRef"), useEffect: deAhora("useEffect") },
+        "@/lib/supabase/client": { createClient: () => ({}) },
+        "@/lib/comunidades/media": {
+          MAX_IMAGENES_POR_PUBLICACION: 4,
+          admitirImagenes: (_antes: File[], nuevas: File[]) => ({ imagenes: nuevas, aviso: "" }),
+          subirImagenesComunidad: async (_supabase: unknown, _comunidad: string, _autor: string, fotos: File[]) => {
+            await subida();
+            return fotos.map((foto) => `subida/${foto.name}`);
+          },
+        },
+      },
+    },
+  );
+  let pantallas = 0;
+  return {
+    envios,
+    abrir: (hiloId?: string) => {
+      const pantalla = ++pantallas;
+      const pintor = pintorDeCliente();
+      const conSusEfectos = conEfectos(pintor.react);
+      const pintado = pintor.montar((props: Record<string, unknown>) => { ganchos = conSusEfectos.react; return PostComposer(props); }, {
+        placeholder: "Escribe", communityId: COMUNIDAD, autorId: YO, hiloId, accionInteraccion: "publicar_post_comunidad",
+        onEnviar: (envio: EnvioDeMuro) => {
+          envios.push({ pantalla, envio });
+          return (respuestas[envios.length - 1] ?? publicado)();
+        },
+      });
+      const caja = () => buscarElementos(pintado.arbol(), "textarea")[0]!.props!;
+      caja();
+      conSusEfectos.correr();
+      return {
+        escribir: (value: string) => (caja().onChange as (evento: unknown) => void)({ target: { value } }),
+        elegir: (foto: string) => (buscarPorProp(pintado.arbol(), "type", "file")[0]!.onChange as (evento: unknown) => void)({ target: { files: [new File(["x"], foto)], value: "" } }),
+        enviar: () => pintado.tocar("Publicar"),
+        ver: () => ({ texto: caja().value, ocupado: caja().disabled, dice: buscarPorProp(pintado.arbol(), "role", "status").map((aviso) => textoDe(aviso.children)) }),
+      };
+    },
+  };
+}
+
+test("si se sale mientras suben las fotos y se regresa, no se ofrece otra vez: al terminar se ve en el muro", async () => {
+  let subio = () => {};
+  const { abrir, envios } = await pagina([], () => new Promise((listo) => { subio = listo; }));
+  const antes = abrir();
+  antes.escribir("Se vende pan");
+  antes.elegir("pan.png");
+  void antes.enviar();
+  await reposo();
+
+  const ahora = abrir();
+  assert.deepEqual(ahora.ver(), { texto: "Se vende pan", ocupado: true, dice: ["Publicando…"] });
+  assert.equal(abrir(MADRE).ver().ocupado, false, "el hilo es otro cuadro");
+  subio();
+  await reposo();
+  await reposo();
+  assert.deepEqual(ahora.ver(), { texto: "", ocupado: false, dice: [] });
+  assert.deepEqual(envios.map(({ pantalla }) => pantalla), [1, 2]);
+  assert.deepEqual(envios[1]!.envio, envios[0]!.envio, "la misma clave: la base contesta con la que ya guardó");
+  assert.deepEqual(abrir().ver(), { texto: "", ocupado: false, dice: [] }, "y ya no queda borrador");
+});
+
+test("si lo que iba en camino no salió, al regresar vuelve con su motivo y repetirlo lleva la misma clave", async () => {
+  let cortar = () => {};
+  const { abrir, envios } = await pagina([() => new Promise((_, falla) => { cortar = () => falla(new TypeError("Failed to fetch")); })]);
+  const antes = abrir();
+  antes.escribir("Se vende pan");
+  void antes.enviar();
+  await reposo();
+  const ahora = abrir();
+  cortar();
+  await reposo();
+  const { texto, ocupado, dice } = ahora.ver();
+  assert.deepEqual([texto, ocupado, dice.length], ["Se vende pan", false, 2]);
+  assert.match(dice[0]!, /^Recuperamos lo que estabas escribiendo/);
+  assert.match(dice[1]!, /^No sabemos si se envió/);
+  await ahora.enviar();
+  assert.equal(envios[1]!.envio.clave, envios[0]!.envio.clave);
+});
+
+test("si se publicó pero no se pudo traer al muro, lo dice en vez de dejar el cuadro vacío sin más", async () => {
+  let contestar = () => {};
+  const { abrir } = await pagina([() => new Promise((listo) => { contestar = () => listo(null); }), async () => MENSAJE_GENERICO]);
+  const antes = abrir();
+  antes.escribir("Se vende pan");
+  void antes.enviar();
+  await reposo();
+  const ahora = abrir();
+  contestar();
+  await reposo();
+  await reposo();
+  assert.deepEqual(ahora.ver(), { texto: "", ocupado: false, dice: ["Ya se publicó. Actualiza la página para verlo."] });
+});
+
 // --- El muro y el hilo ----------------------------------------------------------------
 
 /** Una pantalla real con su lista de verdad y las acciones cambiadas. */
@@ -215,11 +324,12 @@ test("el muro pasa la clave a la accion", async () => {
 });
 
 /** El hilo abierto con un comentario por cargar: el que se guardo sin que llegara la respuesta. */
-async function hilo() {
+async function hilo(yaVenia = false) {
   const pedidas: unknown[] = [];
   const guardado = { id: PUBLICADA, author_id: YO, author_nombre: "Ana", author_foto: "", cuerpo: "Yo", imagenes: [], created_at: AHORA, puedo_borrar: true };
   const abierto = await pantalla("hilo-publicacion.tsx", "HiloPublicacion", {
-    post: { id: MADRE, community_id: COMUNIDAD, comentarios_count: 0 }, comentarios: [], cursor: { created_at: AHORA, id: MADRE },
+    post: { id: MADRE, community_id: COMUNIDAD, comentarios_count: yaVenia ? 1 : 0 }, comentarios: yaVenia ? [guardado] : [],
+    cursor: { created_at: AHORA, id: MADRE },
     currentUser: PERSONA, puedoComentar: true, puedoModerar: false,
   }, {
     cargarComentarios: async () => ({ items: [guardado], nextCursor: null }),
@@ -248,6 +358,13 @@ test("si el comentario ya habia llegado con «Cargar más», repetir no lo pinta
   const h = await hilo();
   await h.tocar(String(h.botones().find((nombre) => /más/.test(nombre))));
   assert.deepEqual(h.comentarios(), [PUBLICADA]);
+  await h.enviar("comentar_comunidad", ENVIO);
+  assert.deepEqual(h.comentarios(), [PUBLICADA]);
+  assert.equal(h.cuantosDice(), 1);
+});
+
+test("si el comentario ya venía con la página, repetir no lo cuenta dos veces", async () => {
+  const h = await hilo(true);
   await h.enviar("comentar_comunidad", ENVIO);
   assert.deepEqual(h.comentarios(), [PUBLICADA]);
   assert.equal(h.cuantosDice(), 1);

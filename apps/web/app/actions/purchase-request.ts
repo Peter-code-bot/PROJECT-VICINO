@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createPurchaseRequestSchema } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { traducirError } from "@/lib/errores/traducir";
+import { avisoDeSuspension } from "@/lib/perfil/cuenta-en-revision";
 import { isKnownRequestRejection, type RequestClosingResult, type RequestCreationResult } from "@/lib/solicitudes/request-creation";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 import { IMAGE_OUTPUT_MAX_BYTES } from "@/lib/media/product-media-policy";
@@ -45,7 +46,7 @@ export async function createPurchaseRequest(input: unknown): Promise<RequestCrea
     if (error && isKnownRequestRejection(error.code)) {
       return { status: "rejected", message: error.code === "22023"
         ? "Revisa las categorías y elige una ubicación dentro de la zona donde VICINO opera."
-        : error.code === "42501" ? "Tu cuenta no puede publicar esta solicitud."
+        : error.code === "42501" ? (await avisoDeSuspension(supabase, user.id, error)) ?? "Tu cuenta no puede publicar esta solicitud."
         : "No se pudo publicar la solicitud. Revisa los datos e intenta de nuevo." };
     }
     if (error || data !== request.operation_id) return { status: "uncertain", message: "No pudimos confirmar la publicación. Reintenta para comprobar la misma solicitud." };
