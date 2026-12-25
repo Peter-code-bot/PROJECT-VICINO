@@ -118,7 +118,11 @@ export function SearchFilters({
 
   return (
     <div className="w-full min-w-0 space-y-3" aria-busy={navegando}>
-      <form onSubmit={(event) => { event.preventDefault(); handleSearchProducts(query); }} role="search">
+      <form
+        onSubmit={(event) => { event.preventDefault(); handleSearchProducts(query); }}
+        role="search"
+        data-interaccion-submit={query.trim() ? "ejecutar_busqueda" : undefined}
+      >
         <div
           className="relative"
           onFocus={() => { clearTimeout(blurTimer.current); setIsInputFocused(true); }}
@@ -166,6 +170,7 @@ export function SearchFilters({
         initialPosition={effectivePosition}
         viewerUniversity={viewerUniversity}
         pending={navegando}
+        interaccionAplicar="aplicar_filtros"
         onApply={(value) => updateParams({
           category: value.categories[0],
           subcategory: value.categories[0] === UNIVERSITY_CATEGORY ? value.subcategory : undefined,

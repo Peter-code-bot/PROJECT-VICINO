@@ -1,6 +1,11 @@
 import { z } from "zod";
 
 export const rankingsDeCategorias = {
+  inicio: {
+    titulo: "Categorías más exploradas en Inicio",
+    detalle: "Sesiones que eligieron la categoría desde Inicio.",
+    unidad: "sesiones",
+  },
   buscadas: {
     titulo: "Categorías más buscadas",
     detalle: "Sesiones que abrieron resultados con la categoría seleccionada.",
@@ -31,5 +36,10 @@ const corte = z.discriminatedUnion("estado", [
   }),
 ]);
 
-export const estadisticasCategoriasSchema = z.object({ buscadas: corte, solicitadas: corte, publicadas: corte });
+export const estadisticasCategoriasSchema = z.object({
+  inicio: corte.optional(),
+  buscadas: corte,
+  solicitadas: corte,
+  publicadas: corte,
+});
 export type EstadisticasCategorias = z.infer<typeof estadisticasCategoriasSchema>;
