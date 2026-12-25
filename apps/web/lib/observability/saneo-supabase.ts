@@ -150,6 +150,7 @@ export const COLUMNAS_REDACTADAS = {
   actualizar_presencia_panel: ["p_sesion_id"],
   registrar_interaccion_panel: ["p_sesion_id", "p_evento_id", "p_publicacion_id"],
   registrar_busqueda_categoria_panel: ["p_sesion_id", "p_categoria"],
+  registrar_categoria_inicio_panel: ["p_sesion_id", "p_evento_id", "p_categoria"],
   obtener_sesiones_cuenta_panel: ["p_usuario"],
   set_username: ["p_username"],
   // Las sugerencias salen del correo y del nombre de la persona.

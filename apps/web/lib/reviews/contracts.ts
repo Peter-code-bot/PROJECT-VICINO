@@ -10,6 +10,8 @@ export const sellerReviewSchema = z.object({
   comentario: z.string().nullable(), created_at: z.string(),
   review_type: z.string().nullable(), reviewer_id: z.string().uuid(),
   respuesta: z.string().nullable(), respuesta_fecha: z.string().nullable(),
+  // Opcional: la base las devuelve desde 20261229001400.
+  fotos: z.array(z.string().nullable()).nullish(),
   is_verified: z.boolean(),
   profiles: z.object({
     nombre: z.string().nullable(), foto: z.string().nullable(),

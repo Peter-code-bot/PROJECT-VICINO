@@ -7365,6 +7365,10 @@ export type Database = {
         Args: { p_categoria: string; p_sesion_id: string }
         Returns: boolean
       }
+      registrar_categoria_inicio_panel: {
+        Args: { p_categoria: string; p_evento_id: string; p_sesion_id: string }
+        Returns: boolean
+      }
       registrar_chat_compra_panel: {
         Args: { p_chat_id: string; p_clave: string }
         Returns: boolean

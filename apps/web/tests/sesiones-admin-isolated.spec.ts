@@ -4,7 +4,7 @@ import path from "node:path";
 
 const web = path.resolve(__dirname, "..");
 const requireLocal = createRequire(path.join(web, "package.json"));
-type Llamada = { nombre: string; args: { p_en_primer_plano?: boolean; p_orden?: number; p_sesion_id: string; p_evento?: string; p_publicacion_id?: string; p_categoria?: string } };
+type Llamada = { nombre: string; args: { p_en_primer_plano?: boolean; p_orden?: number; p_sesion_id: string; p_evento?: string; p_evento_id?: string; p_publicacion_id?: string; p_categoria?: string } };
 type Ensayo = Window & {
   llamadas: Llamada[];
   montarPresencia: () => void;
@@ -15,6 +15,7 @@ type Ensayo = Window & {
   cambiarCuenta: () => void;
   capturaActiva: boolean;
   categoriasActivas: boolean;
+  inicioCategoriasActivas: boolean;
   consultasCaptura: number;
   demorarToque: boolean;
   resolverToque: () => void;
@@ -36,6 +37,7 @@ test.beforeAll(async () => {
       window.llamadas = [];
       window.capturaActiva = true;
       window.categoriasActivas = true;
+      window.inicioCategoriasActivas = true;
       window.consultasCaptura = 0;
       window.montarPresencia = () => root.render(<PresenciaPanelCapture />);
       let pantalla = 'estadisticas';
@@ -53,7 +55,7 @@ test.beforeAll(async () => {
         if (query.get('seccion') === 'categorias') {
           const corte = {estado:'disponible',inicio:'2026-12-09',fin:'2026-12-16',
             filas:[{categoria:'Hogar y Jardín',slug:'hogar',total:31}]};
-          root.render(<EstadisticasCategoriasPanel datos={{buscadas:corte,solicitadas:corte,publicadas:{estado:'recopilando',inicio:'2026-12-16'}}} />);
+          root.render(<EstadisticasCategoriasPanel datos={{inicio:corte,buscadas:corte,solicitadas:corte,publicadas:{estado:'recopilando',inicio:'2026-12-16'}}} />);
           return;
         }
         root.render(<EstadisticasPanel seccion={query.get('seccion')} subseccion={query.get('subseccion')}
@@ -103,7 +105,11 @@ test.beforeAll(async () => {
         root.render(<><InteraccionesSesionCapture /><a href="#ficha" data-interaccion="inicio_abrir_ficha" data-interaccion-publicacion={ficha}>
           Abrir ficha<button onClick={e => { e.preventDefault(); e.stopPropagation(); }}
             data-interaccion="inicio_guardar" data-interaccion-publicacion={ficha}>Favorito</button>
-        </a>{href === '/vendedor/tienda' && <div data-interaccion-tienda="tienda"><button data-interaccion="tienda_seguir">Seguir</button></div>}
+        </a>{href === '/vendedor/tienda' && <div data-interaccion-tienda="tienda">
+          <button data-interaccion="tienda_seguir">Seguir</button>
+          <a href="https://wa.me/5210000000000" onClick={e => e.preventDefault()} data-interaccion-control="abrir_enlace_externo">WhatsApp externo</a>
+          <a href="https://instagram.com/prueba" onClick={e => e.preventDefault()} data-interaccion-control="abrir_enlace_externo" data-sin-interacciones="">Enlace dueño</a>
+        </div>}
         {href === '/vender' && <form onSubmit={e => e.preventDefault()}>
           <input required aria-label="Título privado" defaultValue="" />
           <button type="submit" data-interaccion-control="publicar">Publicar</button>
@@ -111,7 +117,13 @@ test.beforeAll(async () => {
           <button type="button" aria-label="Dato privado A">Otro botón A</button>
           <button type="button" aria-label="Dato privado B">Otro botón B</button>
         </form>}
-        {href === '/' && <button type="button" data-interaccion-control="ir_solicitudes">Ir a Solicitudes</button>}
+        {href === '/' && <>
+          <button type="button" data-interaccion-control="ir_solicitudes">Ir a Solicitudes</button>
+          <a href="/buscar" onClick={e => e.preventDefault()} data-interaccion-control="ver_todas_categorias">Ver todas</a>
+          <button type="button" data-interaccion="inicio_categoria" data-interaccion-inicio-categoria="ropa">Ropa</button>
+          <button type="button" data-interaccion-control="quitar_filtro_categoria">Quitar Ropa</button>
+          <button type="button" data-interaccion="inicio_categoria">Comunidad Universitaria</button>
+        </>}
         {href === '/?feed=solicitudes' && <>
           <button data-interaccion-control="publicar_solicitud">Publicar solicitud</button>
           <a href="/chat?seller=1" onClick={e => e.preventDefault()} data-interaccion-control="aceptar_y_chatear">Escribirle</a>
@@ -122,6 +134,16 @@ test.beforeAll(async () => {
           <button data-interaccion-control="asistir_evento">Asistiré</button>
         </>}
         {href === '/chat/prueba' && <button data-interaccion-control="abrir_confirmacion_venta">Confirmar venta</button>}
+        {href.startsWith('/buscar') && <>
+          <form role="search" data-interaccion-submit="ejecutar_busqueda" onSubmit={e => e.preventDefault()}>
+            <input aria-label="Buscar en VICINO" defaultValue="tenis" />
+          </form>
+          <form role="search" onSubmit={e => e.preventDefault()}>
+            <input aria-label="Buscar vacío" defaultValue="" />
+          </form>
+          <button type="button" data-interaccion-control="aplicar_filtros">Aplicar filtros</button>
+          <a href="/ropa/tenis" onClick={e => e.preventDefault()} data-interaccion-control="abrir_publicacion" data-interaccion-publicacion={ficha}>Resultado tenis</a>
+        </>}
         {href.startsWith('/buscar?') && !new URLSearchParams(location.search).has('page') &&
           <div data-interaccion-categoria={new URLSearchParams(location.search).get('category')}>Resultados</div>}
         </>);
@@ -165,6 +187,9 @@ test.beforeAll(async () => {
                         if (nombre === 'registrar_busqueda_categoria_panel' && !window.categoriasActivas) {
                           return {abortSignal:()=>Promise.resolve({data:null,error:{code:'PGRST202'}})};
                         }
+                        if (nombre === 'registrar_categoria_inicio_panel' && !window.inicioCategoriasActivas) {
+                          return {abortSignal:()=>Promise.resolve({data:null,error:{code:'PGRST202'}})};
+                        }
                         const respuesta=window.demorarToque && args.p_evento === 'inicio_guardar'
                           ? new Promise(resolve=>{window.resolverToque=()=>resolve({data:true,error:null});})
                           : Promise.resolve({data:true,error:null});
@@ -188,9 +213,78 @@ test.beforeEach(async ({ page }) => {
 test("Datos abre los rankings y distingue las categorías sin un día completo", async ({ page }) => {
   await page.evaluate(() => (window as Ensayo).montarInforme());
   await page.getByRole("link").filter({ has: page.getByText("Categorías", { exact: true }) }).click();
+  await expect(page.getByRole("list", { name: "Categorías más exploradas en Inicio" })).toContainText("Hogar y Jardín");
   await expect(page.getByRole("list", { name: "Categorías más buscadas" })).toContainText("Hogar y Jardín");
   await expect(page.getByRole("list", { name: "Categorías más solicitadas" })).toContainText("31 solicitudes");
   await expect(page.getByRole("region", { name: "Categorías con más publicaciones" })).toContainText("Recopilando el primer día completo");
+});
+
+test("Fase 3 separa visitantes y tiendas en enlaces externos, captura categorías en Inicio y Buscar y hace fallback en PGRST202", async ({ page }) => {
+  // Vista admin: Tienda pública → Perfil de tienda
+  await page.evaluate(() => (window as Ensayo).montarInforme());
+  await page.getByRole("link").filter({ has: page.getByText("Tienda pública", { exact: true }) }).click();
+  await page.getByRole("link", { name: "Perfil de tienda", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Acciones" })).toContainText("Abrir enlaces externos");
+  await expect(page.getByRole("region", { name: "Resultados registrados" }).getByRole("listitem").filter({ hasText: "Tiendas con clics en enlaces externos" })).toContainText("5 tiendas únicas");
+
+  // Enlaces externos: visitante cuenta (clic y botón central), dueño no cuenta
+  await page.evaluate(() => (window as Ensayo).montarRuta("/vendedor/tienda"));
+  await page.getByRole("link", { name: "WhatsApp externo" }).click();
+  await page.getByRole("link", { name: "WhatsApp externo" }).click({ button: "middle" });
+  await page.getByRole("link", { name: "Enlace dueño" }).click();
+  await expect.poll(() => page.evaluate(() => (window as Ensayo).llamadas
+    .filter(l => l.args.p_evento === "tienda:abrir_enlace_externo").length)).toBe(2);
+
+  // Inicio: ver todas, quitar filtro, categoría del catálogo (con fallback PGRST202) y universidad genérica
+  await page.evaluate(() => {
+    const app = window as Ensayo;
+    app.llamadas = [];
+    app.inicioCategoriasActivas = false;
+    app.montarRuta("/");
+  });
+  await page.getByRole("link", { name: "Ver todas" }).click();
+  await page.getByRole("button", { name: "Quitar Ropa" }).click();
+  await page.getByRole("button", { name: "Ropa", exact: true }).click();
+  await page.getByRole("button", { name: "Comunidad Universitaria" }).click();
+  await expect.poll(() => page.evaluate(() => (window as Ensayo).llamadas
+    .filter(l => l.nombre === "registrar_interaccion_panel").map(l => l.args.p_evento))).toEqual([
+    "inicio_vista",
+    "inicio:ver_todas_categorias",
+    "inicio:quitar_filtro_categoria",
+    "inicio_categoria",
+    "inicio_categoria",
+  ]);
+  const fallback = await page.evaluate(() => (window as Ensayo).llamadas.filter(l => l.nombre === "registrar_categoria_inicio_panel"));
+  expect(fallback).toHaveLength(1);
+  expect(fallback[0]?.args.p_categoria).toBe("ropa");
+  const generalCat = await page.evaluate(() => (window as Ensayo).llamadas.filter(l => l.nombre === "registrar_interaccion_panel" && l.args.p_evento === "inicio_categoria"));
+  expect(generalCat[0]?.args.p_evento_id).toBe(fallback[0]?.args.p_evento_id);
+
+  // Buscar: Enter con texto, vacío no cuenta, filtros, publicación sin publicacion_id y paginación sin repetir buscar:filtro
+  await page.evaluate(() => {
+    const app = window as Ensayo;
+    app.llamadas = [];
+    app.montarRuta("/buscar?category=ropa");
+  });
+  await page.getByLabel("Buscar en VICINO").press("Enter");
+  await page.getByLabel("Buscar vacío").press("Enter");
+  await page.getByRole("button", { name: "Aplicar filtros" }).click();
+  await page.getByRole("link", { name: "Resultado tenis" }).click();
+  await page.getByRole("link", { name: "Resultado tenis" }).click({ button: "middle" });
+  await page.evaluate(() => (window as Ensayo).montarRuta("/buscar?category=ropa&page=2"));
+  await expect.poll(() => page.evaluate(() => (window as Ensayo).llamadas
+    .filter(l => l.nombre === "registrar_interaccion_panel").map(l => l.args.p_evento))).toEqual([
+    "buscar:vista",
+    "buscar:ejecutar_busqueda",
+    "buscar:aplicar_filtros",
+    "buscar:abrir_publicacion",
+    "buscar:abrir_publicacion",
+  ]);
+  const busquedas = await page.evaluate(() => (window as Ensayo).llamadas.filter(l => l.nombre === "registrar_busqueda_categoria_panel"));
+  expect(busquedas).toHaveLength(1);
+  expect(busquedas[0]?.args.p_categoria).toBe("ropa");
+  const aperturas = await page.evaluate(() => (window as Ensayo).llamadas.filter(l => l.args.p_evento === "buscar:abrir_publicacion"));
+  expect(aperturas.every(l => l.args.p_publicacion_id === undefined)).toBe(true);
 });
 
 test("Buscar envía la categoría de los resultados y conserva la sesión al cambiar de filtro", async ({ page }) => {

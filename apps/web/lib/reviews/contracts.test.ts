@@ -21,6 +21,13 @@ test("snapshot requires server verification flag and consistent visible count", 
   assert.equal(sellerReviewsSnapshotSchema.safeParse({ reviews: [review], summary: { ...summary, count: 65 }, own_local_review: null }).success, false);
 });
 
+test("las fotos pasan tal cual, y sin ellas la lectura sigue sirviendo", () => {
+  const leer = (extra: object) => sellerReviewsSnapshotSchema.parse({ reviews: [{ ...review, ...extra }], summary, own_local_review: null }).reviews[0]?.fotos;
+  assert.deepEqual(leer({ fotos: ["https://a/1.jpg", null] }), ["https://a/1.jpg", null]);
+  assert.equal(leer({ fotos: null }), null);
+  assert.equal(leer({}), undefined);
+});
+
 test("pagination boundary rejects malformed seller or negative offset", () => {
   assert.equal(readSellerReviewsSchema.safeParse({ sellerId: own.id, offset: -1 }).success, false);
   assert.equal(readSellerReviewsSchema.safeParse({ sellerId: "other", offset: 0 }).success, false);

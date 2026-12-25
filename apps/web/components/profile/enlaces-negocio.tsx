@@ -102,6 +102,8 @@ export function EnlacesNegocio({ vendedorId, enlaces, esDueno, mostrarResenasGoo
       href={href}
       target="_blank"
       rel="noopener noreferrer nofollow ugc"
+      data-interaccion-control={esDueno ? undefined : "abrir_enlace_externo"}
+      data-sin-interacciones={esDueno ? "" : undefined}
       onClick={(e) => abrir(e, canal, href)}
       // Boton central del raton: abre en pestana nueva sin pasar por onClick.
       onAuxClick={(e) => {

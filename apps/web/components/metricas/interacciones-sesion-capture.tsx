@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { eventoDeControl, seccionDeInteraccion, uuidDeInteraccion } from "@/lib/metricas/interacciones-controles";
+import { eventoDeControl, eventoDeFormulario, seccionDeInteraccion, uuidDeInteraccion } from "@/lib/metricas/interacciones-controles";
 import { eventosDeSesion, type EventoDeInteraccion, type EventoDeSesion } from "@/lib/metricas/interacciones-sesion";
 import { UNIVERSITY_CATEGORY } from "@/lib/university";
 
@@ -74,6 +74,7 @@ export function InteraccionesSesionCapture() {
     let vistaEnCurso: { clave: string } | undefined;
     let categoriaVista: string | undefined;
     let reintentarCategoriaDesde = 0;
+    let reintentarInicioCategoriaDesde = 0;
     let permisoHasta = 0;
     let capturaPermitida = false;
     let cola: Promise<unknown> = Promise.resolve();
@@ -90,7 +91,7 @@ export function InteraccionesSesionCapture() {
       return sesion;
     }
 
-    function registrar(evento: EventoDeInteraccion, publicacion?: string, filtroCategoria?: string) {
+    function registrar(evento: EventoDeInteraccion, publicacion?: string, filtroCategoria?: string, categoriaInicio?: string) {
       if (!disponible() || solicitudes.size >= 32 || (!capturaPermitida && Date.now() < permisoHasta)) return;
       if (filtroCategoria && Date.now() < reintentarCategoriaDesde) return;
       const actual = sesionActiva();
@@ -112,13 +113,27 @@ export function InteraccionesSesionCapture() {
             permisoHasta = Date.now() + (permiso.error && permiso.error.code !== "PGRST202" ? LIMITE_RPC_MS : VIGENCIA_PERMISO_MS);
           }
           if (!capturaPermitida) return false;
+          const intentoCategoriaInicio = Boolean(!filtroCategoria && evento === "inicio_categoria"
+            && categoriaInicio && Date.now() >= reintentarInicioCategoriaDesde);
           const respuesta = filtroCategoria
             ? supabase.rpc("registrar_busqueda_categoria_panel", { p_categoria: filtroCategoria, p_sesion_id: actual.id })
-            : supabase.rpc("registrar_interaccion_panel", {
-              p_evento: evento, p_evento_id: eventoId, p_sesion_id: actual.id, p_publicacion_id: publicacion,
-            });
-          const { data, error } = await respuesta.abortSignal(controlador.signal);
+            : intentoCategoriaInicio
+              ? supabase.rpc("registrar_categoria_inicio_panel", {
+                p_categoria: categoriaInicio!, p_evento_id: eventoId, p_sesion_id: actual.id,
+              })
+              : supabase.rpc("registrar_interaccion_panel", {
+                p_evento: evento, p_evento_id: eventoId, p_sesion_id: actual.id, p_publicacion_id: publicacion,
+              });
+          let { data, error } = await respuesta.abortSignal(controlador.signal);
           if (controlador.signal.aborted) return false;
+          if (intentoCategoriaInicio && error?.code === "PGRST202") {
+            // El desglose por categoría en Inicio puede desplegarse antes que su RPC.
+            reintentarInicioCategoriaDesde = Date.now() + VIGENCIA_PERMISO_MS;
+            ({ data, error } = await supabase.rpc("registrar_interaccion_panel", {
+              p_evento: evento, p_evento_id: eventoId, p_sesion_id: actual.id, p_publicacion_id: publicacion,
+            }).abortSignal(controlador.signal));
+            if (controlador.signal.aborted) return false;
+          }
           if (filtroCategoria) {
             // El agregado por categoría puede llegar después de la captura general.
             if (error?.code === "PGRST202") reintentarCategoriaDesde = Date.now() + VIGENCIA_PERMISO_MS;
@@ -174,9 +189,19 @@ export function InteraccionesSesionCapture() {
       porCodigo = isTrusted ? null : target;
       if (isTrusted) contar(target, type === "auxclick" ? button : undefined);
     }
-    function enviar({ submitter, isTrusted }: SubmitEvent) {
+    function enviar({ target, submitter, isTrusted }: SubmitEvent) {
       if (isTrusted && submitter && submitter === porCodigo) contar(submitter);
+      else if (isTrusted && !submitter && target instanceof Element) contarFormulario(target);
       porCodigo = null;
+    }
+
+    function contarFormulario(form: Element) {
+      const { pantalla } = ubicacion.current;
+      if (!pantalla || !disponible() || form.closest("[data-sin-interacciones]")) return;
+      const evento = eventoDeFormulario(pantalla, form);
+      if (!evento) return;
+      verPantalla();
+      void registrar(evento);
     }
 
     /** `botonAuxiliar`: solo si fue un toque con otro botón del ratón. */
@@ -194,7 +219,12 @@ export function InteraccionesSesionCapture() {
       const admitePublicacion = evento === "inicio_abrir_ficha" || evento === "inicio_guardar"
         || evento === "siguiendo_abrir_ficha" || evento === "tienda_abrir_ficha"
         || (evento.includes(":") && ["ficha", "tienda", "siguiendo", "inicio"].includes(pantalla));
-      void registrar(evento, admitePublicacion && uuidDeInteraccion.test(publicacion) ? publicacion : undefined);
+      const slugInicio = evento === "inicio_categoria"
+        ? control.getAttribute("data-interaccion-inicio-categoria")?.trim()
+        : undefined;
+      const categoriaInicio = slugInicio && slugInicio.length <= 100 && slugInicio !== UNIVERSITY_CATEGORY
+        ? slugInicio : undefined;
+      void registrar(evento, admitePublicacion && uuidDeInteraccion.test(publicacion) ? publicacion : undefined, undefined, categoriaInicio);
     }
 
     registrarVista.current = verPantalla;
@@ -212,6 +242,7 @@ export function InteraccionesSesionCapture() {
         vistaEnCurso = undefined;
         categoriaVista = undefined;
         reintentarCategoriaDesde = 0;
+        reintentarInicioCategoriaDesde = 0;
         permisoHasta = 0;
         capturaPermitida = false;
       }

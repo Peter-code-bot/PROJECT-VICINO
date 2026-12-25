@@ -6,6 +6,7 @@ import { MessageCircle, X, ShieldCheck } from "lucide-react";
 import Image from "next/image";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { ReviewProductLink } from "@/components/shared/review-product-link";
+import { FotosDeResena } from "@/components/shared/fotos-de-resena";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { loadSellerReviews } from "@/app/(marketplace)/reviews/actions";
@@ -116,6 +117,7 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
               {currentUserId && !own ? <ReportMenuButton targetType="review" targetId={review.id} targetLabel={review.comentario == null ? `Reseña de ${publicProfileName(reviewer, "usuario")}` : cortarTexto(review.comentario, 60)} iconSize={14} ariaLabel="Reportar reseña" /> : null}
             </div>
             {review.comentario ? <p className="text-sm leading-relaxed text-fg-muted">{review.comentario}</p> : null}
+            <FotosDeResena fotos={review.fotos} />
             {review.respuesta ? <div className="rounded-lg bg-card-2 p-3 text-sm"><div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-brand-texto"><MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />Respuesta del vendedor</div><p className="text-fg-muted">{review.respuesta}</p></div> : null}
             {product && product.id !== currentProductId ? <div className="border-t border-border pt-2"><ReviewProductLink product={{ ...product, imagen_principal: product.imagen_principal ?? null }} /></div> : null}
           </article>;
