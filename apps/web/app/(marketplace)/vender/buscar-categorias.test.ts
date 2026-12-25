@@ -129,6 +129,61 @@ test("una palabra de más no esconde la categoría", () => {
 
 test("lo que no se vende aquí, o solo signos, no encuentra nada; sin escribir salen 60", () => {
   assert.deepEqual(buscar("zzzz"), []);
+  assert.deepEqual(buscar("xxxx"), []);
+  assert.deepEqual(buscar("qwerty"), []);
   assert.deepEqual(buscar("???"), []);
   assert.equal(buscar("  ").length, 60);
+});
+
+test("SEARCH-03: flores y eventos responden a términos requeridos", () => {
+  for (const palabra of ["flor", "florería", "flores", "ramos", "bouquets"]) {
+    assert.ok(buscar(palabra).includes("flores"), palabra);
+    assert.equal(buscar(palabra)[0], "flores", `${palabra} debe ir primero`);
+  }
+  for (const palabra of ["antro", "pedas", "fiesta", "antros"]) {
+    assert.ok(buscar(palabra).includes("eventos"), palabra);
+    assert.equal(buscar(palabra)[0], "eventos", `${palabra} debe ir primero`);
+  }
+});
+
+test("modismos mexicanos y abreviaturas encuentran su categoría", () => {
+  const pares: Array<[string, string]> = [
+    ["chelas", "comida"],
+    ["depa", "inmuebles"],
+    ["depas", "inmuebles"],
+    ["chamba", "empleos"],
+    ["compu", "tecnologia"],
+    ["cel", "tecnologia"],
+    ["refas", "autopartes-accesorios"],
+    ["bici", "bicicletas-movilidad"],
+    ["tenis", "calzado"],
+    ["barber", "servicios-belleza"],
+    ["autolavado", "servicios-automotriz"],
+    ["mandaditos", "paqueteria-mensajeria"],
+    ["profe", "educacion"],
+    ["refri", "electrodomesticos"],
+  ];
+  for (const [escrito, esperado] of pares) {
+    assert.ok(buscar(escrito).includes(esperado), `${escrito} -> ${buscar(escrito).join(", ")}`);
+  }
+});
+
+test("variantes fonéticas y errores de tecleo acotados encuentran sin perder orden exacto", () => {
+  const casos: Array<[string, string]> = [
+    ["sapatos", "calzado"],
+    ["selulares", "tecnologia"],
+    ["beladoras", "hogar"],
+    ["reparasion", "reparacion-tecnologia"],
+    ["flors", "flores"],
+    ["flroes", "flores"],
+    ["zaptos", "calzado"],
+    ["antrso", "eventos"],
+    ["guitara", "instrumentos-musicales"],
+    ["plomro", "servicios-hogar"],
+    ["hamburgesa", "comida"],
+  ];
+  for (const [escrito, esperado] of casos) {
+    assert.ok(buscar(escrito).includes(esperado), `${escrito} -> ${buscar(escrito).join(", ")}`);
+  }
+  assert.deepEqual(buscar("pan"), ["comida", "postres"]);
 });

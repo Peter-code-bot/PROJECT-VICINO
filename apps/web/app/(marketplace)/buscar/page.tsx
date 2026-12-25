@@ -514,6 +514,7 @@ export default async function SearchPage({ searchParams }: Props) {
 
   const escrito = typeof params.q === "string" ? params.q.trim() : "";
   const conFiltros = Boolean(params.category || params.tipo || params.price_min || params.price_max || ubicacionDeUrl);
+  const categoriasSugeridas = escrito ? buscarCategorias(escrito).slice(0, 3) : [];
 
   // Build pagination URL helper
   function pageUrl(page: number) {
@@ -615,6 +616,21 @@ export default async function SearchPage({ searchParams }: Props) {
         </div>
       )}
 
+      {escrito && !params.category && !searchFailure && products && products.length > 0 && currentPage === 1 && categoriasSugeridas.length > 0 && (
+        <nav aria-label="Categorías relacionadas" className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-[color:var(--fg-muted)]">Categorías relacionadas:</span>
+          {categoriasSugeridas.map(({ slug, name }) => (
+            <Link
+              key={slug}
+              href={`/buscar?category=${slug}`}
+              className="inline-flex min-h-8 items-center rounded-full bg-[color:var(--brand-tint)] px-3 py-1 text-xs font-semibold text-brand-texto transition-opacity hover:opacity-85"
+            >
+              {name}
+            </Link>
+          ))}
+        </nav>
+      )}
+
       {searchFailure ? (
         <CatalogQueryState failure={searchFailure} section="los resultados de búsqueda" />
       ) : products && products.length > 0 ? (
@@ -661,7 +677,7 @@ export default async function SearchPage({ searchParams }: Props) {
           sinFiltros={conFiltros ? (escrito ? `/buscar?${new URLSearchParams({ q: escrito })}` : "/buscar") : null}
           primeraPagina={currentPage > 1 ? pageUrl(1) : null}
           sePuedePedir={escrito.length >= 3 && topUsers.length === 0}
-          categorias={escrito ? buscarCategorias(escrito).slice(0, 2).map(({ slug, name }) => ({ slug, nombre: name })) : []}
+          categorias={categoriasSugeridas.map(({ slug, name }) => ({ slug, nombre: name }))}
         />
       )}
 

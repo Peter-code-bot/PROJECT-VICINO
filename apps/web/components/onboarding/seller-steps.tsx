@@ -1,12 +1,18 @@
 "use client";
 
-import { Check, Store, User } from "lucide-react";
+import { useState } from "react";
+import { Check, LayoutGrid, Search, Store, User, type LucideIcon } from "lucide-react";
 import Image from "next/image";
-import { CATEGORIES } from "@vicino/shared";
+import { buscarCategorias, CATEGORIES } from "@vicino/shared";
 import { iconoDeCategoria } from "@/lib/categories/icons";
 import { MetodosPagoSelector } from "@/components/profile/metodos-pago-selector";
 
 export type SellerType = "casual" | "business";
+
+const ICONO_POR_SLUG: Record<string, LucideIcon> = Object.fromEntries(
+  CATEGORIES.map((c) => [c.slug, iconoDeCategoria(c.slug)] as const),
+);
+const OTROS_ACCESO = CATEGORIES.filter((c) => !c.hidden_in_form && (c.slug === "otros" || c.slug === "otros-servicios"));
 
 export function Categoria({
   value,
@@ -15,36 +21,93 @@ export function Categoria({
   value: string | null;
   onChange: (value: string | null) => void;
 }) {
+  const [busqueda, setBusqueda] = useState("");
+  const filtradas = busqueda.trim() ? buscarCategorias(busqueda) : CATEGORIES.filter((c) => !c.hidden_in_form);
+  const elegidaMeta = value ? CATEGORIES.find((c) => c.slug === value) : undefined;
+  const elegidaOculta = Boolean(elegidaMeta && !filtradas.some((c) => c.slug === elegidaMeta.slug));
+
   return (
     <fieldset className="space-y-2">
       <legend className="sr-only">Categoría de venta</legend>
-      {CATEGORIES.filter((categoria) => !categoria.hidden_in_form).map((categoria) => {
-        const Icono = iconoDeCategoria(categoria.slug);
-        const selected = value === categoria.slug;
-        return (
-          <label
-            key={categoria.slug}
-            className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-colors focus-within:ring-2 focus-within:ring-primary dark:focus-within:ring-brand-hi focus-within:ring-offset-2 ${
-              selected ? "border-primary dark:border-brand-hi bg-primary/10" : "border-transparent hover:bg-muted"
-            }`}
-          >
-            <input
-              type="radio"
-              name="seller-category"
-              value={categoria.slug}
-              checked={selected}
-              onChange={() => onChange(categoria.slug)}
-              className="sr-only"
-            />
-            <Icono className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium">{categoria.name}</span>
-              <span className="mt-0.5 block text-sm text-muted-foreground">{categoria.ejemplos}</span>
-            </span>
-            {selected && <Check className="h-5 w-5 shrink-0 text-brand-texto" aria-hidden="true" />}
-          </label>
-        );
-      })}
+      <div className="relative mb-3">
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <input
+          type="search"
+          aria-label="Buscar categoría"
+          value={busqueda}
+          onChange={(e) => setBusqueda(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+          }}
+          placeholder="Busca tu giro o producto (ej. flores, barbería, ropa)..."
+          className="min-h-11 w-full rounded-xl border border-input bg-background pl-10 pr-4 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/30"
+        />
+      </div>
+      {elegidaOculta && elegidaMeta && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs">
+          <span>
+            Categoría elegida: <strong className="font-semibold">{elegidaMeta.name}</strong>
+          </span>
+          <button type="button" onClick={() => setBusqueda("")} className="font-semibold text-brand-texto hover:underline">
+            Ver todas
+          </button>
+        </div>
+      )}
+      {filtradas.length > 0 ? (
+        filtradas.map((categoria) => {
+          const Icono = ICONO_POR_SLUG[categoria.slug] ?? LayoutGrid;
+          const selected = value === categoria.slug;
+          return (
+            <label
+              key={categoria.slug}
+              className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-colors focus-within:ring-2 focus-within:ring-primary dark:focus-within:ring-brand-hi focus-within:ring-offset-2 ${
+                selected ? "border-primary dark:border-brand-hi bg-primary/10" : "border-transparent hover:bg-muted"
+              }`}
+            >
+              <input
+                type="radio"
+                name="seller-category"
+                value={categoria.slug}
+                checked={selected}
+                onChange={() => onChange(categoria.slug)}
+                className="sr-only"
+              />
+              <Icono className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium">{categoria.name}</span>
+                <span className="mt-0.5 block text-sm text-muted-foreground">{categoria.ejemplos}</span>
+              </span>
+              {selected && <Check className="h-5 w-5 shrink-0 text-brand-texto" aria-hidden="true" />}
+            </label>
+          );
+        })
+      ) : (
+        <div role="status" className="rounded-2xl border border-dashed border-border p-4 text-center text-sm text-muted-foreground space-y-3">
+          <p>No encontramos esa categoría.</p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => setBusqueda("")}
+              className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted"
+            >
+              Limpiar búsqueda
+            </button>
+            {OTROS_ACCESO.map((otra) => (
+              <button
+                key={otra.slug}
+                type="button"
+                onClick={() => onChange(otra.slug)}
+                className="rounded-full bg-primary/10 px-3 py-1.5 text-xs font-semibold text-brand-texto hover:bg-primary/20"
+              >
+                {otra.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <p className="pt-2 text-sm text-muted-foreground">
         Esta categoría aparecerá en tu perfil. Puedes cambiarla después.
       </p>

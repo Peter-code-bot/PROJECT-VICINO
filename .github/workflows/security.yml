@@ -286,6 +286,12 @@ jobs:
       - name: Ampliacion del catalogo de categorias
         run: pnpm exec tsx scripts/test-catalogo-categorias-sql.ts
 
+      # Habilitacion de Pago al recibir (20261230004000) para 10 de los 12 productos nuevos
+      # (abarrotes y flores en clase_plazo='comida'; bicicletas-movilidad y coleccionables en false;
+      # servicios nuevos siguen ausentes por denegacion por defecto).
+      - name: Pagos para nuevas categorias de producto
+        run: pnpm exec tsx scripts/test-habilitar-pagos-nuevos-productos-sql.ts
+
       # El precio dice por que se cobra (20261228000200): las seis palabras y ninguna otra, quien
       # la escribe y quien no, la web que no la conoce no la borra, una llamada lee las de toda la
       # pagina sin enseñar mas que la lista, y la reversion no quita lo que cada quien eligio.
@@ -727,6 +733,10 @@ jobs:
       # tabla le deja leer a cada quien; y la zona se mide sobre la celda publica, no sobre el punto exacto.
       - name: Buscador por paginas
         run: pnpm exec tsx scripts/test-buscar-por-paginas-sql.ts
+
+      # Sinonimos mexicanos y tolerancia acotada a 1 error de tecleo (20261230005000, SEARCH-20261222).
+      - name: Buscador por sinonimos y errores de tecleo
+        run: pnpm exec tsx scripts/test-buscar-sinonimos-sql.ts
 
       # Etiquetas y recordatorio por cliente (20261226000100): solo los ve quien vende, y el recordatorio avisa una vez.
       - name: Etiquetas y recordatorio por cliente

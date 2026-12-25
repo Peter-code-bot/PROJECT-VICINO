@@ -136,3 +136,37 @@ test("la que ya está elegida no se da por perdida", async () => {
   assert.match(pantalla.texto(), /Ya la elegiste/);
   assert.doesNotMatch(pantalla.texto(), /No la encontramos/);
 });
+
+for (const [escrito, nombre, slug, tipo] of [
+  ["ramos", "Flores", "flores", "producto"],
+  ["pedas", "Eventos", "eventos", "servicio"],
+  ["sapatos", "Calzado", "calzado", "producto"],
+  ["flroes", "Flores", "flores", "producto"],
+] as const) {
+  test(`SEARCH-05: «${escrito}» sugiere ${nombre} (${tipo}) en el formulario`, async () => {
+    const pantalla = await abrir();
+    await pantalla.buscar(escrito);
+    await elegir(pantalla, nombre);
+    assert.deepEqual(pantalla.elegidas(), [{ slug, is_primary: true }]);
+    assert.equal(pantalla.tipo(), tipo);
+  });
+}
+
+test("SEARCH-05: permite 1 primaria y 2 secundarias combinando categorías antiguas y nuevas y oculta el combobox al llegar a 3", async () => {
+  const pantalla = await abrir({
+    ...VALORES,
+    tipo: "producto",
+    categories: [
+      { slug: "ropa", is_primary: true },
+      { slug: "calzado", is_primary: false },
+    ],
+  });
+  await pantalla.buscar("ramos");
+  await elegir(pantalla, "Flores");
+  assert.deepEqual(pantalla.elegidas(), [
+    { slug: "ropa", is_primary: true },
+    { slug: "calzado", is_primary: false },
+    { slug: "flores", is_primary: false },
+  ]);
+  assert.equal(pantalla.botones().some((nombre) => /categoría$/.test(nombre)), false);
+});

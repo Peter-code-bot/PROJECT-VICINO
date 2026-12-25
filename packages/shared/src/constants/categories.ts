@@ -114,98 +114,226 @@ export type CategorySlug = (typeof CATEGORIES)[number]["slug"];
  * para buscar.
  */
 const TAMBIEN: Partial<Record<CategorySlug, string>> = {
-  comida: "tamales, cemitas, tacos, quesadillas, chalupas, molotes, pizzas, hamburguesas, mole, salsas, carnes, pollo, pescado, quesos, tortillas, pan, aguas, refrescos, botanas, desayunos",
-  postres: "pan de dulce, brownies, galletas, donas, cupcakes, helados, nieves, paletas, flanes, roscas, repostería, mesas de dulces",
-  abarrotes: "abarrotes, despensas, frutas, verduras, huevos, miel, semillas, frijol, arroz, leche, aceite de cocina, latas, cereales, especias",
-  ropa: "pantalones, sudaderas, chamarras, suéteres, blusas, faldas, trajes típicos, uniformes, disfraces, gorras, cinturones, lentes, lencería, pijamas, calcetines, ropa usada",
-  calzado: "zapatos, sandalias, botas, tenis, tacones, pantuflas, calzado deportivo",
-  joyeria: "relojes, collares, cadenas, dijes, oro",
-  tecnologia: "teléfonos, fundas, micas, cargadores, computadoras, tabletas, pantallas, televisiones, teles, bocinas, cámaras, impresoras",
-  "videojuegos-consolas": "videojuegos, consolas, playstation, xbox, nintendo, switch, gamer, controles",
-  hogar: "velas, lámparas, cobijas, colchas, sábanas, almohadas, toallas, tapetes, trastes, loza, vajillas, ollas, talavera, árboles",
-  muebles: "salas, comedores, camas, colchones, libreros, escritorios, roperos, cocinas integrales",
-  electrodomesticos: "estufas, hornos, ventiladores, aspiradoras, planchas, batidoras, cafeteras, calentadores",
-  herramientas: "pinzas, martillos, desarmadores, compresores, soldadoras, podadoras, ferretería",
-  "materiales-construccion-menudeo": "cemento, arena, grava, varilla, block, tabique, loseta, pintura, impermeabilizante, madera",
-  "productos-limpieza": "cloro, jabón, detergente, suavizante, escobas, trapeadores, cubetas, desinfectante",
-  belleza: "esmaltes, labiales, pestañas, shampoo, jabones, cosméticos, extensiones, pelucas, uñas acrílicas",
-  salud: "medicinas, proteínas, hierbas, aceites esenciales, sillas de ruedas",
-  deportes: "patinetas, guantes, casas de campaña, aparatos de gimnasio",
-  "bicicletas-movilidad": "bicicletas, bicis, scooters, patín eléctrico, e-bike, cascos, refacciones de bicicleta",
-  mascotas: "perros, gatos, alimento, correas, jaulas, peceras",
-  bebes: "ropa de niño, biberones, andaderas, sillas para auto",
-  vehiculos: "coches, carros, camionetas, motocicletas",
-  "autopartes-accesorios": "refacciones, llantas, baterías, rines, cascos de moto, frenos, aceites para auto, filtros, autopartes",
-  libros: "novelas, revistas, libros usados, enciclopedias, cómics",
-  papeleria: "útiles escolares, libretas, lápices, cuadernos, plumas, mochilas, material escolar, hojas, colores, oficina",
-  juguetes: "muñecas, rompecabezas, carritos",
-  arte: "pinturas, bordados, tejidos, barro, talavera, velas, taller de pintura",
-  "instrumentos-musicales": "instrumentos musicales, guitarras, bajos, teclados, pianos, baterías, ukelele, violín",
-  coleccionables: "figuras de colección, cartas pokemon, monedas, billetes, sellos, antigüedades, vintage",
-  flores: "flor, flores, florería, floristería, florista, ramos, bouquets, arreglos florales, rosas, girasoles, tulipanes",
-  regalos: "tazas, sublimación, piñatas, recuerdos, invitaciones, llaveros, regalos personalizados, peluches",
-  "empaques-desechables": "cajas, bolsas, vasos, platos desechables, envases, contenedores, unicel, empaques",
-  "servicios-hogar": "plomeros, fontaneros, electricistas, pintores, cerrajeros, fumigación, tapicería, reparación de lavadoras, reparación de refrigeradores, aire acondicionado, niñeras, cuidado de niños, cocineras",
-  "servicios-limpieza": "limpieza de casas, limpieza de oficinas, lavado de salas, lavado de alfombras, aseo, limpieza profunda",
+  comida: "tamales, cemitas, tacos, quesadillas, chalupas, molotes, pizzas, hamburguesas, mole, salsas, carnes, pollo, pescado, quesos, tortillas, pan, aguas, refrescos, chelas, cervezas, botanas, desayunos, antojos, garnachas",
+  postres: "pan de dulce, brownies, galletas, donas, cupcakes, helados, nieves, paletas, flanes, roscas, repostería, mesas de dulces, pastel, dulces",
+  abarrotes: "abarrotes, despensas, frutas, verduras, huevos, miel, semillas, frijol, arroz, leche, aceite de cocina, latas, cereales, especias, tiendita, verdulería, frutería",
+  ropa: "pantalones, sudaderas, chamarras, suéteres, blusas, faldas, trajes típicos, uniformes, disfraces, gorras, cinturones, lentes, lencería, pijamas, calcetines, ropa usada, ropa de paca, hoodies",
+  calzado: "zapatos, sandalias, botas, tenis, tacones, pantuflas, calzado deportivo, chanclas, huaraches, sneakers",
+  joyeria: "relojes, collares, cadenas, dijes, oro, accesorios de plata, anillos",
+  tecnologia: "teléfonos, cel, celular, celulares, celu, fundas, micas, cargadores, computadoras, compu, pc, laptops, tabletas, pantallas, televisiones, teles, tv, bocinas, cámaras, impresoras, audífonos",
+  "videojuegos-consolas": "videojuegos, consolas, playstation, ps4, ps5, xbox, nintendo, switch, gamer, controles, juegos",
+  hogar: "velas, veladoras, lámparas, cobijas, colchas, sábanas, almohadas, toallas, tapetes, trastes, loza, vajillas, ollas, talavera, árboles, macetas",
+  muebles: "salas, comedores, camas, colchones, libreros, escritorios, roperos, cocinas integrales, burós, repisas",
+  electrodomesticos: "estufas, hornos, ventiladores, aspiradoras, planchas, batidoras, cafeteras, calentadores, refri, refrigerador, micro, lavadora",
+  herramientas: "pinzas, martillos, desarmadores, compresores, soldadoras, podadoras, ferretería, tlapalería, taladros",
+  "materiales-construccion-menudeo": "cemento, arena, grava, varilla, block, tabique, loseta, pintura, impermeabilizante, madera, tablaroca",
+  "productos-limpieza": "cloro, jabón, detergente, suavizante, escobas, trapeadores, cubetas, desinfectante, fabuloso, jarciería",
+  belleza: "esmaltes, labiales, pestañas, shampoo, jabones, cosméticos, extensiones, pelucas, uñas acrílicas, skincare, perfumes",
+  salud: "medicinas, proteínas, hierbas, aceites esenciales, sillas de ruedas, vitaminas, suplementos",
+  deportes: "patinetas, guantes, casas de campaña, aparatos de gimnasio, mancuernas, equipo fitness",
+  "bicicletas-movilidad": "bicicletas, bici, bicis, scooters, patín eléctrico, e-bike, cascos, refacciones de bicicleta, bicicleta eléctrica",
+  mascotas: "perros, gatos, alimento, correas, jaulas, peceras, croquetas, arena para gato",
+  bebes: "ropa de niño, biberones, andaderas, sillas para auto, pañales, carriola, cuna",
+  vehiculos: "coches, carros, autos, camionetas, motocicletas, motos, seminuevos",
+  "autopartes-accesorios": "refacciones, refa, refas, llantas, baterías, rines, cascos de moto, frenos, aceites para auto, filtros, autopartes, acumuladores",
+  libros: "novelas, revistas, libros usados, enciclopedias, cómics, manga",
+  papeleria: "útiles escolares, libretas, lápices, cuadernos, plumas, mochilas, material escolar, hojas, colores, oficina, papelería",
+  juguetes: "muñecas, rompecabezas, carritos, legos, juegos de mesa",
+  arte: "pinturas, bordados, tejidos, barro, talavera, velas, taller de pintura, artesanías",
+  "instrumentos-musicales": "instrumentos musicales, guitarras, bajos, teclados, pianos, baterías, ukelele, violín, amplificadores",
+  coleccionables: "figuras de colección, cartas pokemon, monedas, billetes, sellos, antigüedades, vintage, funkos",
+  flores: "flor, flores, florería, floristería, florista, ramos, bouquets, arreglos florales, rosas, girasoles, tulipanes, arreglo floral",
+  regalos: "tazas, sublimación, piñatas, recuerdos, invitaciones, llaveros, regalos personalizados, peluches, globos",
+  "empaques-desechables": "cajas, bolsas, vasos, platos desechables, envases, contenedores, unicel, empaques, desechables",
+  "servicios-hogar": "plomeros, fontaneros, electricistas, pintores, cerrajeros, fumigación, tapicería, reparación de lavadoras, reparación de refrigeradores, aire acondicionado, niñeras, cuidado de niños, cocineras, chambitas",
+  "servicios-limpieza": "limpieza de casas, limpieza de oficinas, lavado de salas, lavado de alfombras, aseo, limpieza profunda, limpieza de depas",
   "jardineria-paisajismo": "jardineros, jardinería, poda, pasto, áreas verdes, paisajismo",
-  "construccion-remodelacion": "albañiles, albañilería, carpinteros, carpintería, herreros, herrería, impermeabilización, remodelación, obra, yeso, tabla roca",
-  "lavanderia-tintoreria": "lavandería, tintorería, planchado, lavado de ropa, lavado en seco",
-  "costura-confeccion": "costura, costureras, sastres, sastrería, modistas, dobladillos, ajustes de ropa, confección",
-  "servicios-belleza": "barberos, barberías, peluqueros, peluqueras, peluquerías, estilistas, estéticas, salón de belleza, corte de pelo, peinados, trenzas, tintes, alaciados, uñas acrílicas, manicure, pedicure, pestañas, cejas, depilación, faciales, maquillistas, cosmetólogas, perforaciones, spa",
-  "servicios-automotriz": "mecánicos, hojalatería y pintura, autoeléctrico, cambio de aceite, alineación, balanceo, suspensión, clutch, vulcanizadora, llantera, polarizado, reparación de coches, reparación de carros, reparación de camionetas, reparación de motos",
-  "servicios-mascotas": "paseadores de perros, baño de perros, peluquería canina, cuidado de mascotas, entrenadores caninos, veterinarios, gatos",
+  "construccion-remodelacion": "albañiles, albañilería, carpinteros, carpintería, herreros, herrería, impermeabilización, remodelación, obra, yeso, tabla roca, pladur",
+  "lavanderia-tintoreria": "lavandería, tintorería, planchado, lavado de ropa, lavado en seco, tintoreria y lavanderia",
+  "costura-confeccion": "costura, costureras, sastres, sastrería, modistas, dobladillos, ajustes de ropa, confección, arreglos de ropa",
+  "servicios-belleza": "barber, barberos, barberías, peluqueros, peluqueras, peluquerías, estilistas, estéticas, salón de belleza, corte de pelo, peinados, trenzas, tintes, alaciados, uñas acrílicas, manicure, pedicure, pestañas, cejas, depilación, faciales, maquillistas, cosmetólogas, perforaciones, spa",
+  "servicios-automotriz": "mecánicos, hojalatería y pintura, autolavado, car wash, autoeléctrico, cambio de aceite, alineación, balanceo, suspensión, clutch, vulcanizadora, llantera, polarizado, reparación de coches, reparación de carros, reparación de camionetas, reparación de motos",
+  "servicios-mascotas": "paseadores de perros, baño de perros, peluquería canina, cuidado de mascotas, entrenadores caninos, veterinarios, gatos, estética canina",
   profesionistas: "contadoras, abogadas, arquitectas, traductoras, asesoras, contabilidad, contaduría, impuestos, declaraciones, facturación, asesoría fiscal, asesoría legal, trámites, gestoría, gestores, seguros, notarios, ingenieros, peritos, consultores, planos, avalúos",
-  educacion: "clases de inglés, clases de baile, clases de guitarra, clases de natación, clases de manejo, tareas, asesorías, cursos, taller, talleres, maestros, matemáticas",
-  "deportes-aventura": "entrenadores personales, gimnasios, yoga, zumba, natación, futbol, excursiones",
-  eventos: "antro, antros, pedas, fiesta, fiestas, vida nocturna, rp, conciertos, festivales, ferias, bazares, congresos, networking, eventos universitarios, beneficencia, voluntariado",
-  "servicios-eventos": "salón, salón de eventos, bodas, bautizos, renta de sillas, renta de mesas, inflables, brincolines, carpas, sonido, luces, taquizas, decoración con globos, invitaciones, organizador de eventos, decoración floral",
-  entretenimiento: "payasos, magos, mariachis, grupos musicales, cuentacuentos, shows, animación",
-  transporte: "choferes, taxis, acarreos, traslados, mudanzas, fletes, grúas",
-  "paqueteria-mensajeria": "paquetería, mensajería, envíos, reparto local, mandados, moto envíos",
-  "diseno-tech": "diseño gráfico, diseñadores, programación, páginas web, sitios web, logotipos, desarrollo de software, apps",
-  "reparacion-tecnologia": "reparación de celulares, reparación de computadoras, reparación de laptops, reparación de consolas, soporte técnico, pantallas rotas",
-  "marketing-publicidad": "publicidad, marketing, redes sociales, community manager, campañas, promoción, pautas",
-  "impresion-rotulacion": "impresiones, imprentas, lonas, tarjetas de presentación, serigrafía, copias, vinil, rotulación, bordado industrial",
-  "salud-terapias": "psicólogos, nutriólogos, médicos, doctores, enfermeras, cuidado de adultos mayores, acupuntura, spa",
+  educacion: "clases de inglés, clases de baile, clases de guitarra, clases de natación, clases de manejo, tareas, asesorías, cursos, taller, talleres, maestros, profe, profesor, matemáticas, regularización",
+  "deportes-aventura": "entrenadores personales, gimnasios, gym, yoga, zumba, natación, futbol, excursiones, coach",
+  eventos: "antro, antros, pedas, fiesta, fiestas, vida nocturna, rp, conciertos, festivales, ferias, bazares, congresos, networking, eventos universitarios, beneficencia, voluntariado, tocadas, party",
+  "servicios-eventos": "salón, salón de eventos, bodas, bautizos, renta de sillas, renta de mesas, inflables, brincolines, carpas, sonido, luces, taquizas, decoración con globos, invitaciones, organizador de eventos, decoración floral, banquetes",
+  entretenimiento: "payasos, magos, mariachis, grupos musicales, cuentacuentos, shows, animación, banda, karaoke",
+  transporte: "choferes, taxis, acarreos, traslados, mudanzas, fletes, grúas, viajes privados",
+  "paqueteria-mensajeria": "paquetería, mensajería, envíos, reparto local, mandados, mandaditos, moto envíos, entregas",
+  "diseno-tech": "diseño gráfico, diseñadores, programación, páginas web, sitios web, logotipos, desarrollo de software, apps, landing",
+  "reparacion-tecnologia": "reparación de celulares, reparación de cel, arreglo de celulares, reparación de computadoras, reparación de compus, reparación de laptops, reparación de consolas, soporte técnico, pantallas rotas, cambio de pantalla",
+  "marketing-publicidad": "publicidad, marketing, redes sociales, community manager, campañas, promoción, pautas, contenido",
+  "impresion-rotulacion": "impresiones, imprentas, lonas, tarjetas de presentación, serigrafía, copias, vinil, rotulación, bordado industrial, plotteo",
+  "salud-terapias": "psicólogos, nutriólogos, médicos, doctores, enfermeras, cuidado de adultos mayores, acupuntura, spa, fisioterapia, dentista",
   "cuidado-personas": "niñeras, cuidado de niños, cuidado de adultos mayores, acompañantes, asistencia domiciliaria",
-  fotografia: "fotógrafos, camarógrafos, drones, retratos",
-  inmuebles: "casas en venta, departamentos en renta, locales comerciales, bodegas, habitaciones, traspasos",
+  fotografia: "fotógrafos, camarógrafos, drones, retratos, video, bodas, xv años",
+  inmuebles: "casas en venta, departamentos en renta, depa, depas, cuartos, cuartos en renta, locales comerciales, bodegas, habitaciones, traspasos, renta de cuartos",
   "turismo-hospedaje": "hospedaje, hoteles, cabañas, airbnb, tours, agencia de viajes, guías turísticos",
-  empleos: "empleos, busco trabajo, contratación",
+  empleos: "empleos, chamba, jale, busco trabajo, trabajo, vacantes, contratación",
   otros: "otros productos, producto diverso",
   "otros-servicios": "otros servicios, servicio diverso",
 };
 
+/** Vocabulario indexable completo por categoría (nombre + ejemplos + sinónimos). */
+export const CATEGORY_SEARCH_TERMS: Readonly<Record<CategorySlug, string>> = Object.fromEntries(
+  CATEGORIES.map((c) => [c.slug, `${c.name} ${c.ejemplos} ${TAMBIEN[c.slug] ?? ""}`]),
+) as Record<CategorySlug, string>;
+
 /** «Vendo clases de música» es «clases» y «música»: lo demás no dice qué se vende. */
 const SIN_PISTA = new Set(["a", "al", "con", "de", "del", "el", "en", "la", "las", "los", "para", "por", "se", "servicio", "un", "una", "vende", "vendo", "venta", "y"]);
 
-/** Sin acentos, mayúsculas ni signos, que en el teléfono casi nadie pone, y en singular. */
-function enSingular(texto: string): string[] {
-  return slugify(texto).split("-").filter(Boolean).map((palabra) => (palabra.length > 3 ? palabra.replace(/s$/, "") : palabra));
+/** Tokens sin acentos, mayúsculas ni signos (raw). */
+function palabrasBase(texto: string): string[] {
+  return slugify(texto).split("-").filter(Boolean);
 }
+
+/** Singular español básico para el buscador de categorías. */
+function singularEs(palabra: string): string {
+  if (palabra.length > 4 && palabra.endsWith("ces")) {
+    return `${palabra.slice(0, -3)}z`;
+  }
+  if (palabra.length > 4 && /[aeiou][dlnrj]es$/.test(palabra)) {
+    return palabra.slice(0, -2);
+  }
+  if (palabra.length > 3 && palabra.endsWith("s")) {
+    return palabra.slice(0, -1);
+  }
+  return palabra;
+}
+
+/** Normalización fonética española conservando la forma para variantes frecuentes (s/z/ce/ci, b/v, y/ll, h, g/j, c/k/qu). */
+function foneticaEs(palabra: string): string {
+  return palabra
+    .replace(/qu([ei])/g, "k$1")
+    .replace(/gu([ei])/g, "g$1")
+    .replace(/c([ei])/g, "s$1")
+    .replace(/g([ei])/g, "j$1")
+    .replace(/c(?!h)/g, "k")
+    .replace(/z/g, "s")
+    .replace(/v/g, "b")
+    .replace(/ll/g, "y")
+    .replace(/(^|[^c])h/g, "$1");
+}
+
+/** Damerau-Levenshtein (OSA) acotada a distancia <= 1 para evitar falsos positivos y sobrecarga. */
+function distanciaAcotada1(a: string, b: string): boolean {
+  if (a.length < 4 || b.length < 4) return false;
+  const diff = Math.abs(a.length - b.length);
+  if (diff > 1) return false;
+  if (a === b) return true;
+  // Permite primera letra igual (o equivalente fonético) o transposición de las dos primeras.
+  const mismoInicio = foneticaEs(a[0]!) === foneticaEs(b[0]!) || (a[0] === b[1] && a[1] === b[0]);
+  if (!mismoInicio) return false;
+
+  if (diff === 0) {
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    if (i === a.length) return true;
+    // Transposición adyacente (ej. flroes <-> flores, antrso <-> antros).
+    if (i + 1 < a.length && a[i] === b[i + 1] && a[i + 1] === b[i]) {
+      return a.slice(i + 2) === b.slice(i + 2);
+    }
+    // Sustitución única.
+    return a.slice(i + 1) === b.slice(i + 1);
+  }
+
+  // Inserción / borrado único.
+  const [corta, larga] = a.length < b.length ? [a, b] : [b, a];
+  let i = 0;
+  while (i < corta.length && corta[i] === larga[i]) i++;
+  return corta.slice(i) === larga.slice(i + 1);
+}
+
+interface IndiceCategoria {
+  categoria: (typeof CATEGORIES)[number];
+  dondeExacto: string;
+  dondeFonetico: string;
+  tokensCercania: string[];
+}
+
+const INDICE_CATEGORIAS_VISIBLES: IndiceCategoria[] = CATEGORIES.filter((c) => !c.hidden_in_form).map((categoria) => {
+  const fuente = CATEGORY_SEARCH_TERMS[categoria.slug];
+  const base = palabrasBase(fuente);
+  const singulares = base.map(singularEs);
+  const unicos = Array.from(new Set([...base, ...singulares]));
+  const foneticos = Array.from(new Set(unicos.map(foneticaEs)));
+  return {
+    categoria,
+    dondeExacto: `-${unicos.join("-")}-`,
+    dondeFonetico: `-${foneticos.join("-")}-`,
+    tokensCercania: unicos.filter((t) => t.length >= 4),
+  };
+});
 
 /**
  * Las categorías del formulario donde va lo escrito: quien vende no busca el nombre del
- * cajón, busca su producto. Primero las que tienen todas las palabras enteras; si no hay, las
- * que las tienen empezadas, porque se busca mientras se escribe; y si no, las que tienen
- * alguna. Sin nada escrito, todas.
+ * cajón, busca su producto. Orden estricto de relevancia:
+ *   1. Todas las palabras enteras (exactas).
+ *   2. Todas las palabras empezadas (mientras se escribe).
+ *   3. Todas las palabras por fonética española (exacta o prefijo).
+ *   4. Todas las palabras con tolerancia a 1 error de tecleo (largo >= 4).
+ *   5. Alguna palabra (> 2 letras) por exacto, prefijo o fonética.
+ *   6. Alguna palabra (>= 4 letras) con tolerancia a 1 error de tecleo.
+ * Sin nada escrito, todas las visibles.
  */
 export function buscarCategorias(texto: string) {
   const visibles = CATEGORIES.filter((c) => !c.hidden_in_form);
   if (!texto.trim()) return visibles;
-  const escritas = enSingular(texto);
-  if (escritas.length === 0) return [];
-  const conPista = escritas.filter((palabra) => !SIN_PISTA.has(palabra));
-  const buscadas = conPista.length > 0 ? conPista : escritas;
-  const conDonde = visibles.map((categoria) => ({
-    categoria,
-    donde: `-${enSingular(`${categoria.name} ${categoria.ejemplos} ${TAMBIEN[categoria.slug] ?? ""}`).join("-")}-`,
-  }));
-  const quienes = (cumple: (donde: string) => boolean) =>
-    conDonde.filter(({ donde }) => cumple(donde)).map(({ categoria }) => categoria);
-  const enteras = quienes((donde) => buscadas.every((palabra) => donde.includes(`-${palabra}-`)));
+  const crudas = palabrasBase(texto);
+  if (crudas.length === 0) return [];
+  const pares = crudas.map((raw) => {
+    const sing = singularEs(raw);
+    return { raw, sing, fonRaw: foneticaEs(raw), fonSing: foneticaEs(sing) };
+  });
+  const conPista = pares.filter((p) => !SIN_PISTA.has(p.sing) && !SIN_PISTA.has(p.raw));
+  const buscadas = conPista.length > 0 ? conPista : pares;
+
+  const filtrar = (cumple: (idx: IndiceCategoria) => boolean) =>
+    INDICE_CATEGORIAS_VISIBLES.filter(cumple).map(({ categoria }) => categoria);
+
+  const esExacta = (idx: IndiceCategoria, p: (typeof buscadas)[number]) =>
+    idx.dondeExacto.includes(`-${p.sing}-`) || idx.dondeExacto.includes(`-${p.raw}-`);
+  const esPrefijo = (idx: IndiceCategoria, p: (typeof buscadas)[number]) =>
+    idx.dondeExacto.includes(`-${p.sing}`) || idx.dondeExacto.includes(`-${p.raw}`);
+  const esFonetica = (idx: IndiceCategoria, p: (typeof buscadas)[number]) =>
+    esPrefijo(idx, p) ||
+    idx.dondeFonetico.includes(`-${p.fonSing}`) ||
+    idx.dondeFonetico.includes(`-${p.fonRaw}`);
+  const esCercana = (idx: IndiceCategoria, p: (typeof buscadas)[number]) =>
+    esFonetica(idx, p) ||
+    (p.raw.length >= 4 &&
+      idx.tokensCercania.some((t) => distanciaAcotada1(p.raw, t) || distanciaAcotada1(p.sing, t)));
+
+  // 1. Todas exactas
+  const enteras = filtrar((idx) => buscadas.every((p) => esExacta(idx, p)));
   if (enteras.length > 0) return enteras;
-  const empezadas = quienes((donde) => buscadas.every((palabra) => donde.includes(`-${palabra}`)));
+
+  // 2. Todas empezadas (prefijo literal)
+  const empezadas = filtrar((idx) => buscadas.every((p) => esPrefijo(idx, p)));
   if (empezadas.length > 0) return empezadas;
-  return quienes((donde) => buscadas.some((palabra) => palabra.length > 2 && donde.includes(`-${palabra}`)));
+
+  // 3. Todas por fonética española
+  const foneticas = filtrar((idx) => buscadas.every((p) => esFonetica(idx, p)));
+  if (foneticas.length > 0) return foneticas;
+
+  // 4. Todas con tolerancia acotada (1 edición en largo >= 4)
+  if (buscadas.every((p) => p.raw.length >= 4)) {
+    const cercanasTodas = filtrar((idx) => buscadas.every((p) => esCercana(idx, p)));
+    if (cercanasTodas.length > 0) return cercanasTodas;
+  }
+
+  // 5. Alguna palabra (> 2 letras) por exacto, prefijo o fonética
+  const algunas = filtrar((idx) => buscadas.some((p) => p.sing.length > 2 && esFonetica(idx, p)));
+  if (algunas.length > 0) return algunas;
+
+  // 6. Alguna palabra (>= 4 letras) con tolerancia acotada
+  return filtrar((idx) =>
+    buscadas.some(
+      (p) =>
+        p.raw.length >= 4 &&
+        idx.tokensCercania.some((t) => distanciaAcotada1(p.raw, t) || distanciaAcotada1(p.sing, t)),
+    ),
+  );
 }

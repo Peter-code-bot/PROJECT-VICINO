@@ -109,6 +109,12 @@ export function SearchFilters({
     updateParams({ q: value });
   }
 
+  function handleSelectCategory(slug: string) {
+    cerrarSugerencias();
+    setQuery("");
+    updateParams({ q: undefined, category: slug, subcategory: undefined });
+  }
+
   function handleSearchUsers(value: string) {
     const trimmed = value.trim();
     if (trimmed) addQuery(trimmed);
@@ -148,6 +154,7 @@ export function SearchFilters({
               query={query}
               history={history}
               onSelect={handleHistorySelect}
+              onSelectCategory={handleSelectCategory}
               onRemoveHistory={removeQuery}
               onClearHistory={clearAll}
               onSearchProducts={handleSearchProducts}
