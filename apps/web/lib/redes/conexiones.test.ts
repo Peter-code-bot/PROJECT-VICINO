@@ -17,7 +17,7 @@ const canal = (cambios: Partial<CanalDeMeta> = {}): CanalDeMeta => ({
 /** Una fila de canales_whatsapp, como la guarda la base. */
 const numero = (cambios: Fila = {}): Fila => ({
   id: "numero", negocio_id: ANA, phone_number_id: "400000000000004", waba_id: "600000000000006", numero_mostrado: "+52 1 222 555 0101",
-  estado: "activo", origen: "vendedor", conexion: "bien", convive_con_telefono: true,
+  estado: "activo", origen: "vendedor", conexion: "bien", conexion_at: null, convive_con_telefono: true,
   ...cambios,
 });
 
@@ -144,7 +144,7 @@ test("se leen solo las de esa tienda, y un fallo no se ve como «sin conectar»"
   const { leerCanales } = await cargar();
   const bien = crearSupabaseFalso({ usuario: { id: ANA }, tablas: { canales_meta: [canal() as unknown as Fila], canales_whatsapp: [numero()] } });
   // Del número, con los mismos nombres que las otras: por su cuenta de WhatsApp llegan los avisos, como por la página de un Messenger.
-  const suNumero = canal({ id: "numero", plataforma: "whatsapp", cuenta_id: "400000000000004", pagina_id: "600000000000006", nombre_mostrado: "+52 1 222 555 0101" });
+  const suNumero = canal({ id: "numero", plataforma: "whatsapp", cuenta_id: "400000000000004", pagina_id: "600000000000006", nombre_mostrado: "+52 1 222 555 0101", conexion_at: null });
   assert.deepEqual(await leerCanales(bien.cliente as never, ANA), [canal(), suNumero]);
   assert.deepEqual(bien.peticiones.map(({ recurso, url }) => `${recurso} ${new URL(url).searchParams.get("negocio_id")}`).sort(), [`canales_meta eq.${ANA}`, `canales_whatsapp eq.${ANA}`]);
 
