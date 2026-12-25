@@ -1,9 +1,12 @@
 import type { NextResponse } from "next/server";
+import * as Sentry from "@sentry/nextjs";
 import { atenderAviso } from "@/lib/redes/atender-aviso";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const ACCION = { route: "redes/meta/desautorizar" };
 
 /**
  * POST /api/redes/meta/desautorizar: alguien le quitó el permiso a VICINO en Meta. Sus llaves se
@@ -17,7 +20,16 @@ export async function POST(request: Request): Promise<NextResponse> {
   return atenderAviso(request, {
     que: "desautorizar",
     enLaBase: (deQuien) => createAdminClient().rpc("quitar_permiso_de_meta", deQuien),
-    // También si no tenía ninguna llave: no hay nada que Meta deba repetir.
-    contestar: () => ({ ok: true }),
+    contestar: (tiradas) => {
+      // Null: aquí nunca hubo una llave suya. Quien no terminó de conectar es así, y una cuenta que
+      // se guardó sin anotar de quién es la nota la revisión diaria: se sabe, sin despertar a nadie.
+      if (tiradas === null) {
+        Sentry.captureMessage("Meta avisó de alguien que aquí nadie conoce", {
+          level: "warning", tags: ACCION, fingerprint: [ACCION.route, "no_encontrada"],
+        });
+      }
+      // De todas formas quedó atendido: no hay nada que Meta deba repetir.
+      return { ok: true };
+    },
   });
 }

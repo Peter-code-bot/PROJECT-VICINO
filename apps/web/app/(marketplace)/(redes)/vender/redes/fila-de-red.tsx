@@ -15,6 +15,7 @@ import {
   type AccionDeRed,
   type AccionesDeRedes,
   type ConexionDeRed,
+  type FormaDeSoltar,
   type RedConectable,
   type TonoDeEstado,
 } from "@/lib/redes/estados-de-conexion";
@@ -41,6 +42,7 @@ const EN_CURSO: Record<AccionDeRed, string> = {
   conectar: "Conectando…",
   comprobar: "Comprobando…",
   desconectar: "Desconectando…",
+  quitar: "Quitando…",
 };
 
 function IconoDeRed({ red }: { red: RedConectable }) {
@@ -88,13 +90,14 @@ export function FilaDeRed({ conexion, acciones, sePuedeConectar }: { conexion: C
   const [error, setError] = useState<string | null>(conexion.aviso ?? null);
   const [nota, setNota] = useState<string | null>(null);
   const [abiertas, setAbiertas] = useState(false);
-  const [confirmando, setConfirmando] = useState(false);
+  const [confirmando, setConfirmando] = useState<FormaDeSoltar | null>(null);
   const [, empezar] = useTransition();
   const ocupadoRef = useRef(false);
   const cuidarFocoRef = useRef(false);
   const filaRef = useRef<HTMLLIElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const desconectarRef = useRef<HTMLButtonElement>(null);
+  const quitarRef = useRef<HTMLButtonElement>(null);
   const idOpciones = useId();
 
   // Lo que acaba de mandar el servidor gana a lo que la fila ya sabía. El error se
@@ -110,7 +113,7 @@ export function FilaDeRed({ conexion, acciones, sePuedeConectar }: { conexion: C
 
   const { red } = actual;
   const nombre = NOMBRE_DE_RED[red];
-  const vista = vistaDeConexion(red, actual.estado, sePuedeConectar);
+  const vista = vistaDeConexion(red, actual.estado, sePuedeConectar, actual.siguenHasta);
   const { principal } = vista;
   const principalPide = principal.hace === "conectar" || principal.hace === "comprobar" ? principal.hace : null;
   const trabajando = enCurso !== null;
@@ -150,10 +153,19 @@ export function FilaDeRed({ conexion, acciones, sePuedeConectar }: { conexion: C
       } finally {
         ocupadoRef.current = false;
         setEnCurso(null);
-        setConfirmando(false);
+        setConfirmando(null);
       }
     });
   }
+
+  const preguntar = (como: FormaDeSoltar) => { if (!ocupadoRef.current) setConfirmando(como); };
+
+  const quitar = (
+    <button ref={quitarRef} type="button" aria-disabled={trabajando} onClick={() => preguntar("quitar")} className={cn(BOTON, DE_CONTORNO)}>
+      Quitar y borrar
+      <span className="sr-only"> {nombre}</span>
+    </button>
+  );
 
   return (
     <li ref={filaRef} className="p-4 text-sm [overflow-wrap:anywhere]">
@@ -225,13 +237,15 @@ export function FilaDeRed({ conexion, acciones, sePuedeConectar }: { conexion: C
                 <span className="sr-only"> {nombre}</span>
               </button>
             )}
-            <button ref={desconectarRef} type="button" aria-disabled={trabajando}
-              onClick={() => { if (!ocupadoRef.current) setConfirmando(true); }} className={cn(BOTON, DE_CONTORNO)}>
+            <button ref={desconectarRef} type="button" aria-disabled={trabajando} onClick={() => preguntar("desconectar")} className={cn(BOTON, DE_CONTORNO)}>
               Desconectar
               <span className="sr-only"> {nombre}</span>
             </button>
+            {/* La pausa la quita el equipo, no quien quita su cuenta y la vuelve a conectar. */}
+            {actual.estado !== "en_pausa" && quitar}
           </div>
         )}
+        {actual.estado === "desconectado" && quitar}
       </div>
 
       {error && <AvisoDeRed ref={errorRef} texto={error} className="mt-3" />}
@@ -240,9 +254,11 @@ export function FilaDeRed({ conexion, acciones, sePuedeConectar }: { conexion: C
         {nota && <p className="mt-3">{nota}</p>}
       </div>
 
-      <PreguntaDesconectar red={red} abierta={confirmando} desconectando={enCurso === "desconectar"} sePuedeConectar={sePuedeConectar}
-        onCerrar={() => setConfirmando(false)} onConfirmar={() => pedir("desconectar")}
-        restaurarFoco={() => (desconectarRef.current ? desconectarRef.current.focus() : enfocarFila())} />
+      {([["desconectar", desconectarRef], ["quitar", quitarRef]] as const).map(([como, suBoton]) => (
+        <PreguntaDesconectar key={como} como={como} red={red} abierta={confirmando === como} soltando={enCurso === como} sePuedeConectar={sePuedeConectar}
+          onCerrar={() => setConfirmando(null)} onConfirmar={() => pedir(como)}
+          restaurarFoco={() => (suBoton.current ? suBoton.current.focus() : enfocarFila())} />
+      ))}
     </li>
   );
 }

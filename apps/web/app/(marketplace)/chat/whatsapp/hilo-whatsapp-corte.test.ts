@@ -168,7 +168,7 @@ async function abrirEnVivo({ sesion = pestana() as object, mensajes = MENSAJES, 
   type Efecto = { deps?: unknown[]; salir?: void | (() => void) };
   const memoria: unknown[] = [];
   const efectos: Array<() => void> = [];
-  const avisos: Array<() => void> = [];
+  const avisos: Array<(cambio: object) => void> = [];
   let turno = 0;
   let enviando = false;
   let refrescos = 0;
@@ -177,7 +177,7 @@ async function abrirEnVivo({ sesion = pestana() as object, mensajes = MENSAJES, 
   let acabar: { bien: (r: object) => void; mal: (e: Error) => void };
   const recordar = <T,>(inicial: () => T): { valor: T } => (memoria[turno++] ??= { valor: inicial() }) as { valor: T };
   const canal = {
-    on: (_tipo: string, _filtro: object, alCambiar: () => void) => {
+    on: (_tipo: string, _filtro: object, alCambiar: (cambio: object) => void) => {
       avisos.push(alCambiar);
       return canal;
     },
@@ -255,7 +255,7 @@ async function abrirEnVivo({ sesion = pestana() as object, mensajes = MENSAJES, 
   return {
     refrescos: () => refrescos,
     /** La base avisa de un cambio: un mensaje nuevo o un estado. */
-    llegaUnCambio: () => avisos.forEach((avisar) => avisar()),
+    llegaUnCambio: () => avisos.forEach((avisar) => avisar({ eventType: "UPDATE", old: {} })),
     conexion: (estado: string) => alConectar(estado),
     responder: (value: string) => {
       llamar("textarea", "onChange", { target: { value } });

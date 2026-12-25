@@ -42,7 +42,7 @@ const SU_INSTAGRAM = { id: "17841400000000001", username: "panaderia.ana" };
 
 type DeLaBase = { error: { code: string; message: string } | null };
 
-async function cargar(base: DeLaBase = { error: null }, alAnotar: DeLaBase = { error: null }) {
+async function cargar(base: DeLaBase = { error: null }, alAnotar: DeLaBase | Error = { error: null }) {
   const sentry = sentryEspia();
   const guardadas: Argumentos[] = [];
   /** De quién dijo Meta que es cada llave, si ya estaba guardada. */
@@ -50,6 +50,9 @@ async function cargar(base: DeLaBase = { error: null }, alAnotar: DeLaBase = { e
   const createAdminClient = () => ({
     rpc: async (funcion: string, argumentos: Argumentos) => {
       if (funcion === "anotar_usuario_de_llave") {
+        // La base tarda: si no se espera, se termina de conectar sin que esté anotada.
+        await new Promise((seguir) => setImmediate(seguir));
+        if (alAnotar instanceof Error) throw alAnotar;
         const yaEsta = guardadas.some(({ p_llave_id }) => p_llave_id === argumentos.p_llave_id);
         if (yaEsta) anotadas.push(argumentos);
         return { data: yaEsta, ...alAnotar };
@@ -67,7 +70,7 @@ async function cargar(base: DeLaBase = { error: null }, alAnotar: DeLaBase = { e
 
 /** Una persona aceptó en la ventana, y Meta la regresa con su código. */
 async function canjear({ base, alAnotar, env = ENTORNO, codigo, vuelta = VUELTA, ...opciones }: Partial<OpcionesDeMeta> & {
-  base?: DeLaBase; alAnotar?: DeLaBase; env?: Record<string, string | undefined>; codigo?: string; vuelta?: typeof VUELTA | typeof DE_INSTAGRAM;
+  base?: DeLaBase; alAnotar?: DeLaBase | Error; env?: Record<string, string | undefined>; codigo?: string; vuelta?: typeof VUELTA | typeof DE_INSTAGRAM;
 } = {}) {
   const suyas = vuelta.red === "instagram" ? { instagram: [SU_INSTAGRAM] } : { paginas: [PANADERIA] };
   const meta = metaFalso({ app: APP, secreto: SECRETO, regreso: REGRESO, ...suyas, ...opciones });
@@ -474,9 +477,12 @@ test("si Meta no dice de quién es, o no se puede anotar, se conecta igual y el 
     assert.deepEqual([guardadas.length, anotadas], [1, []], inspect(usuario));
     assert.deepEqual(avisos(), [{ action: "viaje-de-redes", paso: "de_quien", codigo: "sin_usuario" }], inspect(usuario));
   }
-  const { pedir, avisos } = await canjear({ alAnotar: { error: { code: "PGRST202", message: "Could not find the function" } } });
-  assert.ok("comprobante" in await pedir());
-  assert.deepEqual(avisos(), [{ action: "viaje-de-redes", paso: "de_quien", codigo: "PGRST202" }]);
+  // Que la base diga que no, o que ni conteste.
+  for (const [alAnotar, codigo] of [[{ error: { code: "PGRST202", message: "Could not find the function" } }, "PGRST202"], [new TypeError("fetch failed"), "TypeError"]] as const) {
+    const { pedir, avisos } = await canjear({ alAnotar });
+    assert.ok("comprobante" in await pedir(), codigo);
+    assert.deepEqual(avisos(), [{ action: "viaje-de-redes", paso: "de_quien", codigo }]);
+  }
 });
 
 test("si no se sabe si la llave se guardó, lanza con el código de la base y sin su texto", async () => {

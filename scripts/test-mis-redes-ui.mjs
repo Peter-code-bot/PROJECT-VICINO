@@ -51,7 +51,8 @@ const dobles = {
     export const verConexion=pedir('ver');
     export const confirmarConexion=pedir('confirmar');
     export const comprobarConexion=pedir('comprobar');
-    export const desconectarConexion=pedir('desconectar');`,
+    export const desconectarConexion=pedir('desconectar');
+    export const quitarConexion=pedir('quitar');`,
   '@/lib/supabase/client': `export const createClient=()=>({auth:{}});`,
   '@/lib/pagos/flag': `export const pagosHabilitado=()=>true;`,
   '@/hooks/use-logout': `export const useLogout=()=>async()=>({});`,
@@ -72,9 +73,9 @@ const paquete = await build({
     let vez=0;
     const pintar=contenido=>{window.scrollTo(0,0);flushSync(()=>raiz.render(<main key={++vez} className="shell-relleno-inferior">{contenido}</main>));};
     const pedir=accion=>red=>new Promise(contestar=>{window.pedidos.push([accion,red]);window.contestar=contestar;});
-    const acciones={conectar:pedir('conectar'),comprobar:pedir('comprobar'),desconectar:pedir('desconectar')};
+    const acciones={conectar:pedir('conectar'),comprobar:pedir('comprobar'),desconectar:pedir('desconectar'),quitar:pedir('quitar')};
     window.estados=ESTADOS_DE_CONEXION;
-    window.conexion=(red,estado)=>({red,estado,cuenta:estado==='no_conectado'?null:CUENTAS[red],permisos:PERMISOS[estado]??['ver_cuenta','mensajes']});
+    window.conexion=(red,estado)=>({red,estado,cuenta:estado==='no_conectado'?null:CUENTAS[red],permisos:PERMISOS[estado]??['ver_cuenta','mensajes'],...(estado==='desconectado'?{siguenHasta:'23 de septiembre de 2027'}:{})});
     window.configuracion=async()=>pintar(await ConfiguracionPage({searchParams:Promise.resolve({})}));
     window.hoy=async()=>{window.pedidos=[];pintar(await MisRedesPage());};
     // Se carga con el comprobante en la dirección. Así no avisa a la pantalla del caso anterior.
@@ -261,7 +262,7 @@ const casos = {
     await boton(pagina, 'Confirmar').press('Enter');
     await boton(pagina, 'Confirmando…').waitFor();
     await seVeBien(pagina, 'confirmando', POR_CONFIRMAR);
-    await contestar(pagina, { error: 'Ya tienes otra cuenta conectada. Quita esa primero.' });
+    await contestar(pagina, { error: 'Ya tienes otra cuenta de esa red. Primero quítala abajo con «Quitar y borrar»: con «Desconectar» no basta.' });
     await pagina.locator(POR_CONFIRMAR).getByRole('alert').waitFor();
     await conFoco(pagina, 'Confirmar', 'tras el fallo');
     await seVeBien(pagina, 'sin confirmar', POR_CONFIRMAR);
@@ -335,7 +336,7 @@ const casos = {
     }
     assert.deepEqual(recorrido, [
       'Configuración',
-      'Volver a conectar Instagram', 'Opciones de Instagram', 'Comprobar de nuevo Instagram', 'Desconectar Instagram',
+      'Volver a conectar Instagram', 'Opciones de Instagram', 'Comprobar de nuevo Instagram', 'Desconectar Instagram', 'Quitar y borrar Instagram',
       'Volver a conectar Messenger', 'Opciones de Messenger',
       'Volver a conectar WhatsApp', 'Opciones de WhatsApp',
     ]);
@@ -366,7 +367,7 @@ const casos = {
     await boton(pagina, 'Desconectar Messenger').press('Enter');
     const pregunta = pagina.getByRole('dialog', { name: '¿Desconectar Messenger?' });
     await pregunta.waitFor();
-    assert.match(await pregunta.textContent(), /Tus conversaciones se quedan en Mensajes\./);
+    assert.match(await pregunta.textContent(), /Tus conversaciones se quedan en Mensajes 30 días; después se borran\./);
     await conFoco(pagina, 'Cancelar', 'al preguntar');
     await seVeBien(pagina, 'la pregunta', PREGUNTA);
     await foto('confirmar', { fullPage: false });
@@ -405,6 +406,37 @@ const casos = {
     assert.deepEqual(await pagina.evaluate(() => window.pedidos), [['desconectar', 'messenger']]);
     assert.equal(await pagina.getByRole('status').filter({ hasText: 'Messenger: Desconectado' }).count(), 1);
     await conFoco(pagina, 'Volver a conectar Messenger', 'ya desconectada');
+  },
+  async 'Quitar y borrar: conectada o ya desconectada, dice qué se borra, y al confirmar queda sin conectar'({ pagina, foto, movil }) {
+    for (const estado of ['conectado', 'desconectado']) {
+      await pagina.evaluate((e) => window.conEstado(e), estado);
+      if (estado === 'conectado') await boton(pagina, 'Opciones de Messenger').click();
+      await boton(pagina, 'Quitar y borrar Messenger').press('Enter');
+      const pregunta = pagina.getByRole('dialog', { name: '¿Quitar Messenger y borrar sus conversaciones?' });
+      await pregunta.waitFor();
+      assert.match(await pregunta.textContent(), /Se borran ahora mismo de VICINO y no se pueden recuperar\. En la app de Messenger siguen\./);
+      await conFoco(pagina, 'Cancelar', `al preguntar, ${estado}`);
+      await seVeBien(pagina, `quitar, ${estado}`, PREGUNTA);
+      await foto(`quitar-${estado}`, { fullPage: false });
+      if (movil) await conLetraAlDoble(pagina, PREGUNTA, (modo) => seVeBien(pagina, `quitar, ${modo}`, PREGUNTA));
+      await pagina.keyboard.press('Escape');
+      await pregunta.waitFor({ state: 'detached' });
+      await conFoco(pagina, 'Quitar y borrar Messenger', `al cancelar, ${estado}`);
+      assert.deepEqual(await pagina.evaluate(() => window.pedidos), []);
+
+      await boton(pagina, 'Quitar y borrar Messenger').press('Enter');
+      await pregunta.waitFor();
+      // Recién salida la pregunta, el botón rojo no cuenta.
+      await pagina.waitForTimeout(500);
+      await pregunta.getByRole('button', { name: 'Quitar y borrar', exact: true }).click();
+      await pregunta.getByRole('status').filter({ hasText: 'Quitando… Messenger' }).waitFor({ timeout: 5_000 })
+        .catch(() => assert.fail('mientras se quita, un lector de pantalla no oye nada'));
+      await contestarCon(pagina, 'messenger', 'no_conectado');
+      await pregunta.waitFor({ state: 'detached' });
+      assert.deepEqual(await pagina.evaluate(() => window.pedidos), [['quitar', 'messenger']]);
+      assert.equal(await pagina.getByRole('status').filter({ hasText: 'Messenger: No conectado' }).count(), 1);
+      await conFoco(pagina, 'Conectar Messenger', `ya quitada, ${estado}`);
+    }
   },
 };
 

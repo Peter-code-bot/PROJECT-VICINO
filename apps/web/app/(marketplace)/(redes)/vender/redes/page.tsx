@@ -15,8 +15,8 @@ export const maxDuration = 60;
 /**
  * Donde quien vende conecta su Instagram, su Messenger y su WhatsApp para contestar
  * desde Mensajes. Conectar pide la bandera encendida y vender. Sin eso solo entra quien
- * ya conectó alguna por su cuenta, a verla, comprobarla o soltarla; para cualquier otra
- * persona es un 404, igual que «Cobros con tarjeta».
+ * ya conectó alguna por su cuenta, a verla, comprobarla, soltarla o quitarla; para
+ * cualquier otra persona es un 404, igual que «Cobros con tarjeta».
  */
 export default async function MisRedesPage() {
   const supabase = await createClient();
@@ -55,7 +55,7 @@ export default async function MisRedesPage() {
         <p className="text-sm text-[color:var(--fg-muted)]">
           {sePuedeConectar
             ? "Recibe y contesta en Mensajes lo que te escriben en otras redes."
-            : "Por ahora no se pueden conectar más redes. Aquí revisas o desconectas las que ya tienes."}
+            : "Por ahora no se pueden conectar más redes. Aquí revisas, desconectas o quitas las que ya tienes."}
         </p>
       </div>
       <MisRedes key={user.id} redes={redes} tienda={publicProfileName(perfil)} sePuedeConectar={sePuedeConectar} />

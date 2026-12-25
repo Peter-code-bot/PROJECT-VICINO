@@ -21,7 +21,10 @@ after(cerrarBase);
 type Red = (typeof CON_META)[number];
 const CUENTA = { messenger: "Panadería Ana", instagram: "@panaderia.ana" };
 const NOMBRE = { messenger: "Messenger", instagram: "Instagram" };
-const enEstado = (red: Red, estado: string, permisos: string[] = []) => ({ conexion: { red, estado, cuenta: CUENTA[red], permisos } });
+/** Ya suelta, dice hasta que dia siguen sus conversaciones: 30, sin las ultimas 4 horas. */
+const siguenHasta = () => new Intl.DateTimeFormat("es-MX", { dateStyle: "long", timeZone: "America/Mexico_City" }).format(Date.now() + (30 * 24 - 4) * 3_600_000);
+const enEstado = (red: Red, estado: string, permisos: string[] = []) =>
+  ({ conexion: { red, estado, cuenta: CUENTA[red], permisos, ...(estado === "desconectado" ? { siguenHasta: siguenHasta() } : {}) } });
 const nada = (red: Red) => ({ conexion: { red, estado: "no_conectado", cuenta: null, permisos: [] } });
 const EL_TOKEN_DE_LA_APP = `${CONFIGURADO.META_APP_ID}|${CONFIGURADO.META_APP_SECRET}`;
 const NO_EXISTE = /NEXT_HTTP_ERROR_FALLBACK;404/;

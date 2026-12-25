@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { ReactElement, ReactNode } from "react";
 import { CORREO_DE_SOPORTE } from "@/lib/ayuda/preguntas";
 import { fechaLarga } from "@/lib/redes/paginas-del-viaje";
-import { verSolicitudDeBorrado } from "@/lib/redes/solicitud-de-borrado";
+import { verSolicitudDeBorrado, type SolicitudDeBorrado } from "@/lib/redes/solicitud-de-borrado";
 
 /**
  * /borrado-de-datos/[codigo]: cómo va lo que alguien pidió que se borre desde Facebook o Instagram.
@@ -58,6 +58,24 @@ function Marco({ titulo, texto, children }: MarcoProps): ReactElement {
   );
 }
 
+/** No promete un plazo: los que VICINO publica son de otras solicitudes, y una muy grande tarda más de una noche. */
+function QueSeHizo({ encontrada, terminada }: SolicitudDeBorrado): ReactElement {
+  if (!encontrada) {
+    return <p className={TARJETA}>No encontramos ninguna cuenta que hayas conectado a VICINO, así que no quitamos ni borramos nada.</p>;
+  }
+  if (terminada) {
+    return <p className={TARJETA}>Borramos lo que VICINO guardó de las cuentas que tenías conectadas: sus conversaciones y sus nombres.</p>;
+  }
+  return (
+    <dl className={TARJETA}>
+      <dt className="font-semibold">Ya está hecho</dt>
+      <dd>Quitamos el acceso que le diste a VICINO, desconectamos las cuentas que tenías conectadas y dejamos de guardar sus mensajes.</dd>
+      <dt className="mt-3 font-semibold">Falta</dt>
+      <dd>Borrar lo que VICINO guardó de esas cuentas: sus conversaciones y sus nombres. Cuando terminemos, lo verás en esta página.</dd>
+    </dl>
+  );
+}
+
 /** `codigo`: solo el de una solicitud que existe. Lo que venga en la dirección lo pudo escribir cualquiera. */
 function Contacto({ codigo }: { codigo?: string }): ReactElement {
   const asunto = codigo ? `?subject=${encodeURIComponent(`Solicitud de borrado ${codigo}`)}` : "";
@@ -66,7 +84,7 @@ function Contacto({ codigo }: { codigo?: string }): ReactElement {
       <h2 id="contacto" className="font-semibold">¿Tienes una duda?</h2>
       {codigo ? (
         <>
-          <p>Escríbenos, también si en VICINO todavía ves conectada alguna de esas cuentas. Danos este código:</p>
+          <p>Escríbenos, también si en VICINO sigue conectada alguna de tus cuentas de Instagram o Messenger. Danos este código:</p>
           <p className="break-all font-mono text-sm">{codigo}</p>
         </>
       ) : (
@@ -91,16 +109,7 @@ export default async function SolicitudDeBorradoPage({ params }: SolicitudDeBorr
       titulo={solicitud.terminada ? "Tu solicitud está terminada" : "Recibimos tu solicitud"}
       texto={`Llegó el ${fechaLarga(solicitud.recibidaAt)}, desde Facebook o Instagram.`}
     >
-      {solicitud.terminada ? (
-        <p className={TARJETA}>Borramos lo que VICINO guardó de las cuentas que conectaste: sus conversaciones y sus nombres.</p>
-      ) : (
-        <dl className={TARJETA}>
-          <dt className="font-semibold">Ya está hecho</dt>
-          <dd>Quitamos el acceso de VICINO a las cuentas que conectaste y dejamos de recibir sus mensajes.</dd>
-          <dt className="mt-3 font-semibold">Falta</dt>
-          <dd>Borrar lo que VICINO guardó de esas cuentas: sus conversaciones y sus nombres. Lo hacemos en un máximo de 30 días.</dd>
-        </dl>
-      )}
+      <QueSeHizo {...solicitud} />
       <p>
         Esto no borra tu cuenta de VICINO. Si también quieres borrarla, entra a{" "}
         <Link href="/eliminar-cuenta" prefetch={false} className={ENLACE}>Eliminar tu cuenta</Link>.

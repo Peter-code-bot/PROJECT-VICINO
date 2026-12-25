@@ -63,6 +63,8 @@ function pintorConEfectos() {
       const pintado = pintor.montar<null>(() => componente(props()), null);
       const asentar = async () => {
         for (let i = 0; i < 10; i++) {
+          // Como React: lo que cambia mientras se pinta se pinta otra vez, antes de los efectos.
+          pintado.arbol();
           ponerElementos(pintado.arbol());
           const tocan = pendientes;
           pendientes = [];
@@ -275,27 +277,31 @@ test("si ese comprobante ya no sirve lo dice, y no ofrece repetir lo que no va a
 });
 
 async function abrirMisRedes({
-  empezarConexion = sinTocar("empezar"), comprobarConexion = sinTocar("comprobar"), desconectarConexion = sinTocar("desconectar"), irAlViaje = sinTocar("salir"),
-  sePuedeConectar = true,
-}: Partial<Pick<Acciones, "empezarConexion" | "comprobarConexion" | "desconectarConexion">> & { irAlViaje?: (direccion: string) => Promise<void>; sePuedeConectar?: boolean } = {}) {
+  empezarConexion = sinTocar("empezar"), comprobarConexion = sinTocar("comprobar"), desconectarConexion = sinTocar("desconectar"), quitarConexion = sinTocar("quitar"),
+  irAlViaje = sinTocar("salir"), sePuedeConectar = true, deInicio = SIN_CONEXIONES,
+}: Partial<Pick<Acciones, "empezarConexion" | "comprobarConexion" | "desconectarConexion" | "quitarConexion">> & {
+  irAlViaje?: (direccion: string) => Promise<void>; sePuedeConectar?: boolean; deInicio?: readonly ConexionDeRed[];
+} = {}) {
   const pintor = pintorConEfectos();
   const [FilaDeRed, ConfirmarConexion] = [() => null, () => null];
   let llega: (comprobante: string) => void = () => {};
   let seCierra = () => {};
   let recargas = 0;
+  let releidos = 0;
   const { MisRedes } = await cargarReal<typeof import("./mis-redes")>(`${CARPETA}/mis-redes.tsx`, {
     stubs: {
       react: pintor.react,
       "next/navigation": { useRouter: () => router },
-      "./actions": { empezarConexion, comprobarConexion, desconectarConexion },
+      "./actions": { empezarConexion, comprobarConexion, desconectarConexion, quitarConexion },
       "./fila-de-red": { FilaDeRed },
       "./confirmar-conexion": { ConfirmarConexion },
       "@/lib/redes/comprobante": { escucharComprobantes: (alLlegar: typeof llega) => { llega = alLlegar; return () => {}; } },
       "@/lib/redes/ir-al-viaje": { irAlViaje, alCerrarElNavegador: (avisar: () => void) => { seCierra = avisar; return () => {}; } },
+      "@/lib/session-events": { invalidateSessionData: (cual?: string) => { assert.equal(cual, undefined, "la lista y el globo"); releidos += 1; } },
     },
   });
   const router = { refresh: () => { recargas += 1; } };
-  let redes: readonly ConexionDeRed[] = SIN_CONEXIONES;
+  let redes = deInicio;
   const pantalla = pintor.montar(MisRedes, () => ({ redes, tienda: TIENDA, sePuedeConectar }));
   await pantalla.asentar();
   const hacer = async (algo: () => void) => { algo(); await pantalla.asentar(); };
@@ -308,7 +314,11 @@ async function abrirMisRedes({
     llega: (comprobante: string) => hacer(() => llega(comprobante)),
     seCierraElNavegador: () => hacer(() => seCierra()),
     mandaElServidor: (nuevas: readonly ConexionDeRed[]) => hacer(() => { redes = nuevas; }),
+    /** Lo que dice esta pantalla sin que se lo pregunten, fuera de sus filas. */
+    dice: () => buscarPorProp(pantalla.arbol(), "role", "status").map(({ children }) => textoDe(children)),
     recargas: () => recargas,
+    /** Cuántas veces se pidió leer Mensajes otra vez. */
+    releidos: () => releidos,
     hacer,
   };
 }
@@ -322,11 +332,33 @@ test("sale una fila por red, y Desconectar se lo pide al servidor con esa red y 
   assert.deepEqual(pedidas, [["messenger"]]);
 });
 
+test("«Quitar y borrar» se lo pide al servidor con esa red y nada más, y Mensajes se vuelve a leer solo si se quitó", async () => {
+  const pedidas: unknown[] = [];
+  const respuestas = [{ error: "Espera un momento." }, { conexion: SIN_CONEXIONES[1]! }];
+  const pantalla = await abrirMisRedes({ quitarConexion: async (...que) => { pedidas.push(que); return respuestas.shift()!; } });
+  const { quitar } = pantalla.filas()[1]!.acciones;
+  assert.deepEqual([await quitar("messenger"), pantalla.releidos()], [{ error: "Espera un momento." }, 0]);
+  assert.deepEqual([await quitar("messenger"), pantalla.releidos()], [{ conexion: SIN_CONEXIONES[1] }, 1]);
+  assert.deepEqual(pedidas, [["messenger"], ["messenger"]]);
+});
+
 test("si ya no se puede conectar, volver con un comprobante no pregunta nada, y cada fila lo sabe", async () => {
   const pantalla = await abrirMisRedes({ sePuedeConectar: false });
   await pantalla.llega("uno");
   assert.deepEqual(pantalla.preguntas(), []);
   assert.deepEqual(pantalla.filas().map(({ sePuedeConectar }) => sePuedeConectar), [false, false, false]);
+});
+
+test("si ya no se puede conectar, la que se quita se va de la lista: se dice, y el foco pasa a las que quedan", async () => {
+  const [instagram, messenger] = (["instagram", "messenger"] as const).map((red): ConexionDeRed => ({ red, estado: "desconectado", cuenta: TIENDA, permisos: [] }));
+  const pantalla = await abrirMisRedes({ sePuedeConectar: false, deInicio: [instagram!, messenger!, SIN_CONEXIONES[2]!] });
+  assert.deepEqual([pantalla.dice(), pantalla.focos], [[""], []], "el sitio del aviso está desde antes: si llega ya escrito, no se oye");
+  await pantalla.mandaElServidor([instagram!, messenger!]);
+  assert.deepEqual([pantalla.dice(), pantalla.focos], [[""], []], "la que nunca se conectó también deja de venir, y nadie la quitó");
+  await pantalla.mandaElServidor([{ ...messenger! }]);
+  assert.deepEqual([pantalla.dice(), pantalla.focos.length], [["Se quitó Instagram con sus conversaciones."], 1]);
+  await pantalla.mandaElServidor([{ ...messenger! }]);
+  assert.equal(pantalla.focos.length, 1, "repintar lo mismo no mueve el foco");
 });
 
 test("Reintentar y «Comprobar de nuevo» le preguntan al servidor por esa red", async () => {

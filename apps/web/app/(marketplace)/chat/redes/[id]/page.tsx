@@ -39,10 +39,11 @@ export default async function ConversacionDeRedPage({ params, searchParams }: Pr
   // La RLS solo devuelve las del negocio con sesion: una ajena es un 404.
   const { data: conversacion } = await supabase
     .from("conversaciones_meta")
-    .select("id, canal_id, plataforma, nombre_perfil, usuario_perfil, ultimo_entrante_at, no_leidos, updated_at")
+    .select("id, canal_id, plataforma, nombre_perfil, usuario_perfil, ultimo_mensaje_at, ultimo_entrante_at, no_leidos, updated_at")
     .eq("id", id)
     .maybeSingle();
   if (!conversacion) notFound();
+  if (conversacion.ultimo_mensaje_at === null) redirect("/chat");
 
   const recientes = supabase
     .from("mensajes_meta")

@@ -33,6 +33,7 @@ async function pintar(cambios?: Partial<Props>) {
   const { HiloWhatsApp } = await cargarReal<Modulo>("app/(marketplace)/chat/whatsapp/hilo-whatsapp.tsx", {
     stubs: {
       "./actions": NUNCA,
+      "../borrar-actions": {},
       "@/app/(marketplace)/chat/whatsapp/actions": NUNCA,
       "next/navigation": { useRouter: () => ({ refresh: () => {} }) },
       "@/lib/supabase/client": {},
@@ -112,13 +113,73 @@ test("lo editado lo dice junto a su hora; lo eliminado deja su hueco, sin palomi
   const eliminados = await pinta({ tipo: "unknown", texto: null, editado_at: ANTES, eliminado_at: ANTES });
   assert.equal(eliminados.length, 2);
   for (const burbuja of eliminados) {
-    assert.match(burbuja, /<p class="[^"]*italic[^"]*">Se eliminó este mensaje<.*<time/);
+    assert.match(burbuja, /<p [^>]*class="[^"]*italic[^"]*">Se eliminó este mensaje<.*<time/);
     assert.doesNotMatch(burbuja, /Editado|aria-label|no compatible/);
   }
 
   const fallo = { estado: "fallido", tipo: "unknown", texto: null };
   assert.match((await pinta(fallo))[1]!, /No se envió/);
   assert.doesNotMatch((await pinta({ ...fallo, eliminado_at: ANTES }))[1]!, /No se envió/);
+});
+
+test("se puede borrar cada mensaje menos el que quiza se esta mandando, y de lo borrado ya no se ofrece", async () => {
+  const BorrarMensaje = () => null;
+  const [entrante, saliente] = props().mensajes;
+  assert.ok(entrante && saliente);
+  const hace = (segundos: number) => new Date(Date.now() - segundos * 1000).toISOString();
+  const mensajes = [
+    { ...entrante, id: "suyo" },
+    { ...saliente, id: "enviado", estado: "enviado", marca_tiempo: hace(5) },
+    { ...saliente, id: "fallido", estado: "fallido", marca_tiempo: hace(5) },
+    { ...saliente, id: "en-camino", marca_tiempo: hace(110) },
+    { ...saliente, id: "sin-confirmar", marca_tiempo: hace(130) },
+    { ...entrante, id: "audio", tipo: "audio", texto: null },
+    { ...entrante, id: "borrado", tipo: "unknown", texto: null, eliminado_at: ANTES },
+  ];
+  const seBorran = async (react: object = {}) => {
+    const { HiloWhatsApp } = await cargarHilo(react, { "./borrar-en-el-hilo": { BorrarMensaje, OpcionesDeConversacion: () => null } });
+    return buscarElementos(HiloWhatsApp(props({ mensajes })), BorrarMensaje).map((boton) => boton.props);
+  };
+  const botones = await seBorran();
+  assert.deepEqual(botones.map((b) => b?.mensajeId), ["suyo", "enviado", "fallido", "sin-confirmar", "audio"]);
+  assert.deepEqual(botones[0], { red: "whatsapp", conversacionId: CONV, mensajeId: "suyo", texto: "Hola", estado: "recibido", descritoPor: "mensaje-suyo" });
+  assert.deepEqual(botones.map((b) => b?.estado), ["recibido", "enviado", "fallido", "pendiente", "recibido"], "de eso depende lo que dice la pregunta");
+  assert.equal(botones.at(-1)?.texto, "[Audio]", "la pregunta no sale en blanco");
+  // En el servidor no se sabe que hora es en el telefono.
+  assert.deepEqual((await seBorran({ useSyncExternalStore: () => false })).map((b) => b?.mensajeId), ["suyo", "enviado", "fallido", "audio"]);
+});
+
+test("la conversacion se borra hasta el ultimo mensaje a la vista; sin el, o viendo los anteriores, no se ofrece", async () => {
+  const OpcionesDeConversacion = () => null;
+  const { HiloWhatsApp } = await cargarHilo({}, { "./borrar-en-el-hilo": { BorrarMensaje: () => null, OpcionesDeConversacion } });
+  const menu = (cambios?: Partial<Props>) => buscarElementos(HiloWhatsApp(props(cambios)), OpcionesDeConversacion).map((uno) => uno.props);
+  const [primero, ultimo] = props().mensajes;
+  assert.ok(primero && ultimo);
+  const mensajes = [primero, { ...ultimo, marca_tiempo: "2026-12-01T10:05:00.654321+00:00" }];
+  assert.deepEqual(menu({ mensajes }), [{ red: "whatsapp", conversacionId: CONV, hasta: "2026-12-01T10:05:00.654321+00:00" }]);
+  assert.deepEqual([menu({ mensajes, viendoAnteriores: true }), menu({ mensajes: [], errorCarga: true })], [[], []]);
+});
+
+test("el boton de cada mensaje se oye con lo que dice, y el menu de la conversacion va arriba", async () => {
+  const html = await pintar({ mensajes: props().mensajes.map((m) => ({ ...m, estado: "leido" })) });
+  const [cabecera, ...burbujas] = [html.slice(0, html.indexOf("<ol")), ...[...html.matchAll(/<li.*?<\/li>/g)].map(([li]) => li)];
+  assert.match(cabecera, /<button[^>]*aria-label="Opciones de la conversación"[^>]*aria-haspopup="menu"/);
+  assert.equal(burbujas.length, 2);
+  for (const [n, dice] of [[0, "Hola"], [1, "Buenas"]] as const) {
+    const boton = /<button[^>]*aria-label="Borrar mensaje"[^>]*aria-describedby="([^"]*)"/.exec(burbujas[n]!);
+    assert.ok(boton);
+    assert.match(burbujas[n]!, new RegExp(`<p id="${boton[1]}"[^>]*>${dice}</p>`));
+    assert.match(burbujas[n]!, /^<li tabindex="-1"/, "ahi va el foco cuando el boton se va");
+    assert.equal(/^<li[^>]*class="[^"]*\bflex-row-reverse\b/.test(burbujas[n]!), dice === "Buenas", "el boton queda del lado de adentro");
+  }
+  assert.match(html, /^<div[^>]*><div class="sticky top-0 [^"]*"/, "el hilo se abre hasta abajo: el nombre y el menu no se van");
+});
+
+test("con teclado se llega a la caja sin pasar por el boton de cada mensaje", async () => {
+  const html = await pintar();
+  const [enlace, caja] = [html.search(/<a href="#respuesta-whatsapp"[^>]*>Ir a la respuesta<\/a>/), html.indexOf('<textarea id="respuesta-whatsapp"')];
+  assert.ok(enlace > 0 && enlace < html.indexOf("<ol") && caja > enlace);
+  assert.doesNotMatch(await pintar({ viendoAnteriores: true }), /Ir a la respuesta/, "ahi no hay caja");
 });
 
 test("mientras Meta contesta, un envio normal no dice que quiza no llego", async () => {
@@ -145,11 +206,24 @@ test("los mensajes anteriores dicen tambien el dia; en los recientes basta la ho
   assert.match(hora(), /^\d\d:\d\d/);
 });
 
-test("al conectarse, y al volver de segundo plano, se pide la conversacion otra vez: lo que llego mientras tanto no se pierde", async () => {
+interface Cambio {
+  eventType: string;
+  old: { id?: string };
+}
+
+/** El hilo escuchando en vivo: `estado` es lo que dice el canal, y `llega` un aviso de esa tabla. */
+async function enVivo() {
   const refrescar = espia<[]>();
   const alSalir: (() => void)[] = [];
+  const oyentes: Array<{ tabla: string; evento: string; avisar: (cambio: Cambio) => void }> = [];
   let estado: (paso: string) => void = () => {};
-  const canal: object = { on: () => canal, subscribe: (alCambiar: typeof estado = () => {}) => { estado = alCambiar; } };
+  const canal: object = {
+    on: (_: string, { table, event }: { table: string; event: string }, avisar: (cambio: Cambio) => void) => {
+      oyentes.push({ tabla: table, evento: event, avisar });
+      return canal;
+    },
+    subscribe: (alCambiar: typeof estado = () => {}) => { estado = alCambiar; },
+  };
   const { HiloWhatsApp } = await cargarHilo(
     { useEffect: (efecto: () => (() => void) | undefined) => { alSalir.push(efecto() ?? (() => {})); } },
     {
@@ -166,12 +240,33 @@ test("al conectarse, y al volver de segundo plano, se pide la conversacion otra 
     },
   );
   HiloWhatsApp(props());
-  const pedidas: number[] = [];
-  for (const paso of ["CHANNEL_ERROR", "SUBSCRIBED"]) {
-    estado(paso);
-    await new Promise((listo) => setTimeout(listo, 350));
-    pedidas.push(refrescar.llamadas.length);
-  }
-  alSalir.forEach((salir) => salir());
-  assert.deepEqual(pedidas, [0, 1]);
+  /** Cuantas veces se habia vuelto a pedir la conversacion despues de cada paso. */
+  const trasCada = async (...pasos: Array<() => void>) => {
+    const pedidas: number[] = [];
+    for (const paso of pasos) {
+      paso();
+      await new Promise((listo) => setTimeout(listo, 350));
+      pedidas.push(refrescar.llamadas.length);
+    }
+    alSalir.forEach((salir) => salir());
+    return pedidas;
+  };
+  return {
+    trasCada,
+    estado: (paso: string) => estado(paso),
+    llega: (tabla: string, cambio: Cambio) =>
+      oyentes.filter((o) => o.tabla === tabla && (o.evento === "*" || o.evento === cambio.eventType)).forEach((o) => o.avisar(cambio)),
+  };
+}
+
+test("al conectarse, y al volver de segundo plano, se pide la conversacion otra vez: lo que llego mientras tanto no se pierde", async () => {
+  const hilo = await enVivo();
+  assert.deepEqual(await hilo.trasCada(() => hilo.estado("CHANNEL_ERROR"), () => hilo.estado("SUBSCRIBED")), [0, 1]);
+});
+
+test("si en otro aparato se quita la red, la conversacion abierta no se queda en pantalla", async () => {
+  const hilo = await enVivo();
+  const cambio = (eventType: string, id: string) => () => hilo.llega("conversaciones_whatsapp", { eventType, old: { id } });
+  // Supabase no filtra los DELETE: puede llegar el de otra conversacion.
+  assert.deepEqual(await hilo.trasCada(cambio("DELETE", "otra"), cambio("DELETE", CONV), cambio("UPDATE", CONV)), [0, 1, 2]);
 });

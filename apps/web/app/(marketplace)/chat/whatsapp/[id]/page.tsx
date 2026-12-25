@@ -41,6 +41,8 @@ export default async function ConversacionWhatsAppPage({ params, searchParams }:
   if (!conversacion) notFound();
   // Era de la misma persona que otra y se juntaron: sus mensajes estan en la que quedo.
   if (conversacion.unida_a) redirect(`/chat/whatsapp/${conversacion.unida_a}`);
+  // Su tienda la borro y nadie ha vuelto a escribir en ella.
+  if (conversacion.ultimo_mensaje_at === null) redirect("/chat");
 
   // Los mas recientes primero (y created_at desempata cuando Meta manda el
   // mismo segundo); se invierten para pintarlos en orden. Pedir los primeros

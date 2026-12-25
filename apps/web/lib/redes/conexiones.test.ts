@@ -37,6 +37,23 @@ test("la pausa del equipo se dice antes que lo demás, menos en una cuenta ya de
   assert.equal(conexionDe(canal({ estado: "pausado", conexion: "desconectada" })).estado, "desconectado");
 });
 
+test("una desconectada dice hasta qué día siguen sus conversaciones: nunca uno en que ya se hayan borrado", async () => {
+  const { conexionDe } = await cargar();
+  const soltada = (conexion_at: string | null, cambios: Partial<CanalDeMeta> = {}) => ({ ...canal({ conexion: "desconectada", ...cambios }), conexion_at });
+  for (const [cuando, dia] of [
+    // La limpieza corre de 3:00 a 3:55, hora de Puebla, y borra la que ya cumplió los 30 días.
+    ["2026-12-24T18:00:00Z", "23 de enero de 2027"],
+    ["2026-12-25T08:59:00Z", "23 de enero de 2027"],
+    ["2026-12-25T10:00:00Z", "24 de enero de 2027"],
+  ] as const) {
+    assert.equal(conexionDe(soltada(cuando)).siguenHasta, dia, cuando);
+  }
+  // Las del equipo no se borran solas, y una conectada no se borra.
+  for (const sinDia of [soltada(null), soltada("2026-12-24T18:00:00Z", { origen: "equipo" }), soltada("2026-12-24T18:00:00Z", { conexion: "reconectar" })]) {
+    assert.ok(!("siguenHasta" in conexionDe(sinDia)));
+  }
+});
+
 test("salen las tres redes: con su cuenta la que la tiene, y sin conectar las demás", async () => {
   const { conexionesDe } = await cargar();
   assert.deepEqual(conexionesDe([]).map(({ red, estado }) => [red, estado]), [["instagram", "no_conectado"], ["messenger", "no_conectado"], ["whatsapp", "no_conectado"]]);

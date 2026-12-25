@@ -141,9 +141,18 @@ test("al hilo va lo que se pinta de cada mensaje, y nada más de lo que guarda l
   assert.deepEqual(deAntes.pedido("select"), [["*"]]);
 });
 
+test("la que su tienda borró no se abre: se vuelve a la lista", async () => {
+  await assert.rejects(abrir({ filas: 0, conversacion: { nombre_perfil: null, ultimo_mensaje_at: null } }), (error: { digest?: string }) => {
+    assert.match(String(error.digest), /^NEXT_REDIRECT;.*;\/chat;/);
+    return true;
+  });
+  assert.equal((await abrir({ conversacion: { ultimo_mensaje_at: ACTUALIZADA } })).props.mensajes.length, 3);
+});
+
 test("si se juntó con otra conversación de la misma persona, se abre la que quedó", async () => {
   const otra = "33333333-3333-4333-8333-333333333333";
-  await assert.rejects(abrir({ conversacion: { unida_a: otra, wa_id: null } }), (error: { digest?: string }) => {
+  // La que sobra se queda sin mensajes, como la que se borro.
+  await assert.rejects(abrir({ conversacion: { unida_a: otra, wa_id: null, ultimo_mensaje_at: null } }), (error: { digest?: string }) => {
     assert.match(String(error.digest), new RegExp(`^NEXT_REDIRECT;.*;/chat/whatsapp/${otra};`));
     return true;
   });

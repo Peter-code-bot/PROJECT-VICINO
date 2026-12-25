@@ -63,9 +63,10 @@ const TODO_BIEN: Respuestas = {
   conversaciones_whatsapp: () => ok([CONVERSACION]),
 };
 
-/** Un cliente de Supabase que contesta por tabla y apunta cuales se consultaron. */
+/** Un cliente de Supabase que contesta por tabla y apunta cuales se consultaron, y que se quito de cada una. */
 function clienteFalso(respuestas: Respuestas) {
   const tablas: string[] = [];
+  const quitadas: unknown[][] = [];
   const supabase = {
     auth: { getUser: async () => ({ data: { user: { id: NEGOCIO } }, error: null }) },
     rpc: sinFunciones,
@@ -83,16 +84,17 @@ function clienteFalso(respuestas: Respuestas) {
           return Promise.resolve(contesta(columnas)).then(alCumplir, alFallar);
         },
       };
-      for (const metodo of ["eq", "gt", "not", "or", "order", "limit", "maybeSingle", "throwOnError"]) cadena[metodo] = () => cadena;
+      for (const metodo of ["eq", "gt", "or", "order", "limit", "maybeSingle", "throwOnError"]) cadena[metodo] = () => cadena;
+      cadena.not = (...filtro: unknown[]) => (quitadas.push([tabla, ...filtro]), cadena);
       return cadena;
     },
   };
-  return { supabase, tablas };
+  return { supabase, tablas, quitadas };
 }
 
 async function cargar<T>(archivo: string, respuestas: Respuestas, bandera: "0" | "1") {
   process.env.NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP = bandera;
-  const { supabase, tablas } = clienteFalso(respuestas);
+  const { supabase, tablas, quitadas } = clienteFalso(respuestas);
   const sentry = sentryEspia();
   const modulo = await cargarReal<T>(archivo, {
     stubs: {
@@ -105,7 +107,7 @@ async function cargar<T>(archivo: string, respuestas: Respuestas, bandera: "0" |
       "next/server": { after: () => {} },
     },
   });
-  return { modulo, tablas, sentry };
+  return { modulo, tablas, quitadas, sentry };
 }
 
 const cargarLista = (respuestas: Respuestas = TODO_BIEN, bandera: "0" | "1" = "1") =>
@@ -134,6 +136,12 @@ test("la lista no lleva el identificador del cliente ni la conversación que se 
     { ...CONVERSACION, usuario_perfil: null },
     { ...CONVERSACION, id: "w-2", wa_id: null, usuario_perfil: "juan.mx" },
   ]);
+});
+
+test("la conversación que su tienda borró no sale en la lista: se quedó sin ningún mensaje", async () => {
+  const { modulo, quitadas } = await cargarLista();
+  await modulo.getChatList();
+  assert.deepEqual(quitadas.filter(([tabla]) => tabla === "conversaciones_whatsapp"), [["conversaciones_whatsapp", "ultimo_mensaje_at", "is", null]]);
 });
 
 test("si WhatsApp falla, los chats de VICINO siguen y el fallo se avisa", async () => {

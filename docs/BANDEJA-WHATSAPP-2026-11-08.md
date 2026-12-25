@@ -22,8 +22,8 @@ Lo que el piloto **no** hace, a proposito:
   mensaje del cliente) no se puede responder. La pantalla lo dice antes de escribir.
 - No descarga adjuntos: una foto o un audio aparece como `[Imagen]` o `[Audio]` (y su
   pie de foto, si trae). El negocio los ve en su telefono, como siempre.
-- No edita ni elimina desde VICINO algo ya enviado. Si el negocio lo hace en su telefono, o
-  el cliente en el suyo, aqui se ve.
+- No edita ni elimina desde VICINO algo ya enviado: lo que el negocio borra aqui, en el telefono
+  del cliente sigue. Si lo hace en su telefono, o el cliente en el suyo, aqui se ve.
 - Un numero por negocio, y en el piloto lo conecta el equipo de VICINO desde
   `/admin/whatsapp`. El numero es el **de prueba que regala Meta**: solo escribe a
   hasta 5 numeros autorizados y no cobra. Para numeros reales hace falta la fase
@@ -538,6 +538,17 @@ Quien conserva la app WhatsApp Business en su teléfono contesta también desde 
 - **Migración `20261227000800_whatsapp_telefono_y_ediciones.sql`:** va después de `20261227000700`. Con el código da igual el orden: cada uno funciona sin el otro. Para regresar las dos, primero esta.
 - **Para recibirlo**, la app de Meta tiene que estar suscrita al campo `smb_message_echoes`, junto a `messages` (paso de Pedro; este cambio no lo activa). Lo que edita o elimina el cliente llega por `messages`.
 - **Pruebas:** `scripts/test-whatsapp-telefono-sql.ts` y el arnés.
+
+## Cambio 24-dic-2026: borrar un mensaje o una conversación
+
+- **Un mensaje:** el botón está junto a su burbuja. Queda «Se eliminó este mensaje», como cuando lo elimina el cliente. El que todavía se está enviando no se borra.
+- **La conversación:** en el menú, junto al nombre. Se van sus mensajes y el nombre, y deja de salir en la lista.
+- **Solo en VICINO:** en la app de la otra persona sigue. Lo que decía no se queda en ninguna tabla, tampoco en el aviso crudo de Meta.
+- **No regresa:** Meta repite un aviso hasta 7 días. La fila vacía dura 8, solo con el número y la hora hasta la que se borró, y nada de antes vuelve a entrar. Lo que el cliente escriba después sí abre la conversación.
+- **Lo contestado desde el teléfono** la deja leída, si fue después de lo último que escribió el cliente.
+- **Un número que su tienda soltó** ya no guarda lo que llegue. Los que conectó el equipo reciben igual, también en pausa.
+- **Migración `20261229000400_borrar_en_las_redes.sql`:** va después de `20261227000800` y de `20261229000300`, y **antes** de la web que la usa. Con ella puesta, `20261227000800` ya no se puede repetir. Para regresar, primero la web.
+- **Pruebas:** `scripts/test-borrar-en-las-redes-sql.ts`.
 
 ## Para detenerla
 
