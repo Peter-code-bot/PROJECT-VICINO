@@ -118,7 +118,8 @@ test.beforeAll(async () => {
     platform: "browser",
     jsx: "automatic",
     tsconfig: path.join(web, "tsconfig.json"),
-    define: { "process.env.NODE_ENV": '"production"' },
+    // Next pone la direccion del almacen al compilar; el cajon de resenas la lee.
+    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_SUPABASE_URL": '"https://almacen.invalid"' },
     plugins: [
       {
         name: "fronteras",
