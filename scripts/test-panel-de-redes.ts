@@ -130,7 +130,7 @@ test("el número que su tienda ya soltó lo quita el equipo, con sus conversacio
   const conversaciones = async () => (await filas("select 1 from public.conversaciones_whatsapp where negocio_id = $1", [ana.tienda])).length;
   await ana.desconectar();
   assert.deepEqual(await ana.confirmar(await ana.hastaListo(), nuevo.id), {
-    error: "Tu tienda ya tiene otro número en VICINO. Para cambiarlo, escríbenos a admin@vicinomarket.com.",
+    error: "Ya tienes otro número. Primero quítalo abajo con «Quitar y borrar»: con «Desconectar» no basta.",
   });
   assert.equal(await conversaciones(), 1);
 
