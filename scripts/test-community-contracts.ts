@@ -11,14 +11,14 @@ async function test(name: string, fn: () => void | Promise<void>) { await fn(); 
 async function main() {
   const valid = `${id(1)}/${id(2)}/${id(3)}.webp`;
   await test("community_only_catalog_does_not_mutate_product_options", () => {
-    assert.equal(COMMUNITY_CATEGORIES.length, 37);
+    assert.equal(COMMUNITY_CATEGORIES.length, 61);
     assert.equal(COMMUNITY_CATEGORIES.length, CATEGORIES.filter(category => !category.hidden_in_form).length + 1);
     assert.equal(CATEGORIES.some(category => String(category.id) === "comunidad-vecinal"), false);
     assert.equal(new Set(COMMUNITY_CATEGORIES.map(category => category.id)).size, COMMUNITY_CATEGORIES.length);
     assert.equal(COMMUNITY_CATEGORIES.find(category => category.id === "otros")?.name, "Otros");
-    for (const slug of ["flores", "cuidado-personas", "otros-servicios"]) {
-      assert.equal(COMMUNITY_CATEGORIES.some(category => category.id === slug), false, slug);
-    }
+    assert.equal(COMMUNITY_CATEGORIES.find(category => category.id === "flores")?.name, "Flores");
+    assert.equal(COMMUNITY_CATEGORIES.find(category => category.id === "otros-servicios")?.name, "Otros Servicios");
+    assert.equal(COMMUNITY_CATEGORIES.some(category => category.id === "cuidado-personas"), false);
   });
   await test("one_required_category_and_valid_geo_in_new_creation", () => {
     const baseline = { nombre: "Mi grupo", lat: 17.99, lng: -92.94 };

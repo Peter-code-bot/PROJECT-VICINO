@@ -1,5 +1,11 @@
 > **Cifras de producción: van en Notion, nunca en este repo (es público).** Aquí se anota qué se comprobó y dónde está la evidencia, sin conteos reales de usuarios, perfiles, publicaciones, mensajes, ventas, reseñas ni similares. Tampoco van nombres, tiendas ni IDs de usuarios reales.
 
+## 25-dic-2026 — CAT-20261205 · Fase 2 (activación de 24 categorías nuevas en formularios y Comunidades)
+
+- Tras aplicar `20261230001000_ampliar_catalogo_categorias.sql` y desplegar Fase 1 en `master` (`5365a510`), esta Fase 2 cambia `hidden_in_form: false` en las **24 categorías nuevas aprobadas** dentro de `packages/shared/src/constants/categories.ts` (totales web: `71` entradas en `CATEGORIES`, `60` visibles, `11` ocultas = `10` hijas de Mayoreo + `1` `cuidado-personas`, y `61` opciones en `COMMUNITY_CATEGORIES`).
+- `cuidado-personas` permanece en `hidden_in_form: true` hasta definir criterios de moderación; se conservan `"niñeras, cuidado de niños"` en `servicios-hogar` y `"cuidado de adultos mayores"` en `salud-terapias` para no perder búsquedas. `product.ts`, `product-form.tsx` y `actions.ts` pasan automáticamente a ofrecer `Otros Servicios` para nuevas altas de servicio manteniendo compatibilidad histórica con `otros`.
+- Sin nuevas migraciones SQL ni cambios a datos de producción ni a reglas de `pagos_categorias`. Pruebas alineadas en `test-catalogo-categorias-sql.ts`, `test-community-identity-sql.ts`, `test-community-contracts.ts`, `test-product-validator.ts`, `vender/*.test.ts` y `pedir-lo-que-no-hay.test.ts`. `SEARCH-20261222` permanece pendiente en Notion.
+
 ## 24-dic-2026 — CAT-20261205 · Reconciliación con `origin/master` y staging
 
 - Se integró `origin/master` (`48245aa2`) en la rama aislada `feat/catalogo-categorias-20261222`. Como producción ya tenía `20261228000100_cuatro_categorias_de_servicio` (36 principales, 10 hijas de Mayoreo y 37 opciones comunitarias), se adoptaron exactamente sus cuatro categorías (`servicios-belleza` «Belleza y Cuidado Personal», `servicios-automotriz` «Servicio Automotriz», `servicios-mascotas` «Servicios para Mascotas» con icono `Dog` y `profesionistas` «Profesionistas» con icono `Scale`) y se retiraron los slugs superados `servicios-automotrices` y `servicios-profesionales`.
