@@ -280,7 +280,7 @@ jobs:
       - name: Cuatro categorias de servicio
         run: pnpm exec tsx scripts/test-cuatro-categorias-de-servicio-sql.ts
 
-      # Ampliacion completa del catalogo (20261229001000): 36+10 -> 61+10, comunidades 37 -> 62,
+      # Ampliacion completa del catalogo (20261230001000): 36+10 -> 61+10, comunidades 37 -> 62,
       # IDs y relaciones conservados, roles anon/authenticated, pagos por defecto denegados,
       # frenos, rollback y reaplicacion.
       - name: Ampliacion del catalogo de categorias

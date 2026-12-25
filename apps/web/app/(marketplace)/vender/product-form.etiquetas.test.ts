@@ -66,32 +66,36 @@ async function formularioCategorias(tipo: "producto" | "servicio", mode = "creat
 }
 
 test("cada categoría visible tiene su icono y está disponible en el tipo de publicación correspondiente", async () => {
+  const otrosServiciosVisible = !CATEGORIES.find((c) => c.slug === "otros-servicios")!.hidden_in_form;
   for (const tipo of ["producto", "servicio"] as const) {
     const form = await formularioCategorias(tipo);
     await form.tocar("Selecciona una categoría");
     const botones = form.botones();
     for (const categoria of CATEGORIES) {
-      const visible = !categoria.hidden_in_form && (categoria.type === tipo || (categoria.type === "otro" && (tipo === "producto" || categoria.slug !== "otros")));
+      const visible = !categoria.hidden_in_form && (categoria.type === tipo || (categoria.type === "otro" && (tipo === "producto" || !otrosServiciosVisible || categoria.slug !== "otros")));
       assert.equal(botones.includes(categoria.name + categoria.ejemplos), visible, categoria.slug);
       if (categoria.icon !== "MoreHorizontal") assert.notEqual(iconoDeCategoria(categoria.slug), ICONO_POR_DEFECTO, categoria.slug);
     }
   }
 });
 
-test("cambiar a servicio descarta Otros Productos y editar conserva la selección histórica", async () => {
+test("en Fase 1 Otros Productos sigue disponible en servicios y las 25 nuevas permanecen ocultas en el formulario", async () => {
   const seleccion = [{ slug: "otros", is_primary: true }];
   const nuevo = await formularioCategorias("producto", "create", seleccion);
   const radio = buscarPorProp(nuevo.arbol(), "value", "servicio").find((props) => props.name === "tipo");
   assert.ok(radio);
   (radio.onChange as () => void)();
-  assert.equal(buscarPorProp(nuevo.arbol(), "name", "categories")[0]?.value, "[]");
-  await nuevo.tocar("Selecciona una categoría");
-  assert.ok(!nuevo.botones().some((nombre) => nombre.startsWith("Otros Productos")));
-  assert.ok(nuevo.botones().some((nombre) => nombre.startsWith("Otros Servicios")));
+  assert.equal(buscarPorProp(nuevo.arbol(), "name", "categories")[0]?.value, JSON.stringify(seleccion));
+  await nuevo.tocar("Agregar otra categoría");
+  assert.ok(!nuevo.botones().some((nombre) => nombre.startsWith("Otros Servicios")));
+  assert.ok(!nuevo.botones().some((nombre) => nombre.startsWith("Cuidado de Personas")));
+  assert.ok(!nuevo.botones().some((nombre) => nombre.startsWith("Flores")));
+  await nuevo.tocar("Quitar Otros Productos");
+  assert.ok(nuevo.botones().some((nombre) => nombre.startsWith("Otros Productos")));
 
   const historial = await formularioCategorias("servicio", "edit", seleccion);
   assert.equal(buscarPorProp(historial.arbol(), "name", "categories")[0]?.value, JSON.stringify(seleccion));
   await historial.tocar("Quitar Otros Productos");
   await historial.tocar("Selecciona una categoría");
-  assert.ok(!historial.botones().some((nombre) => nombre.startsWith("Otros Productos")));
+  assert.ok(historial.botones().some((nombre) => nombre.startsWith("Otros Productos")));
 });

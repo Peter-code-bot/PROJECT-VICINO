@@ -634,7 +634,8 @@ export async function updateProductFull(
       if (anteriores.includes(elegida.slug)) continue;
       const categoria = CATEGORIES.find((c) => c.slug === elegida.slug);
       if (!categoria) continue;
-      const tipoCategoria = categoria.slug === "otros" ? "producto" : categoria.type;
+      const otrosServiciosVisible = !CATEGORIES.find((c) => c.slug === "otros-servicios")?.hidden_in_form;
+      const tipoCategoria = categoria.slug === "otros" && otrosServiciosVisible ? "producto" : categoria.type;
       if (tipoCategoria !== "otro" && tipoCategoria !== existingProduct.tipo) {
         return { error: `"${categoria.name}" es una categoría de ${tipoCategoria}. Elige otra categoría.` };
       }

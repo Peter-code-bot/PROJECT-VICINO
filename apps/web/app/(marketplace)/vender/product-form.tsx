@@ -282,6 +282,7 @@ function SortableMediaItem({
 
 const OTROS_PRODUCTOS = CATEGORIES.find((c) => c.slug === "otros")!;
 const OTROS_SERVICIOS = CATEGORIES.find((c) => c.slug === "otros-servicios")!;
+const OTROS_SERVICIOS_VISIBLE = !OTROS_SERVICIOS.hidden_in_form;
 
 // El schema exige exactamente una primaria. Cuando desaparece la que lo era
 // —al quitarla a mano o al descartarla por cambio de tipo— hay que promover
@@ -308,7 +309,7 @@ function filterCategoriesByTipo(
   return ensureOnePrimary(
     list.filter((sel) => {
       const meta = CATEGORIES.find((c) => c.slug === sel.slug);
-      return !!meta && (meta.type === tipo || (meta.type === "otro" && (tipo === "producto" || meta.slug !== "otros")));
+      return !!meta && (meta.type === tipo || (meta.type === "otro" && (tipo === "producto" || !OTROS_SERVICIOS_VISIBLE || meta.slug !== "otros")));
     }),
   );
 }
@@ -1088,9 +1089,9 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const gruposDeCategorias = categorySearch.trim() && !tipoFijo
     ? [tipoSeleccionado, otroTipo, "otro"]
     : [tipoSeleccionado, "otro"];
-  const categoriaOtros = tipoSeleccionado === "servicio" ? OTROS_SERVICIOS : OTROS_PRODUCTOS;
+  const categoriaOtros = tipoSeleccionado === "servicio" && OTROS_SERVICIOS_VISIBLE ? OTROS_SERVICIOS : OTROS_PRODUCTOS;
   const categoriasEncontradas = buscarCategorias(categorySearch).filter(
-    (c) => gruposDeCategorias.includes(c.type) && (tipoSeleccionado === "producto" || c.slug !== "otros"),
+    (c) => gruposDeCategorias.includes(c.type) && (tipoSeleccionado === "producto" || !OTROS_SERVICIOS_VISIBLE || c.slug !== "otros"),
   );
   const yaElegida = (slug: string) => categories.some((sel) => sel.slug === slug);
 

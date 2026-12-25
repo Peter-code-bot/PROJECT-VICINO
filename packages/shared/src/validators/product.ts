@@ -98,6 +98,8 @@ const baseProductSchema = z.object({
  * `otros` se mantiene válido al editar servicios existentes, pero para dar
  * de alta un servicio se debe elegir Otros Servicios.
  */
+const otrosServiciosVisible = !CATEGORIES.find((c) => c.slug === "otros-servicios")?.hidden_in_form;
+
 function validarCoherenciaTipoCategoria(
   data: { tipo?: "producto" | "servicio"; categories?: { slug: string }[] },
   ctx: z.RefinementCtx,
@@ -108,7 +110,7 @@ function validarCoherenciaTipoCategoria(
   data.categories.forEach((elegida, i) => {
     const cat = CATEGORIES.find((c) => c.slug === elegida.slug);
     if (!cat) return;
-    const tipoCategoria = cat.slug === "otros" && !permitirOtrosHistorico ? "producto" : cat.type;
+    const tipoCategoria = cat.slug === "otros" && !permitirOtrosHistorico && otrosServiciosVisible ? "producto" : cat.type;
     if (tipoCategoria === "otro") return;
 
     if (tipoCategoria !== data.tipo) {

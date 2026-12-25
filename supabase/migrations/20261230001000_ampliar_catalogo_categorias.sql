@@ -2,11 +2,12 @@
 -- Conserva los 46 IDs vigentes (32 originales + 4 de 20261228000100 + 10 hijas de Mayoreo),
 -- las asignaciones históricas y la jerarquía Mayoreo.
 --
--- ORDEN CON LA WEB: aplicar primero esta migración y después desplegar la web que ofrece los
--- 25 nuevos slugs y los 5 renombres de etiqueta. La web anterior sigue operando con las 36
--- principales vigentes mientras tanto.
+-- ORDEN CON LA WEB: aplicar primero esta migración y después desplegar la web Fase 1
+-- (los 25 nuevos slugs entran con hidden_in_form: true para resolver rutas/nombres/iconos sin
+-- ofrecerlos aún en el formulario; Fase 2 los activa por separado). La web anterior sigue
+-- operando con las 36 principales vigentes mientras tanto.
 -- Se puede repetir (idempotente). Sin BEGIN/COMMIT: la transacción la pone quien la aplica.
--- Reversión: docs/rollback/20261229001000_ampliar_catalogo_categorias_rollback.sql
+-- Reversión: docs/rollback/20261230001000_ampliar_catalogo_categorias_rollback.sql
 -- Prueba: scripts/test-catalogo-categorias-sql.ts
 
 SET LOCAL lock_timeout = '5s';

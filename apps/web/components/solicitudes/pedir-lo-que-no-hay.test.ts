@@ -174,14 +174,9 @@ test("con una publicación sin confirmar no hay borrador que guardar: al abrirla
 });
 
 test("si cae en varias categorías, o en ninguna, la elige la persona", async () => {
-  // «reparación» vive en Servicios del Hogar y Reparación de Tecnología.
-  assert.deepEqual((await abrirHoja("reparación")).categorias, []);
+  assert.deepEqual((await abrirHoja("lonas")).categorias, []);
   assert.deepEqual((await abrirHoja("asdfgh")).categorias, []);
   assert.deepEqual(await abrirHoja(), { titulo: "", categorias: [] });
-});
-
-test("lo que ahora tiene categoría propia se preselecciona", async () => {
-  assert.deepEqual((await abrirHoja("lonas")).categorias, ["Quitar Impresión y Rotulación"]);
 });
 
 test("al buscar su categoría basta con decir qué es, como al publicar", async () => {

@@ -16,7 +16,7 @@ import { aplicar, crearBaseModeracion, crearMarcador, estado, leerDelRepo, nuevo
 const MIGRACION = "supabase/migrations/20261228000100_cuatro_categorias_de_servicio.sql";
 const REVERSION = "docs/rollback/20261228000100_cuatro_categorias_de_servicio_rollback.sql";
 const NUEVAS = ["servicios-belleza", "servicios-automotriz", "servicios-mascotas", "profesionistas"];
-const DE_20261229 = [
+const DE_20261230 = [
   "abarrotes", "flores", "calzado", "videojuegos-consolas", "bicicletas-movilidad",
   "instrumentos-musicales", "materiales-construccion-menudeo", "productos-limpieza",
   "autopartes-accesorios", "papeleria", "coleccionables", "empaques-desechables",
@@ -104,7 +104,7 @@ async function main() {
   await cambiar(db, persona, deAntes, ["salud-terapias", "belleza"]);
 
   await check("antes de aplicarla no se puede usar ninguna de las cuatro", async () => {
-    assert.deepEqual(ordenadas(antes.map((f) => f.slug)), ordenadas(CATEGORIES.map((c) => c.slug).filter((slug) => !NUEVAS.includes(slug) && !DE_20261229.includes(slug))));
+    assert.deepEqual(ordenadas(antes.map((f) => f.slug)), ordenadas(CATEGORIES.map((c) => c.slug).filter((slug) => !NUEVAS.includes(slug) && !DE_20261230.includes(slug))));
     for (const slug of NUEVAS) {
       await esperaError(cambiar(db, persona, deAntes, [slug]), /ya no está disponible/, "22023");
       await esperaError(ponerEnComunidad(db, persona, comunidad, slug), /Elige una categoria valida/, "22023");
@@ -133,7 +133,7 @@ async function main() {
     });
     assert.deepEqual(enLaBase, enLaWeb);
     const lasDeComunidades = await visibles(db, "authenticated", "community_categories");
-    assert.deepEqual(COMMUNITY_CATEGORIES.filter((c) => !DE_20261229.includes(c.id) && !lasDeComunidades.includes(c.id)), [], "todo lo que ofrece la web al fundar hasta 20261228 existe");
+    assert.deepEqual(COMMUNITY_CATEGORIES.filter((c) => !DE_20261230.includes(c.id) && !lasDeComunidades.includes(c.id)), [], "todo lo que ofrece la web al fundar hasta 20261228 existe");
   });
 
   await check("aplicarla otra vez no cambia nada", async () => {

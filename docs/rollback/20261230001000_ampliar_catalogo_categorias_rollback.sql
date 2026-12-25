@@ -1,4 +1,4 @@
--- Reversión de 20261229001000_ampliar_catalogo_categorias.sql.
+-- Reversión de 20261230001000_ampliar_catalogo_categorias.sql.
 -- Desactiva únicamente los 25 nuevos slugs; conserva IDs, referencias y las
 -- cuatro categorías de servicio previas (20261228000100).
 -- Las filas inactivas permanecen para permitir reactivar los mismos IDs.
@@ -45,6 +45,6 @@ FROM public.categories c
 WHERE cc.id = c.slug AND cc.source_category_id = c.id
   AND c.slug IN ('libros', 'herramientas', 'diseno-tech');
 
-DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261229001000';
+DELETE FROM supabase_migrations.schema_migrations WHERE version = '20261230001000';
 
 COMMIT;

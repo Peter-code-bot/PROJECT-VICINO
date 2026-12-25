@@ -8,8 +8,8 @@ const read = (path: string) => readFileSync(resolve(process.cwd(), path), "utf8"
 
 async function main() {
   const cuatroServicios = read("supabase/migrations/20261228000100_cuatro_categorias_de_servicio.sql");
-  const migration = read("supabase/migrations/20261229001000_ampliar_catalogo_categorias.sql");
-  const rollback = read("docs/rollback/20261229001000_ampliar_catalogo_categorias_rollback.sql");
+  const migration = read("supabase/migrations/20261230001000_ampliar_catalogo_categorias.sql");
+  const rollback = read("docs/rollback/20261230001000_ampliar_catalogo_categorias_rollback.sql");
   const sql = (name: string) => read(`supabase/migrations/${name}.sql`);
   const db = new PGlite();
 
@@ -75,10 +75,18 @@ async function main() {
     const bySlug = (a: { slug: string }, b: { slug: string }) => a.slug.localeCompare(b.slug, "en");
     const catalogRows = await rows<{ slug: string; nombre: string; hidden: boolean; icono: string }>("SELECT slug, nombre, parent_id IS NOT NULL AS hidden, icono FROM categories WHERE activo");
     assert.equal(CATEGORIES.length, 71);
-    assert.equal(CATEGORIES.filter((c) => !c.hidden_in_form).length, 61);
+    assert.equal(CATEGORIES.filter((c) => !c.hidden_in_form).length, 36);
     assert.deepEqual(
-      catalogRows.map(({ slug, nombre, hidden }) => ({ slug, nombre, hidden })).sort(bySlug),
-      CATEGORIES.map((c) => ({ slug: c.slug, nombre: c.name, hidden: c.hidden_in_form })).sort(bySlug),
+      catalogRows.map(({ slug, nombre }) => ({ slug, nombre })).sort(bySlug),
+      CATEGORIES.map((c) => ({ slug: c.slug, nombre: c.name })).sort(bySlug),
+    );
+    assert.equal(
+      catalogRows.filter((c) => c.hidden).every((c) => CATEGORIES.find((cat) => cat.slug === c.slug)?.hidden_in_form === true),
+      true,
+    );
+    assert.equal(
+      CATEGORIES.filter((c) => !oldSlugs.has(c.slug)).every((c) => c.hidden_in_form === true),
+      true,
     );
     assert.deepEqual(
       catalogRows.filter((c) => !oldSlugs.has(c.slug)).map(({ slug, icono }) => ({ slug, icono })).sort(bySlug),
@@ -117,7 +125,7 @@ async function main() {
     await db.exec(`INSERT INTO products_services (categoria, categoria_id)
       SELECT slug, id FROM categories WHERE slug = 'flores';
       INSERT INTO communities VALUES ('flores');
-      INSERT INTO supabase_migrations.schema_migrations VALUES ('20261229001000');`);
+      INSERT INTO supabase_migrations.schema_migrations VALUES ('20261230001000');`);
     const afterProducts = await rows("SELECT * FROM products_services ORDER BY id");
     const afterCommunities = await rows("SELECT * FROM communities ORDER BY categoria_id");
     await db.exec(rollback);

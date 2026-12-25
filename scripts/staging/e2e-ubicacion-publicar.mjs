@@ -199,8 +199,8 @@ const main = async () => {
       await page.locator('#descripcion').fill('Producto sintetico de la prueba S05 con ubicacion.');
       await page.locator('#estado').selectOption('nuevo');
       await page.getByRole('button', { name: 'Selecciona una categoría' }).click();
-      await page.getByRole('button', { name: /^Libros y Papelería/ }).click();
-      await page.getByRole('button', { name: 'Libros y Papelería es la principal' }).waitFor({ timeout: 10_000 });
+      await page.getByRole('button', { name: /^Libros\b/ }).click();
+      await page.getByRole('button', { name: /^Libros( y Papelería)? es la principal$/ }).waitFor({ timeout: 10_000 });
       await elegirZona(page, 'Villahermosa', /Villahermosa.*Tabasco/);
       await esperar(() => page.locator('input[name="ubicacion_lat"]').inputValue(), (v) => cerca(v, VILLAHERMOSA.lat), 10_000, 'ubicacion_lat del formulario');
       // El mapa llega por next/dynamic: se espera a que pinte el marcador.

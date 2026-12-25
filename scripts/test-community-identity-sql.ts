@@ -16,15 +16,6 @@ const fixtures = [
 ] as const;
 /** Entraron despues, con su propia migracion: al crear el catalogo no estaban. */
 const DE_20261228 = ["servicios-belleza", "servicios-automotriz", "servicios-mascotas", "profesionistas"];
-const DE_20261229 = [
-  "abarrotes", "flores", "calzado", "videojuegos-consolas", "bicicletas-movilidad",
-  "instrumentos-musicales", "materiales-construccion-menudeo", "productos-limpieza",
-  "autopartes-accesorios", "papeleria", "coleccionables", "empaques-desechables",
-  "servicios-eventos", "reparacion-tecnologia", "construccion-remodelacion",
-  "impresion-rotulacion", "lavanderia-tintoreria", "turismo-hospedaje", "paqueteria-mensajeria",
-  "servicios-limpieza", "jardineria-paisajismo", "marketing-publicidad",
-  "cuidado-personas", "costura-confeccion", "otros-servicios",
-];
 const db = new PGlite();
 let passed = 0;
 async function test(name: string, fn: () => Promise<void>) { await fn(); passed++; console.log(`PASS ${name}`); }
@@ -50,8 +41,7 @@ try {
     CREATE FUNCTION public.ST_Distance(public.geography,public.geography) RETURNS float8 IMMUTABLE LANGUAGE sql AS $$ SELECT ($1::point <-> $2::point)*111000 $$;
     CREATE FUNCTION public.ST_DWithin(public.geography,public.geography,float8) RETURNS boolean IMMUTABLE LANGUAGE sql AS $$ SELECT public.ST_Distance($1,$2)<=$3 $$;
     CREATE TABLE public.categories(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),slug text UNIQUE,nombre text,activo boolean DEFAULT true,
-      icono text,orden integer,parent_id uuid REFERENCES public.categories(id));
-    CREATE TABLE public.pagos_categorias(slug text PRIMARY KEY,permitida boolean NOT NULL DEFAULT false);
+      icono text,orden integer);
     CREATE TABLE public.profiles(id uuid PRIMARY KEY,is_hidden boolean DEFAULT false);
     CREATE TABLE public.communities(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),nombre text,descripcion text,
       owner_id uuid,fundador_id uuid,centro public.geography,es_privada boolean DEFAULT false,is_hidden boolean DEFAULT false,
@@ -78,24 +68,13 @@ try {
     CREATE POLICY unrelated_broad_anon_read ON storage.objects FOR SELECT TO anon USING(true);
     INSERT INTO public.profiles(id) VALUES('${uid(1)}'),('${uid(2)}'),('${uid(3)}');`);
   for (const [index, category] of COMMUNITY_CATEGORIES.entries()) {
-    if (category.sourceCategoryId && !DE_20261228.includes(category.id) && !DE_20261229.includes(category.id)) {
-      await db.query("INSERT INTO public.categories(id,slug,nombre,activo) VALUES($1,$2,$3,true)", [uid(1000 + index), category.id, category.name]);
-    }
-  }
-  const { rows: [mayoreo] } = await db.query<{ id: string }>("SELECT id FROM public.categories WHERE slug='proveedores-mayoreo'");
-  for (const slug of [
-    "alimentos-mayoreo", "ropa-mayoreo", "tecnologia-mayoreo", "materiales-construccion",
-    "limpieza-mayoreo", "papeleria-mayoreo", "cosmeticos-mayoreo", "insumos-restaurantes",
-    "materias-primas", "otros-mayoreo",
-  ]) {
-    await db.query("INSERT INTO public.categories(slug,nombre,activo,parent_id) VALUES($1,$1,true,$2)", [slug, mayoreo.id]);
+    if (category.sourceCategoryId && !DE_20261228.includes(category.id)) await db.query("INSERT INTO public.categories VALUES($1,$2,$3,true)", [uid(1000 + index), category.id, category.name]);
   }
   for (const [id, nombre] of fixtures) await db.query("INSERT INTO public.communities(id,nombre,owner_id,centro) VALUES($1,$2,$3,point(-90,20))", [id, nombre, uid(2)]);
   await db.query("INSERT INTO public.communities(id,nombre,owner_id,centro) VALUES($1,'Comunidad previa conservada',$2,point(-90,20))", [uid(30), uid(2)]);
   const migration = await readFile("supabase/migrations/20261014054500_comunidades_categorias_foto.sql", "utf8");
   await db.exec(migration);
   await db.exec(await readFile("supabase/migrations/20261228000100_cuatro_categorias_de_servicio.sql", "utf8"));
-  await db.exec(await readFile("supabase/migrations/20261229001000_ampliar_catalogo_categorias.sql", "utf8"));
   await test("six_scoped_backfills_and_other_existing_groups_preserved", async () => {
     for (const [id, nombre, category] of fixtures) {
       assert.deepEqual((await db.query("SELECT nombre,categoria_id FROM public.communities WHERE id=$1", [id])).rows[0], { nombre, categoria_id: category });
