@@ -502,7 +502,7 @@ export async function editarDescripcion(input: {
 export async function editarVisibilidad(input: {
   community_id: string;
   es_privada: boolean;
-}): Promise<{ error: string } | { data: { es_privada: boolean } }> {
+}): Promise<{ error: string } | { data: { es_privada: boolean; avisadas: number } }> {
   const s = await sesionYFreno();
   if (!s.ok) return { error: s.error };
   const parsed = editarVisibilidadComunidadSchema.safeParse(input);
@@ -517,7 +517,13 @@ export async function editarVisibilidad(input: {
     return { error: traducirErrorComunidad(error) };
   }
   await revalidatePath(`/comunidades/${parsed.data.community_id}`);
-  return { data: { es_privada: leerBooleano(data, "es_privada", parsed.data.es_privada) } };
+  return {
+    data: {
+      es_privada: leerBooleano(data, "es_privada", parsed.data.es_privada),
+      // Sin 20261229001500 la base no avisa a nadie, y no lo dice: cero.
+      avisadas: leerNumero(data, "avisadas", 0),
+    },
+  };
 }
 
 export async function editarCentro(input: {

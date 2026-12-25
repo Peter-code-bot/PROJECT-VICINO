@@ -8,6 +8,7 @@ import { esMando } from "@/lib/comunidades/tipos";
 import { traducirErrorComunidad } from "@/lib/comunidades/errores";
 import { leerEventosConFoto } from "@/lib/comunidades/eventos/leer-eventos";
 import { leerPaginaPadron } from "@/lib/comunidades/leer-padron";
+import { sePuedePasar } from "@/lib/comunidades/pasar-disponible";
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -42,10 +43,10 @@ export default async function AdministrarPage({ params }: Props) {
 
   const esOwner = detalle.mi_rol === "owner";
 
-  // Seis lecturas independientes. Las del owner se piden solo si lo es:
+  // Siete lecturas independientes. Las del owner se piden solo si lo es:
   // centro_de_mi_comunidad devuelve cero filas a un moderador. El padron, los
   // enlaces de invitacion y los eventos los ve todo el mando. allSettled: que falle una no tira la pagina.
-  const [centroR, solicitudesR, miembrosR, topeR, invitacionesR, eventosR] = await Promise.allSettled([
+  const [centroR, solicitudesR, miembrosR, topeR, invitacionesR, eventosR, pasarR] = await Promise.allSettled([
     esOwner ? supabase.rpc("centro_de_mi_comunidad", { p_community_id: id }) : Promise.resolve(null),
     detalle.es_privada
       ? supabase.rpc("solicitudes_de_comunidad", { p_community_id: id, result_limit: PAGINA_SOLICITUDES })
@@ -56,6 +57,7 @@ export default async function AdministrarPage({ params }: Props) {
     supabase.rpc("invitaciones_de_comunidad", { p_community_id: id }),
     // Los proximos, cancelados incluidos, con la foto ya firmada.
     leerEventosConFoto(supabase, id, false),
+    esOwner ? sePuedePasar(supabase) : Promise.resolve(false),
   ]);
 
   const valor = <T,>(r: PromiseSettledResult<T>): T | null => (r.status === "fulfilled" ? r.value : null);
@@ -94,6 +96,8 @@ export default async function AdministrarPage({ params }: Props) {
 
   return (
     <AdminPanel
+      // El panel se queda con lo que trajo al abrirse: si luego cambia mi rol (me la pasan, o la paso), empieza de nuevo.
+      key={detalle.mi_rol}
       detalle={detalle}
       centro={centroData?.data?.[0] ?? null}
       solicitudes={{
@@ -134,6 +138,7 @@ export default async function AdministrarPage({ params }: Props) {
             : undefined,
       }}
       topeModeradores={typeof topeData?.data === "number" ? topeData.data : Number.POSITIVE_INFINITY}
+      puedePasarla={valor(pasarR) ?? false}
     />
   );
 }

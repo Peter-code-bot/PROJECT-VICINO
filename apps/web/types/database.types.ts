@@ -5199,6 +5199,30 @@ export type Database = {
           vigente_desde: string
         }[]
       }
+      buscar_comunidades: {
+        Args: {
+          p_lat?: number
+          p_lng?: number
+          p_texto: string
+          result_limit?: number
+        }
+        Returns: {
+          categoria_id: string
+          descripcion: string
+          distancia_m: number
+          es_privada: boolean
+          foto_path: string
+          id: string
+          mi_rol: string
+          miembros_count: number
+          nombre: string
+          publicaciones_count: number
+          puedo_entrar: boolean
+          solicitud_pendiente: boolean
+          soy_miembro: boolean
+          ultima_publicacion_at: string
+        }[]
+      }
       buscar_comunidades_admin: {
         Args: { p_limite?: number; p_texto?: string }
         Returns: {
@@ -7083,6 +7107,10 @@ export type Database = {
       pagos_venta_con_orden_viva: {
         Args: { p_sale_id: string }
         Returns: boolean
+      }
+      pasar_mando_comunidad: {
+        Args: { p_community_id: string; p_user_id: string }
+        Returns: Json
       }
       pedir_borrado_de_meta: {
         Args: { p_firmada_at: string; p_usuario_meta_id: string }

@@ -28,6 +28,7 @@ async function main() {
       if(window.fixture.savedError && limit>1){window.fixture.savedError=false;return {items:[],total:0,nextCursor:null,error:'No se pudieron cargar las publicaciones guardadas.'};}
       const start=cursor?window.fixture.saved.findIndex(item=>item.id===cursor.id)+1:0;const items=window.fixture.saved.slice(start,start+limit);const result={items,total:window.fixture.saved.length,nextCursor:start+limit<window.fixture.saved.length?{time:"2026-10-13T12:00:00Z",id:items.at(-1).id}:null};if(cursor&&window.fixture.deferSavedPage)await new Promise(resolve=>window.fixture.finishSavedPage=resolve);return result;
     };`,
+    "@/app/(marketplace)/comunidades/acciones-buscar": "export const buscarComunidades=async()=>({data:[]});",
     "@/components/map/location-picker": "import React from 'react';export default function Picker(){return <div>Zona de prueba</div>;}",
     "@/lib/supabase/client": "export const createClient=()=>({auth:{getUser:async()=>({data:{user:{id:'20000000-0000-4000-8000-000000000001'}}})}});",
     "@/lib/comunidades/group-photo": "export const uploadCommunityPhoto=async()=>{throw new Error('fixture photo upload failure');};export const removeCommunityPhoto=async()=>{};export const cleanupUnreferencedCommunityPhoto=async()=>{};",
