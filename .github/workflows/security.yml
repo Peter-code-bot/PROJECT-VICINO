@@ -280,6 +280,18 @@ jobs:
       - name: Cuatro categorias de servicio
         run: pnpm exec tsx scripts/test-cuatro-categorias-de-servicio-sql.ts
 
+      # Ampliacion completa del catalogo (20261230001000): 36+10 -> 61+10, comunidades 37 -> 62,
+      # IDs y relaciones conservados, roles anon/authenticated, pagos por defecto denegados,
+      # frenos, rollback y reaplicacion.
+      - name: Ampliacion del catalogo de categorias
+        run: pnpm exec tsx scripts/test-catalogo-categorias-sql.ts
+
+      # Habilitacion de Pago al recibir (20261230004000) para 10 de los 12 productos nuevos
+      # (abarrotes y flores en clase_plazo='comida'; bicicletas-movilidad y coleccionables en false;
+      # servicios nuevos siguen ausentes por denegacion por defecto).
+      - name: Pagos para nuevas categorias de producto
+        run: pnpm exec tsx scripts/test-habilitar-pagos-nuevos-productos-sql.ts
+
       # El precio dice por que se cobra (20261228000200): las seis palabras y ninguna otra, quien
       # la escribe y quien no, la web que no la conoce no la borra, una llamada lee las de toda la
       # pagina sin enseñar mas que la lista, y la reversion no quita lo que cada quien eligio.
@@ -366,9 +378,10 @@ jobs:
           node scripts/test-recorrido-compra-panel-sql.mjs
           node scripts/test-interacciones-sesion-panel-sql.mjs
           node scripts/test-estadisticas-fase2-sql.mjs
+          node scripts/test-estadisticas-fase3-sql.mjs
           node scripts/test-oposicion-estadisticas-sql.mjs
           cd apps/web
-          node --import tsx --test lib/admin/estadisticas-fase2.test.ts lib/atribucion/actions.test.ts lib/atribucion/chat-entry.test.ts lib/atribucion/compra-panel-captura.test.ts
+          node --import tsx --test lib/admin/estadisticas-fase2.test.ts lib/admin/estadisticas-fase3.test.ts components/metricas/interacciones-sesion-capture.test.ts lib/atribucion/actions.test.ts lib/atribucion/chat-entry.test.ts lib/atribucion/compra-panel-captura.test.ts
 
       # Metricas de comportamiento (metricas_privadas), apagadas en produccion:
       # a quien se captura y a quien no, supresion de grupos chicos, reportes
@@ -476,9 +489,11 @@ jobs:
       # Tambien scripts/test-comunidades-invitacion-pide-aprobacion-sql.ts
       # (20261227000400: si el enlace entra directo o manda una solicitud),
       # scripts/test-comunidades-aviso-al-cerrar-corto-migracion-sql.ts
-      # (20261227000500: el aviso de eventos cancelados nombra dos y cuenta los demas)
-      # y scripts/test-comunidades-eventos-dos-organizadores-sql.ts (editar un
-      # evento que cambio mientras tanto, 20261227001100).
+      # (20261227000500: el aviso de eventos cancelados nombra dos y cuenta los demas),
+      # scripts/test-comunidades-eventos-dos-organizadores-sql.ts (editar un
+      # evento que cambio mientras tanto, 20261227001100) y
+      # scripts/test-comunidades-buscar-y-mando-sql.ts (20261229001500: buscarlas
+      # por su nombre, pasarselas a alguien y quien las hereda).
       # La de contratos importa modulos de apps/web que usan su alias @/: sin
       # --tsconfig apps/web/tsconfig.json no los resuelve.
       - name: Comunidades para organizadores
@@ -718,6 +733,10 @@ jobs:
       # tabla le deja leer a cada quien; y la zona se mide sobre la celda publica, no sobre el punto exacto.
       - name: Buscador por paginas
         run: pnpm exec tsx scripts/test-buscar-por-paginas-sql.ts
+
+      # Sinonimos mexicanos y tolerancia acotada a 1 error de tecleo (20261230005000, SEARCH-20261222).
+      - name: Buscador por sinonimos y errores de tecleo
+        run: pnpm exec tsx scripts/test-buscar-sinonimos-sql.ts
 
       # Etiquetas y recordatorio por cliente (20261226000100): solo los ve quien vende, y el recordatorio avisa una vez.
       - name: Etiquetas y recordatorio por cliente

@@ -41,7 +41,9 @@ export const seccionesEstadisticas: readonly SeccionEstadistica[] = [
         medida("Limpiar búsqueda", "mapa:limpiar_busqueda"), "Cambiar ubicación", "Aplicar filtros",
       ] },
       { id: "categorias", titulo: "Categorías y pestañas", acciones: [
-        medida("Tocar una categoría", "inicio_categoria"), "Ver todas las categorías", "Quitar un filtro",
+        medida("Tocar una categoría", "inicio_categoria"),
+        medida("Ver todas las categorías", "inicio:ver_todas_categorias"),
+        medida("Quitar un filtro", "inicio:quitar_filtro_categoria"),
         medida("Ir a Siguiendo", "inicio_ir_siguiendo"),
         medida("Ir a Solicitudes", "inicio:ir_solicitudes"),
         medida("Ir a Comunidades", "inicio:ir_comunidades"),
@@ -90,7 +92,8 @@ export const seccionesEstadisticas: readonly SeccionEstadistica[] = [
       { id: "perfil", titulo: "Perfil de tienda", acciones: [
         medida("Abrir tienda pública", "tienda_vista"), medida("Seguir o dejar de seguir", "tienda_seguir"),
         medida("Mensaje o Contactar", "tienda_contactar"),
-        resultadoDominio("Abrir enlaces externos", "enlaces_externos"),
+        medida("Abrir enlaces externos", "tienda:abrir_enlace_externo"),
+        resultadoDominio("Tiendas con clics en enlaces externos", "enlaces_externos"),
         "Compartir o reportar tienda",
       ] },
       { id: "catalogo", titulo: "Tarjetas de la tienda", acciones: [
@@ -211,8 +214,13 @@ export const seccionesEstadisticas: readonly SeccionEstadistica[] = [
   {
     id: "buscar", titulo: "Buscar", descripcion: "Filtros y resultados de búsqueda",
     grupos: [{ id: "resultados", titulo: "Búsqueda y resultados", acciones: [
-      medida("Abrir Buscar", "buscar:vista"), "Ejecutar búsqueda", "Limpiar búsqueda", "Aplicar filtros",
-      "Cambiar orden", "Abrir publicación", "Buscar o abrir un perfil",
+      medida("Abrir Buscar", "buscar:vista"),
+      medida("Ejecutar búsqueda", "buscar:ejecutar_busqueda"),
+      "Limpiar búsqueda",
+      medida("Aplicar filtros", "buscar:aplicar_filtros"),
+      "Cambiar orden",
+      medida("Abrir publicación", "buscar:abrir_publicacion"),
+      "Buscar o abrir un perfil",
     ] }],
   },
   {

@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, GraduationCap, LayoutGrid, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, GraduationCap, LayoutGrid, Search, X, type LucideIcon } from "lucide-react";
 import { UNIVERSITY_CATEGORY, universityStyle } from "@/lib/university";
-import { CATEGORIES } from "@vicino/shared";
+import { buscarCategorias, CATEGORIES } from "@vicino/shared";
 import { iconoDeCategoria } from "@/lib/categories/icons";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { cn } from "@/lib/utils";
@@ -120,6 +120,7 @@ export function FiltroCategoriasDrawer({
 }: FiltroCategoriasDrawerProps): React.JSX.Element {
   const [abierto, setAbierto] = useState(false);
   const [borrador, setBorrador] = useState<readonly string[]>(seleccionadas);
+  const [busqueda, setBusqueda] = useState("");
   const disparadorRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const tituloId = useId();
@@ -131,11 +132,13 @@ export function FiltroCategoriasDrawer({
     // siempre de lo que esta filtrado de verdad, y descartar el panel sin
     // aplicar no deja un borrador viejo esperando la proxima apertura.
     setBorrador(seleccionadas);
+    setBusqueda("");
     setAbierto(true);
   }, [seleccionadas]);
 
   const cerrar = useCallback(() => {
     setAbierto(false);
+    setBusqueda("");
     // Devolver el foco al disparador: al cerrar, el elemento enfocado vive en
     // un nodo que se desmonta, y el foco cae al body — quien navega con
     // teclado tendria que recorrer la pagina entera para volver al filtro.
@@ -256,61 +259,119 @@ export function FiltroCategoriasDrawer({
                     <X className="h-4 w-4 text-muted-foreground" />
                   </button>
                 </div>
+                <div className="mt-3 px-5">
+                  <div className="relative">
+                    <Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[color:var(--fg-muted)]" />
+                    <input
+                      type="text"
+                      inputMode="search"
+                      aria-label="Buscar categoría"
+                      value={busqueda}
+                      onChange={(e) => setBusqueda(e.target.value)}
+                      placeholder="Buscar categoría..."
+                      className="min-h-10 w-full rounded-xl border border-input bg-background pl-10 pr-9 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/30"
+                    />
+                    {busqueda && (
+                      <button
+                        type="button"
+                        onClick={() => setBusqueda("")}
+                        aria-label="Limpiar búsqueda"
+                        className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
               <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 pb-4">
-                {viewerUniversity && <button
-                  type="button"
-                  data-categoria-slug={UNIVERSITY_CATEGORY}
-                  aria-pressed={borrador.includes(UNIVERSITY_CATEGORY)}
-                  onClick={() => alternar(UNIVERSITY_CATEGORY)}
-                  style={universityStyle(viewerUniversity)}
-                  className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-medium transition-opacity hover:opacity-90"
-                >
-                  <GraduationCap className="h-5 w-5 shrink-0" />
-                  <span className="min-w-0 flex-1"><span className="block">Universidad</span><span className="block text-xs">{viewerUniversity}</span></span>
-                  {borrador.includes(UNIVERSITY_CATEGORY) && <Check className="h-4 w-4 shrink-0" />}
-                </button>}
-                {GRUPOS.map((grupo) => (
-                  <div key={grupo.tipo} className="space-y-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-[color:var(--fg-dim)]">
-                      {grupo.titulo}
-                    </p>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      {grupo.categorias.map((cat) => {
-                        const Icono = ICONO_POR_SLUG[cat.slug] ?? LayoutGrid;
-                        const elegida = borrador.includes(cat.slug);
-                        return (
-                          <button
-                            key={cat.slug}
-                            type="button"
-                            data-categoria-slug={cat.slug}
-                            aria-pressed={elegida}
-                            onClick={() => alternar(cat.slug)}
-                            className={cn(
-                              "flex items-center gap-2 rounded-2xl px-3 py-3 text-left text-sm font-medium transition-all",
-                              elegida
-                                ? "category-tile-selected shadow-md"
-                                : "bg-[color:var(--card-2)] text-[color:var(--fg)] hover:bg-[color:var(--brand-tint)]",
-                            )}
-                          >
-                            <Icono className="h-4 w-4 shrink-0" />
-                            <span className="min-w-0 flex-1 leading-tight">
-                              {cat.name}
-                            </span>
-                            {elegida && <Check className="h-4 w-4 shrink-0" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
+                {(() => {
+                  const termino = busqueda.trim();
+                  const slugsPermitidos = termino ? new Set<string>(buscarCategorias(termino).map((c) => c.slug)) : null;
+                  const mostrarUniversidad = Boolean(
+                    viewerUniversity && (!termino || "universidad".includes(termino.toLowerCase())),
+                  );
+                  const gruposFiltrados = slugsPermitidos
+                    ? GRUPOS.map((grupo) => ({
+                        ...grupo,
+                        categorias: grupo.categorias.filter((cat) => slugsPermitidos.has(cat.slug)),
+                      })).filter((grupo) => grupo.categorias.length > 0)
+                    : GRUPOS;
+
+                  if (!mostrarUniversidad && gruposFiltrados.length === 0) {
+                    return (
+                      <div role="status" className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground space-y-2">
+                        <p>No encontramos esa categoría.</p>
+                        <button type="button" onClick={() => setBusqueda("")} className="font-semibold text-brand-texto hover:underline">
+                          Limpiar búsqueda
+                        </button>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <>
+                      {mostrarUniversidad && viewerUniversity && (
+                        <button
+                          type="button"
+                          data-categoria-slug={UNIVERSITY_CATEGORY}
+                          aria-pressed={borrador.includes(UNIVERSITY_CATEGORY)}
+                          onClick={() => alternar(UNIVERSITY_CATEGORY)}
+                          style={universityStyle(viewerUniversity)}
+                          className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm font-medium transition-opacity hover:opacity-90"
+                        >
+                          <GraduationCap className="h-5 w-5 shrink-0" />
+                          <span className="min-w-0 flex-1"><span className="block">Universidad</span><span className="block text-xs">{viewerUniversity}</span></span>
+                          {borrador.includes(UNIVERSITY_CATEGORY) && <Check className="h-4 w-4 shrink-0" />}
+                        </button>
+                      )}
+                      {gruposFiltrados.map((grupo) => (
+                        <div key={grupo.tipo} className="space-y-2">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-[color:var(--fg-dim)]">
+                            {grupo.titulo}
+                          </p>
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                            {grupo.categorias.map((cat) => {
+                              const Icono = ICONO_POR_SLUG[cat.slug] ?? LayoutGrid;
+                              const elegida = borrador.includes(cat.slug);
+                              return (
+                                <button
+                                  key={cat.slug}
+                                  type="button"
+                                  data-categoria-slug={cat.slug}
+                                  aria-pressed={elegida}
+                                  onClick={() => alternar(cat.slug)}
+                                  className={cn(
+                                    "flex items-center gap-2 rounded-2xl px-3 py-3 text-left text-sm font-medium transition-all",
+                                    elegida
+                                      ? "category-tile-selected shadow-md"
+                                      : "bg-[color:var(--card-2)] text-[color:var(--fg)] hover:bg-[color:var(--brand-tint)]",
+                                  )}
+                                >
+                                  <Icono className="h-4 w-4 shrink-0" />
+                                  <span className="min-w-0 flex-1 leading-tight">
+                                    {cat.name}
+                                  </span>
+                                  {elegida && <Check className="h-4 w-4 shrink-0" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </>
+                  );
+                })()}
               </div>
 
               <div className="flex shrink-0 items-center gap-3 border-t border-border/30 bg-card px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+1rem)] md:rounded-b-3xl">
                 <button
                   type="button"
-                  onClick={() => setBorrador([])}
+                  onClick={() => {
+                    setBorrador([]);
+                    setBusqueda("");
+                  }}
                   disabled={borrador.length === 0}
                   className="rounded-xl px-3 py-3 text-sm font-semibold text-[color:var(--fg-muted)] transition-colors hover:text-[color:var(--fg)] disabled:opacity-40"
                 >

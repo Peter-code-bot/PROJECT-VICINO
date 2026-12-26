@@ -42,6 +42,23 @@ async function abrir(initialValues?: object, mode = "create") {
       const buscador = buscarElementos(pantalla.arbol(), "input").find(({ props }) => props?.placeholder === "Buscar categoría...");
       (buscador?.props?.onChange as (evento: object) => void)({ target: { value: texto } });
     },
+    escribirTitulo(titulo: string) {
+      const input = buscarElementos(pantalla.arbol(), "input").find(({ props }) => props?.id === "titulo");
+      (input?.props?.onChange as (evento: object) => void)({ target: { value: titulo } });
+    },
+    cambiarTipo(tipo: "producto" | "servicio") {
+      const radio = buscarElementos(pantalla.arbol(), "input").find(({ props }) => props?.name === "tipo" && props?.value === tipo);
+      (radio?.props?.onChange as () => void)();
+    },
+    async abrirSelector() {
+      const disparador = pantalla.botones().find((nombre) => /categoría$/.test(nombre))!;
+      antes = pantalla.botones();
+      await pantalla.tocar(disparador);
+    },
+    escribirBusqueda(texto: string) {
+      const buscador = buscarElementos(pantalla.arbol(), "input").find(({ props }) => props?.placeholder === "Buscar categoría...");
+      (buscador?.props?.onChange as (evento: object) => void)({ target: { value: texto } });
+    },
   };
 }
 
@@ -58,6 +75,9 @@ for (const [escrito, nombre, slug, tipo] of [
   ["mecanico", "Servicio Automotriz", "servicios-automotriz", "servicio"],
   ["paseo de perros", "Servicios para Mascotas", "servicios-mascotas", "servicio"],
   ["contador", "Profesionistas", "profesionistas", "servicio"],
+  ["flores", "Flores", "flores", "producto"],
+  ["banquetes", "Servicios para Eventos", "servicios-eventos", "servicio"],
+  ["antro", "Eventos", "eventos", "servicio"],
 ] as const) {
   test(`«${escrito}» lleva a ${nombre} y deja la publicación como ${tipo}`, async () => {
     const pantalla = await abrir();
@@ -109,17 +129,17 @@ test("pasar a producto con el buscador suelta la reservación y el horario de ci
 test("al editar solo busca en su tipo", async () => {
   const pantalla = await abrir({ ...VALORES, tipo: "servicio", categories: [{ slug: "eventos", is_primary: true }] }, "edit");
   await pantalla.buscar("joyeria");
-  assert.deepEqual(pantalla.opciones(), ["Elegir «Otros»"]);
-  await pantalla.tocar("Elegir «Otros»");
+  assert.deepEqual(pantalla.opciones(), ["Elegir «Otros Servicios»"]);
+  await pantalla.tocar("Elegir «Otros Servicios»");
   assert.equal(pantalla.tipo(), "servicio");
-  assert.deepEqual(pantalla.elegidas().map(({ slug }) => slug), ["eventos", "otros"]);
+  assert.deepEqual(pantalla.elegidas().map(({ slug }) => slug), ["eventos", "otros-servicios"]);
 });
 
-test("lo que no existe dice que no está y ofrece Otros una sola vez", async () => {
+test("lo que no existe dice que no está y ofrece Otros Productos una sola vez", async () => {
   const pantalla = await abrir();
   await pantalla.buscar("zzzz");
   assert.match(pantalla.texto(), /No la encontramos/);
-  await pantalla.tocar("Elegir «Otros»");
+  await pantalla.tocar("Elegir «Otros Productos»");
   assert.deepEqual(pantalla.elegidas(), [{ slug: "otros", is_primary: true }]);
 
   await pantalla.buscar("zzzz");
@@ -132,4 +152,129 @@ test("la que ya está elegida no se da por perdida", async () => {
   await pantalla.buscar("joyeria");
   assert.match(pantalla.texto(), /Ya la elegiste/);
   assert.doesNotMatch(pantalla.texto(), /No la encontramos/);
+});
+
+for (const [escrito, nombre, slug, tipo] of [
+  ["ramos", "Flores", "flores", "producto"],
+  ["pedas", "Eventos", "eventos", "servicio"],
+  ["sapatos", "Calzado", "calzado", "producto"],
+  ["flroes", "Flores", "flores", "producto"],
+] as const) {
+  test(`SEARCH-05: «${escrito}» sugiere ${nombre} (${tipo}) en el formulario`, async () => {
+    const pantalla = await abrir();
+    await pantalla.buscar(escrito);
+    await elegir(pantalla, nombre);
+    assert.deepEqual(pantalla.elegidas(), [{ slug, is_primary: true }]);
+    assert.equal(pantalla.tipo(), tipo);
+  });
+}
+
+test("SEARCH-05: permite 1 primaria y 2 secundarias combinando categorías antiguas y nuevas y oculta el combobox al llegar a 3", async () => {
+  const pantalla = await abrir({
+    ...VALORES,
+    tipo: "producto",
+    categories: [
+      { slug: "ropa", is_primary: true },
+      { slug: "calzado", is_primary: false },
+    ],
+  });
+  await pantalla.buscar("ramos");
+  await elegir(pantalla, "Flores");
+  assert.deepEqual(pantalla.elegidas(), [
+    { slug: "ropa", is_primary: true },
+    { slug: "calzado", is_primary: false },
+    { slug: "flores", is_primary: false },
+  ]);
+  assert.equal(pantalla.botones().some((nombre) => /categoría$/.test(nombre)), false);
+});
+
+test("SEARCH-06: en Producto físico ordena por título sin auto-seleccionar ni etiquetar Recomendado", async () => {
+  for (const [titulo, esperado] of [
+    ["iPhone 13 Pro Max", "Tecnología"],
+    ["Ramo de rosas", "Flores"],
+    ["Pastel de chocolate", "Dulces y Postres"],
+  ] as const) {
+    const pantalla = await abrir();
+    pantalla.escribirTitulo(titulo);
+    await pantalla.abrirSelector();
+    const opciones = pantalla.opciones();
+    assert.ok(opciones[0]?.startsWith(esperado), `${titulo} -> ${opciones[0]}`);
+    assert.ok(opciones.some((o) => o.startsWith("Empleos")));
+    assert.ok(opciones.some((o) => o.startsWith("Otros Productos")));
+    assert.ok(!opciones.some((o) => o.startsWith("Servicios del Hogar")));
+    assert.ok(!opciones.some((o) => o.startsWith("Cuidado de Personas")));
+    assert.equal(opciones.length, 34, `producto debe conservar las 34 categorías visibles (31 producto + empleos + otros + proveedores-mayoreo)`);
+    assert.deepEqual(pantalla.elegidas(), []);
+    assert.doesNotMatch(pantalla.texto(), /Recomendad[oa]s?/i);
+  }
+});
+
+test("SEARCH-06: en Servicio local ordena por título respetando reglas de servicio y ocultas", async () => {
+  for (const [titulo, esperado] of [
+    ["Reparación de celulares", "Reparación de Tecnología"],
+    ["Clases de matemáticas", "Educación y Clases"],
+  ] as const) {
+    const pantalla = await abrir();
+    pantalla.cambiarTipo("servicio");
+    pantalla.escribirTitulo(titulo);
+    await pantalla.abrirSelector();
+    const opciones = pantalla.opciones();
+    assert.ok(opciones[0]?.startsWith(esperado), `${titulo} -> ${opciones[0]}`);
+    assert.ok(!opciones.some((o) => o.startsWith("Tecnología")));
+    assert.ok(!opciones.some((o) => o.startsWith("Otros Productos")));
+    assert.ok(!opciones.some((o) => o.startsWith("Cuidado de Personas")));
+    assert.ok(opciones.some((o) => o.startsWith("Otros Servicios")));
+    assert.equal(opciones.length, 27, "servicio debe conservar las 27 categorías visibles (25 servicio + empleos + otros-servicios)");
+    assert.deepEqual(pantalla.elegidas(), []);
+    assert.doesNotMatch(pantalla.texto(), /Recomendad[oa]s?/i);
+  }
+});
+
+test("SEARCH-06: en modo edición respeta el tipo bloqueado, excluye ya elegidas y reordena al editar el título", async () => {
+  const pantalla = await abrir({
+    ...VALORES,
+    tipo: "servicio",
+    titulo: "Reparación de celulares",
+    categories: [{ slug: "servicios-hogar", is_primary: true }],
+  }, "edit");
+  await pantalla.abrirSelector();
+  let opciones = pantalla.opciones();
+  assert.ok(opciones[0]?.startsWith("Reparación de Tecnología"), opciones[0]);
+  assert.ok(!opciones.some((o) => o.startsWith("Servicios del Hogar")));
+  assert.ok(!opciones.some((o) => o.startsWith("Tecnología")));
+  assert.deepEqual(pantalla.elegidas(), [{ slug: "servicios-hogar", is_primary: true }]);
+
+  // Con el selector abierto, editar el título reordena en vivo.
+  pantalla.escribirTitulo("Clases de matemáticas");
+  opciones = pantalla.opciones();
+  assert.ok(opciones[0]?.startsWith("Educación y Clases"), opciones[0]);
+  assert.deepEqual(pantalla.elegidas(), [{ slug: "servicios-hogar", is_primary: true }]);
+});
+
+test("SEARCH-06: la búsqueda manual «Buscar categoría...» tiene prioridad sobre el título y al limpiarla vuelve el orden por título", async () => {
+  const pantalla = await abrir();
+  pantalla.escribirTitulo("iPhone 13 Pro Max");
+  await pantalla.abrirSelector();
+  assert.ok(pantalla.opciones()[0]?.startsWith("Tecnología"));
+
+  pantalla.escribirBusqueda("flores");
+  assert.ok(pantalla.opciones()[0]?.startsWith("Flores"));
+
+  pantalla.escribirBusqueda("");
+  assert.ok(pantalla.opciones()[0]?.startsWith("Tecnología"));
+});
+
+test("SEARCH-06: con título vacío o ambiguo conserva el orden habitual", async () => {
+  for (const titulo of ["", "Prueba"]) {
+    const prod = await abrir();
+    prod.escribirTitulo(titulo);
+    await prod.abrirSelector();
+    assert.ok(prod.opciones()[0]?.startsWith("Comida y Bebidas"), `${titulo} -> ${prod.opciones()[0]}`);
+
+    const serv = await abrir();
+    serv.cambiarTipo("servicio");
+    serv.escribirTitulo(titulo);
+    await serv.abrirSelector();
+    assert.ok(serv.opciones()[0]?.startsWith("Servicios del Hogar"), `${titulo} -> ${serv.opciones()[0]}`);
+  }
 });

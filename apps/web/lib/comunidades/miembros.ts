@@ -86,6 +86,13 @@ export function normalizarPadron(filas: FilaPadron[]): MiembroComunidad[] {
   });
 }
 
+/** A quienes se les puede pasar la comunidad: todos menos quien la administra, y primero los moderadores. */
+export function aQuienPasarla(lista: readonly MiembroComunidad[]): MiembroComunidad[] {
+  const modera = (m: MiembroComunidad): boolean => m.role === "moderator";
+  const personas = lista.filter((m) => m.role !== "owner");
+  return [...personas.filter(modera), ...personas.filter((m) => !modera(m))];
+}
+
 /** La lista sin esa persona (nueva lista; la original no se toca). */
 export function quitarDelPadron(lista: MiembroComunidad[], userId: string): MiembroComunidad[] {
   return lista.filter((m) => m.user_id !== userId);

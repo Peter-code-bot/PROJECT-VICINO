@@ -1,0 +1,11 @@
+[
+ [
+  "$ pnpm exec tsx .github/pruebas/extra/medir.ts titulos",
+  "$ pnpm exec tsx .github/pruebas/extra/medir.ts palabras",
+  "$ pnpm exec tsx .github/pruebas/extra/medir.ts tiempos"
+ ],
+ [
+  "$ pnpm exec tsx .github/pruebas/extra/medir.ts dificiles",
+  "$ pnpm exec tsx .github/pruebas/extra/medir.ts busquedas"
+ ]
+]

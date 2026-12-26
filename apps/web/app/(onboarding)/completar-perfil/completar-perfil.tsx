@@ -3,8 +3,8 @@
 import dynamic from "next/dynamic";
 import { startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CATEGORIES, NEGOCIO_CON_CORREO, NOMBRE_CON_CORREO, nombreSinCorreo } from "@vicino/shared";
-import { Check } from "lucide-react";
+import { buscarCategorias, CATEGORIES, NEGOCIO_CON_CORREO, NOMBRE_CON_CORREO, nombreSinCorreo } from "@vicino/shared";
+import { Check, LayoutGrid, Search, type LucideIcon } from "lucide-react";
 import { iconoDeCategoria } from "@/lib/categories/icons";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { OnboardingActions, OnboardingShell, onboardingInputClassName } from "@/components/onboarding/onboarding-shell";
@@ -24,6 +24,9 @@ const OnboardingLocationMap = dynamic(() => import("@/components/map/onboarding-
   { loading: () => <p role="status" className="text-sm text-fg-muted">Preparando el mapa…</p>, ssr: false });
 const PedirPermiso = dynamic(() => import("../activar-notificaciones/pedir-permiso").then((module) => module.PedirPermiso));
 const VISIBLE_CATEGORIES = CATEGORIES.filter((category) => !category.hidden_in_form);
+const ICONO_POR_SLUG: Record<string, LucideIcon> = Object.fromEntries(
+  CATEGORIES.map((c) => [c.slug, iconoDeCategoria(c.slug)] as const),
+);
 
 interface FotoSubida {
   url: string;
@@ -54,6 +57,7 @@ export function CompletarPerfil() {
   const [usernameLookupRevision, setUsernameLookupRevision] = useState(0);
   const [fotoBusy, setFotoBusy] = useState(false);
   const [enviando, setEnviando] = useState(false);
+  const [interestSearch, setInterestSearch] = useState("");
   const running = useRef(false);
   // Solo las que se suben aquí: la elegida que no se ha mandado, y las que se mandaron a guardar, en orden.
   const fotoSinMandar = useRef<FotoSubida | null>(null);
@@ -254,13 +258,39 @@ export function CompletarPerfil() {
             className={`${onboardingInputClassName} resize-y`} onChange={(event) => update(negocio ? "descripcionNegocio" : "bio", event.target.value)} />
           <p id="description-count" className="mt-2 text-right text-sm text-fg-muted">{bioValue.length}/{maxBio}</p></div>}
         {paso === "pagos" && <Pagos value={draft.pagos} onChange={(value) => update("pagos", value)} />}
-        {paso === "intereses" && <div className="space-y-3">{VISIBLE_CATEGORIES.map((category) => {
-          const Icon = iconoDeCategoria(category.slug); const selected = draft.intereses.includes(category.slug);
-          return <button key={category.slug} type="button" aria-pressed={selected} disabled={!selected && draft.intereses.length >= 5}
-            onClick={() => update("intereses", selected ? draft.intereses.filter((value) => value !== category.slug) : [...draft.intereses, category.slug])}
-            className={`flex min-h-12 w-full items-center gap-3 rounded-xl border px-4 py-3 text-left disabled:opacity-50 ${selected ? "border-brand bg-brand-tint dark:border-brand-hi" : "border-border"}`}>
-            <Icon className="h-5 w-5 shrink-0 text-fg-muted" aria-hidden="true" /><span className="min-w-0 flex-1">{category.name}</span>{selected && <Check className="h-5 w-5 text-brand-texto" aria-hidden="true" />}</button>;
-        })}<p role="status" className="text-sm text-fg-muted">{draft.intereses.length} de 5 seleccionados</p></div>}
+        {paso === "intereses" && (() => {
+          const interesesFiltrados = interestSearch.trim() ? buscarCategorias(interestSearch) : VISIBLE_CATEGORIES;
+          return <div className="space-y-3">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Filtrar intereses"
+                value={interestSearch}
+                onChange={(event) => setInterestSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                  }
+                }}
+                placeholder="Buscar categorías..."
+                className={`${onboardingInputClassName} pl-10`}
+              />
+            </div>
+            {interesesFiltrados.length > 0 ? interesesFiltrados.map((category) => {
+              const Icon = ICONO_POR_SLUG[category.slug] ?? LayoutGrid; const selected = draft.intereses.includes(category.slug);
+              return <button key={category.slug} type="button" aria-pressed={selected} disabled={!selected && draft.intereses.length >= 5}
+                onClick={() => update("intereses", selected ? draft.intereses.filter((value) => value !== category.slug) : [...draft.intereses, category.slug])}
+                className={`flex min-h-12 w-full items-center gap-3 rounded-xl border px-4 py-3 text-left disabled:opacity-50 ${selected ? "border-brand bg-brand-tint dark:border-brand-hi" : "border-border"}`}>
+                <Icon className="h-5 w-5 shrink-0 text-fg-muted" aria-hidden="true" /><span className="min-w-0 flex-1">{category.name}</span>{selected && <Check className="h-5 w-5 text-brand-texto" aria-hidden="true" />}</button>;
+            }) : <div role="status" className="rounded-xl border border-dashed border-border p-4 text-center text-sm text-fg-muted space-y-2">
+              <p>No encontramos esa categoría.</p>
+              <button type="button" onClick={() => setInterestSearch("")} className="font-semibold text-brand-texto hover:underline">Limpiar búsqueda</button>
+            </div>}
+            <p role="status" className="text-sm text-fg-muted">{draft.intereses.length} de 5 seleccionados</p>
+          </div>;
+        })()}
         {paso === "ubicacion" && <div className="space-y-4"><p className="text-sm text-fg-muted">Tu zona no publica tu dirección exacta. La ubicación de cada publicación la eliges al publicar.</p>
           <OnboardingLocationMap initialSelection={locationDraft} onSelectionChange={(lat, lng, address) => setLocationDraft({ lat, lng, address })} />
           <p className="text-sm text-fg-muted">Si omites este paso, podrás elegir tu zona desde el inicio.</p></div>}

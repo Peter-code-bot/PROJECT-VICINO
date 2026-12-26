@@ -9,6 +9,7 @@ import { useGeolocation } from "@/hooks/useGeolocation";
 import { ElegirZona } from "@/components/home/hoja-de-zona";
 import { cargarDescubrir, cancelarSolicitud } from "@/app/(marketplace)/comunidades/actions";
 import { tiempoQueFalta } from "@/lib/comunidades/errores";
+import { conRelacion } from "@/lib/comunidades/relacion";
 import { esFalloDeRed } from "@/lib/net/fallo-de-red";
 import { replaceCommunityNavigationUrl } from "@/lib/navigation/retorno-comunidad";
 import type {
@@ -19,6 +20,7 @@ import type {
   EstadoCuotaFundacion,
   CursorComunidad,
 } from "@/lib/comunidades/tipos";
+import { BuscarComunidades } from "./buscar-comunidades";
 import { SubTabs, type SubTabComunidades } from "./sub-tabs";
 import { MuroComunidad } from "./muro-comunidad";
 import { CommunityCarousel } from "./community-carousel";
@@ -145,21 +147,7 @@ export function ComunidadesFeed({
   }, [tab, cercanas, errorCercanas, lat, lng, user]);
 
   function actualizarRelacion(id: string, estado: EstadoRelacion) {
-    setCercanas((prev) =>
-      prev
-        ? prev.map((c) =>
-            c.id === id
-              ? {
-                  ...c,
-                  soy_miembro: estado.soy_miembro,
-                  mi_rol: estado.mi_rol ?? "",
-                  solicitud_pendiente: estado.solicitud_pendiente,
-                  miembros_count: estado.miembros_count,
-                }
-              : c,
-          )
-        : prev,
-    );
+    setCercanas((prev) => (prev ? conRelacion(prev, id, estado) : prev));
   }
 
   async function cancelarMia(s: SolicitudMia) {
@@ -372,7 +360,7 @@ export function ComunidadesFeed({
         )}
 
         {tab === "descubrir" && (
-          <div className="space-y-3">
+          <BuscarComunidades lat={lat} lng={lng} onEstado={actualizarRelacion}>
             {lat === null || lng === null ? (
               <EstadoVacio
                 icono={<MapPin className="h-7 w-7" />}
@@ -417,7 +405,7 @@ export function ComunidadesFeed({
               ) : (
                 <EstadoVacio
                   titulo="Nadie ha fundado una comunidad por aquí"
-                  texto="Tu zona todavía no tiene ninguna. Sé quien funde la primera: la verán las personas a menos de 5 km."
+                  texto="Tu zona todavía no tiene ninguna. Sé quien funde la primera: aquí la verán las personas a menos de 5 km."
                 >
                   {botonFundar}
                 </EstadoVacio>
@@ -432,7 +420,7 @@ export function ComunidadesFeed({
                 </p>
               </>
             )}
-          </div>
+          </BuscarComunidades>
         )}
       </div>
 

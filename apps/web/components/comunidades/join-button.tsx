@@ -50,10 +50,14 @@ interface JoinButtonProps {
    * cabecera. Solo cambia la forma; la confirmacion, el caso de la ultima
    * persona, los toasts y el optimismo son los mismos. Existe para que la
    * cabecera no reimplemente la salida a mano y se quede sin ellos.
-   * Entrar, solicitar y "solicitud enviada" se pintan igual en las dos
+   * Entrar, solicitar y "solicitud enviada" se pintan igual en todas las
    * variantes: la cabecera solo pide "icono" cuando ya eres miembro.
+   * "sin-salir": si ya soy parte lo dice, y no ofrece salir. Es la del
+   * buscador, donde se toca para entrar.
    */
-  variante?: "boton" | "icono";
+  variante?: "boton" | "icono" | "sin-salir";
+  /** La base ya sabe pasar la comunidad: a quien la administra se le dice antes de salir. */
+  puedoPasarla?: boolean;
   className?: string;
 }
 
@@ -64,6 +68,18 @@ interface JoinButtonProps {
  */
 const BOTON_ICONO =
   "relative flex h-10 w-10 items-center justify-center rounded-full bg-[color:var(--card-2)] text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-[color:var(--border)]/20 disabled:opacity-60 after:absolute after:left-1/2 after:top-1/2 after:h-11 after:w-11 after:-translate-x-1/2 after:-translate-y-1/2 after:content-['']";
+
+/** El boton chico mide 36 px de alto: la zona para tocar llega a 44 sin cambiar como se ve. En un telefono angosto el
+    letrero no cabe por poco: se come el margen de la tarjeta en vez de partirse en dos renglones. */
+const TOQUE_CHICO = "relative whitespace-nowrap after:absolute after:-inset-1 after:content-['']";
+
+/** Lo que se lee antes de salir de una comunidad que administro y donde queda alguien mas. */
+function avisoDeQuienAdministra(puedoPasarla: boolean): string {
+  if (!puedoPasarla) {
+    return "Eres quien administra esta comunidad. Si sales, el mando pasa a otra persona y dejarás de ver el muro. Puedes volver a unirte después.";
+  }
+  return "Administras esta comunidad. Si sales, la administrará quien lleve más tiempo entre los moderadores o, si no hay, entre los miembros. Para elegir tú, pásala antes en «Administrar». Dejarás de ver el muro y puedes volver a unirte después.";
+}
 
 /**
  * Un solo boton para toda la relacion con una comunidad (decision 3):
@@ -88,6 +104,7 @@ export function JoinButton({
   onEstado,
   size = "md",
   variante = "boton",
+  puedoPasarla = false,
   className,
 }: JoinButtonProps) {
   const [local, setLocal] = useState<EstadoRelacion>(estado);
@@ -183,13 +200,23 @@ export function JoinButton({
 
   const pendiente = alternar.isPending || solicitar.isPending || cancelar.isPending;
   const tam = size === "sm" ? "sm" : "md";
+  const claseBoton = cn("rounded-full", size === "sm" && TOQUE_CHICO, className);
 
   // Si sale la unica persona, comunidad_traspasa_mando archiva la comunidad
-  // sin vuelta desde la app: el dialogo tiene que decir eso y no "el mando
-  // pasa a otra persona".
+  // sin vuelta desde la app: el dialogo tiene que decir eso y no quien la
+  // hereda.
   const ultimaPersona = local.mi_rol === "owner" && local.miembros_count <= 1;
   // Publica, o pase vigente: se entra con un toque, sin solicitud.
   const entraDirecto = !esPrivada || local.puedo_entrar === true;
+
+  if (local.soy_miembro && variante === "sin-salir") {
+    return (
+      <p className={cn("inline-flex h-8 items-center gap-1.5 text-xs font-semibold text-[color:var(--fg-muted)]", className)}>
+        <Check className="h-4 w-4" aria-hidden="true" />
+        Ya eres parte
+      </p>
+    );
+  }
 
   if (local.soy_miembro) {
     return (
@@ -209,7 +236,7 @@ export function JoinButton({
             type="button"
             variant="secondary"
             size={tam}
-            className={cn("rounded-full", className)}
+            className={claseBoton}
             onClick={() => setConfirmarSalir(true)}
             disabled={pendiente}
             aria-label={`Salir de ${nombre}`}
@@ -226,7 +253,7 @@ export function JoinButton({
             ultimaPersona
               ? "Eres la única persona en esta comunidad. Si sales, se archiva: dejará de verse, nadie podrá leerla ni unirse, y no se puede recuperar desde la app."
               : local.mi_rol === "owner"
-                ? "Eres quien administra esta comunidad. Si sales, el mando pasa a otra persona y dejarás de ver el muro. Puedes volver a unirte después."
+                ? avisoDeQuienAdministra(puedoPasarla)
                 : "Dejarás de ver el muro y de recibir avisos de esta comunidad. Puedes volver a unirte después."
           }
           confirmar={ultimaPersona ? "Salir y archivar" : "Salir"}
@@ -242,18 +269,28 @@ export function JoinButton({
   }
 
   if (local.solicitud_pendiente && !entraDirecto) {
+    // En una tarjeta no cabe el letrero entero: la X de cancelar se salia.
+    const chico = size === "sm";
     return (
       <div className={cn("inline-flex items-center gap-1.5", className)}>
-        <span className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[color:var(--brand-tint)] px-3 text-[13px] font-semibold text-brand-texto">
-          <Clock className="h-4 w-4" />
-          Solicitud enviada
+        <span
+          className={cn(
+            "inline-flex items-center rounded-full bg-[color:var(--brand-tint)] font-semibold text-brand-texto",
+            chico ? "h-8 px-2.5 text-xs" : "h-10 gap-1.5 px-3 text-[13px]",
+          )}
+        >
+          {!chico && <Clock className="h-4 w-4" />}
+          {chico ? "Solicitada" : "Solicitud enviada"}
         </span>
         <button
           type="button"
           onClick={() => void cancelar.mutate(undefined)}
           disabled={pendiente}
           aria-label="Cancelar solicitud"
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-[color:var(--card-2)] text-[color:var(--fg-muted)] shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:text-[color:var(--fg)] disabled:opacity-60"
+          className={cn(
+            "flex items-center justify-center rounded-full bg-[color:var(--card-2)] text-[color:var(--fg-muted)] shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:text-[color:var(--fg)] disabled:opacity-60",
+            chico ? "relative h-8 w-8 after:absolute after:-inset-1.5 after:content-['']" : "h-10 w-10",
+          )}
         >
           <X className="h-4 w-4" />
         </button>
@@ -268,7 +305,7 @@ export function JoinButton({
           type="button"
           variant="primary"
           size={tam}
-          className={cn("rounded-full", className)}
+          className={claseBoton}
           onClick={() => setPedirMensaje(true)}
           disabled={pendiente}
         >
@@ -313,7 +350,7 @@ export function JoinButton({
       type="button"
       variant="primary"
       size={tam}
-      className={cn("rounded-full", className)}
+      className={claseBoton}
       onClick={() => {
         void hapticMedium();
         void alternar.mutate(true);

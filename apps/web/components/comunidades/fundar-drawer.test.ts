@@ -204,6 +204,13 @@ test("mientras se crea, borrar el nombre no dice que falta; si no se pudo, si", 
   assert.match(textoDe(cajon.arbol()), FALTA);
 });
 
+test("siendo pública dice que la encuentra cualquiera, no solo quien está cerca", async () => {
+  const cajon = await abrirCajon([]);
+  assert.match(textoDe(cajon.arbol()), /Cualquiera puede encontrarla por su nombre, ver el muro y unirse\./);
+  cajon.hacerPrivada();
+  assert.match(textoDe(cajon.arbol()), /Solo entra quien tú o tus moderadores aprueben\./);
+});
+
 test("si no puede fundar por el tope, manda el motivo del tope", async () => {
   const motivo = "Ya tienes 3 comunidades activas.";
   const cuota = { ...CUOTA, puede_fundar: false, motivo, fundadas_vivas: 3 };

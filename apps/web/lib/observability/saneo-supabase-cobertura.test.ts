@@ -76,6 +76,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "mis_solicitudes_union",
   "nombrar_moderador_comunidad",
   "numeros_de_mi_comunidad",
+  "pasar_mando_comunidad",
   "publicaciones_fijadas_de_comunidad",
   "publicaciones_guardadas",
   "quitar_moderador_comunidad",
