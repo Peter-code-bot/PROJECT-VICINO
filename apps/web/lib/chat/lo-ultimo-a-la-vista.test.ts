@@ -152,6 +152,7 @@ async function abrirChat({ iniciales = PROPS.initialMessages, operaciones = [], 
       "@/lib/realtime/recuperacion-conexion": {
         recuperacionConexion: () => ({ esperando: nada, estado: nada, pausar: nada, reintentar: nada, confirmada: nada, falloConsulta: nada, cancelar: nada }),
       },
+      "@/lib/net/reintento-solo": { reintentoSolo: () => ({ fallo: nada, exito: nada, parar: nada }) },
       "@/lib/realtime/reconciliar-chat": {
         ...reconciliar,
         recuperarVentasChat: async () => [],

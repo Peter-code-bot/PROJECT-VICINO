@@ -73,8 +73,8 @@
  *     (nombreVisible, cambiarACuenta), @/lib/chat/cargar-chat,
  *     @/lib/chat/acciones-de-otra-cuenta, @/lib/supabase/client (replaced by a double,
  *     or wrapped around the real one in G0-G2), @/lib/auth/con-tope (TOPE_ACCION_MS,
- *     MOTIVO_TOPE, esTope, conTope), ../actions, @/app/(marketplace)/chat/actions and
- *     sales-actions, @/lib/push/registro, sonner, @/hooks/use-visible-chat-read,
+ *     MOTIVO_TOPE, esTope, conTope), ../actions, @/app/(marketplace)/chat/actions,
+ *     @/lib/chat/leer-operaciones, @/lib/push/registro, sonner, @/hooks/use-visible-chat-read,
  *     @/hooks/use-firmas-adjuntos, @/lib/haptics, @/lib/realtime/canales-gestionados
  *     and recuperacion-conexion.
  *
@@ -189,7 +189,7 @@ async function main() {
     "@/lib/auth/con-tope": "export const TOPE_ACCION_MS=20000;export const MOTIVO_TOPE='tope';export const esTope=(e)=>e instanceof Error&&e.message==='tope';export const conTope=(p)=>p;",
     "../actions": accionesServidor,
     "@/app/(marketplace)/chat/actions": accionesServidor,
-    "@/app/(marketplace)/chat/sales-actions": "export const getChatOperations=async()=>{window.t16.acciones.push('getChatOperations');return {items:[],nextCursor:null};};",
+    "@/lib/chat/leer-operaciones": "export const leerOperaciones=async()=>{window.t16.acciones.push('leerOperaciones');return {items:[],nextCursor:null};};",
     "@/lib/push/registro": "export const pedirRegistroPush=()=>{window.t16.events.push('pedirRegistroPush');};",
     "sonner": `const push=(tipo)=>(m)=>{window.t16.toasts.push(tipo+':'+m);};
       export const toast=Object.assign(push('toast'),{error:push('error'),success:push('success'),info:push('info'),warning:push('warning'),message:push('message'),dismiss:()=>{}});
@@ -626,7 +626,7 @@ async function main() {
     assert.equal(await page.getByText(AVISO_VENTAS).count(), 0);
     await expect(page.getByText("Consultando operación…")).toHaveCount(2);
     let s = await state();
-    assert.ok(s.acciones.includes("getChatOperations"), "operations are fetched as today");
+    assert.ok(s.acciones.includes("leerOperaciones"), "operations are fetched as today");
     await page.getByRole("button", { name: "Cambiar producto" }).click();
     await expect.poll(async () => (await state()).acciones.includes("getChatProducts")).toBe(true);
     assert.equal(await hoja(page).count(), 0, "no switch sheet in A's chat");
@@ -644,7 +644,7 @@ async function main() {
     // One account: with two, A's header also says «Respondes como», which master does not have.
     await scenario("E8 A's chat renders (" + version + ")", { modo: "activa", pista: null, vault: [cuenta(A, "Pedro Prueba", 3)], version }, async ({ page, state }) => {
       await expect(page.getByRole("button", { name: "Confirmar venta" })).toBeEnabled();
-      await expect.poll(async () => (await state()).acciones.filter((a) => a === "getChatOperations").length).toBeGreaterThan(1);
+      await expect.poll(async () => (await state()).acciones.filter((a) => a === "leerOperaciones").length).toBeGreaterThan(1);
       await page.waitForTimeout(200);
       html = await page.evaluate(() => document.getElementById("root").innerHTML);
     });

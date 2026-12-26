@@ -47,6 +47,7 @@ async function tarjeta(next?: string | string[], publicaciones: Fila[] = [SILLA]
       "./register-form": { RegisterForm: () => null },
       "@sentry/nextjs": sentry,
       "@/lib/supabase/server": { createClient: async () => cliente },
+      "next/headers": { cookies: async () => ({ get: () => undefined }) },
     },
   });
   const props = { searchParams: Promise.resolve(next === undefined ? {} : { next }) };

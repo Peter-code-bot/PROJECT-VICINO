@@ -661,6 +661,12 @@ jobs:
       - name: La cita dice que es y donde aunque la publicacion este en pausa
         run: pnpm exec tsx scripts/test-citas-con-publicacion-en-pausa-sql.ts
 
+      # Lo guardado que se pauso, se agoto o se elimino dice que era y que paso (20261229001600):
+      # solo a quien lo guardo, y nada de borradores, de lo oculto por moderacion, de cuentas
+      # suspendidas ni entre bloqueados.
+      - name: Lo guardado dice que era aunque ya no se pueda ver
+        run: pnpm exec tsx scripts/test-que-era-lo-guardado-sql.ts
+
       # Desde la app, una cita se agenda de hoy a 180 dias en fecha de Puebla (20261223235000), los
       # mismos dias que ofrece la hoja.
       - name: Una cita se agenda de hoy a 180 dias

@@ -10,7 +10,9 @@ import type { AccionesDelChat } from "@/lib/chat/acciones-de-otra-cuenta";
 import { atributosDeNavegacion } from "@/lib/chat/navegacion-del-chat";
 import { nombreDeLaActiva } from "@/lib/chat/nombre-de-la-activa";
 import { sinTextoDelFallo } from "@/lib/chat/sin-texto-del-fallo";
+import { SESION_CERRADA } from "@/lib/auth/aviso-de-cierre";
 import { conTope } from "@/lib/auth/con-tope";
+import { irAEntrar } from "@/lib/auth/sesion-cerrada";
 import { SIN_CONFIRMAR, esElEnvio, idGuardado, motivoDelRechazo, sinLosQueSiSalieron, type Envio } from "@/lib/chat/envio-sin-confirmar";
 import { cambiarA, escribeComo, respondesComo, ventasSeManejanDesde } from "@/lib/chat/textos-de-cuenta";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
@@ -51,6 +53,7 @@ import { Button as UiButton } from "@/components/ui/button";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { SelloVerificado } from "@/components/shared/sello-verificado";
 import { cortarTexto } from "@/lib/cortar-texto";
+import { reintentoSolo } from "@/lib/net/reintento-solo";
 import { leerConfianza } from "@/lib/perfil/confianza";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { rutaDeFicha } from "@/lib/navigation/ruta-de-ficha";
@@ -645,8 +648,12 @@ export function ChatWindow({
     // ni a su identidad. Solo los eventos WS usan la generacion de su canal.
       const changedMessages = new Map<string, Message>();
       const changedSales = new Map<string, Omit<SaleConfirmation, "products_services"> | null>();
+      // Con señal debil no llega ningun «online», y los tres intentos cortos de `connection` se acaban en segundos.
+      const reintentoDeVentas = reintentoSolo(() => retrySalesRef.current());
+      const reintentoDeMensajes = reintentoSolo(() => syncChatRef.current());
       const refreshSales = refrescoCoalescido(async () => {
         if (disposed || !authorized) return;
+        reintentoDeVentas.parar();
         setRetryingSales(true);
         changedSales.clear();
         const snapshot = await recuperarVentasChat(supabase, chatId)
@@ -665,10 +672,16 @@ export function ChatWindow({
           }
           return [...sales.values()].sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? "") || b.id.localeCompare(a.id)).slice(0, 5);
         });
-      }, () => { if (!disposed && authorized) salesFailed(); });
+        reintentoDeVentas.exito();
+      }, () => {
+        if (disposed || !authorized) return;
+        salesFailed();
+        reintentoDeVentas.fallo();
+      });
       retrySalesRef.current = () => refreshSales.solicitar();
       const refresh = refrescoCoalescido(async () => {
         if (disposed || !authorized || !navigator.onLine || document.visibilityState === "hidden") return;
+        reintentoDeMensajes.parar();
         const revision = recoveryRevision;
         if (needsRecovery) setRecovery("recovering");
         changedMessages.clear();
@@ -685,6 +698,7 @@ export function ChatWindow({
           access.allowed = false;
           connection.cancelar();
           refreshSales.cancelar();
+          reintentoDeVentas.parar();
           setMessages([]);
           setSaleConfirmations([]);
           salesFailed();
@@ -713,13 +727,18 @@ export function ChatWindow({
         }
         applyProduct(result.activeProduct);
         connection.confirmada();
+        reintentoDeMensajes.exito();
         if (revision !== recoveryRevision) return;
         if (result.intervalo) needsRecovery = true;
         if (needsRecovery) setRecovery(sending ? "pending" : result.intervalo ? "more" : "synced");
         // Un envio sin UUID final retiene el cursor, sin convertir una
         // sincronizacion rutinaria en un aviso de conexion pendiente.
         if (!sending && !result.intervalo) needsRecovery = false;
-      }, () => { if (!disposed && authorized) connection.falloConsulta(); });
+      }, () => {
+        if (disposed || !authorized) return;
+        connection.falloConsulta();
+        reintentoDeMensajes.fallo();
+      });
       syncChatRef.current = () => { if (!disposed && authorized) refresh.solicitar(); };
       recover = () => {
         if (disposed || !authorized) return;
@@ -792,6 +811,8 @@ export function ChatWindow({
       retrySalesRef.current = () => {};
       refresh.cancelar();
       refreshSales.cancelar();
+      reintentoDeMensajes.parar();
+      reintentoDeVentas.parar();
       unregister();
     };
   }, [chatId, currentUserId, deletedAt, supabase, router, setMessages, setSaleConfirmations, applySalesSnapshot, salesFailed, applyProduct, sigue, seguirSiNoLee]);
@@ -1249,7 +1270,9 @@ export function ChatWindow({
       )}
 
       {!otraCuenta && operations.error && <div role="alert" className="mx-4 text-sm text-fg-muted">
-        {operations.error} <button type="button" className="min-h-12 font-semibold text-brand-texto" onClick={() => void operations.refresh()}>Actualizar operaciones</button>
+        {operations.error} {operations.error === SESION_CERRADA
+          ? <button type="button" className="min-h-12 min-w-12 font-semibold text-brand-texto" onClick={irAEntrar}>Entrar</button>
+          : <button type="button" className="min-h-12 font-semibold text-brand-texto" onClick={operations.actualizar}>Actualizar operaciones</button>}
       </div>}
       {/* Mensajes y composer flotante. Las burbujas pasan por detras del
           composer (vidrio que si desenfoca); el hueco final las deja asomar

@@ -44,6 +44,26 @@ export function crearAlmacenFalso(): AlmacenFalso {
   return almacen as AlmacenFalso;
 }
 
+/** `document.cookie` como el del navegador: poner una no quita las demas, y con Max-Age=0 se va. */
+export function crearCookiesFalsas(iniciales = ""): { cookie: string } {
+  const datos = new Map<string, string>();
+  const poner = (una: string) => {
+    const [par = "", ...atributos] = una.split(";").map((parte) => parte.trim());
+    const corte = par.indexOf("=");
+    if (atributos.some((atributo) => /^max-age=0$/i.test(atributo))) datos.delete(par.slice(0, corte));
+    else datos.set(par.slice(0, corte), par.slice(corte + 1));
+  };
+  iniciales.split("; ").filter(Boolean).forEach(poner);
+  return {
+    get cookie() {
+      return [...datos].map(([nombre, valor]) => `${nombre}=${valor}`).join("; ");
+    },
+    set cookie(una: string) {
+      poner(una);
+    },
+  };
+}
+
 export interface WindowFalso {
   localStorage: AlmacenFalso;
   sessionStorage: AlmacenFalso;

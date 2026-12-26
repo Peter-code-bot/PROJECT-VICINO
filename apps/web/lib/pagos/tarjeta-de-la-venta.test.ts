@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { SESION_CERRADA } from "../auth/aviso-de-cierre";
 import type { ChatOperation } from "../chat/operations";
 import { buscarElementos, buscarPorProp, cargarReal } from "../pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../pruebas/pintar-cliente";
@@ -67,7 +68,7 @@ async function fallar(accion: "confirm" | "reject", alFallar: Estado, despues: E
   const { useChatOperations } = await cargarReal<Hook>("hooks/use-chat-operations.ts", {
     stubs: {
       react: { ...pintor.react, useCallback: (fn: unknown) => fn, useEffect: (efecto: () => unknown) => void efectos.push(efecto) },
-      "@/app/(marketplace)/chat/sales-actions": { getChatOperations: async () => ({ items: [operacion({ status })], nextCursor: null }) },
+      "@/lib/chat/leer-operaciones": { leerOperaciones: async () => ({ items: [operacion({ status })], nextCursor: null }) },
       "@/app/(marketplace)/chat/actions": { confirmSale: rechazar, cancelSale: rechazar },
     },
     globales: { window: { addEventListener: nada, removeEventListener: nada } },
@@ -109,15 +110,18 @@ async function tocarConfirmar(boton: string, mas: Partial<Parameters<Tarjeta["Ch
     stubs: { react: { ...pintor.react, useId: () => "detalle" }, "@/components/cuentas/confirmacion-cuenta": { ConfirmacionCuenta: () => null } },
   });
   const hechas: string[] = [];
-  const tarjeta = pintor.montar(ChatOperationCard, {
+  const lleva: Parameters<Tarjeta["ChatOperationCard"]>[0] = {
     operation: operacion(), currentUserId: COMPRADOR, expanded: false, onToggle: nada, busy: false,
     onAction: async (accion) => { hechas.push(accion); return true; }, ...mas,
-  });
+  };
+  const tarjeta = pintor.montar(ChatOperationCard, lleva);
   const clases = buscarElementos(tarjeta.arbol(), "button").find((b) => textoDe(b) === boton)?.props?.className;
   await tarjeta.tocar(boton);
   return {
     hechas,
     relleno: String(clases).split(" ").includes("bg-brand"),
+    /** Se deja de saber en qué quedó la venta, o se vuelve a saber. */
+    comprobada: (si: boolean) => { lleva.disabled = !si; tarjeta.arbol(); },
     pregunta: () => buscarPorProp(tarjeta.arbol(), "open", true)[0] as undefined | {
       titulo: string; descripcion: string; confirmar: string; onConfirmar: () => void; onClose: () => void;
     },
@@ -150,6 +154,18 @@ test("si la venta se puede pagar con tarjeta, confirmar la recepción va sin rel
   otra.pregunta()?.onConfirmar();
   assert.deepEqual(otra.hechas, ["confirm"], "una sola vez");
   assert.equal(otra.pregunta(), undefined);
+});
+
+test("si se deja de saber en qué quedó la venta, la pregunta se cierra, y no se abre sola al volver la señal", async () => {
+  for (const [boton, titulo] of [["Confirmar recepción", /recibiste/], ["Rechazar venta", /Rechazar/]] as const) {
+    const { hechas, pregunta, comprobada } = await tocarConfirmar(boton, { ofrecePago: true });
+    assert.match(pregunta()?.titulo ?? "", titulo);
+    comprobada(false);
+    assert.equal(pregunta(), undefined, boton);
+    comprobada(true);
+    assert.equal(pregunta(), undefined, boton);
+    assert.deepEqual(hechas, []);
+  }
 });
 
 test("mientras no se sabe si se puede pagar con tarjeta, también pregunta", async () => {
@@ -185,6 +201,29 @@ test("el historial no ofrece confirmar ni cancelar una venta que ya tiene pago c
   const tarjeta = (op: ChatOperation) => buscarPorProp(arbol, "operation", op)[0];
   assert.deepEqual([tarjeta(conPago)?.accionesDeVentaOcultas, tarjeta(conPago)?.ofrecePago], [true, false]);
   assert.deepEqual([tarjeta(sinPago)?.accionesDeVentaOcultas, tarjeta(sinPago)?.ofrecePago], [false, null]);
+});
+
+test("si el historial no se pudo leer ofrece reintentar, y con la sesión cerrada, entrar", async () => {
+  const tocados: string[] = [];
+  const { ChatSalesHistoryDrawer } = await cargarReal<Historial>("app/(marketplace)/chat/[id]/chat-sales-history-drawer.tsx", {
+    stubs: {
+      react: { useState: (crear: () => unknown) => [crear(), nada], useRef: (current: unknown) => ({ current }) },
+      "@/lib/auth/sesion-cerrada": { irAEntrar: () => tocados.push("Entrar") },
+    },
+    aislarEntrada: { reales: ["@/lib/auth/aviso-de-cierre"] },
+  });
+  for (const [error, boton] of [["No se pudo conectar.", "Reintentar"], [SESION_CERRADA, "Entrar"]] as const) {
+    const model = {
+      history: [], ready: false, error, nextCursor: null, loadingMore: false, actualizar: () => tocados.push("Reintentar"),
+    } as unknown as Parameters<Historial["ChatSalesHistoryDrawer"]>[0]["model"];
+    const [aviso] = buscarPorProp(ChatSalesHistoryDrawer({
+      open: true, onClose: nada, currentUserId: COMPRADOR, model, stateKey: "k", expanded: new Set(), onToggle: nada,
+      onBeforeProduct: nada, onRestoreFocus: nada,
+    }), "role", "alert");
+    assert.equal(textoDe(aviso?.children), error + boton);
+    (buscarElementos(aviso?.children, "button")[0]?.props?.onClick as () => void)();
+  }
+  assert.deepEqual(tocados, ["Reintentar", "Entrar"]);
 });
 
 test("sin sus botones y sin la tarjeta del pago a la vista, dice donde seguir", async () => {

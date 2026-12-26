@@ -1,5 +1,6 @@
 "use client";
 import { loginPara } from "@/lib/auth/acceso-invitado";
+import { recordarCierrePorFuera } from "@/lib/auth/aviso-de-cierre";
 import { restaurarRetornoHome } from "@/lib/auth/retorno-home";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -10,8 +11,14 @@ import { consumirRestauracion } from "@/lib/navigation/restauracion-ui";
 import { guardarOrigenVender } from "@/lib/navigation/retorno-vender";
 import { COMMUNITY_NAVIGATION_UPDATED, createCommunityNavigationObserver, type CommunityNavigationObserver } from "@/lib/navigation/retorno-comunidad";
 import { hayCambioEnCurso, hayCambioEnCursoEnAlgunaPestana } from "@/lib/cuentas/cambio-en-curso";
+import { reintentoSolo, type ReintentoSolo } from "@/lib/net/reintento-solo";
 
 const Context = createContext<SessionCache | null>(null);
+/** La sesion se acabo sin que nadie la cerrara aqui: a entrar, y de regreso a esta misma pantalla. */
+function entrarDeNuevo(): void {
+  recordarCierrePorFuera();
+  window.location.replace(loginPara(window.location.pathname + window.location.search));
+}
 export function SessionDataProvider({ userId, revision, children }: { userId: string; revision: string; children: React.ReactNode }) {
   // Durante un cambio de cuenta (lib/cuentas) una respuesta de /api/session con
   // otro userId es la de la cuenta nueva llegando a la memoria de la vieja, no
@@ -19,7 +26,7 @@ export function SessionDataProvider({ userId, revision, children }: { userId: st
   // cambia. Fuera de un cambio, se manda a identificarse como siempre.
   const [cache] = useState(() => new SessionCache(userId, fetch, () => {
     if (hayCambioEnCurso()) return;
-    window.location.replace(`/login?next=${encodeURIComponent(location.pathname)}`);
+    entrarDeNuevo();
   }));
   const previousRevision = useRef(revision);
   useEffect(() => {
@@ -94,7 +101,7 @@ export function SessionDataProvider({ userId, revision, children }: { userId: st
               cierreDiferido = setTimeout(decidir, 1500);
               return;
             }
-            if (!ahora) window.location.replace(loginPara(window.location.pathname + window.location.search));
+            if (!ahora) entrarDeNuevo();
             else if (ahora === userId) window.location.reload();
             else window.location.replace("/");
           }).catch(() => window.location.replace("/login"));
@@ -173,6 +180,19 @@ export function useSessionData<T>(key: string, seed?: SessionSeed<T>) {
     const timer = setTimeout(() => void cache.load(key), 250);
     return () => clearTimeout(timer);
   }, [cache, key]);
+  // Con poca señal no llegan ni «online» ni «focus»: lo que fallo se vuelve a
+  // pedir solo. El inicio no: su lectura es la mas pesada de todas.
+  const reintento = useRef<ReintentoSolo | null>(null);
+  useEffect(() => {
+    if (key.startsWith("/api/session/home")) return;
+    const solo = reintentoSolo(() => void cache.load(key, true));
+    reintento.current = solo;
+    return () => { solo.parar(); reintento.current = null; };
+  }, [cache, key]);
+  useEffect(() => {
+    if (value.pending) return;
+    if (value.error) reintento.current?.fallo(); else reintento.current?.exito();
+  }, [value]);
   // En el servidor y durante la hidratacion la memoria esta vacia: se pinta
   // la semilla, que es exactamente lo que el HTML lleva. Con la cache vaciada
   // (cierre de sesion) no se vuelve a ella: ya no es de nadie.

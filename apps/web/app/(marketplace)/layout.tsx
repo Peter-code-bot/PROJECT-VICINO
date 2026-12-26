@@ -9,6 +9,7 @@ import { Header } from "@/components/layout/header";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { ConditionalFooter } from "@/components/layout/conditional-footer";
 import { Sidebar } from "@/components/layout/sidebar";
+import { HuecoDePantalla } from "@/components/layout/hueco-de-pantalla";
 import { PageSwipeWrapper } from "@/components/layout/page-swipe-wrapper";
 import { PullToRefreshWrapper } from "@/components/layout/pull-to-refresh-wrapper";
 import { ChatUnreadProvider } from "@/components/layout/chat-unread-provider";
@@ -229,7 +230,9 @@ export default async function MarketplaceLayout({
             <BannerCambioLegal avisos={(avisosLegales ?? []) as AvisoLegal[]} />
             <MainWrapper>
               <PullToRefreshWrapper>
-                <PageSwipeWrapper isVendedor={isVendedor}>{children}</PageSwipeWrapper>
+                <PageSwipeWrapper isVendedor={isVendedor}>
+                  <HuecoDePantalla>{children}</HuecoDePantalla>
+                </PageSwipeWrapper>
               </PullToRefreshWrapper>
             </MainWrapper>
             <div className="shell-pie-escritorio">

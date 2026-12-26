@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AuthApiError, AuthRetryableFetchError, AuthSessionMissingError } from "@supabase/supabase-js";
+import { crearCookiesFalsas } from "../cuentas/pruebas-entorno";
 import { cargarReal } from "../pruebas/cargar-real";
 import { MENSAJE_OTRA_VERSION, MENSAJE_SIN_RESPUESTA } from "../sin-lanzar";
 
@@ -16,12 +17,13 @@ async function fallar(mensaje: string, contesta: () => Promise<{ error: Error | 
   const avisos: Array<[string, Opciones?]> = [];
   const viajes: string[] = [];
   const url = new URL(ruta, "https://vicino.test");
+  const documento = crearCookiesFalsas();
   const { avisarError } = await cargarReal<typeof import("../avisar-error")>("lib/avisar-error.ts", {
     stubs: {
       sonner: { toast: { error: (texto: string, opciones?: Opciones) => { avisos.push([texto, opciones]); return opciones?.id ?? "a1"; } } },
       "@/lib/supabase/client": { createClient: () => ({ auth: { getUser: contesta } }) },
     },
-    globales: { window: { location: {
+    globales: { document: documento, window: { location: {
       pathname: url.pathname, search: url.search,
       assign: (a: string) => viajes.push(`va ${a}`), replace: (a: string) => viajes.push(`reemplaza ${a}`),
     } } },
@@ -29,19 +31,20 @@ async function fallar(mensaje: string, contesta: () => Promise<{ error: Error | 
   avisarError(mensaje);
   const alInstante = avisos.length;
   await new Promise((listo) => setImmediate(listo));
-  return { avisos, alInstante, viajes, textos: avisos.map(([texto]) => texto) };
+  return { avisos, alInstante, viajes, textos: avisos.map(([texto]) => texto), cookies: () => documento.cookie };
 }
 
 const cerrada = async () => ({ error: new AuthSessionMissingError() });
 
 test("si se pierde la respuesta porque la sesión se cerró, el mismo aviso lo dice y deja entrar", async () => {
-  const { avisos, alInstante, viajes, textos } = await fallar(MENSAJE_SIN_RESPUESTA, cerrada);
+  const { avisos, alInstante, viajes, textos, cookies } = await fallar(MENSAJE_SIN_RESPUESTA, cerrada);
   assert.equal(alInstante, 1, "no se espera a Auth para avisar");
   assert.deepEqual(textos, [MENSAJE_SIN_RESPUESTA, CERRADA]);
   assert.equal(avisos[1]?.[1]?.id, "a1", "reemplaza al anterior: no se quedan los dos");
   assert.equal(avisos[1]?.[1]?.action?.label, "Entrar");
   avisos[1]?.[1]?.action?.onClick();
   assert.deepEqual(viajes, [`reemplaza /login?next=${encodeURIComponent("/hogar/silla?ref=qr")}`]);
+  assert.equal(cookies(), "vicino_cierre=fuera", "la pantalla de entrar también lo dice");
 });
 
 test("en una pantalla que se ve sin cuenta, «atrás» regresa a ella", async () => {

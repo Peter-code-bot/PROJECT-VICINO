@@ -47,6 +47,24 @@ for (const bodyBlocked of [false, true]) test(`aborto real a 15000ms: cuerpo blo
   assert.equal(signal?.aborted, true);
 });
 
+test('lo que acompana a una lista ya leida se corta a 3000ms', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const rpc of ['unidades_de_precio', 'titulos_de_mis_guardados']) {
+    let signal: AbortSignal | null | undefined;
+    const result = fetchConLimite(async (_input, init) => {
+      signal = init?.signal;
+      return new Promise<Response>((_resolve, reject) => signal?.addEventListener('abort', () => reject(signal?.reason), { once: true }));
+    }, origin)(`${origin}/rest/v1/rpc/${rpc}`, { method: 'POST' });
+    const rejection = assert.rejects(result, { name: 'TimeoutError' });
+    await Promise.resolve();
+    t.mock.timers.tick(2_999);
+    assert.equal(signal?.aborted, false, rpc);
+    t.mock.timers.tick(1);
+    assert.equal(signal?.aborted, true, rpc);
+    await rejection;
+  }
+});
+
 test('Request/init: metodo, signal null, motivo, opciones originales y limpieza', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const caller = new AbortController();
@@ -84,6 +102,7 @@ test('solo lecturas verificadas: mutaciones, Auth, Storage y otros origenes dele
     ['/rest/v1/rpc/home_guest_posts_preview', 'POST', true],
     ['/rest/v1/rpc/unidades_de_precio', 'POST', true],
     ['/rest/v1/rpc/contar_ofertas', 'POST', true],
+    ['/rest/v1/rpc/titulos_de_mis_guardados', 'POST', true],
     ['/rest/v1/rpc/contar_seguidores', 'POST', true],
     ['/rest/v1/rpc/ver_solicitud_de_borrado', 'POST', true], ['/rest/v1/rpc/pedir_borrado_de_meta', 'POST', false],
     ['https://other.invalid/rest/v1/messages', 'GET', false],

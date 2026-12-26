@@ -8,7 +8,9 @@ import path from "node:path";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { AuthRetryableFetchError } from "@supabase/supabase-js";
 import { TRUST_POINTS } from "@vicino/shared";
+import { SESION_CERRADA } from "../auth/aviso-de-cierre";
 import { buscarPorProp, cargarReal, sentryEspia, WEB } from "../pruebas/cargar-real";
 import { pintorDeCliente } from "../pruebas/pintar-cliente";
 import { crearSupabaseFalso, type Fila, type RespuestaFalsa } from "../pruebas/supabase-falso";
@@ -163,4 +165,35 @@ test("el plazo corre desde que se propuso la venta, no desde que se pidió la co
   assert.equal(sinPlazo.pagina.error, undefined);
   assert.deepEqual(sinPlazo.pagina.items.map((op) => op.confirmBy), [undefined, undefined]);
   assert.equal(sinPlazo.sentry.captureException.llamadas.length, 1);
+});
+
+test("si la base ya no deja leer las ventas de un chat, se dice aparte de un fallo cualquiera", async () => {
+  const leer = async (respuesta: RespuestaFalsa) => {
+    const base = crearSupabaseFalso({ usuario: { id: VENDE }, rpc: { get_chat_operations: () => respuesta } });
+    const { getChatOperations } = await cargarReal<typeof import("../../app/(marketplace)/chat/sales-actions")>("app/(marketplace)/chat/sales-actions.ts", {
+      stubs: {
+        "@sentry/nextjs": sentryEspia(),
+        "@/lib/supabase/server": { createClient: async () => base.cliente },
+        "@/lib/rate-limit": { enforce: async () => ({ ok: true }), chatReadRateLimit: {} },
+      },
+    });
+    const { error, sinAcceso } = await getChatOperations({ chatId: CHAT });
+    assert.equal(error, "No se pudieron consultar las operaciones. Reintenta.");
+    return sinAcceso;
+  };
+  assert.equal(await leer({ status: 404, body: { code: "PT404", message: "Chat no disponible" } }), true);
+  assert.equal(await leer(FALLO), undefined, "un fallo cualquiera se vuelve a intentar");
+});
+
+test("si la sesión se cerró, las ventas lo dicen y no se vuelven a pedir; si Auth no contestó, sí", async () => {
+  const leer = async (auth: object) => {
+    const { getChatOperations } = await cargarReal<typeof import("../../app/(marketplace)/chat/sales-actions")>("app/(marketplace)/chat/sales-actions.ts", {
+      stubs: { "@sentry/nextjs": sentryEspia(), "@/lib/supabase/server": { createClient: async () => ({ auth }) }, "@/lib/rate-limit": {} },
+    });
+    return getChatOperations({ chatId: CHAT });
+  };
+  const cerrada = await leer(crearSupabaseFalso({ usuario: null }).cliente.auth);
+  assert.deepEqual([cerrada.error, cerrada.sinAcceso], [SESION_CERRADA, true]);
+  const caida = await leer({ getUser: async () => ({ data: { user: null }, error: new AuthRetryableFetchError("fetch failed", 0) }) });
+  assert.deepEqual([caida.error, caida.sinAcceso], ["No se pudo conectar. Conservamos el chat; reintenta la consulta.", undefined]);
 });

@@ -13,7 +13,7 @@ const {chromium,webkit,expect}=req('@playwright/test');
 const postcss=createRequire(req.resolve('@tailwindcss/postcss'))('postcss');
 const out=resolve(web,'test-results/venta-chat-01');await mkdir(out,{recursive:true});
 const mocks={
-"@/app/(marketplace)/chat/sales-actions":`export const getChatOperations=async input=>window.fixture.read(input);`,
+"@/lib/chat/leer-operaciones":`export const leerOperaciones=async input=>window.fixture.read(input);`,
 "../actions":`export const sendMessage=async()=>({error:'Outside fixture'});export const getMessagesBefore=async()=>({items:[],nextCursor:null});export const createSaleConfirmation=async input=>window.fixture.create(input);export const confirmSale=async id=>window.fixture.mutate('confirm',id);export const cancelSale=async id=>window.fixture.mutate('reject',id);export const respondPurchaseIntent=async input=>window.fixture.mutate(input.action==='aceptar'?'accept':'reject',input.messageId,input);export const getChatProducts=async()=>({data:[],sellers:[]});export const selectChatProduct=async()=>({error:'Outside fixture'});`,
 "@/app/(marketplace)/chat/actions":`export const confirmSale=async id=>window.fixture.mutate('confirm',id);export const cancelSale=async id=>window.fixture.mutate('reject',id);export const respondPurchaseIntent=async input=>window.fixture.mutate(input.action==='aceptar'?'accept':'reject',input.messageId,input);`,
 "next/link":`import React from 'react';export default function Link({href,children,onNavigate,...props}){return React.createElement('a',{...props,href,onClick:e=>{e.preventDefault();onNavigate?.({preventDefault(){}});window.fixture.navigate(href);}},children);}`,
@@ -67,7 +67,23 @@ await page.evaluate(()=>{const f=window.fixture,m={...f.messages[0],id:'00000000
 await abrirSinTarjetas();await lista.evaluate(e=>{e.scrollTop=40;});await dosCuadros();await cargar();assert.equal(await medida('scrollTop'),40,'someone reading above is not moved');
 await lista.evaluate(e=>e.querySelectorAll('[data-message-id]')[25].scrollIntoView({block:'nearest'}));const traido=await lista.locator('[data-message-id]').nth(25).boundingBox();assert.ok(traido.y+traido.height<=caja.y,'what is brought into view ends above the composer');
 }
-try{for(const [engine,launcher] of motores({chromium,webkit})){const browser=await abrir(launcher);try{for(const width of [375,1280])for(const theme of ['light','dark']){const page=await browser.newPage({viewport:{width,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(8000);await sigueEnLoUltimo(page);await page.goto(base);await page.evaluate(t=>document.documentElement.classList.toggle('dark',t==='dark'),theme);
+/** La señal se corta justo al confirmar: la tarjeta dice solo lo que se sabe y se recupera sin que llegue «online» ni «focus». */
+async function seRecuperaSola(page){
+const tarjeta=page.getByRole('region',{name:/Operación: Guayabera/}),confirmar=tarjeta.getByRole('button',{name:'Confirmar venta',exact:true}),aviso=tarjeta.getByRole('alert');
+await page.goto(base);await expect(confirmar).toBeEnabled();
+await page.evaluate(()=>{const f=window.fixture,{read,mutate}=f,corte=async()=>{throw new TypeError('Failed to fetch');};f.read=corte;f.mutate=corte;f.vuelve=()=>{f.read=read;f.mutate=mutate;};});
+await confirmar.click();await expect(aviso).toHaveText('No sabemos si tu respuesta llegó. Seguimos revisando.');await expect(confirmar).toBeDisabled();
+await page.evaluate(()=>window.fixture.vuelve());await expect(confirmar).toBeEnabled();await expect(aviso).toHaveText('Tu respuesta no aparece guardada. Puedes repetirla: no se duplica.');
+await confirmar.click();await expect(tarjeta.getByText('Compra aceptada',{exact:true})).toBeVisible();await expect(aviso).toHaveCount(0);
+}
+/** La señal se corta con una pregunta abierta: se cierra, el foco no se pierde, y al recuperarse no vuelve a salir. */
+async function noPreguntaSinSaber(page){
+const tarjeta=page.getByRole('region',{name:/Operación: Guayabera/}),rechazar=tarjeta.getByRole('button',{name:'Rechazar venta',exact:true}),pregunta=page.getByRole('dialog',{name:'¿Rechazar la venta?'});
+await page.goto(base);await rechazar.click();await expect(pregunta).toBeVisible();
+await page.evaluate(()=>{window.fixture.readFail=true;window.dispatchEvent(new Event('focus'));});await expect(pregunta).toHaveCount(0);await expect(rechazar).toBeDisabled();await expect(tarjeta.getByRole('button',{name:'Ver detalles'})).toBeFocused();
+await page.evaluate(()=>{window.fixture.readFail=false;window.dispatchEvent(new Event('online'));});await expect(rechazar).toBeEnabled();await expect(pregunta).toHaveCount(0);
+}
+try{for(const [engine,launcher] of motores({chromium,webkit})){const browser=await abrir(launcher);try{for(const width of [375,1280])for(const theme of ['light','dark']){const page=await browser.newPage({viewport:{width,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(8000);await sigueEnLoUltimo(page);await seRecuperaSola(page);await noPreguntaSinSaber(page);await page.goto(base);await page.evaluate(t=>document.documentElement.classList.toggle('dark',t==='dark'),theme);
 const card=page.getByRole('region',{name:/Operación: Guayabera/});try { await expect(card).toHaveCount(1); } catch(error) { console.error(JSON.stringify({errors,body:await page.locator("body").innerText()})); throw error; }await expect(card.getByRole('button',{name:'Confirmar venta',exact:true})).toBeEnabled();assert.equal(await page.getByRole('region').count(),2,'only structured messages have cards');
 await expect(page.getByText('Ana quiere comprar una guayabera por 30 MXN',{exact:true})).toHaveCount(0);await expect(page.getByText('Ana quiere comprar un producto por 999 MXN',{exact:true})).toBeVisible();await expect(page.getByText(/Alejandro E ha iniciado/)).toHaveCount(0);const manual=page.getByRole('region',{name:/Operación: Laptop Lenovo/});await expect(manual.getByText('Esperando al comprador.',{exact:true})).toBeVisible();await expect(manual.getByText('Pendiente',{exact:true})).toBeVisible();await page.screenshot({path:resolve(out,'copy-card-'+engine+'-'+width+'-'+theme+'.png'),fullPage:true});
 await expect(card.getByRole('link',{name:'Ver producto'})).toHaveAttribute('href','/ropa/guayabera-original');await card.getByRole('button',{name:'Ver detalles'}).click();await expect(card.getByText('Condiciones originales',{exact:false})).toBeVisible();

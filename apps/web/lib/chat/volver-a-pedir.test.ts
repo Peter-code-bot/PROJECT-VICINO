@@ -288,6 +288,7 @@ async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, ele
       "@/lib/realtime/recuperacion-conexion": {
         recuperacionConexion: () => ({ esperando: nada, estado: nada, pausar: nada, reintentar: nada, confirmada: nada, falloConsulta: nada, cancelar: nada }),
       },
+      "@/lib/net/reintento-solo": { reintentoSolo: () => ({ fallo: nada, exito: nada, parar: nada }) },
       "@/lib/realtime/reconciliar-chat": {
         reconciliarChat: async () => ({ denied: false, messages: [], cursor: null, intervalo: null, deletedAt: null, activeProduct: { ...servidor } }),
         recuperarVentasChat: async () => { lecturasDeVentas++; return []; }, fusionarMensajes: (previos: unknown) => previos, ultimoConfirmado: () => null,

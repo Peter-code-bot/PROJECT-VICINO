@@ -8129,6 +8129,14 @@ export type Database = {
         Args: { p_user_id: string }
         Returns: boolean
       }
+      titulos_de_mis_guardados: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string
+          motivo: string
+          titulo: string
+        }[]
+      }
       total_publicaciones_guardadas: {
         Args: Record<PropertyKey, never>
         Returns: number

@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ArrowUpRight, Check, ChevronDown, Clock, X } from "lucide-react";
 import { formatPrice, TRUST_POINTS } from "@vicino/shared";
 import { ConfirmacionCuenta } from "@/components/cuentas/confirmacion-cuenta";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
+import { RESPUESTA_GUARDADA } from "@/lib/chat/intento-de-respuesta";
 import { operacionCerrada, type ChatOperation, type OperationAction, type OperationProposal } from "@/lib/chat/operations";
 import { diaYHora } from "@/lib/citas/dia-y-hora";
 import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
@@ -76,9 +78,12 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
   const canConfirm = op.canConfirm && !accionesDeVentaOcultas;
   const canReject = op.canReject && !accionesDeVentaOcultas;
   const cerradaPorSuPago = op.cancelReason === CERRADA_POR_SU_PAGO;
+  const guardada = error === RESPUESTA_GUARDADA;
   const detailTitle = op.kind === "service" ? "Servicio" : "Producto";
   const confirmLabel = isBuyer ? (op.kind === "service" ? "Confirmar servicio recibido" : "Confirmar recepción") : "Confirmar venta";
   const cierre = preguntaDeCierre(op, currentUserId);
+  // Sin saber en qué quedó la venta no hay nada que contestar: la pregunta se cierra, y no se abre sola al recuperarse.
+  if (disabled && (closing || confirming)) { setClosing(false); setConfirming(false); }
   const productHref = op.product?.slug ? `/${encodeURIComponent(op.product.categoria)}/${encodeURIComponent(op.product.slug)}` : null;
   async function submitProposal(event: React.FormEvent) {
     event.preventDefault();
@@ -127,8 +132,9 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
         {op.cancelReason && !cerradaPorSuPago && <p>Motivo: {op.cancelReason}</p>}
         <p>{op.buyerConfirmed ? "Comprador confirmado" : "Comprador pendiente"} · {op.sellerConfirmed ? "Vendedor confirmado" : "Vendedor pendiente"}</p>
       </div>
-      {error && <p role="alert" className="rounded-lg bg-card-2 p-2 text-sm text-danger">{error}</p>}
-      {busy && <p role="status" className="text-sm text-fg-muted">Guardando respuesta…</p>}
+      {error && <p role={guardada ? "status" : "alert"} className={cn("rounded-lg bg-card-2 p-2 text-sm", !guardada && "text-danger")}>{error}</p>}
+      {error && <BotonActualizar mensaje={error} />}
+      {busy && !error && <p role="status" className="text-sm text-fg-muted">Guardando respuesta…</p>}
       {canRespond && <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy || disabled} onClick={() => op.price === null ? setProposing(true) : void onAction("accept")}
           data-interaccion-control={op.price !== null ? "aceptar_intencion_venta" : !proposing ? "proponer_condiciones_venta" : undefined}

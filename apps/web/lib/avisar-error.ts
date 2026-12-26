@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { SESION_CERRADA } from "@/lib/auth/aviso-de-cierre";
 import { irAEntrar, seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
 import { MENSAJE_OTRA_VERSION } from "@/lib/sin-lanzar";
 
@@ -13,8 +14,6 @@ const SE_PUEDE_TOCAR = "data-[front=true]:pointer-events-auto data-[expanded=tru
 
 /** Lo que contestan las acciones del servidor cuando no hay sesión. */
 const PIDE_SESION = /^(No autenticado|Inicia sesión para )/;
-
-export const SESION_CERRADA = "Tu sesión se cerró. Entra otra vez para continuar.";
 
 /** El aviso de que hay que entrar, con el botón que regresa a esta pantalla. `id`: el aviso que reemplaza. */
 export function avisarSesionCerrada(id?: string | number): void {
