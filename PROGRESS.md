@@ -31,6 +31,9 @@
 
 ## 22-dic-2026 — PERF-EDIT-20261130 · Integración del editor de perfil
 
+- Cierre disponible 25-dic-2026: se añadió cobertura de dos pestañas con una instantánea inicial común, guardado de nombre y biografía independientes y recarga de ambas, conservando los dos cambios. Regresión focalizada 3/3, suite completa `27 passed (2.1m)` exit 0, ESLint focalizado exit 0. Javier indicó que está fuera de casa y pidió continuar con lo disponible. Staging persistente y fixture sintético preparados; falta clave pública staging para la prueba de web real, y aceptación física y validación Facebook desde entorno alojado. La prueba Facebook real local aprobó. La vista simulada queda activa en loopback. Rama aislada, sin publicación.
+
+
 - Actualización 25-dic-2026 22:13 CDMX: suite completa del editor `24/24` Playwright exit 0, `type-check` web y lint focalizado exit 0. Se probó el enlace Facebook real documentado con el resolver de la app en el equipo Windows, HTTP 302 y destino directo correcto; desde servidor alojado queda pendiente por falta de acceso a Preview Vercel (Javier confirmó usar recursos locales). Vista previa simulada en loopback `127.0.0.1:4317`, HTTP 200, y cuenta sintética persistente de vendedor de prueba creada y confirmada en `vicino-staging / main` vía Dashboard sin enviar correo; fixture sintético de negocio verificado y ledger intacto. Credenciales de QA cifradas localmente e ignoradas por Git. Preparados `.env.local` y lanzador local protegido, limitados a staging/loopback, sin clave de servicio ni integraciones externas. La revisión automática rechazó abrir API Keys/Connect por exposición potencial de credenciales privadas; falta exclusivamente la clave pública staging para arrancar web autenticada en loopback. Aceptación física Android/iPhone queda pendiente. Sin autorización para producción/push a master.
 
 

@@ -61,6 +61,31 @@ test.describe("Editar perfil", () => {
     expect(await page.locator("body").evaluate((element) => element.scrollWidth <= window.innerWidth)).toBe(true);
   });
 
+  test("dos pestañas conservan los cambios independientes de un mismo perfil", async ({ page }) => {
+    await open(page, "?seccion=datos-personales");
+    const second = await page.context().newPage();
+    try {
+      await second.goto(`${server.origin}/perfil/editar?seccion=datos-personales`);
+      await page.getByRole("button", { name: /^Nombre / }).click();
+      await page.getByLabel("Nombre", { exact: true }).fill("Ana QA Dos Pestañas");
+      await second.getByRole("button", { name: /Biografía/ }).click();
+      await second.getByLabel("Biografía", { exact: true }).fill("Biografía desde otra pestaña.");
+
+      await page.getByRole("button", { name: "Guardar nombre" }).click();
+      await expect(page.getByRole("button", { name: /^Nombre / })).toContainText("Ana QA Dos Pestañas");
+      await second.getByRole("button", { name: "Guardar biografía" }).click();
+      await expect(second.getByRole("button", { name: /Biografía/ })).toContainText("Biografía desde otra pestaña.");
+
+      await Promise.all([page.reload(), second.reload()]);
+      for (const tab of [page, second]) {
+        await expect(tab.getByRole("button", { name: /^Nombre / })).toContainText("Ana QA Dos Pestañas");
+        await expect(tab.getByRole("button", { name: /Biografía/ })).toContainText("Biografía desde otra pestaña.");
+      }
+    } finally {
+      await second.close();
+    }
+  });
+
   test("reemplazar o abandonar una foto local sólo publica la que se guarda", async ({ page }) => {
     await open(page, "?seccion=datos-personales");
     const preview = page.getByRole("img", { name: "Avatar" });
