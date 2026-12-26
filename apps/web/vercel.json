@@ -4,6 +4,7 @@
   "outputDirectory": ".next",
   "installCommand": "cd ../.. && pnpm install",
   "framework": "nextjs",
+  "git": { "deploymentEnabled": false },
   "regions": ["pdx1"],
   "headers": [
     {

@@ -256,6 +256,12 @@ for (const [cuantas, dice] of [[30, /las 30 comunidades más cercanas/], [29, /a
   });
 }
 
+test("a quien va a fundar la primera se le dice quien la vera ahi, no que solo la veran de cerca", async () => {
+  const vacio = await inicio({ initialTab: "descubrir", cercanas: [] }, {});
+  const [aviso] = buscarPorProp(vacio.arbol(), "titulo", "Nadie ha fundado una comunidad por aquí");
+  assert.match(String(aviso?.texto), /: aquí la verán las personas a menos de 5 km\.$/);
+});
+
 // --- Volver al muro ----------------------------------------------------------------------------
 
 test("al volver con «atrás», el muro carga lo que falta y baja hasta donde se estaba", async () => {

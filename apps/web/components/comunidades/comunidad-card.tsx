@@ -16,6 +16,8 @@ interface ComunidadCardProps {
   comunidad: ComunidadResumen | ComunidadCardPreview;
   /** Muestra el boton de relacion (Descubrir). En "Mis comunidades" sobra. */
   conBoton?: boolean;
+  /** Para el buscador: si ya soy parte lo dice, en vez de ofrecer salir. */
+  sinSalir?: boolean;
   vertical?: boolean;
   onEstado?: (id: string, estado: EstadoRelacion) => void;
 }
@@ -61,7 +63,7 @@ export function ChipRol({ rol }: { rol: string | null }) {
   );
 }
 
-export function ComunidadCard({ comunidad, conBoton = false, vertical = false, onEstado }: ComunidadCardProps) {
+export function ComunidadCard({ comunidad, conBoton = false, sinSalir = false, vertical = false, onEstado }: ComunidadCardProps) {
   const guestPreview = !("mi_rol" in comunidad);
   const distancia = "distancia_m" in comunidad ? comunidad.distancia_m : null;
   // mis_comunidades lista tambien las archivadas u ocultas donde sigo siendo
@@ -98,7 +100,7 @@ export function ComunidadCard({ comunidad, conBoton = false, vertical = false, o
             <span suppressHydrationWarning className="min-w-0 truncate" title={activity}>{activity}</span>
           </div>
           <div className="mt-auto flex h-8 shrink-0 justify-center">
-            {conBoton && "soy_miembro" in comunidad && <JoinButton communityId={comunidad.id} nombre={comunidad.nombre} esPrivada={comunidad.es_privada} size="sm" estado={{ soy_miembro: comunidad.soy_miembro, mi_rol: comunidad.mi_rol, solicitud_pendiente: comunidad.solicitud_pendiente, miembros_count: comunidad.miembros_count, puedo_entrar: comunidad.puedo_entrar }} onEstado={estado => onEstado?.(comunidad.id, estado)} />}
+            {conBoton && "soy_miembro" in comunidad && <JoinButton communityId={comunidad.id} nombre={comunidad.nombre} esPrivada={comunidad.es_privada} size="sm" variante={sinSalir ? "sin-salir" : "boton"} estado={{ soy_miembro: comunidad.soy_miembro, mi_rol: comunidad.mi_rol, solicitud_pendiente: comunidad.solicitud_pendiente, miembros_count: comunidad.miembros_count, puedo_entrar: comunidad.puedo_entrar }} onEstado={estado => onEstado?.(comunidad.id, estado)} />}
           </div>
         </div>
       </article>
@@ -149,6 +151,7 @@ export function ComunidadCard({ comunidad, conBoton = false, vertical = false, o
             nombre={comunidad.nombre}
             esPrivada={comunidad.es_privada}
             size="sm"
+            variante={sinSalir ? "sin-salir" : "boton"}
             estado={{
               soy_miembro: comunidad.soy_miembro,
               mi_rol: comunidad.mi_rol,

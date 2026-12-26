@@ -14,7 +14,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { archivarComunidad } from "@/app/(marketplace)/comunidades/actions";
-import { nombreConfirmado } from "@/lib/comunidades/confirmar-nombre";
+import { loQueFalta, nombreConfirmado, nombreParaEscribir } from "@/lib/comunidades/confirmar-nombre";
 import { avisarError } from "@/lib/avisar-error";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
@@ -39,9 +39,10 @@ const DESTINO_TRAS_ELIMINAR = "/?feed=comunidades&tab=mias";
  * que faltan por terminar si se cancelan, con aviso a quien iba, y recuperarla
  * no los devuelve (20261222235000).
  *
- * Confirmacion escribiendo el nombre (sin distinguir mayusculas ni tildes,
- * ver lib/comunidades/confirmar-nombre.ts). El boton de confirmar no se activa
- * hasta que coincide, y mientras la peticion va no se puede cerrar el dialogo.
+ * Confirmacion escribiendo el nombre (sin distinguir mayusculas ni tildes, y
+ * sin los emojis: ver lib/comunidades/confirmar-nombre.ts). El boton de
+ * confirmar no se activa hasta que coincide, y debajo de la casilla se lee que
+ * falta. Mientras la peticion va no se puede cerrar el dialogo.
  */
 export function EliminarComunidad({ communityId, nombre }: EliminarComunidadProps) {
   const router = useRouter();
@@ -50,6 +51,7 @@ export function EliminarComunidad({ communityId, nombre }: EliminarComunidadProp
   const [pendiente, setPendiente] = useState(false);
 
   const coincide = nombreConfirmado(escrito, nombre);
+  const falta = loQueFalta(escrito, nombre);
 
   function cambiarAbierto(v: boolean) {
     if (pendiente) return;
@@ -83,7 +85,7 @@ export function EliminarComunidad({ communityId, nombre }: EliminarComunidadProp
         <Button
           type="button"
           variant="danger"
-          className="mt-3 w-full sm:w-auto"
+          className="mt-3 min-h-11 w-full sm:w-auto"
           onClick={() => setAbierto(true)}
         >
           <Trash2 className="h-4 w-4" />
@@ -109,8 +111,8 @@ export function EliminarComunidad({ communityId, nombre }: EliminarComunidadProp
             }}
             className="space-y-2"
           >
-            <label htmlFor="confirmar-nombre-comunidad" className="block text-sm text-[color:var(--fg)]">
-              Para confirmar, escribe <span className="font-semibold">{nombre}</span>
+            <label htmlFor="confirmar-nombre-comunidad" className="block break-words text-sm text-[color:var(--fg)]">
+              Para confirmar, escribe <span className="font-semibold">{nombreParaEscribir(nombre)}</span>
             </label>
             <input
               id="confirmar-nombre-comunidad"
@@ -121,13 +123,17 @@ export function EliminarComunidad({ communityId, nombre }: EliminarComunidadProp
               autoComplete="off"
               autoCorrect="off"
               spellCheck={false}
+              aria-describedby="falta-del-nombre"
               className="w-full rounded-xl border border-input bg-background px-4 py-3 text-sm text-foreground outline-none placeholder:text-muted-foreground/50 focus:ring-2 focus:ring-primary/20"
             />
+            <p id="falta-del-nombre" role="status" className="min-h-4 break-words text-xs text-[color:var(--fg-muted)]">
+              {falta}
+            </p>
             <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-              <Button type="button" variant="secondary" onClick={() => cambiarAbierto(false)} disabled={pendiente}>
+              <Button type="button" variant="secondary" className="min-h-11" onClick={() => cambiarAbierto(false)} disabled={pendiente}>
                 Cancelar
               </Button>
-              <Button type="submit" variant="danger" disabled={!coincide} loading={pendiente}>
+              <Button type="submit" variant="danger" className="min-h-11" disabled={!coincide} loading={pendiente}>
                 Eliminar
               </Button>
             </div>

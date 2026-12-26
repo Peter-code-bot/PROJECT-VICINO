@@ -1,0 +1,5 @@
+[
+ [
+  "$ pnpm exec tsx .github/pruebas/extra/navegador.mts"
+ ]
+]

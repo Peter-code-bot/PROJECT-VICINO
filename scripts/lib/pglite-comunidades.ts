@@ -96,11 +96,13 @@ export const FUNCIONES_REALES: readonly string[] = [
   "public.nombrar_moderador_comunidad",
   "public.quitar_moderador_comunidad",
   "public.archivar_comunidad",
+  "public.editar_visibilidad_comunidad",
   "public.mis_solicitudes_union",
   "public.publicar_en_comunidad",
   "public.eliminar_publicacion_comunidad",
   "public.feed_muro_comunidad",
   "public.feed_comunidades_explorar",
+  "public.descubrir_comunidades",
   "public.detalle_comunidad",
   "public.delete_user_data",
 ];
@@ -131,6 +133,8 @@ export const MIGRACION_AVISO_AL_CERRAR_CORTO =
   "supabase/migrations/20261227000500_comunidades_aviso_al_cerrar_corto.sql";
 export const MIGRACION_EVENTOS_DOS_ORGANIZADORES =
   "supabase/migrations/20261227001100_comunidades_eventos_dos_organizadores.sql";
+export const MIGRACION_BUSCAR_Y_MANDO =
+  "supabase/migrations/20261229001500_comunidades_buscar_y_mando.sql";
 
 type RolDeSesion = "authenticated" | "anon" | "service_role";
 const ROLES_DE_SESION: readonly RolDeSesion[] = ["authenticated", "anon", "service_role"];
@@ -159,11 +163,13 @@ const EJECUTAN: Readonly<Record<string, readonly RolDeSesion[]>> = {
   "public.nombrar_moderador_comunidad": ["authenticated"],
   "public.quitar_moderador_comunidad": ["authenticated"],
   "public.archivar_comunidad": ["authenticated"],
+  "public.editar_visibilidad_comunidad": ["authenticated"],
   "public.mis_solicitudes_union": ["authenticated"],
   "public.publicar_en_comunidad": ["authenticated"],
   "public.eliminar_publicacion_comunidad": ["authenticated"],
   "public.feed_muro_comunidad": ["authenticated"],
   "public.feed_comunidades_explorar": ["authenticated"],
+  "public.descubrir_comunidades": ["authenticated"],
   "public.detalle_comunidad": ["authenticated"],
 };
 
@@ -736,12 +742,19 @@ export function crearBaseConEventosAlCerrar(): Promise<PGlite> {
   return crearBaseCon(HASTA_EVENTOS_AL_CERRAR);
 }
 
+const HASTA_EVENTOS_DOS_ORGANIZADORES = [
+  ...HASTA_EVENTOS_AL_CERRAR, MIGRACION_INVITACION_PIDE_APROBACION, MIGRACION_AVISO_AL_CERRAR_CORTO,
+  MIGRACION_EVENTOS_DOS_ORGANIZADORES,
+] as const;
+
+/** La anterior + esas tres: la base sobre la que se aplica MIGRACION_BUSCAR_Y_MANDO. */
+export function crearBaseConEventosDosOrganizadores(): Promise<PGlite> {
+  return crearBaseCon(HASTA_EVENTOS_DOS_ORGANIZADORES);
+}
+
 /** Todas las migraciones de comunidades: la base de hoy. */
 export function crearBaseConOrganizadores(): Promise<PGlite> {
-  return crearBaseCon([
-    ...HASTA_EVENTOS_AL_CERRAR, MIGRACION_INVITACION_PIDE_APROBACION, MIGRACION_AVISO_AL_CERRAR_CORTO,
-    MIGRACION_EVENTOS_DOS_ORGANIZADORES,
-  ]);
+  return crearBaseCon([...HASTA_EVENTOS_DOS_ORGANIZADORES, MIGRACION_BUSCAR_Y_MANDO]);
 }
 
 // ---------------------------------------------------------------------------

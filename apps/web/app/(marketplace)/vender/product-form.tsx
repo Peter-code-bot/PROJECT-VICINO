@@ -11,7 +11,7 @@ import {
 import { mismoPunto, type AccionUbicacion } from "@/lib/geo/escritura-ubicacion";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { buscarCategorias, CATEGORIES, DELIVERY_OPTIONS, textoDeEntrega, updateProductSchema } from "@vicino/shared";
+import { buscarCategorias, CATEGORIES, DELIVERY_OPTIONS, ordenarCategoriasPorTitulo, textoDeEntrega, updateProductSchema } from "@vicino/shared";
 
 const DeliveryMap = dynamic(() => import("@/components/map/delivery-map"), { ssr: false });
 const ProductMediaCropper = dynamic(
@@ -280,7 +280,9 @@ function SortableMediaItem({
   );
 }
 
-const OTROS = CATEGORIES.find((c) => c.slug === "otros")!;
+const OTROS_PRODUCTOS = CATEGORIES.find((c) => c.slug === "otros")!;
+const OTROS_SERVICIOS = CATEGORIES.find((c) => c.slug === "otros-servicios")!;
+const OTROS_SERVICIOS_VISIBLE = !OTROS_SERVICIOS.hidden_in_form;
 
 // El schema exige exactamente una primaria. Cuando desaparece la que lo era
 // —al quitarla a mano o al descartarla por cambio de tipo— hay que promover
@@ -307,7 +309,7 @@ function filterCategoriesByTipo(
   return ensureOnePrimary(
     list.filter((sel) => {
       const meta = CATEGORIES.find((c) => c.slug === sel.slug);
-      return !!meta && (meta.type === tipo || meta.type === "otro");
+      return !!meta && (meta.type === tipo || (meta.type === "otro" && (tipo === "producto" || !OTROS_SERVICIOS_VISIBLE || meta.slug !== "otros")));
     }),
   );
 }
@@ -418,6 +420,15 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const [entrega, setEntrega] = useState<string | null>(null);
   const [categorySearch, setCategorySearch] = useState("");
   const [categoryOpen, setCategoryOpen] = useState(false);
+  const tituloRef = useRef(initialValues?.titulo ?? "");
+  const [tituloParaCategorias, setTituloParaCategorias] = useState(initialValues?.titulo ?? "");
+  function leerTituloActual(): string {
+    const campoTitulo = formRef.current?.elements.namedItem("titulo") as { value?: unknown } | null | undefined;
+    if (campoTitulo && typeof campoTitulo.value === "string") {
+      tituloRef.current = campoTitulo.value;
+    }
+    return tituloRef.current;
+  }
   // lat/lng nacen de lo guardado cuando se edita. Antes arrancaban en 0,0
    // siempre, y por eso el mapa salia en blanco al editar.
   const [locationCleared, setLocationCleared] = useState(false);
@@ -515,6 +526,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       recuperadaRef.current = guardado.enDuda !== null;
       setRespuestaPerdida(conDuda);
       setYaSalio(false);
+      setTituloParaCategorias(leerTituloActual());
     },
   });
   useEffect(() => {
@@ -1087,7 +1099,13 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const gruposDeCategorias = categorySearch.trim() && !tipoFijo
     ? [tipoSeleccionado, otroTipo, "otro"]
     : [tipoSeleccionado, "otro"];
-  const categoriasEncontradas = buscarCategorias(categorySearch).filter((c) => gruposDeCategorias.includes(c.type));
+  const categoriaOtros = tipoSeleccionado === "servicio" && OTROS_SERVICIOS_VISIBLE ? OTROS_SERVICIOS : OTROS_PRODUCTOS;
+  const categoriasBase = categorySearch.trim()
+    ? buscarCategorias(categorySearch)
+    : ordenarCategoriasPorTitulo(tituloParaCategorias);
+  const categoriasEncontradas = categoriasBase.filter(
+    (c) => gruposDeCategorias.includes(c.type) && (tipoSeleccionado === "producto" || !OTROS_SERVICIOS_VISIBLE || c.slug !== "otros"),
+  );
   const yaElegida = (slug: string) => categories.some((sel) => sel.slug === slug);
 
   function agregarCategoria({ slug, type }: (typeof CATEGORIES)[number]) {
@@ -1279,7 +1297,14 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         // Lo que se manda se leyo al tocar el boton: un cambio hecho mientras sube no saldria.
         // El boton y el aviso van fuera del formulario y siguen vivos.
         inert={loading}
-        onInput={respaldo.alEscribir}
+        onInput={(event) => {
+          respaldo.alEscribir(event);
+          const target = event.target as { name?: unknown; value?: unknown } | null;
+          if (target?.name === "titulo" && typeof target.value === "string") {
+            tituloRef.current = target.value;
+            if (categoryOpen) setTituloParaCategorias(target.value);
+          }
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           enviarFormulario(event.currentTarget);
@@ -1466,6 +1491,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             minLength={3}
             maxLength={120}
             defaultValue={initialValues?.titulo ?? ""}
+            onChange={(e) => {
+              tituloRef.current = e.target.value;
+              if (categoryOpen) setTituloParaCategorias(e.target.value);
+            }}
             placeholder={esRenta ? TEXTOS_DE_RENTA.titulo : tipoSeleccionado === "producto" ? "Ej: iPhone 13 Pro Max - Como nuevo" : "Ej: Clases de regularización de matemáticas"}
             className="w-full rounded-xl product-card-btn px-4 py-3 text-sm outline-none transition-all focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground/50"
           />
@@ -1617,7 +1646,11 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           {categories.length < 3 && (
             <button
               type="button"
-              onClick={() => setCategoryOpen(!categoryOpen)}
+              onClick={() => {
+                const siguiente = !categoryOpen;
+                if (siguiente) setTituloParaCategorias(leerTituloActual());
+                setCategoryOpen(siguiente);
+              }}
               className={cn(
                 "w-full flex items-center justify-between rounded-xl product-card-btn px-4 py-3 text-sm outline-none transition-all hover:opacity-90",
                 categoryOpen && "ring-2 ring-primary/20",
@@ -1676,13 +1709,13 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                     <p role="status" className="text-sm text-muted-foreground">
                       {categoriasEncontradas.length > 0 ? "Ya la elegiste." : "No la encontramos."}
                     </p>
-                    {categoriasEncontradas.length === 0 && !yaElegida(OTROS.slug) && (
+                    {categoriasEncontradas.length === 0 && !yaElegida(categoriaOtros.slug) && (
                       <button
                         type="button"
-                        onClick={() => agregarCategoria(OTROS)}
+                        onClick={() => agregarCategoria(categoriaOtros)}
                         className="mt-1 min-h-11 text-sm font-semibold text-brand-texto"
                       >
-                        Elegir «Otros»
+                        Elegir «{categoriaOtros.name}»
                       </button>
                     )}
                   </div>
