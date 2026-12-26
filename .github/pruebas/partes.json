@@ -1,0 +1,69 @@
+[
+ [
+  "$ bash .github/pruebas/extra/app.sh; exit 1",
+  "scripts/test-frontend-sdk.ts",
+  "scripts/test-mcs-geo-privacy.ts",
+  "scripts/test-onboarding-journal.ts",
+  "scripts/test-registro-sql.ts",
+  "scripts/test-s03-favoritos-catalogo.ts",
+  "scripts/test-s11-map-api.ts",
+  "scripts/staging/fixtures.test.mjs"
+ ],
+ [
+  "scripts/test-adjuntos-chat.ts",
+  "scripts/test-frontend-sentry.ts",
+  "scripts/test-migraciones-27-sep.ts",
+  "scripts/test-onboarding-username-format.ts",
+  "scripts/test-request-action.ts",
+  "scripts/test-s04a-recuperacion.ts",
+  "scripts/test-s11-map-cache.ts",
+  "$ node scripts/test-metricas-sql.mjs --contract-output /tmp/contrato.json && pnpm exec tsx scripts/validate-metricas-contract.ts /tmp/contrato.json"
+ ],
+ [
+  "scripts/test-catalogo-chat.ts",
+  "scripts/test-frontend-timeout.ts",
+  "scripts/test-navigation-metrics.ts",
+  "scripts/test-onboarding-username.ts",
+  "scripts/test-request-behavior.ts",
+  "scripts/test-s04b-sql.ts",
+  "scripts/test-s11-map-sql.ts",
+  "$ command -v ffmpeg && node apps/web/scripts/test-video-metadata.mjs"
+ ],
+ [
+  "scripts/test-destino-seguro.ts",
+  "scripts/test-glob-consumers.mjs",
+  "scripts/test-nombre-tienda-search.ts",
+  "scripts/test-opentelemetry-upgrade.mjs",
+  "scripts/test-request-sql.ts",
+  "scripts/test-s05-map-server.ts",
+  "scripts/test-s11-preview.ts",
+  "scripts/test-adversarial-challenger1.ts"
+ ],
+ [
+  "scripts/test-frontend-lifecycle.ts",
+  "scripts/test-historial-data.ts",
+  "scripts/test-nombre-tienda.ts",
+  "scripts/test-otp.ts",
+  "scripts/test-retirar-confirm-sale.ts",
+  "scripts/test-s10-map-api.ts",
+  "scripts/test-s12-map-clusters.ts"
+ ],
+ [
+  "scripts/test-frontend-realtime.ts",
+  "scripts/test-home-guest-auth.ts",
+  "scripts/test-onboarding-checkpoint.ts",
+  "scripts/test-preview-recarga.ts",
+  "scripts/test-retorno-comunidad.ts",
+  "scripts/test-s10-map-contract.ts",
+  "scripts/test-s12-map-markers.ts"
+ ],
+ [
+  "scripts/test-frontend-reconcile.ts",
+  "scripts/test-mcs-chat-security.ts",
+  "scripts/test-onboarding-flow.ts",
+  "$ pnpm exec tsx scripts/test-redirect-www.mjs",
+  "scripts/test-retorno-vender.ts",
+  "scripts/test-s10-map-sql.ts",
+  "scripts/test-vicino-phases.ts"
+ ]
+]
