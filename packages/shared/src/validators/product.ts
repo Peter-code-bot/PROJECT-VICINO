@@ -3,7 +3,7 @@ import { CATEGORIES } from "../constants/categories";
 import { containsCoordinatePair } from "../utils/public-location-label";
 import { unificarSaltosDeLinea } from "../utils/saltos-de-linea";
 
-// El enum conserva la union CategorySlug y valida los 35 slugs canonicos,
+// El enum conserva la union CategorySlug y valida los slugs canonicos,
 // incluidas las subcategorias ocultas en el formulario. En Zod 4 un predicate
 // pasado a refine ya no estrecha el tipo inferido.
 //
@@ -94,21 +94,27 @@ const baseProductSchema = z.object({
  * el feed por categoría, el filtro de /buscar y el ranking, que agrupa por
  * categoría.
  *
- * Las categorías `type: "otro"` — hoy Empleos y Otros — valen para ambos a
- * propósito: son justamente el cajón para lo que no encaja en la dicotomía.
+ * Empleos conserva su compatibilidad con ambos tipos. El slug histórico
+ * `otros` se mantiene válido al editar servicios existentes, pero para dar
+ * de alta un servicio se debe elegir Otros Servicios.
  */
+const otrosServiciosVisible = !CATEGORIES.find((c) => c.slug === "otros-servicios")?.hidden_in_form;
+
 function validarCoherenciaTipoCategoria(
   data: { tipo?: "producto" | "servicio"; categories?: { slug: string }[] },
   ctx: z.RefinementCtx,
+  permitirOtrosHistorico: boolean,
 ) {
   if (!data.tipo || !data.categories) return;
 
   data.categories.forEach((elegida, i) => {
     const cat = CATEGORIES.find((c) => c.slug === elegida.slug);
-    if (!cat || cat.type === "otro") return;
+    if (!cat) return;
+    const tipoCategoria = cat.slug === "otros" && !permitirOtrosHistorico && otrosServiciosVisible ? "producto" : cat.type;
+    if (tipoCategoria === "otro") return;
 
-    if (cat.type !== data.tipo) {
-      const esperado = cat.type === "servicio" ? "servicio" : "producto";
+    if (tipoCategoria !== data.tipo) {
+      const esperado = tipoCategoria === "servicio" ? "servicio" : "producto";
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["categories", i, "slug"],
@@ -129,7 +135,7 @@ export const createProductSchema = baseProductSchema.superRefine((data, ctx) => 
       message: "En modo Cotización o Reservación no se envía precio" });
   }
 
-  validarCoherenciaTipoCategoria(data, ctx);
+  validarCoherenciaTipoCategoria(data, ctx, false);
 });
 
 // El .partial() deja tipo y categories opcionales, asi que la comprobacion solo
@@ -144,7 +150,7 @@ export const updateProductSchema = baseProductSchema
     tipo_entrega: baseProductSchema.shape.tipo_entrega.removeDefault(),
   })
   .partial()
-  .superRefine(validarCoherenciaTipoCategoria);
+  .superRefine((data, ctx) => validarCoherenciaTipoCategoria(data, ctx, true));
 
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;

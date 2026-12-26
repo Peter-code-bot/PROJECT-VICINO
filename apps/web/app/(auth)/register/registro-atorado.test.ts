@@ -158,7 +158,7 @@ const SE_ATORA: Array<[string, Opciones, string]> = [
   ["el contador no contesta", { contador: () => SIN_CONTADOR }, SIN_CONTADOR.error],
   ["no se puede reservar", { reserva: null }, "No pudimos comprobar el correo ahora. Espera un momento e intenta de nuevo."],
   ["el correo no sale", { falla: { status: 500, message: "Error sending confirmation email" } }, "No pudimos enviar el correo de confirmación en este momento. Espera unos minutos e intenta de nuevo."],
-  ["ya no se mandan más correos", { falla: { status: 429, message: "email rate limit exceeded" } }, "No pudimos enviar el correo de confirmación en este momento. Espera unos minutos e intenta de nuevo."],
+  ["ya no se mandan más correos", { falla: { status: 429, message: "email rate limit exceeded" } }, "Ahora mismo no podemos mandar más correos. Intenta de nuevo en una hora."],
   ["pide otro antes de tiempo", { falla: { status: 429, message: "For security purposes, you can only request this after 42 seconds." } }, "Espera unos momentos antes de solicitar otro registro. Si ya tienes cuenta, inicia sesión."],
 ];
 
@@ -210,6 +210,13 @@ test("código: si pedir otro llega al tope, dice cuánto esperar y sigue ofrecie
   await pantalla.pedirOtro();
   assert.ok(pantalla.texto().includes("Has solicitado varios códigos para este correo. Espera 44 minutos o escríbenos."), pantalla.texto());
   assert.ok(pantalla.texto().includes("Puedes pedir otro en 43:10"), pantalla.texto());
+  assert.deepEqual(pantalla.enOrden(), ["error", "código", "Google y Apple"]);
+});
+
+test("código: si ya no se mandan más correos, dice que es en una hora y sigue ofreciendo Google y Apple", async () => {
+  const pantalla = await abrir("codigo", { enviadoHace: 60, falla: { status: 429, message: "email rate limit exceeded" } });
+  await pantalla.pedirOtro();
+  assert.ok(pantalla.texto().includes("Ahora mismo no podemos mandar más correos. Intenta de nuevo en una hora."), pantalla.texto());
   assert.deepEqual(pantalla.enOrden(), ["error", "código", "Google y Apple"]);
 });
 

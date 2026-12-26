@@ -2,8 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Check, ChevronDown, MapPin, SlidersHorizontal, X } from "lucide-react";
-import { CATEGORIES } from "@vicino/shared";
+import { Check, ChevronDown, MapPin, Search, SlidersHorizontal, X } from "lucide-react";
+import { buscarCategorias, CATEGORIES } from "@vicino/shared";
 import { ChangeLocationSheet } from "@/components/home/change-location-sheet";
 import type { GeoPosition } from "@/lib/geo/location-storage";
 import { ordenDeBusqueda } from "@/lib/geo/orden-por-cercania";
@@ -31,6 +31,7 @@ export interface DiscoveryFiltersProps {
   initialPosition?: GeoPosition | null;
   viewerUniversity?: string | null;
   pending?: boolean;
+  interaccionAplicar?: string;
 }
 
 const VISIBLE_CATEGORIES = CATEGORIES.filter((category) => !category.hidden_in_form);
@@ -47,9 +48,11 @@ export function DiscoveryFilters({
   initialPosition,
   viewerUniversity,
   pending = false,
+  interaccionAplicar,
 }: DiscoveryFiltersProps) {
   const [panel, setPanel] = useState<"closed" | "filters" | "location">("closed");
   const [draft, setDraft] = useState(value);
+  const [categoryQuery, setCategoryQuery] = useState("");
   const triggerRef = useRef<HTMLButtonElement>(null);
   const locationButtonRef = useRef<HTMLButtonElement>(null);
   const nextFocus = useRef<"initial" | "trigger" | "location">("initial");
@@ -161,8 +164,12 @@ export function DiscoveryFilters({
       onOpenChange={(next) => {
         if (next) {
           setDraft({ ...value, categories: [...value.categories] });
+          setCategoryQuery("");
           nextFocus.current = "initial";
-        } else nextFocus.current = "trigger";
+        } else {
+          setCategoryQuery("");
+          nextFocus.current = "trigger";
+        }
         setPanel(next ? "filters" : "closed");
       }}
     >
@@ -253,47 +260,77 @@ export function DiscoveryFilters({
             </fieldset>
             <fieldset>
               <legend className="mb-2 text-sm font-semibold">Categorías</legend>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  aria-pressed={draft.categories.length === 0}
-                  className={cn("discovery-control justify-start", draft.categories.length === 0 && "discovery-active")}
-                  onClick={() => setDraft((previous) => ({ ...previous, categories: [], subcategory: undefined }))}
-                >
-                  Todas
-                  {draft.categories.length === 0 && <Check aria-hidden="true" data-selected-indicator className="ml-auto h-4 w-4 shrink-0" />}
-                </button>
-                {!multipleCategories && (
-                  <button
-                    type="button"
-                    disabled={!viewerUniversity}
-                    aria-describedby={!viewerUniversity ? universityHelpId : undefined}
-                    aria-pressed={draft.categories.includes(UNIVERSITY_CATEGORY)}
-                    onClick={() => toggleCategory(UNIVERSITY_CATEGORY)}
-                    className={cn("discovery-control justify-start", draft.categories.includes(UNIVERSITY_CATEGORY) && "discovery-active")}
-                  >
-                    Universidad
-                    {draft.categories.includes(UNIVERSITY_CATEGORY) && <Check aria-hidden="true" className="ml-auto h-4 w-4 shrink-0" />}
-                  </button>
-                )}
-                {VISIBLE_CATEGORIES.map((category) => {
-                  const selected = draft.categories.includes(category.slug);
-                  return (
-                    <button
-                      key={category.slug}
-                      type="button"
-                      data-categoria-slug={category.slug}
-                      aria-pressed={selected}
-                      disabled={multipleCategories && !selected && draft.categories.length >= MAX_CATEGORIES}
-                      onClick={() => toggleCategory(category.slug)}
-                      className={cn("discovery-control justify-start text-left", selected && "discovery-active")}
-                    >
-                      <span className="min-w-0 flex-1">{category.name}</span>
-                      {selected && <Check aria-hidden="true" className="h-4 w-4 shrink-0" />}
-                    </button>
-                  );
-                })}
+              <div className="relative mb-3">
+                <Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[color:var(--fg-muted)]" />
+                <input
+                  type="text"
+                  inputMode="search"
+                  aria-label="Filtrar categorías"
+                  placeholder="Buscar categoría..."
+                  value={categoryQuery}
+                  onChange={(event) => setCategoryQuery(event.target.value)}
+                  className="discovery-input pl-10 pr-4 text-sm placeholder:text-[color:var(--fg-muted)]"
+                />
               </div>
+              {(() => {
+                const filtrando = categoryQuery.trim().length > 0;
+                const listaCategorias = filtrando ? buscarCategorias(categoryQuery) : VISIBLE_CATEGORIES;
+                if (filtrando && listaCategorias.length === 0) {
+                  return (
+                    <div role="status" className="rounded-xl border border-dashed border-[color:var(--border)] p-4 text-center text-sm text-[color:var(--fg-muted)] space-y-2">
+                      <p>No encontramos esa categoría.</p>
+                      <button type="button" onClick={() => setCategoryQuery("")} className="font-semibold text-brand-texto hover:underline">
+                        Limpiar búsqueda
+                      </button>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="grid grid-cols-2 gap-2">
+                    {!filtrando && (
+                      <button
+                        type="button"
+                        aria-pressed={draft.categories.length === 0}
+                        className={cn("discovery-control justify-start", draft.categories.length === 0 && "discovery-active")}
+                        onClick={() => setDraft((previous) => ({ ...previous, categories: [], subcategory: undefined }))}
+                      >
+                        Todas
+                        {draft.categories.length === 0 && <Check aria-hidden="true" data-selected-indicator className="ml-auto h-4 w-4 shrink-0" />}
+                      </button>
+                    )}
+                    {!filtrando && !multipleCategories && (
+                      <button
+                        type="button"
+                        disabled={!viewerUniversity}
+                        aria-describedby={!viewerUniversity ? universityHelpId : undefined}
+                        aria-pressed={draft.categories.includes(UNIVERSITY_CATEGORY)}
+                        onClick={() => toggleCategory(UNIVERSITY_CATEGORY)}
+                        className={cn("discovery-control justify-start", draft.categories.includes(UNIVERSITY_CATEGORY) && "discovery-active")}
+                      >
+                        Universidad
+                        {draft.categories.includes(UNIVERSITY_CATEGORY) && <Check aria-hidden="true" className="ml-auto h-4 w-4 shrink-0" />}
+                      </button>
+                    )}
+                    {listaCategorias.map((category) => {
+                      const selected = draft.categories.includes(category.slug);
+                      return (
+                        <button
+                          key={category.slug}
+                          type="button"
+                          data-categoria-slug={category.slug}
+                          aria-pressed={selected}
+                          disabled={multipleCategories && !selected && draft.categories.length >= MAX_CATEGORIES}
+                          onClick={() => toggleCategory(category.slug)}
+                          className={cn("discovery-control justify-start text-left", selected && "discovery-active")}
+                        >
+                          <span className="min-w-0 flex-1">{category.name}</span>
+                          {selected && <Check aria-hidden="true" className="h-4 w-4 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
               {!multipleCategories && !viewerUniversity && (
                 <p id={universityHelpId} className="mt-2 text-xs text-[color:var(--fg-muted)]">
                   Universidad requiere una universidad verificada en tu cuenta.
@@ -379,10 +416,13 @@ export function DiscoveryFilters({
             <button
               type="button"
               className="discovery-control px-3"
-              onClick={() => setDraft({ categories: [], tipo: "", priceMin: "", priceMax: "", nearby: false, radiusMeters: value.radiusMeters })}
+              onClick={() => {
+                setCategoryQuery("");
+                setDraft({ categories: [], tipo: "", priceMin: "", priceMax: "", nearby: false, radiusMeters: value.radiusMeters });
+              }}
             >Limpiar</button>
             <Dialog.Close asChild><button type="button" className="discovery-control px-3">Cancelar</button></Dialog.Close>
-            <button type="button" disabled={!pricesValid || !distanceValid || pending} className="discovery-control discovery-active flex-1" onClick={apply}>Aplicar</button>
+            <button type="button" disabled={!pricesValid || !distanceValid || pending} data-interaccion-control={interaccionAplicar} className="discovery-control discovery-active flex-1" onClick={apply}>Aplicar</button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

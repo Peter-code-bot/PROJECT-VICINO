@@ -34,6 +34,26 @@ test("un hueco en la lista no tumba la página: la base lo acepta", () => {
   assert.equal(pintar([null]), "");
 });
 
+test("al tocar una foto crece en su sitio, y al volver a tocarla se encoge", async () => {
+  const pintor = pintorDeCliente();
+  const { FotoQueCrece } = await cargarReal<{ FotoQueCrece: (props: object) => unknown }>("components/shared/foto-que-crece.tsx", {
+    stubs: { react: pintor.react },
+  });
+  const pantalla = pintor.montar(FotoQueCrece, { src: FOTO, alt: "Foto 1 de la reseña" });
+  const mirar = () => {
+    const [boton] = buscarElementos(pantalla.arbol(), "button");
+    const [foto] = buscarElementos(pantalla.arbol(), "img");
+    return { abierta: boton?.props?.["aria-expanded"], foto: String(foto?.props?.className), tocar: boton?.props?.onClick as () => void };
+  };
+  assert.equal(mirar().abierta, false);
+  assert.match(mirar().foto, /h-24 w-24 object-cover/);
+  mirar().tocar();
+  assert.equal(mirar().abierta, true);
+  assert.match(mirar().foto, /w-full object-contain/);
+  mirar().tocar();
+  assert.equal(mirar().abierta, false);
+});
+
 test("en el perfil y en la tienda, la tarjeta de la reseña lleva sus fotos", async () => {
   const Fotos = () => null;
   const { TarjetaDeResena } = await cargarReal<{ TarjetaDeResena: (props: object) => unknown }>("app/(marketplace)/perfil/profile-tabs.tsx", {

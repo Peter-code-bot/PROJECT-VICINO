@@ -5,7 +5,8 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buscarElementos, cargarReal } from "../../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal } from "../../../lib/pruebas/cargar-real";
+import { COMUNIDAD, pantalla } from "../../../lib/pruebas/pantalla-de-comunidad";
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 type Modulo = typeof import("./eliminar-comunidad");
@@ -33,4 +34,24 @@ test("antes de confirmar dice que los próximos eventos se cancelan, con aviso, 
   const texto = textoDe(descripcion).replace(/\s+/g, " ");
   assert.match(texto, /Sus próximos eventos se cancelarán y avisaremos a quienes marcaron Asistiré\./);
   assert.match(texto, /los eventos cancelados no vuelven/);
+});
+
+test("un nombre con emojis se pide sin ellos, y debajo de la casilla se lee que falta hasta que el boton se activa", async () => {
+  const p = await pantalla(
+    "admin/eliminar-comunidad.tsx",
+    "EliminarComunidad",
+    { communityId: COMUNIDAD, nombre: "🌳 Vecinos Unidos" },
+    {},
+  );
+  const falta = () => textoDe(buscarPorProp(p.arbol(), "id", "falta-del-nombre")[0]?.children);
+  const eliminar = () => p.uno("type", "submit");
+  assert.match(textoDe(p.arbol()), /Para confirmar, escribe Vecinos Unidos/);
+  assert.equal(p.uno("aria-describedby", "falta-del-nombre").value, "");
+  assert.deepEqual([falta(), eliminar().disabled], ["", true]);
+  p.escribir("input", "vecinos");
+  assert.deepEqual([falta(), eliminar().disabled], ["Falta: Unidos", true]);
+  p.escribir("input", "vecinas unidas");
+  assert.deepEqual([falta(), eliminar().disabled], ["No es igual. Escríbelo así: Vecinos Unidos", true]);
+  p.escribir("input", "vecinos unidos");
+  assert.deepEqual([falta(), eliminar().disabled], ["", false]);
 });

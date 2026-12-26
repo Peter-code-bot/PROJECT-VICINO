@@ -137,6 +137,7 @@ jobs:
               scripts/test-location-fluidez.ts
               scripts/test-publication-options-ui.ts
               scripts/test-community-ui.ts
+              scripts/test-comunidades-buscar-y-pasar-ui.ts
               scripts/test-sell-prefetch.mjs
               apps/web/scripts/test-product-media-image.mjs
               scripts/test-bandeja-unificada-browser.ts
