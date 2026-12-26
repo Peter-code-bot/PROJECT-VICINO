@@ -169,6 +169,36 @@ test.describe("Editar perfil", () => {
     await expect(page.getByRole("heading", { name: "Datos personales" })).toBeVisible();
   });
 
+  test("cambiar a Casual conserva los datos de la tienda al volver a Negocio", async ({ page }) => {
+    await open(page, "?seccion=negocio");
+    const storeName = page.getByRole("button", { name: /Nombre de la tienda/ });
+    const storeDescription = page.getByRole("button", { name: /Descripción de la tienda/ });
+    const casual = page.getByRole("button", { name: "Casual", exact: true });
+    const business = page.getByRole("button", { name: "Negocio", exact: true });
+    const save = page.getByRole("button", { name: "Guardar cambios" });
+
+    await expect(storeName).toContainText("Casa Ana");
+    await expect(storeDescription).toContainText("Productos hechos en casa.");
+    await casual.click();
+    await expect(storeName).toHaveCount(0);
+    await expect(storeDescription).toHaveCount(0);
+    await save.click();
+    await expect(page.getByRole("status")).toContainText(/guardado/i);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await page.reload();
+    await expect(casual).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("switch", { name: "Modo Vendedor" })).toBeChecked();
+    await business.click();
+    await expect(storeName).toContainText("Casa Ana");
+    await expect(storeDescription).toContainText("Productos hechos en casa.");
+    await save.click();
+    await expect(page.getByRole("status")).toContainText(/guardado/i);
+    await page.reload();
+    await expect(business).toHaveAttribute("aria-pressed", "true");
+    await expect(storeName).toContainText("Casa Ana");
+    await expect(storeDescription).toContainText("Productos hechos en casa.");
+  });
+
   test("con confirmación puede reactivar el modo y confirmar la desactivación", async ({ page }) => {
     await open(page, "?prompt=seller-mode", { seller: false, confirmedVisibility: true });
     await expect(page.getByRole("heading", { name: "Modo Vendedor y negocio" })).toBeVisible();

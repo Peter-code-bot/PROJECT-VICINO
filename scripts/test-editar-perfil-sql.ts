@@ -199,6 +199,19 @@ async function main() {
     // La confirmación vigente se conserva al apagar y sirve para reactivar desde Editar perfil.
     await edit({ es_vendedor: false });
     await edit({ es_vendedor: true });
+
+    // Pasar a Casual oculta la identidad de tienda sin borrar sus datos ni pausar publicaciones.
+    await edit({ seller_type: "business", nombre_negocio: "Tienda Ana", descripcion_negocio: "Pan del día" });
+    await db.query("UPDATE public.products_services SET estatus = 'disponible' WHERE creador_id = $1", [profileId]);
+    await edit({ seller_type: "casual" });
+    assert.deepEqual((await db.query("SELECT es_vendedor, seller_type, nombre_negocio, descripcion_negocio FROM public.profiles WHERE id = $1", [profileId])).rows,
+      [{ es_vendedor: true, seller_type: "casual", nombre_negocio: "Tienda Ana", descripcion_negocio: "Pan del día" }]);
+    assert.deepEqual(await states(), [{ estatus: "disponible" }]);
+    await edit({ seller_type: "business" });
+    assert.deepEqual((await db.query("SELECT es_vendedor, seller_type, nombre_negocio, descripcion_negocio FROM public.profiles WHERE id = $1", [profileId])).rows,
+      [{ es_vendedor: true, seller_type: "business", nombre_negocio: "Tienda Ana", descripcion_negocio: "Pan del día" }]);
+    assert.deepEqual(await states(), [{ estatus: "disponible" }]);
+
     await db.query("UPDATE public.profiles SET facebook_ruta = 'tienda.ana', facebook_messenger = true WHERE id = $1", [profileId]);
     await edit({ es_vendedor: false });
     await edit({ es_vendedor: false });
