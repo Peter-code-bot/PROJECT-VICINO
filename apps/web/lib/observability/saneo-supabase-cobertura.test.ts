@@ -101,6 +101,8 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "autor_vetado_para_mi",
   "cambiar_categorias_de_publicacion",
   "publicaciones_de_mis_citas",
+  // Sin argumentos: devuelve a cada quien lo que guardo.
+  "titulos_de_mis_guardados",
   "recompute_seller_rankings",
   "search_map_publications_v1",
   "search_map_publications_v2",

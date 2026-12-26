@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { reportarError } from "@/lib/observability/reportar";
+import { recordarQueSalioAqui } from "@/lib/auth/aviso-de-cierre";
 import { conTope } from "@/lib/auth/con-tope";
 import { hayCookieDeSesion } from "@/lib/auth/cookie-de-sesion";
 import { limpiarAlSalir } from "@/lib/auth/limpiar-al-salir";
@@ -49,6 +50,7 @@ export function useLogout(cuenta: string) {
 
   return async (opciones?: OpcionesLogout): Promise<{ error?: string }> => {
     const supabase = createClient();
+    recordarQueSalioAqui();
     const resultado = await cerrarSesionConCuentas(
       {
         async sesionActual() {

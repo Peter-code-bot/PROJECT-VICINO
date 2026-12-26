@@ -6,6 +6,7 @@ import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { toggleFavoriteSchema } from "@vicino/shared";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
+import { REGLA_DE_GUARDAR } from "./clasificar-favorito";
 
 const uuidSchema = z.string().uuid();
 
@@ -75,6 +76,11 @@ export async function toggleFavorite(productId: string, deseado?: boolean) {
     const { error: insertErr } = await supabase
       .from("favorites")
       .insert({ usuario_id: user.id, producto_id: parsed.data.product_id });
+
+    // La pausaron, se agotó o la quitaron mientras la tenía abierta: no es un fallo, y repetir no sirve.
+    if (insertErr?.message.includes(REGLA_DE_GUARDAR)) {
+      return { error: "Esta publicación ya no está disponible." };
+    }
 
     // 23505 = favorites_usuario_id_producto_id_key. El SELECT de arriba y este
     // INSERT no son atomicos: un doble toque o dos pestañas pueden leer "no

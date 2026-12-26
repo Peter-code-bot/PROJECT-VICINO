@@ -2,7 +2,9 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
+import { SESION_CERRADA } from "@/lib/auth/aviso-de-cierre";
 import { confirmarAntesDe } from "@/lib/chat/plazo-de-confirmacion";
+import { usuarioOInvitado } from "@/lib/session-auth";
 import { createClient } from "@/lib/supabase/server";
 import { chatOperationsPageSchema, type ChatOperation, type OperationCursor } from "@/lib/chat/operations";
 import { enforce, chatReadRateLimit } from "@/lib/rate-limit";
@@ -10,20 +12,22 @@ import { getChatSalesHistorySchema as inputSchema } from "@vicino/shared";
 
 export async function getChatOperations(input: z.input<typeof inputSchema>): Promise<{
   items: ChatOperation[]; nextCursor: OperationCursor | null; error?: string;
+  /** Ya no se pueden leer las ventas de este chat (la sesión cerrada, un bloqueo, una cuenta oculta): preguntar otra vez da lo mismo. */
+  sinAcceso?: boolean;
 }> {
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) return { items: [], nextCursor: null, error: "Datos de consulta inválidos." };
   try {
     const client = await createClient();
-    const { data: { user }, error: authError } = await client.auth.getUser();
-    if (authError || !user) return { items: [], nextCursor: null, error: "Inicia sesión para consultar las operaciones." };
+    const user = await usuarioOInvitado(client);
+    if (!user) return { items: [], nextCursor: null, error: SESION_CERRADA, sinAcceso: true };
     const rate = await enforce(chatReadRateLimit, `chat-read:${user.id}`);
     if (!rate.ok) return { items: [], nextCursor: null, error: rate.error };
     const { data, error } = await client.rpc("get_chat_operations", {
       p_chat_id: parsed.data.chatId, p_cursor: parsed.data.cursor ?? undefined,
       p_limit: parsed.data.limit, p_ids: parsed.data.ids,
     });
-    if (error) return { items: [], nextCursor: null, error: "No se pudieron consultar las operaciones. Reintenta." };
+    if (error) return { items: [], nextCursor: null, error: "No se pudieron consultar las operaciones. Reintenta.", ...(error.code === "PT404" && { sinAcceso: true }) };
     const result = chatOperationsPageSchema.safeParse(data);
     if (!result.success) return { items: [], nextCursor: null, error: "No se pudo comprobar el estado de las operaciones. Reintenta." };
     return { ...result.data, items: await conPlazo(client, result.data.items) };

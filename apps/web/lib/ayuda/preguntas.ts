@@ -27,6 +27,9 @@ export interface TemaDeAyuda {
 
 export const CORREO_DE_SOPORTE = "admin@vicinomarket.com";
 
+/** Su pestaña del inicio. /comunidades también llega ahí, pero con otro viaje en el que no se ve nada. */
+const COMUNIDADES = "/?feed=comunidades";
+
 export const CONSEJOS_DE_SEGURIDAD: readonly string[] = [
   "Véanse de día y en un lugar público. Si vas a una casa o te visitan, que alguien lo sepa.",
   "Revisa el producto o el trabajo antes de pagar.",
@@ -242,7 +245,7 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
         id: "unirme-a-una-comunidad",
         pregunta: "¿Qué es una comunidad y cómo me uno?",
         texto: "Es un grupo de gente de una zona, con su muro y sus eventos. En «Descubrir» ves las que te quedan cerca, y arriba puedes buscar una por su nombre. Si es pública, toca «Únete» y ya estás dentro. Si es privada, toca «Solicitar unirse» y espera a que te acepten.",
-        enlace: { href: "/comunidades", texto: "Ver comunidades" },
+        enlace: { href: COMUNIDADES, texto: "Ver comunidades" },
       },
       {
         id: "crear-una-comunidad",
@@ -254,7 +257,7 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
           "Toca «Fundar comunidad».",
         ],
         texto: "Puedes fundar hasta 3, con al menos 1 km entre una y otra.",
-        enlace: { href: "/comunidades", texto: "Ir a Comunidades" },
+        enlace: { href: COMUNIDADES, texto: "Ir a Comunidades" },
       },
       {
         id: "administrar-una-comunidad",

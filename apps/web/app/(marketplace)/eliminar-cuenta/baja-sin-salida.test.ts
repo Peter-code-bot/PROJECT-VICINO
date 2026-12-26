@@ -126,18 +126,21 @@ async function abrirConfirmacion(respuesta: { status: number; cuerpo: Record<str
   const rutas: string[] = [];
   const olvidadas: string[] = [];
   const sinBorradores: string[] = [];
+  const pasos: string[] = [];
   let limpiezas = 0;
   const { DeleteAccountSection } = await cargarReal<SeccionDeBaja>("app/(marketplace)/configuracion/delete-account-section.tsx", {
     stubs: {
       react: pintor.react,
       "next/navigation": { useRouter: () => ({ push: (ruta: string) => { rutas.push(ruta); }, refresh: () => undefined }) },
       "@/lib/cuentas/boveda": { quitarCuenta: (id: string) => { olvidadas.push(id); } },
+      "@/lib/auth/aviso-de-cierre": { recordarQueSalioAqui: () => { pasos.push("salió aquí"); } },
       "@/lib/auth/limpiar-al-salir": { limpiarAlSalir: () => { limpiezas += 1; } },
       "@/lib/chat/pista-de-cuenta": { borrarPistasDeCuenta: (id: string) => { sinBorradores.push(id); } },
       "@/components/auth/confirmar-identidad": { ConfirmarIdentidad: () => null },
     },
     globales: {
       fetch: async (_url: string, { body }: { body: string }) => {
+        pasos.push("pide borrar");
         peticiones.push(JSON.parse(body));
         return new Response(JSON.stringify(respuesta.cuerpo), { status: respuesta.status });
       },
@@ -149,7 +152,7 @@ async function abrirConfirmacion(respuesta: { status: number; cuerpo: Record<str
   const alEscribir = campo?.props?.onChange as ((evento: { target: { value: string } }) => void) | undefined;
   assert.ok(alEscribir);
   alEscribir({ target: { value: "ELIMINAR" } });
-  return { texto: () => textoDe(seccion.arbol()), confirmar: () => seccion.tocar("Confirmar eliminación de cuenta"), peticiones, rutas, olvidadas, sinBorradores, limpiezas: () => limpiezas };
+  return { texto: () => textoDe(seccion.arbol()), confirmar: () => seccion.tocar("Confirmar eliminación de cuenta"), peticiones, pasos, rutas, olvidadas, sinBorradores, limpiezas: () => limpiezas };
 }
 
 const enEstaPagina = { userId: ANA, correo: CORREO, pantalla: "/eliminar-cuenta" };
@@ -193,10 +196,11 @@ test("volvio con otra cuenta: la baja recibe cual era la pendiente", async () =>
 });
 
 test("antes de borrar se lee que cuenta es, y se pide borrar esa", async () => {
-  const { texto, confirmar, peticiones, rutas, olvidadas, sinBorradores, limpiezas } = await abrirConfirmacion({ status: 200, cuerpo: { success: true } });
+  const { texto, confirmar, peticiones, pasos, rutas, olvidadas, sinBorradores, limpiezas } = await abrirConfirmacion({ status: 200, cuerpo: { success: true } });
   assert.ok(texto().includes(`Cuenta: ${CORREO}`), texto());
   await confirmar();
   assert.deepEqual(peticiones, [{ confirmText: "ELIMINAR", userId: ANA }]);
+  assert.deepEqual(pasos, ["salió aquí", "pide borrar"], "si no, la pantalla de entrar diría que se cerró por fuera");
   assert.deepEqual([rutas, olvidadas], [["/cuenta-eliminada"], [ANA]]);
   assert.equal(limpiezas(), 1, "la zona y las búsquedas también se van");
   assert.deepEqual(sinBorradores, [ANA], "y lo que dejó a medio escribir en sus chats");

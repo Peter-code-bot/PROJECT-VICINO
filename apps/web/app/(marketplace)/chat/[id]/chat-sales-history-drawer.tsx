@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import { X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import type { useChatOperations } from "@/hooks/use-chat-operations";
+import { SESION_CERRADA } from "@/lib/auth/aviso-de-cierre";
+import { irAEntrar } from "@/lib/auth/sesion-cerrada";
 import type { ChatOperation } from "@/lib/chat/operations";
 import { ChatOperationCard } from "./chat-operation-card";
 
@@ -42,7 +44,9 @@ export function ChatSalesHistoryDrawer({ open, onClose, currentUserId, model, st
         {([["all", "Todas"], ["pending", "Pendientes"], ["completed", "Completadas"], ["closed", "Rechazadas y cerradas"]] as const).map(([id, label]) => <button type="button" key={id} aria-pressed={filter === id} onClick={() => setFilter(id)} className={`min-h-12 rounded-xl px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-brand ${filter === id ? "bg-brand text-white" : "bg-card-2 text-fg"}`}>{label}</button>)}
       </div>
       <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto">
-        {model.error && <div role="alert" className="text-sm"><p>{model.error}</p><button type="button" onClick={() => void model.refresh()} className="min-h-12 text-brand-texto font-semibold">Reintentar</button></div>}
+        {model.error && <div role="alert" className="text-sm"><p>{model.error}</p>{model.error === SESION_CERRADA
+          ? <button type="button" onClick={irAEntrar} className="min-h-12 min-w-12 text-brand-texto font-semibold">Entrar</button>
+          : <button type="button" onClick={model.actualizar} className="min-h-12 text-brand-texto font-semibold">Reintentar</button>}</div>}
         {!model.ready && !model.error && <p role="status">Cargando operaciones…</p>}
         {model.ready && filtered.length === 0 && <p className="text-sm text-fg-muted">{model.nextCursor ? "No hay coincidencias en las páginas cargadas. Puedes cargar más operaciones." : "No hay operaciones para este filtro."}</p>}
         {filtered.map(op => <ChatOperationCard key={op.id} operation={op} currentUserId={currentUserId}

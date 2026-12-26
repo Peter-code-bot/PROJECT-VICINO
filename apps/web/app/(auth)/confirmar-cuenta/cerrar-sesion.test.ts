@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { crearCookiesFalsas } from "../../../lib/cuentas/pruebas-entorno";
 import { cargarReal, espia } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente } from "../../../lib/pruebas/pintar-cliente";
 
@@ -100,7 +101,7 @@ async function cerrarDeVerdad({ sinRed = false, otra = true, cierra = true, abre
       "@/lib/chat/pista-de-cuenta": { borrarPistasDeCuenta() {} },
       "@/lib/push/registro": { pedirRegistroPush() {} },
     },
-    globales: { document: { cookie: conCookie ? "sb-prueba-auth-token=x" : "" }, window: { location: { replace: (ruta: string) => { salidas.push(`carga completa ${ruta}`); } } } },
+    globales: { document: crearCookiesFalsas(conCookie ? "sb-prueba-auth-token=x" : ""), window: { location: { replace: (ruta: string) => { salidas.push(`carga completa ${ruta}`); } } } },
   });
   const pantalla = pintor.montar(CerrarSesion, { userId: "b" });
   await pantalla.tocar("Cerrar sesión");

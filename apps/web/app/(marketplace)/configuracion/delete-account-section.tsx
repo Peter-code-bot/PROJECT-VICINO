@@ -8,6 +8,7 @@ import { ConfirmarIdentidad } from "@/components/auth/confirmar-identidad";
 import type { Credencial, MetodosDeIdentidad } from "@/lib/auth/identidad-reciente";
 import { cn } from "@/lib/utils";
 import { quitarCuenta } from "@/lib/cuentas/boveda";
+import { recordarQueSalioAqui } from "@/lib/auth/aviso-de-cierre";
 import { limpiarAlSalir } from "@/lib/auth/limpiar-al-salir";
 import { borrarPistasDeCuenta } from "@/lib/chat/pista-de-cuenta";
 
@@ -53,6 +54,8 @@ export function DeleteAccountSection({
   // asking, and signs the session out on success. Devuelve el error, o null si
   // la cuenta se borro o si falta confirmar quien es (y entonces se pide).
   async function borrar(credencial: Credencial | null): Promise<string | null> {
+    // La ruta cierra la sesión: para /login no se la cerró nadie más.
+    recordarQueSalioAqui();
     try {
       const res = await fetch("/api/account/delete", {
         method: "POST",

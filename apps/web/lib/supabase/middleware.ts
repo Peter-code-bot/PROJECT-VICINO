@@ -6,7 +6,9 @@ import { destinoAutenticadoSeguro, esRutaAuth } from "../auth/destino-seguro";
 import { usuarioOInvitado } from "../session-auth";
 import { CABECERA_RUTA } from "../navigation/rutas-legales";
 import { requiereSesion, loginPara, COOKIE_DESTINO_ONBOARDING } from "../auth/acceso-invitado";
+import { cierreQueRecordar, COOKIE_CIERRE } from "../auth/aviso-de-cierre";
 import { exentaDeConfirmacionLegal, legalStateSchema, rutaConfirmacionCuenta } from "../auth/confirmacion-legal";
+import { hayCookieDeSesion } from "../auth/cookie-de-sesion";
 import { COOKIE_AGREGANDO_CUENTA, expulsarDePantallaDeEntrada } from "../cuentas/agregando-cuenta";
 import { marcarVistoHoy } from "../actividad/marcar-visto";
 import { paginaDeAviso } from "../pagina-de-aviso";
@@ -72,11 +74,17 @@ export async function updateSession(request: NextRequest, nonce?: string) {
   };
 
   // Refresh session — important for Server Components
+  // La cookie se mira antes: si la sesion ya no vale, preguntar por ella la borra.
+  const traiaSesion = hayCookieDeSesion(request.headers.get("cookie") ?? "");
   let user;
   try {
     user = await usuarioOInvitado(supabase);
   } catch {
     return noDisponible("No pudimos comprobar tu sesión");
+  }
+  const cierre = user ? null : cierreQueRecordar(traiaSesion, request.cookies.get(COOKIE_CIERRE)?.value);
+  if (cierre) {
+    supabaseResponse.cookies.set(COOKIE_CIERRE, cierre.valor, { sameSite: "lax", secure: request.nextUrl.protocol === "https:", path: "/", maxAge: cierre.segundos });
   }
 
   const pathname = request.nextUrl.pathname;

@@ -6,6 +6,7 @@ import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import { leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { clasificarFavorito } from "./clasificar-favorito";
+import { queEraLoGuardado } from "./que-era-lo-guardado";
 import { ProductCard } from "@/components/product/product-card";
 import { FavoritoInactivoCard } from "./favorito-inactivo-card";
 import { normalizeCardCategories } from "@vicino/shared";
@@ -47,7 +48,10 @@ export default async function FavoritosPage() {
     Sentry.captureException(favoritesError, { tags: { surface: "favoritos" } });
   }
   const favoritesFailure = favoritesError ? catalogFailure(favoritesError) : null;
-  const unidades = await leerUnidadesDePrecio(supabase, (favorites ?? []).map((fav) => fav.producto_id));
+  const [unidades, queEran] = await Promise.all([
+    leerUnidadesDePrecio(supabase, (favorites ?? []).map((fav) => fav.producto_id)),
+    queEraLoGuardado(supabase, favorites ?? []),
+  ]);
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 py-6">
@@ -71,16 +75,17 @@ export default async function FavoritosPage() {
             const clasificacion = clasificarFavorito(product);
 
             if (!clasificacion.disponible) {
+              const era = queEran.get(fav.producto_id);
               return (
                 <FavoritoInactivoCard
                   key={fav.id}
                   productoId={fav.producto_id}
-                  titulo={product?.titulo}
+                  titulo={product?.titulo ?? era?.titulo}
                   imagen={product?.imagen_principal}
                   precio={product?.precio}
                   modoPrecio={product?.modo_precio}
-                  vendedorNombre={publicProfileName(profile)}
-                  motivo={clasificacion.motivo}
+                  vendedorNombre={profile && publicProfileName(profile)}
+                  motivo={era?.motivo ?? clasificacion.motivo}
                 />
               );
             }

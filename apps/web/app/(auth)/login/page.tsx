@@ -8,6 +8,7 @@ import { redirect } from "next/navigation";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { usuarioOInvitado } from "@/lib/session-auth";
 import { cookies } from "next/headers";
+import { COOKIE_CIERRE, seCerroPorFuera } from "@/lib/auth/aviso-de-cierre";
 import { COOKIE_AGREGANDO_CUENTA, estaAgregandoCuenta } from "@/lib/cuentas/agregando-cuenta";
 import { tarjetaDelDestino, tituloDelDestino } from "@/lib/seo/tarjeta-del-destino";
 
@@ -34,7 +35,9 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   if (user && !estaAgregandoCuenta((await cookies()).get(COOKIE_AGREGANDO_CUENTA)?.value)) {
     redirect(destinoAutenticadoSeguro(params?.next));
   }
-  const publicacion = await tituloDelDestino(params?.next);
+  const cerrada = !user && seCerroPorFuera((await cookies()).get(COOKIE_CIERRE)?.value);
+  const regresa = typeof params?.next === "string" && destinoAutenticadoSeguro(params.next) === params.next;
+  const publicacion = cerrada ? null : await tituloDelDestino(params?.next);
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-12 relative overflow-hidden bg-auth-page-bg">
@@ -55,6 +58,11 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             </AuthHomeLink>
             <h1 className="text-2xl font-heading font-bold">VICINO</h1>
             <p className="text-sm text-muted-foreground">Tu mercado de confianza</p>
+            {cerrada && (
+              <p className="text-sm font-medium text-foreground">
+                {regresa ? "Tu sesión se cerró. Entra otra vez y regresas a donde estabas." : "Tu sesión se cerró. Entra otra vez para continuar."}
+              </p>
+            )}
             {publicacion && (
               <p className="break-words text-sm font-medium text-foreground">Entra o crea tu cuenta gratis para ver «{publicacion}».</p>
             )}

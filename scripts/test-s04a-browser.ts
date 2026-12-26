@@ -174,7 +174,7 @@ async function main() {
       });
       async function mount(options: Record<string, unknown> = {}, ready = true) {
         await page.goto("https://s04.invalid/chat/chat");
-        await page.evaluate(value => { (window as any).fixtureOptions = value; }, options);
+        await page.evaluate((value: typeof options) => { (window as any).fixtureOptions = value; }, options);
         await page.addScriptTag({ content: bundle.outputFiles[0].text });
         if (!ready) return;
         await expect(page.locator("[data-message-id]")).toHaveCount(2);
@@ -477,6 +477,21 @@ async function main() {
       await page.clock.resume();
       passed++;
 
+      // Con poca señal no llega «online» ni «focus». Los mensajes, ya sin sus tres intentos cortos, y las ventas, que no
+      // los tienen, se siguen pidiendo solos.
+      for (const [tabla, fallan, regresan] of [["messages", 16, 31], ["sale_confirmations", 2, 5]] as const) {
+        const pasan = async (segundos: number) => { for (let s = 0; s < segundos; s++) await page.clock.runFor(1_000); };
+        await mount();
+        await page.evaluate((que: string) => { const f=(window as any).s04; f.failTable=que; window.dispatchEvent(new Event("focus")); }, tabla);
+        await expect(page.getByRole("button", { name: "Reintentar", exact: true })).toBeVisible();
+        await pasan(fallan);
+        await expect(page.getByRole("button", { name: "Reintentar", exact: true })).toBeVisible();
+        await page.evaluate(() => { (window as any).s04.failTable=""; });
+        await pasan(regresan);
+        await synced();
+        passed++;
+      }
+
       // A denied authorization fences outstanding sales and all WS callbacks.
       await mount({ blockTable: "sale_confirmations", initialSales: [sale], sales: [sale] });
       await blocked();
@@ -509,7 +524,7 @@ async function main() {
         await mount();
         await page.evaluate(() => { const f=(window as any).s04; f.blockTable="messages"; f.append(3,"Respuesta descartada"); window.dispatchEvent(new Event("focus")); });
         await blocked();
-        await page.evaluate(change => { const f=(window as any).s04; if(change) { f.rows=[f.rows[0]]; f.render("replacement-buyer"); } else f.unmount(); }, identityChange);
+        await page.evaluate((change: boolean) => { const f=(window as any).s04; if(change) { f.rows=[f.rows[0]]; f.render("replacement-buyer"); } else f.unmount(); }, identityChange);
         await expect.poll(() => page.evaluate(() => (window as any).s04.active.length)).toBe(identityChange ? 1 : 0);
         await releaseQueries();
         await page.evaluate(async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); });
