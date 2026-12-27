@@ -14,7 +14,8 @@ lista de chats de VICINO, junto a los de WhatsApp, y lo contesta desde ahí.
   regla de Meta: fuera de ese plazo la pantalla lo dice antes de escribir y la base lo rechaza.
 - Lo que el negocio contesta desde su teléfono, en Instagram o en Facebook, también aparece.
 - Muestra entregado y leído (Instagram solo avisa de leído), las ediciones y los borrados: si la
-  persona borra un mensaje, su texto se borra aquí también.
+  persona borra un mensaje, su texto se borra aquí también. Las ediciones de un Instagram que conectó
+  su tienda desde «Mis redes» no llegan: con esa forma de entrar Meta no las avisa.
 
 ## Qué no hace
 
@@ -98,8 +99,9 @@ sistema. Los tokens se copian directo de Meta a Vercel; nunca pasan por un chat 
 12. Campos que hay que marcar:
     - Messenger: `messages`, `message_echoes`, `message_deliveries`, `message_reads`,
       `message_edits`, `messaging_postbacks`.
-    - Instagram: `messages` (ya trae lo que se contesta desde el teléfono), `message_edit` (aquí en
-      singular), `messaging_seen`, `messaging_postbacks`.
+    - Instagram: `messages` (ya trae lo que se contesta desde el teléfono), `messaging_seen` y
+      `messaging_postbacks`. `message_edit` (aquí en singular) solo si sale en la lista: Meta no lo
+      ofrece con la forma de entrar que usa «Mis redes».
 
 **F. Conectar y probar**
 
@@ -146,6 +148,27 @@ lista de ese negocio.
   la página. Al encenderla otra vez hay que volver a conectar cada página (no se pierde nada de lo
   guardado).
 
+## Las cuentas que conecta cada tienda
+
+En «Mis redes» (`/vender/redes`) cada tienda conecta su Instagram y su Messenger con su propia llave.
+Está **apagado**: se enciende con `NEXT_PUBLIC_VICINO_CONECTAR_REDES` = `1`. Instagram y Messenger
+piden además esta bandeja encendida y su configuración de entrada de Meta; a la que le falte algo,
+«Mis redes» dice que todavía no se puede.
+
+- **Quién lo ve**: las tiendas que el equipo habilita en `/admin/redes`, y las que ya conectaron alguna.
+- **Abrirlo a todas**: con «Abrir a todas las tiendas», en `/admin/redes`, que pide la clave de seguridad del
+  panel. Puede conectar entonces cualquier cuenta con modo vendedor que no esté suspendida, esté o no en la
+  lista. Nace cerrado. Al cerrarlo vuelve a contar solo la lista, y lo que ya se conectó sigue conectado. Cada
+  cambio queda en `audit_log` como `redes.abrir_a_todos`. El botón sale con la migración
+  `20261231000700_redes_abrir_a_todos.sql`, que va después de `20261228000000`.
+- **Lo que puede hacer el equipo**: pausarlas. Quitarlas, solo las que su tienda ya desconectó y cuando
+  ella lo pide, porque se borran sus conversaciones. Mientras siga ahí, la tienda no puede conectar otra.
+- **Su llave** se comprueba cada día (`/api/cron/redes-revision`). La que Meta rechaza se tira: en
+  Mensajes la tienda lee que esa red dejó de funcionar, y en «Mis redes», qué hacer.
+- **Si Meta rechaza muchas el mismo día**, no se tira ninguna: Sentry avisa y se repite al otro. Son
+  muchas si pasan de dos, son de varias tiendas y son más que las que aceptó, entre todas o en una sola
+  red. Mientras, la de una tienda sí se tira si ella toca «Comprobar de nuevo» o contesta un mensaje.
+
 ## Qué se guarda y por cuánto tiempo
 
 El identificador que Meta da a la persona para esa cuenta, su nombre y su usuario, el texto, el
@@ -154,10 +177,11 @@ Meta: solo su huella, para no contarlo dos veces. Lo lee únicamente el negocio 
 un administrador ve qué cuenta es de qué negocio, no los mensajes.
 
 Se borra solo: los avisos a los 7 días; los mensajes a los 180; las conversaciones, a los 180 sin
-actividad. También al desconectar la cuenta o al darse de baja el negocio.
+actividad. También al darse de baja el negocio, o cuando el equipo quita la cuenta en `/admin/redes`. Si su
+tienda solo la desconecta desde «Mis redes», se quedan.
 
-En esos dos casos se le pide a Meta que deje de avisar de la página. Si Meta no lo hace, la cuenta se
-borra igual y Sentry recibe el identificador de la página, para quitar los avisos a mano. También lo
+En los tres casos se le pide a Meta que deje de avisar de la página. Si Meta no lo hace, la cuenta se borra o
+se desconecta igual, y Sentry recibe el identificador de la página, para quitar los avisos a mano. También lo
 recibe si una baja se corta sin saberse si terminó. Lo que siga llegando no se guarda.
 
 ## Si Sentry avisa «Alguien pidió en Meta que se borre lo suyo»
@@ -180,7 +204,7 @@ SELECT DISTINCT c.id, c.plataforma, c.nombre_mostrado, c.conexion, l.retirada_po
  WHERE s.codigo = '<código>';
 ```
 
-- `conexion` dice `desconectada`: se borra la cuenta, y con ella sus conversaciones y sus mensajes.
+- `conexion` dice `desconectada`: se quita en `/admin/redes`, y con ella sus conversaciones y sus mensajes.
 - La volvió a conectar alguien: solo lo que se guardó hasta `cortada_at`.
 - Solo sale como `reemplazada`: ya la tenía otra persona, y se queda como está.
 - Pudo conectar también un número de WhatsApp: se busca con la consulta de
@@ -213,17 +237,63 @@ UPDATE redes_privadas.solicitudes_de_borrado SET terminada_at = now(), usuario_m
  WHERE codigo = '<código>';
 ```
 
+## Si alguien pide que se borre lo que le escribió a una tienda
+
+`/eliminar-cuenta` y la página de cada solicitud dicen que se pide por correo, aunque la persona no tenga
+cuenta de VICINO. Todavía no hay un botón: se hace en Supabase, igual para las tres redes.
+
+**1. Comprobar que la cuenta es suya.** Se le pide que desde ella le mande a esa tienda una palabra que
+se inventa en ese momento. Con la palabra sale su conversación:
+
+```sql
+SELECT v.id, p.nombre_negocio, v.plataforma AS red, v.nombre_perfil, v.usuario_perfil AS usuario
+  FROM public.mensajes_meta m
+  JOIN public.conversaciones_meta v ON v.id = m.conversacion_id
+  JOIN public.profiles p ON p.id = v.negocio_id
+ WHERE m.direccion = 'entrante' AND m.texto ILIKE '%<palabra>%' AND m.created_at > now() - interval '7 days'
+UNION ALL
+SELECT v.id, p.nombre_negocio, 'whatsapp', v.nombre_perfil, coalesce(v.wa_id, v.usuario_perfil)
+  FROM public.mensajes_whatsapp m
+  JOIN public.conversaciones_whatsapp v ON v.id = m.conversacion_id
+  JOIN public.profiles p ON p.id = v.negocio_id
+ WHERE m.direccion = 'entrante' AND m.texto ILIKE '%<palabra>%' AND m.created_at > now() - interval '7 days';
+```
+
+Si no sale, la tienda pudo desconectar esa red, y lo que llega ya no se guarda. Entonces se busca por
+`usuario_perfil` en `conversaciones_meta`, o por los últimos diez dígitos de `wa_id` en
+`conversaciones_whatsapp`, y se le pide una captura de esa conversación en su app.
+
+**2. Borrarla**, con el `id` que salió. Se van con ella sus mensajes:
+
+```sql
+UPDATE public.eventos_webhook_whatsapp e SET cuerpo = public.whatsapp_aviso_recortado(e.cuerpo)
+  FROM public.conversaciones_whatsapp v
+ WHERE v.id = '<id>' AND NOT e.cuerpo ? 'redactado'
+   AND (strpos(e.cuerpo::text, right(v.wa_id, 10)) > 0 OR strpos(e.cuerpo::text, v.bsuid) > 0);
+DELETE FROM public.conversaciones_whatsapp WHERE id = '<id>';
+DELETE FROM public.conversaciones_meta WHERE id = '<id>';
+```
+
+Lo primero es solo de WhatsApp: cada aviso de Meta se guarda 7 días con su texto y su número. Se vacía y
+no se borra, para que uno que Meta repita no traiga de vuelta la conversación. Son diez dígitos porque un
+celular de México llega unas veces con «521» y otras con «52».
+
+**3. Contestarle** que ya está, y que en su app sigue. Si le vuelve a escribir a esa tienda, se guarda.
+
 ## Antes de abrirla a negocios de verdad
 
 - El aviso de privacidad tiene que nombrar los datos que llegan de WhatsApp, Instagram y Messenger, y
   que se guardan 180 días. Va en el aviso nuevo que se está redactando.
-- `/eliminar-cuenta` explica cómo borrar una cuenta de VICINO. Le falta decir qué hace quien no la
-  tiene y solo escribió por Instagram o Messenger.
-- Falta una forma de borrar la conversación de **una** persona sin desconectar al negocio: una función
-  solo para administradores, en otra migración. Hoy solo se borra al desconectar la cuenta entera.
+- `/eliminar-cuenta` y la página de cada solicitud ya dicen cómo se borra lo de las redes. La primera,
+  con cualquiera de los tres interruptores prendido. Falta ensayarlo una vez con alguien que no tiene
+  cuenta de VICINO y solo escribió por Instagram o Messenger.
+- Falta un botón para borrar la conversación de **una** persona sin desconectar al negocio: una función
+  solo para administradores, en otra migración. Hoy se hace a mano, con los pasos de «Si alguien pide que
+  se borre lo que le escribió a una tienda».
 - `/api/cron/whatsapp-latido`, que avisa si una cuenta deja de recibir, solo mira WhatsApp, y
-  `/api/cron/redes-revision`, que comprueba que Meta siga mandando los mensajes, solo mira las cuentas
-  que conectó cada tienda desde «Mis redes». Las que conecta el equipo no las revisa nadie todavía.
+  `/api/cron/redes-revision` comprueba que Meta siga mandando los mensajes de las cuentas que conectó
+  cada tienda desde «Mis redes» y de las de Instagram y Messenger que conectó el equipo. De las del
+  equipo solo avisa a Sentry: se arreglan con «Conectar» en `/admin/redes`, con la misma página.
 - Quien pide en Meta que se borre lo suyo pudo conectar también su WhatsApp. Ese número está en
   `canales_whatsapp` y no sale en una consulta que solo mire `canales_meta`: la que lo trae está en
   `docs/BANDEJA-WHATSAPP-2026-11-08.md`, en «Si alguien pide en Meta que se borre lo suyo».

@@ -17,7 +17,7 @@ import {
   CON_META, DE_LOS_AVISOS, LOS_DOS, abrirBase, canalDe, canalesDe, cerrarBase, cofre, conectaElEquipo, db, filas, finalDe, llavesDe, nuevaPagina,
   nuevoInstagram, nuevoNumero, nuevoWhatsApp, pausaElEquipo, preparar, type Escena, type Preparada, type RedConMeta,
 } from "./lib/tienda-con-meta";
-import { CONECTAR, CONFIGURADO, Navegador, comprobanteDe, conEntorno, encender, regresoDe, textoDe } from "./lib/viaje-de-redes";
+import { CONECTAR, CONFIGURADO, Navegador, comprobanteDe, conEntorno, encender, regresoDe, textoDe, type OpcionesDelServidor } from "./lib/viaje-de-redes";
 
 before(abrirBase);
 after(cerrarBase);
@@ -95,7 +95,10 @@ test("WhatsApp, de «Conectar» a «Conectado»: el código lo manda la página,
   const ana = await preparar({ red: "whatsapp" });
   const { id: numero, avisosEn: suCuenta } = ana.cuentas[0]!;
   const { estado, destino, ventana } = await ana.hastaMeta();
-  assert.deepEqual([destino, ventana], [null, { app: CONFIGURADO.META_APP_ID, version: "v27.0", configuracion: CONFIGURADO.META_LOGIN_CONFIG_WHATSAPP, estado }]);
+  const { segundos, ...conQue } = ventana!;
+  assert.deepEqual([destino, conQue], [null, { app: CONFIGURADO.META_APP_ID, version: "v27.0", configuracion: CONFIGURADO.META_LOGIN_CONFIG_WHATSAPP, estado }]);
+  // Lo que le queda al viaje, que acaba de empezar: la pagina cuenta desde ahi.
+  assert.ok(Number(segundos) > 840 && Number(segundos) <= 900, String(segundos));
 
   const listo = await ana.volver(estado);
   assert.match(textoDe(listo.html), /reciba y conteste los mensajes de \+52 222 555 0101 en WhatsApp/);
@@ -153,25 +156,34 @@ test("si ese número no está conectado con Meta, o Meta no lo dice, sigue como 
   ana.sinRastro();
 });
 
-test("sin lo que enciende WhatsApp, esa red dice que todavía no se puede; las otras se conectan, y la que ya estaba se comprueba y se suelta", async () => {
-  const SIN_ENCENDER = { META_LOGIN_CONFIG_WHATSAPP: undefined };
-  const TODAVIA_NO = { error: "Todavía no se puede conectar WhatsApp. Por ahora, contesta a tus clientes en la app de WhatsApp." };
-  const beto = await preparar({ red: "whatsapp", servidor: { env: SIN_ENCENDER } });
-  assert.deepEqual(await beto.vicino.enMisRedes(beto.navegador, (a) => a.empezarConexion("whatsapp")), TODAVIA_NO);
-  assert.deepEqual([await finalDe(beto.tienda), beto.avisosDeSentry()], [undefined, []], "ni se abre un intento: no hay nada que abrir");
-  assert.equal((await beto.enPantalla()).estado, "no_conectado");
-  for (const red of ["messenger", "instagram"] as const) {
-    assert.equal((await (await preparar({ red, servidor: { env: SIN_ENCENDER } })).conectada()).estado, "conectado", red);
-  }
+test("sin lo que enciende una red, esa dice que todavía no se puede; las otras se conectan, y la que ya estaba se comprueba y se suelta", async () => {
+  // Lo que le falta a cada una, y las que siguen con eso apagado. La bandeja de Instagram y Messenger es la misma.
+  const CASOS: Array<[red: RedConMeta, nombre: string, falta: OpcionesDelServidor, siguen: RedConMeta[]]> = [
+    ["instagram", "Instagram", { env: { META_LOGIN_CONFIG_INSTAGRAM: undefined } }, ["messenger", "whatsapp"]],
+    ["messenger", "Messenger", { env: { META_LOGIN_CONFIG_MESSENGER: undefined } }, ["instagram", "whatsapp"]],
+    ["whatsapp", "WhatsApp", { env: { META_LOGIN_CONFIG_WHATSAPP: undefined } }, ["instagram", "messenger"]],
+    ["instagram", "Instagram", { bandejaDeMeta: "0" }, ["whatsapp"]],
+    ["messenger", "Messenger", { bandejaDeMeta: "0" }, ["whatsapp"]],
+    ["whatsapp", "WhatsApp", { bandejaDeWhatsApp: "0" }, ["instagram", "messenger"]],
+  ];
+  for (const [red, nombre, falta, siguen] of CASOS) {
+    const caso = `${red} ${JSON.stringify(Object.keys(falta.env ?? falta))}`;
+    const TODAVIA_NO = { error: `Todavía no se puede conectar ${nombre}. Por ahora, contesta a tus clientes en la app de ${nombre}.` };
+    const beto = await preparar({ red, servidor: falta });
+    assert.deepEqual(await beto.vicino.enMisRedes(beto.navegador, (a) => a.empezarConexion(red)), TODAVIA_NO, caso);
+    assert.deepEqual([await finalDe(beto.tienda), beto.avisosDeSentry()], [undefined, []], `${caso}: ni se abre un intento, no hay nada que abrir`);
+    assert.equal((await beto.enPantalla()).estado, "no_conectado", caso);
+    for (const otra of siguen) assert.equal((await (await preparar({ red: otra, servidor: falta })).conectada()).estado, "conectado", `${caso}: ${otra}`);
 
-  const ana = await preparar({ red: "whatsapp" });
-  await ana.conectada();
-  const sinEncender = await encender(db, cofre, { env: SIN_ENCENDER, meta: ana.meta });
-  for (const [accion, estado] of [["comprobarConexion", "conectado"], ["desconectarConexion", "desconectado"]] as const) {
-    const respuesta = await sinEncender.enMisRedes(ana.navegador, (a) => a[accion]("whatsapp"));
-    assert.equal("conexion" in respuesta && respuesta.conexion.estado, estado, accion);
+    const ana = await preparar({ red });
+    await ana.conectada();
+    const sinEncender = await encender(db, cofre, { ...falta, meta: ana.meta });
+    for (const [accion, estado] of [["comprobarConexion", "conectado"], ["desconectarConexion", "desconectado"]] as const) {
+      const respuesta = await sinEncender.enMisRedes(ana.navegador, (a) => a[accion](red));
+      assert.equal("conexion" in respuesta && respuesta.conexion.estado, estado, `${caso}: ${accion}`);
+    }
+    assert.deepEqual(await sinEncender.enMisRedes(ana.navegador, (a) => a.empezarConexion(red)), TODAVIA_NO, `${caso}: ni volver a conectarla`);
   }
-  assert.deepEqual(await sinEncender.enMisRedes(ana.navegador, (a) => a.empezarConexion("whatsapp")), TODAVIA_NO, "ni volver a conectarla");
 });
 
 test("lo que le escriben a ese Instagram llega a su tienda, y se contesta por la misma cuenta con su llave", async () => {
@@ -464,7 +476,7 @@ test("cada quien comprueba solo lo suyo: ni otra tienda, ni quien administra, ni
 
 test("sin algo de lo que hace falta no hay ventana, y la persona lee qué pasa", async () => {
   for (const [variable, red] of [
-    ["META_APP_ID"], ["META_LOGIN_CONFIG_MESSENGER"], ["META_LOGIN_CONFIG_INSTAGRAM", "instagram"], ["META_APP_SECRET"], ["REDES_LLAVE_MAESTRA_1"], ["REDES_LLAVE_MAESTRA_ACTIVA"],
+    ["META_APP_ID"], ["META_APP_ID", "instagram"], ["META_APP_SECRET"], ["REDES_LLAVE_MAESTRA_1"], ["REDES_LLAVE_MAESTRA_ACTIVA"],
     ["META_APP_ID", "whatsapp"], ["WHATSAPP_APP_SECRET", "whatsapp"], ["REDES_LLAVE_MAESTRA_1", "whatsapp"],
   ] as Array<[string, Escena["red"]?]>) {
     // Es la misma app: sin el App Secret de estas dos vale el de WhatsApp.

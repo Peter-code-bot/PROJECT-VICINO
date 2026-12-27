@@ -19,7 +19,6 @@ import "server-only";
  * version-5, consultadas el 24-dic-2026).
  */
 import { randomUUID } from "node:crypto";
-import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 import type { ClienteDeTienda } from "@/lib/whatsapp/graph";
 import { cifrarLlave, generarPase, huellaDePase, sePuedeCifrar } from "./cofre";
 import { appDeLaRed, configuracionDeLaVentana, idDeAppMeta } from "./config";
@@ -82,12 +81,11 @@ interface LoNecesario {
 
 /**
  * Todo lo que hace falta para llegar hasta el final, o null si falta algo: la app, su
- * configuración, su secreto o la clave del cofre. Se mira antes de abrir la ventana,
- * para no pedir un permiso que después no se podría guardar. WhatsApp necesita además su
- * bandeja encendida: sin ella lo que llegue se guarda, y en Mensajes no aparece.
+ * configuración (que pide también la bandeja de esa red encendida), su secreto o la clave del
+ * cofre. Se mira antes de abrir la ventana, para no pedir un permiso que después no se podría
+ * guardar, y otra vez al volver: a medio viaje se pudo apagar.
  */
 function loNecesario(red: RedConectable, vicino: string, env: Entorno): LoNecesario | null {
-  if (red === "whatsapp" && !BANDEJA_WHATSAPP_ACTIVA) return null;
   const [id, configuracion, { secreto, ...direccion }] = [idDeAppMeta(env), configuracionDeLaVentana(red, env), appDeLaRed(red, env)];
   const origen = origenDelViaje(new URL(vicino).host);
   if (!id || !configuracion || !secreto || !origen || !sePuedeCifrar(env)) return null;

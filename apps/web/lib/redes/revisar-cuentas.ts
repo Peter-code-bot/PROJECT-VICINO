@@ -4,24 +4,30 @@ import "server-only";
  * La revisión de cada día de las cuentas que conectó cada tienda: que Meta siga mandando sus
  * mensajes, que su llave siga valiendo y que su número de WhatsApp siga funcionando con Meta.
  * Lo que se sabe queda anotado, y es lo que enseña «Mis redes». Un tropiezo de Meta no cambia
- * nada, y un número que hoy no está conectado con ella tampoco, porque puede volver solo: esa
- * cuenta queda pendiente y mañana se repite.
+ * nada: esa cuenta queda pendiente y mañana se repite. También la del número que hoy no está
+ * conectado con ella, porque puede volver solo; de ese se anota desde cuándo.
+ *
+ * La llave que Meta rechaza se tira al final, ya que se sabe cómo están las demás: si son muchas y
+ * de varias tiendas, lo descompuesto no es de cada una, y no se tira ninguna (hayQueFrenar).
  *
  * De paso, lo que siga cifrado con una clave maestra anterior se vuelve a cifrar con la vigente.
  * A Sentry va un aviso por corrida, con cuántas y de qué red: ni de quién son ni textos de Meta.
  */
 import * as Sentry from "@sentry/nextjs";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sePuedeCifrar } from "./cofre";
+import { CODIGO_LLAVE_EN_DUDA } from "@/lib/whatsapp/presentacion";
+import { REDES_CON_LLAVE, sePuedeCifrar } from "./cofre";
 import { codigoDeLaBase, leerCanales, type CanalDeMeta } from "./conexiones";
 import { idDeAppMeta, secretoAppMeta } from "./config";
-import { llavesPorRevisar, type LlavePorRevisar, type Revisada } from "./llave-de-canal";
+import { llavesPorRevisar, type LlaveAbierta, type LlavePorRevisar, type Revisada } from "./llave-de-canal";
 import { revisarAvisos } from "./prender-avisos";
 import { antesDe, cumplido, fetchHasta } from "./topes";
 
 /** Lo más que da la base de una vez. */
 const MAXIMO = 200;
 const A_LA_VEZ = 5;
+/** Una o dos rechazadas pueden ser casualidad, aunque ese día no haya más. */
+const RECHAZADAS_PARA_FRENAR = 3;
 /**
  * Desde que empieza la revisión. Al primero ya no se empieza ninguna más y se deja de esperar a
  * Meta; al segundo se contesta con lo que haya, aunque la base siga sin contestar. La ruta dura más.
@@ -43,6 +49,8 @@ interface Hecha {
   quedo: Revisada | null;
   /** Hoy dejó de estar bien. La que ya estaba así no se cuenta otra vez. */
   seCayo: boolean;
+  /** Ya no sirve la llave: solo está apuntado, y con esto se tira. Null: nada que tirar. */
+  tirar: (() => Promise<boolean>) | null;
   /** Estaba bien y Meta ya no mandaba sus avisos: se volvieron a prender. */
   sePrendio: boolean;
   recifrada: boolean;
@@ -52,7 +60,9 @@ interface Hecha {
   sinRevisar: string | null;
   sinRecifrar: string | null;
 }
-const COMO_ESTABA: Hecha = { quedo: null, seCayo: false, sePrendio: false, recifrada: false, porRecifrar: false, sinRevisar: null, sinRecifrar: null };
+const COMO_ESTABA: Hecha = {
+  quedo: null, seCayo: false, tirar: null, sePrendio: false, recifrada: false, porRecifrar: false, sinRevisar: null, sinRecifrar: null,
+};
 
 /** Solo cuentas: es lo que contesta la ruta. */
 interface Conteos {
@@ -97,9 +107,12 @@ export async function revisarCuentas(): Promise<Revision> {
     }
   };
   // Cumplido el tope, se contesta con lo que haya.
-  await Promise.race([Promise.all(Array.from({ length: A_LA_VEZ }, trabajar)), cumplido(tope)]);
+  const frenada = await Promise.race([
+    Promise.all(Array.from({ length: A_LA_VEZ }, trabajar)).then(() => tirarRechazadas(hechas)),
+    cumplido(tope).then(() => false),
+  ]);
 
-  avisar(hechas);
+  avisar(hechas, frenada);
   return { ok: true, ...contar(todas, hechas) };
 }
 
@@ -141,13 +154,74 @@ async function recifrar(llave: LlavePorRevisar): Promise<Partial<Hecha>> {
 /** Null, como en revisarUna: pasó mientras se le preguntaba a Meta. */
 async function preguntar(llave: LlavePorRevisar, canal: CanalDeMeta, app: string, tope: AbortSignal): Promise<Partial<Hecha> | null> {
   try {
-    const { cliente, anotar } = llave.abrir();
-    const conTope = { ...cliente, fetch: fetchHasta(tope, fetch) };
-    const revisada = await revisarAvisos({ cliente: conTope, anotar }, canal, llave.red, app);
+    const { porTirar, ...abierta } = sinTirarla(llave.abrir());
+    const cliente = { ...abierta.cliente, fetch: fetchHasta(tope, fetch) };
+    const revisada = await revisarAvisos({ ...abierta, cliente }, canal, llave.red, app);
     if (!revisada) return null;
     const { quedo, sePrendieron, raro } = revisada;
     const antes = canal.conexion;
-    return { quedo, seCayo: quedo !== null && quedo !== "bien" && quedo !== antes, sePrendio: sePrendieron && antes === "bien", sinRevisar: raro };
+    return {
+      quedo, seCayo: quedo !== null && quedo !== "bien" && quedo !== antes, tirar: porTirar(), sePrendio: sePrendieron && antes === "bien", sinRevisar: raro,
+    };
+  } catch (error) {
+    return { sinRevisar: motivo(error) };
+  }
+}
+
+/**
+ * La misma llave, sin que nada la tire mientras se revisa: que Meta la rechace, o que la cuenta ya sea
+ * personal, solo se apunta. Ya apuntada no se le anota otra cosa: quedaría como comprobada hoy.
+ */
+function sinTirarla({ cliente, anotar, anotarEnLaNube }: LlaveAbierta): LlaveAbierta & { porTirar: () => Hecha["tirar"] } {
+  let tirar: Hecha["tirar"] = null;
+  const apuntar = (): void => { tirar = () => anotar("reconectar"); };
+  return {
+    anotarEnLaNube,
+    cliente: { ...cliente, tienda: { ...cliente.tienda, rechazada: async () => { apuntar(); return CODIGO_LLAVE_EN_DUDA; } } },
+    anotar: async (como) => {
+      if (como === "reconectar") apuntar();
+      return tirar === null && anotar(como);
+    },
+    porTirar: () => tirar,
+  };
+}
+
+/**
+ * Si parece que falla Meta, o la configuración de VICINO: rechazó tres llaves o más, y más de las que
+ * aceptó. Se mira entre todas y también en cada red, porque puede fallar una sola. No si las tres son
+ * de la misma tienda: ella le pudo quitar el permiso a VICINO en todas, y frenando nunca se tirarían.
+ */
+function hayQueFrenar(rechazadas: readonly LlavePorRevisar[], aceptadas: readonly LlavePorRevisar[]): boolean {
+  const sonMuchas = (de: (llave: LlavePorRevisar) => boolean): boolean => {
+    const suyas = rechazadas.filter(de);
+    const tiendas = new Set(suyas.map(({ tienda }) => tienda));
+    return suyas.length >= RECHAZADAS_PARA_FRENAR && tiendas.size > 1 && suyas.length > aceptadas.filter(de).length;
+  };
+  return sonMuchas(() => true) || REDES_CON_LLAVE.some((red) => sonMuchas((llave) => llave.red === red));
+}
+
+/** También la del número que hoy no está en su nube: Meta lo dijo con esa llave. */
+const laAcepto = (hecha: Hecha | null): boolean => hecha !== null && (hecha.quedo !== null || hecha.sinRevisar === "fuera_de_la_nube");
+
+/**
+ * Tirar una llave obliga a su tienda a conectar otra vez, y no se puede deshacer. Por eso, cuando
+ * hay que frenar no se tira ninguna, y mañana se vuelve a preguntar. Contesta si frenó.
+ */
+async function tirarRechazadas(hechas: Map<LlavePorRevisar, Hecha | null>): Promise<boolean> {
+  const rechazadas = [...hechas].flatMap(([llave, hecha]) => (hecha?.tirar ? [{ llave, hecha, tirar: hecha.tirar }] : []));
+  const aceptadas = [...hechas].flatMap(([llave, hecha]) => (laAcepto(hecha) ? [llave] : []));
+  if (hayQueFrenar(rechazadas.map(({ llave }) => llave), aceptadas)) return true;
+  const cola = rechazadas.values();
+  await Promise.all(Array.from({ length: A_LA_VEZ }, async () => {
+    for (const { llave, hecha, tirar } of cola) hechas.set(llave, { ...hecha, ...(await tirada(tirar)) });
+  }));
+  return false;
+}
+
+/** Nunca lanza. Si no se tiró, su tienda la soltó o conectó otra mientras tanto, o falló la base, que ya lo dijo quien anota. */
+async function tirada(tirar: () => Promise<boolean>): Promise<Partial<Hecha>> {
+  try {
+    return (await tirar()) ? { quedo: "reconectar", seCayo: true } : {};
   } catch (error) {
     return { sinRevisar: motivo(error) };
   }
@@ -176,10 +250,22 @@ function contar(todas: readonly LlavePorRevisar[], hechas: ReadonlyMap<LlavePorR
 const agrupar = (nombres: ReadonlyArray<string | null>): Record<string, number> =>
   nombres.reduce<Record<string, number>>((grupos, nombre) => (nombre === null ? grupos : { ...grupos, [nombre]: (grupos[nombre] ?? 0) + 1 }), {});
 
+/** Con qué título va y en qué problema de Sentry cae. */
+function deQueSeAvisa(frenada: boolean, seCayeron: boolean): { titulo: string; level: "error" | "warning"; problema: string[] } {
+  // Sentry avisa cuando se abre un problema: cada día con caídas abre el suyo. Lo que no se pudo
+  // revisar suele ser lo mismo todos los días, y va siempre al mismo.
+  const hoy = new Date().toISOString().slice(0, 10);
+  if (frenada) return { titulo: "Meta rechazó muchas llaves de «Mis redes» a la vez: no se tiró ninguna", level: "error", problema: ["freno", hoy] };
+  if (seCayeron) return { titulo: "Se cayeron cuentas de «Mis redes»", level: "warning", problema: [hoy] };
+  return { titulo: "La revisión de «Mis redes» no pudo con todas las cuentas", level: "warning", problema: ["no_pudo"] };
+}
+
 /** Un solo aviso con todo, y ninguno si nadie tiene nada que hacer. */
-function avisar(hechas: ReadonlyMap<LlavePorRevisar, Hecha | null>): void {
+function avisar(hechas: ReadonlyMap<LlavePorRevisar, Hecha | null>, frenada: boolean): void {
   const suyas = [...hechas].flatMap(([{ red }, hecha]) => (hecha ? [{ red, ...hecha }] : []));
   const extra = {
+    /** Rechazadas por Meta, que se quedaron como estaban. */
+    sinTirar: agrupar(suyas.map(({ red, tirar }) => (frenada && tirar ? red : null))),
     caidas: agrupar(suyas.map(({ red, seCayo }) => (seCayo ? red : null))),
     quedaron: agrupar(suyas.map(({ quedo, seCayo }) => (seCayo ? quedo : null))),
     prendidas: agrupar(suyas.map(({ red, sePrendio }) => (sePrendio ? red : null))),
@@ -188,13 +274,6 @@ function avisar(hechas: ReadonlyMap<LlavePorRevisar, Hecha | null>): void {
   };
   const alguna = (grupos: Record<string, number>): boolean => Object.keys(grupos).length > 0;
   if (!Object.values(extra).some(alguna)) return;
-  // Sentry avisa cuando se abre un problema: cada día con caídas abre el suyo. Lo que no se pudo
-  // revisar suele ser lo mismo todos los días, y va siempre al mismo.
-  const seCayeron = alguna(extra.caidas) || alguna(extra.prendidas);
-  Sentry.captureMessage(seCayeron ? "Se cayeron cuentas de «Mis redes»" : "La revisión de «Mis redes» no pudo con todas las cuentas", {
-    level: "warning",
-    tags: ACCION,
-    fingerprint: [ACCION.action, seCayeron ? new Date().toISOString().slice(0, 10) : "no_pudo"],
-    extra,
-  });
+  const { titulo, level, problema } = deQueSeAvisa(frenada, alguna(extra.caidas) || alguna(extra.prendidas));
+  Sentry.captureMessage(titulo, { level, tags: ACCION, fingerprint: [ACCION.action, ...problema], extra });
 }

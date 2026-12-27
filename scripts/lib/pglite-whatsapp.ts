@@ -22,7 +22,7 @@ export const BASE = ["20261217100000_bandeja_whatsapp", "20261222003000_whatsapp
 export const ANA = "00000000-0000-4000-8000-00000000000a";
 export const BETO = "00000000-0000-4000-8000-00000000000b";
 /** El numero de cada negocio, como lo identifica Meta. */
-export const NUMERO_DE = { [ANA]: "123456789012345", [BETO]: "555000111222333" };
+export const NUMERO_DE: Readonly<Record<string, string>> = { [ANA]: "123456789012345", [BETO]: "555000111222333" };
 
 const ENTORNO = `
   CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;

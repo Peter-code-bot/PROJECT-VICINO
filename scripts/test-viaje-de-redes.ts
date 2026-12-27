@@ -19,6 +19,7 @@ let s: Servidor;
 
 before(async () => {
   db = await crearBaseDeRedes();
+  // Sin 20261231000600 ni 20261231000700 a proposito: el viaje tiene que servir igual si la web sale antes que ellas.
   for (const migracion of [MIGRACION, SOLTAR]) await aplicar(db, migracion);
   cofre = await cargarCofre();
   s = await encender(db, cofre);
@@ -437,15 +438,17 @@ test("cada final malo se guarda con su motivo, se explica y no deja llave", asyn
   }
 });
 
-test("a una red le falta algo del servidor: enseña la tienda sin a dónde ir, y lo que regrese dice que Meta no contestó", async () => {
-  const CASOS: Array<[red: "messenger" | "whatsapp", falta: OpcionesDelServidor, sinIr: Fila]> = [
+test("si a una red se le quita algo del servidor a medio viaje: enseña la tienda sin a dónde ir, y lo que regrese dice que Meta no contestó", async () => {
+  const CASOS: Array<[red: "instagram" | "messenger" | "whatsapp", falta: OpcionesDelServidor, sinIr: Fila]> = [
     ["messenger", { env: { META_LOGIN_CONFIG_MESSENGER: undefined } }, { destino: null }],
+    ["messenger", { bandejaDeMeta: "" }, { destino: null }], ["instagram", { bandejaDeMeta: "" }, { destino: null }],
     ["whatsapp", { env: { WHATSAPP_APP_SECRET: undefined } }, { ventana: null }], ["whatsapp", { bandejaDeWhatsApp: "" }, { ventana: null }],
   ];
   for (const [red, falta, sinIr] of CASOS) {
     const servidor = await encender(db, cofre, { ...falta, meta: { fetch: () => assert.fail("no hay nada que preguntarle a Meta") } });
     const ana = await tiendaEnSuNavegador();
-    const { boleto, estado } = await empezar(ana, red, servidor);
+    // Empezo cuando todavia estaba todo: sin eso, «Conectar» ya no abre nada.
+    const { boleto, estado } = await empezar(ana, red);
     const cambio = await (await cambiarBoleto(ana.navegador, boleto, servidor)).json() as Fila;
     assert.deepEqual(cambio, { red, tienda: "Panadería Ana", usuario: usuarioDe(ana.tienda), desde: "1 de marzo de 2026", ...sinIr });
     if (red === "whatsapp") await mandarCodigo(ana.navegador, estado, "cualquiera", { servidor });
@@ -648,7 +651,9 @@ test("al confirmar se dice por qué no: de otra tienda, ya tiene una, ya se usó
   assert.deepEqual(await confirmar(beto, deBeto.comprobante, cuenta.cuenta_id), { error: `${TEXTOS.deOtraTienda} Si es tuya, escríbenos.` });
 
   const otra = await hastaListo(ana);
-  assert.deepEqual(await confirmar(ana, otra.comprobante, otra.cuentas[0]!.cuenta_id), { error: TEXTOS.yaTienesCuenta });
+  assert.deepEqual(await confirmar(ana, otra.comprobante, otra.cuentas[0]!.cuenta_id), {
+    error: "Tu tienda ya tiene otra cuenta de esa red en VICINO. Para cambiarla, escríbenos a admin@vicinomarket.com.",
+  });
 
   const [numero, segundo] = [telefono(), telefono()];
   const deCaro = await hastaListo(caro, { red: "whatsapp", cuentas: [numero] });

@@ -23,6 +23,12 @@ export const REVERSION_DE_SOLTAR = "docs/rollback/20261228001000_redes_soltar_un
 /** Y la de lo que Meta avisa: alguien quito el permiso, o pide que se borre lo suyo. */
 export const AVISOS = "supabase/migrations/20261229000300_avisos_de_meta.sql";
 export const REVERSION_DE_AVISOS = "docs/rollback/20261229000300_avisos_de_meta_rollback.sql";
+/** Lo que la base sabe de un WhatsApp: si su tienda lo solto, si lo quito desde su telefono, si Meta ya no lo tiene. */
+export const AL_DIA = "supabase/migrations/20261231000600_redes_whatsapp_al_dia.sql";
+export const REVERSION_DE_AL_DIA = "docs/rollback/20261231000600_redes_whatsapp_al_dia_rollback.sql";
+/** Y la de abrir «Mis redes» a todas las tiendas, sin la lista. */
+export const A_TODOS = "supabase/migrations/20261231000700_redes_abrir_a_todos.sql";
+export const REVERSION_DE_A_TODOS = "docs/rollback/20261231000700_redes_abrir_a_todos_rollback.sql";
 
 export const PAPELES = ["anon", "authenticated", "service_role"] as const;
 export type Papel = (typeof PAPELES)[number];
@@ -101,6 +107,8 @@ const BANDEJAS = [
   "20261222235500_bandeja_meta.sql",
   "20261223235500_whatsapp_estado_por_id_propio.sql",
   "20261223235800_redes_edicion_y_visto.sql",
+  "20261227000700_whatsapp_sin_numero.sql",
+  "20261227000800_whatsapp_telefono_y_ediciones.sql",
 ].map((archivo) => `supabase/migrations/${archivo}`);
 
 /** Lo que las bandejas usan de otras migraciones: la ultima version de cada funcion, tal como esta ahi. */
@@ -323,19 +331,43 @@ export function pasosEn(db: Base, cofre: Cofre) {
     anotar: (llave: string, conexion: string | null) => servidor<boolean>("anotar_conexion_de_red", { p_llave_id: llave, p_conexion: conexion }),
     desconectar: (quien: string, red: Red, canal: string) => persona<boolean>(quien, "desconectar_mi_red", { p_red: red, p_canal_id: canal }),
     vencer: () => servidor("vencer_conexiones_de_red"),
+    /** Un aviso de WhatsApp, como lo entrega Meta: sin sesion. Quien decide es su firma. */
+    avisar: ({ firma, cuerpo }: { firma: string; cuerpo: string }) =>
+      llamar<Fila>(db, "anon", null, "ingerir_webhook_whatsapp", { p_firma: firma, p_cuerpo: cuerpo }),
   };
 }
 
 // --- Los avisos de Meta ---
 
-/** Un aviso como lo manda Meta, con su firma. */
-export function avisoDeMeta(secreto: string, red: Exclude<Red, "whatsapp">, cuenta: string, eventos: Fila[], cuando = Date.now()) {
-  const cuerpo = JSON.stringify({ object: red === "instagram" ? "instagram" : "page", entry: [{ id: cuenta, time: cuando, messaging: eventos }] });
+function firmado(secreto: string, aviso: Fila) {
+  const cuerpo = JSON.stringify(aviso);
   return { firma: `sha256=${createHmac("sha256", secreto).update(cuerpo).digest("hex")}`, cuerpo };
 }
+
+/** Un aviso como lo manda Meta, con su firma. */
+export const avisoDeMeta = (secreto: string, red: Exclude<Red, "whatsapp">, cuenta: string, eventos: Fila[], cuando = Date.now()) =>
+  firmado(secreto, { object: red === "instagram" ? "instagram" : "page", entry: [{ id: cuenta, time: cuando, messaging: eventos }] });
+
+/** Lo mismo de WhatsApp. Cada cambio dice de que numero es: un aviso puede traer los de varios. */
+export const avisoDeWhatsApp = (secreto: string, cambios: Array<{ numero: string; field?: string; value: Fila }>) =>
+  firmado(secreto, {
+    object: "whatsapp_business_account",
+    // Con otra cuenta cada vez: el mismo cuerpo dos veces es el mismo aviso, y la base no lo vuelve a leer.
+    entry: [{ id: idDeMeta(), changes: cambios.map(({ numero, field = "messages", value }) => ({ field, value: { metadata: { phone_number_id: numero }, ...value } })) }],
+  });
 
 /** Un mensaje de Instagram. */
 export const avisoDeInstagram = (secreto: string, cuenta: string, mid: string, cuando = Date.now()) =>
   avisoDeMeta(secreto, "instagram", cuenta, [
     { sender: { id: "900000000000001" }, recipient: { id: cuenta }, timestamp: cuando, message: { mid, text: "Hola" } },
   ], cuando);
+
+/**
+ * Algo que le paso a una cuenta de WhatsApp entera. `time` va en segundos. El `id` de `entry` no dice de que cuenta es: al
+ * quitar la conexion, es el negocio que recibe el aviso. `mas`: otros cambios en el mismo aviso.
+ */
+export const avisoDeCuentaDeWhatsApp = (secreto: string, value: unknown, entry: Fila = {}, mas: Fila[] = []) =>
+  firmado(secreto, {
+    object: "whatsapp_business_account",
+    entry: [{ id: idDeMeta(), time: Math.floor(Date.now() / 1000), ...entry, changes: [{ field: "account_update", value }, ...mas] }],
+  });

@@ -105,6 +105,7 @@ export function AccionesCanal({
             type="button"
             size="sm"
             variant={activo ? "secondary" : "primary"}
+            className="min-h-11"
             loading={pendiente}
             onClick={() => {
               if (
@@ -124,6 +125,9 @@ export function AccionesCanal({
             type="button"
             size="sm"
             variant="danger"
+            className="min-h-11"
+            // Hay uno por cuenta, y este borra: quien no ve la fila tiene que oír de cuál es.
+            aria-label={`${quitar} ${etiqueta}`}
             loading={pendiente}
             onClick={() => {
               if (!window.confirm(pregunta)) return;

@@ -10,6 +10,8 @@ const CANAL = {
   estado: "activo", created_at: "2026-12-22T15:00:00Z", negocio: ANA,
 };
 
+const ABIERTO = { abierto: true, sePuedeCambiar: true };
+
 interface Escena {
   activa?: boolean;
   /** «Mis redes» deja conectar. */
@@ -35,6 +37,7 @@ async function abrir({ activa = true, conectar = false, respuesta = { data: [], 
           return habilitadas;
         },
       },
+      "./abierto-a-todas": { abiertoATodas: async () => (tablas.push("abierto a todas"), ABIERTO) },
       "./quien-puede-conectar": { QuienPuedeConectar },
       "next/navigation": {
         notFound: () => {
@@ -73,7 +76,7 @@ test("cada cuenta dice de qué red es y de quién, y sus botones son los de su r
   }
 });
 
-test("la que conectó su tienda lo dice, con las palabras de «Mis redes», y solo se puede pausar", async () => {
+test("la que conectó su tienda lo dice, con las palabras de «Mis redes», y solo se puede pausar; la que ya soltó, solo quitar", async () => {
   const deSuTienda = (conexion: string, mas: object = {}) => ({ ...CANAL, origen: "vendedor", conexion, conectada_at: "2026-12-28T15:00:00Z", ...mas });
   for (const [conexion, etiqueta] of [
     ["bien", "Conectado"], ["conectando", "Conectando…"], ["falta_permiso", "Falta un permiso"],
@@ -83,21 +86,25 @@ test("la que conectó su tienda lo dice, con las palabras de «Mis redes», y so
     const texto = textoDe(arbol);
     for (const parte of [etiqueta, "la conectó su tienda el 2026-12-28", "página 100200300400500"]) assert.ok(texto.includes(parte), `${conexion}: ${parte}`);
     const props = buscarElementos(arbol, AccionesCanal)[0]?.props;
-    assert.deepEqual([props?.cambiarEstado, props?.eliminar], [acciones.cambiarEstadoCanalMeta, null]);
+    assert.deepEqual([props?.yaDesconectado, props?.cambiarEstado, props?.eliminar], [false, acciones.cambiarEstadoCanalMeta, null]);
   }
-  // Un Instagram que se conecto sin pagina, y una que ya se solto: a esa no le llega nada que pausar.
-  const { arbol, AccionesCanal } = await abrir({ respuesta: { data: [deSuTienda("desconectada", { pagina_id: CANAL.cuenta_id })], error: null } });
+  // Un Instagram que se conecto sin pagina, y una que ya se solto: a esa no le llega nada que pausar, y ocupa el lugar de otra.
+  const { arbol, AccionesCanal, acciones } = await abrir({ respuesta: { data: [deSuTienda("desconectada", { pagina_id: CANAL.cuenta_id })], error: null } });
   assert.match(textoDe(arbol), /Desconectado.*cuenta 17841400000000001/);
-  assert.deepEqual(buscarElementos(arbol, AccionesCanal), []);
+  assert.match(textoDe(arbol), /Si ya la desconectó y quiere conectar otra, primero quítala de aquí: también se borran sus conversaciones\./);
+  const props = buscarElementos(arbol, AccionesCanal)[0]?.props;
+  assert.deepEqual([props?.yaDesconectado, props?.eliminar], [true, acciones.eliminarCanalMeta]);
 });
 
 test("quién puede conectar sus redes sale solo cuando se puede conectar, y si no se pudo leer se dice", async () => {
   const lista = async (escena: Escena) => {
     const { arbol, QuienPuedeConectar, tablas } = await abrir(escena);
-    return { tablas, ...buscarElementos(arbol, QuienPuedeConectar)[0]?.props as { tiendas?: unknown } };
+    return { tablas, ...buscarElementos(arbol, QuienPuedeConectar)[0]?.props as { tiendas?: unknown; aTodas?: unknown } };
   };
   assert.deepEqual(await lista({}), { tablas: ["canales_meta"] });
-  assert.deepEqual(await lista({ conectar: true, habilitadas: [ANA] }), { tablas: ["canales_meta", "habilitadas"], tiendas: [ANA] });
+  assert.deepEqual(await lista({ conectar: true, habilitadas: [ANA] }), {
+    tablas: ["canales_meta", "habilitadas", "abierto a todas"], tiendas: [ANA], aTodas: ABIERTO,
+  });
   const conFallo = await abrir({ conectar: true, habilitadas: new Error("sin base"), respuesta: { data: [CANAL], error: null } });
   assert.equal((buscarElementos(conFallo.arbol, conFallo.QuienPuedeConectar)[0]!.props as { tiendas: unknown }).tiendas, null);
   assert.match(textoDe(conFallo.arbol), /Panaderia Ana/, "las cuentas se ven igual");
@@ -150,12 +157,18 @@ test("los botones de una cuenta llaman a las acciones que recibe y preguntan por
   await botones.tocar("Pausar");
   assert.deepEqual([textoDe(botones.arbol()).includes("Hecho."), avisos.llamadas], [true, []]);
   resultado = { ok: true, mensaje: "Desconectada." };
-  await botones.tocar("Desconectar");
+  await botones.tocar("Desconectar @panaderia.ana");
   assert.deepEqual([cambiarEstado.llamadas, eliminar.llamadas], [[["c1", false]], [["c1"]]]);
   assert.match(preguntas[1] ?? "", /^Desconectar @panaderia\.ana: se borran la cuenta, sus conversaciones/);
   assert.deepEqual(avisos.llamadas, [["Desconectada."]], "la fila desaparece con la cuenta: lo que diga va aparte");
   resultado = { ok: false, mensaje: "No se pudo." };
-  await botones.tocar("Desconectar");
+  await botones.tocar("Desconectar @panaderia.ana");
   assert.deepEqual([textoDe(botones.arbol()).includes("No se pudo."), avisos.llamadas.length], [true, 1]);
   assert.deepEqual(pintor.montar(AccionesCanal, { canalId: "c1", activo: true, etiqueta: "@ana", eliminar: null }).botones(), ["Pausar"]);
+
+  const soltada = pintor.montar(AccionesCanal, { canalId: "c1", activo: true, etiqueta: "@ana", que: "la cuenta", yaDesconectado: true, eliminar: async () => resultado });
+  assert.deepEqual(soltada.botones(), ["Quitar @ana"]);
+  await soltada.tocar("Quitar @ana");
+  assert.equal(preguntas.at(-1), "Quitar @ana: se borran la cuenta, sus conversaciones y sus mensajes, que su tienda todavía ve. " +
+    "Hazlo solo si ella lo pidió. No se puede deshacer. ¿Continuar?");
 });

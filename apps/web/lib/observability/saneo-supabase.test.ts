@@ -57,6 +57,10 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     tachar: { p_llave_id: "00000000-0000-4000-8000-0000000000a2" },
     dejar: { p_conexion: "reconectar" },
   },
+  anotar_numero_en_la_nube: {
+    tachar: { p_llave_id: "00000000-0000-4000-8000-0000000000a2" },
+    dejar: { p_sigue: false },
+  },
   recifrar_llave_de_red: {
     tachar: {
       p_llave_id: "00000000-0000-4000-8000-0000000000a2",

@@ -49,8 +49,10 @@ const SU_WHATSAPP = { id: "102290120000001", numeros: [SU_NUMERO] };
 
 type DeLaBase = { error: { code: string; message: string } | null };
 
-/** `bandeja`: si la de WhatsApp está encendida. */
-async function cargar(base: DeLaBase = { error: null }, alAnotar: DeLaBase | Error = { error: null }, bandeja = true) {
+/** Qué bandejas están encendidas. */
+interface Bandejas { meta?: boolean; whatsapp?: boolean }
+
+async function cargar(base: DeLaBase = { error: null }, alAnotar: DeLaBase | Error = { error: null }, { meta = true, whatsapp = true }: Bandejas = {}) {
   const sentry = sentryEspia();
   const guardadas: Argumentos[] = [];
   /** De quién dijo Meta que es cada llave, si ya estaba guardada. */
@@ -71,14 +73,17 @@ async function cargar(base: DeLaBase = { error: null }, alAnotar: DeLaBase | Err
     },
   });
   const modulo = await cargarReal<MetaLogin>("lib/redes/meta-login.ts", {
-    stubs: { "@sentry/nextjs": sentry, "@/lib/supabase/admin": { createAdminClient }, "@/lib/whatsapp/bandera": { BANDEJA_WHATSAPP_ACTIVA: bandeja } },
+    stubs: {
+      "@sentry/nextjs": sentry, "@/lib/supabase/admin": { createAdminClient },
+      "@/lib/redes/bandera": { BANDEJA_META_ACTIVA: meta }, "@/lib/whatsapp/bandera": { BANDEJA_WHATSAPP_ACTIVA: whatsapp },
+    },
   });
   return { ...modulo, sentry, guardadas, anotadas, avisos: () => sentry.captureException.llamadas.map(([, que]) => que?.tags as Record<string, string>) };
 }
 
 /** Una persona aceptó en la ventana, y Meta la regresa con su código. */
-async function canjear({ base, alAnotar, bandeja, env = ENTORNO, codigo, vuelta = VUELTA, ...opciones }: Partial<OpcionesDeMeta> & {
-  base?: DeLaBase; alAnotar?: DeLaBase | Error; bandeja?: boolean; env?: Record<string, string | undefined>; codigo?: string;
+async function canjear({ base, alAnotar, bandejas, env = ENTORNO, codigo, vuelta = VUELTA, ...opciones }: Partial<OpcionesDeMeta> & {
+  base?: DeLaBase; alAnotar?: DeLaBase | Error; bandejas?: Bandejas; env?: Record<string, string | undefined>; codigo?: string;
   vuelta?: typeof VUELTA | typeof DE_INSTAGRAM | typeof DE_WHATSAPP;
 } = {}) {
   const suyas = {
@@ -87,7 +92,7 @@ async function canjear({ base, alAnotar, bandeja, env = ENTORNO, codigo, vuelta 
     whatsapp: { regreso: null, whatsapp: [SU_WHATSAPP] },
   }[vuelta.red];
   const meta = metaFalso({ app: APP, secreto: SECRETO, ...suyas, ...opciones });
-  const modulo = await cargar(base, alAnotar, bandeja);
+  const modulo = await cargar(base, alAnotar, bandejas);
   const pedir = () => modulo.canjearEnMeta(vuelta, codigo ?? meta.nuevoCodigo(), { vicino: VICINO, env, fetch: meta.fetch });
   return { ...modulo, meta, pedir };
 }
@@ -153,14 +158,28 @@ test("sin lo suyo WhatsApp no tiene ventana, y las otras dos siguen", async () =
 });
 
 test("con su bandeja apagada WhatsApp no se conecta, porque lo que llegara no se vería; las otras dos siguen", async () => {
-  const { direccionEnMeta, ventanaDeWhatsApp, avisos } = await cargar(undefined, undefined, false);
+  const { direccionEnMeta, ventanaDeWhatsApp, avisos } = await cargar(undefined, undefined, { whatsapp: false });
   assert.equal(ventanaDeWhatsApp(ESTADO, VICINO, ENTORNO), null);
   assert.deepEqual(avisos(), [{ action: "viaje-de-redes", paso: "abrir", codigo: "sin_configurar" }], "el equipo se entera de que falta algo");
   for (const red of ["instagram", "messenger"] as const) assert.ok(direccionEnMeta(red, ESTADO, VICINO, ENTORNO), red);
 
-  const { pedir, meta, guardadas } = await canjear({ vuelta: DE_WHATSAPP, bandeja: false });
+  const { pedir, meta, guardadas } = await canjear({ vuelta: DE_WHATSAPP, bandejas: { whatsapp: false } });
   assert.deepEqual(await pedir(), { motivo: "meta_no_responde" });
   assert.deepEqual([meta.peticiones.length, guardadas.length], [0, 0]);
+});
+
+test("con la suya apagada tampoco Instagram ni Messenger, ni a quien ya iba a medio viaje; WhatsApp sigue", async () => {
+  const SIN_LA_SUYA = { meta: false };
+  for (const vuelta of [VUELTA, DE_INSTAGRAM]) {
+    const { direccionEnMeta, ventanaDeWhatsApp, avisos } = await cargar(undefined, undefined, SIN_LA_SUYA);
+    assert.equal(direccionEnMeta(vuelta.red, ESTADO, VICINO, ENTORNO), null, vuelta.red);
+    assert.deepEqual(avisos(), [{ action: "viaje-de-redes", paso: "abrir", codigo: "sin_configurar" }], vuelta.red);
+    assert.ok(ventanaDeWhatsApp(ESTADO, VICINO, ENTORNO));
+
+    const { pedir, meta, guardadas } = await canjear({ vuelta, bandejas: SIN_LA_SUYA });
+    assert.deepEqual(await pedir(), { motivo: "meta_no_responde" }, vuelta.red);
+    assert.deepEqual([meta.peticiones.length, guardadas.length], [0, 0], vuelta.red);
+  }
 });
 
 test("sin algo que hace falta para terminar no hay ventana, y el equipo se entera", async () => {

@@ -63,13 +63,14 @@ test("el que conectó el equipo lo dice, y se pausa y se desconecta desde aquí;
 });
 
 test("el que conectó su tienda lo dice, con las palabras de «Mis redes», y solo se puede pausar", async () => {
-  for (const [conexion, etiqueta] of [
-    ["bien", "Conectado"], ["conectando", "Conectando…"], ["falta_permiso", "Falta un permiso"],
-    ["mensajes_apagados", "Mensajes apagados en WhatsApp"], ["reconectar", "Hay que volver a conectarlo"],
+  for (const [conexion, etiqueta, mas] of [
+    ["bien", "Conectado", {}], ["conectando", "Conectando…", {}], ["falta_permiso", "Falta un permiso", {}],
+    ["mensajes_apagados", "Mensajes apagados en WhatsApp", {}], ["reconectar", "Hay que volver a conectarlo", {}],
+    ["bien", "Ya no está conectado con Meta", { fuera_de_la_nube_desde: "2026-01-01T00:00:00Z", fuera_de_la_nube_hasta: "2026-01-02T00:00:00Z" }],
   ] as const) {
-    const { texto, botones } = await conUno({ origen: "vendedor", conexion });
+    const { texto, botones } = await conUno({ origen: "vendedor", conexion, ...mas });
     for (const parte of [etiqueta, "lo conectó su tienda"]) assert.ok(texto.includes(parte), `${conexion}: ${parte}`);
-    assert.deepEqual([botones.yaDesconectado, botones.eliminar], [false, null], conexion);
+    assert.deepEqual([botones.yaDesconectado, botones.eliminar], [false, null], etiqueta);
   }
 });
 
@@ -104,11 +105,12 @@ test("al quitar uno ya desconectado se avisa que se borran sus conversaciones, y
     canalId: "n1", activo: true, etiqueta: "+52 222 555 0101", yaDesconectado: true,
     eliminar: async (id: string) => (eliminar(id), { ok: true, mensaje: "Número quitado." }),
   });
-  assert.deepEqual(botones.botones(), ["Quitar"]);
-  await botones.tocar("Quitar");
+  const quitar = "Quitar +52 222 555 0101";
+  assert.deepEqual(botones.botones(), [quitar]);
+  await botones.tocar(quitar);
   assert.deepEqual(eliminar.llamadas, [], "dijo que no");
   acepta = true;
-  await botones.tocar("Quitar");
+  await botones.tocar(quitar);
   assert.deepEqual(eliminar.llamadas, [["n1"]]);
   assert.match(preguntas[0] ?? "", /^Quitar \+52 222 555 0101: se borran el número, sus conversaciones y sus mensajes, que su tienda todavía ve\. Hazlo solo si ella lo pidió\. No se puede deshacer\./);
 });

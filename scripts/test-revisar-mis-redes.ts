@@ -1,17 +1,17 @@
 // PostgreSQL en WASM, sin red, cuentas ni llaves reales: Meta es fingido.
 //
 // La revision de cada dia de lo que conecto cada tienda: que Meta siga mandando sus mensajes, que su llave siga valiendo y que
-// su numero de WhatsApp siga funcionando con Meta. Cada cuenta queda anotada como esta, un tropiezo de Meta no cambia nada, lo
-// cifrado con una clave maestra anterior se vuelve a cifrar, y a Sentry va un solo aviso por corrida. La ruta, lo que habla con
-// Meta y la base son los de verdad.
+// su numero de WhatsApp siga funcionando con Meta. Cada cuenta queda anotada como esta, un tropiezo de Meta no cambia nada, si
+// rechaza muchas llaves de varias tiendas no se tira ninguna, lo cifrado con una clave maestra anterior se vuelve a cifrar, y a
+// Sentry va un solo aviso por corrida. La ruta, lo que habla con Meta y la base son los de verdad.
 //
 //   pnpm exec tsx scripts/test-revisar-mis-redes.ts
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { errorDeMeta } from "../apps/web/lib/pruebas/meta-falso";
-import { ADMIN, entorno, idDeMeta, nuevaTienda, pagina, pasosEn, telefono, type Cuenta, type Fila } from "./lib/pglite-redes";
+import { ADMIN, entorno, idDeMeta, llamar, nuevaTienda, pagina, pasosEn, telefono, type Cuenta, type Fila } from "./lib/pglite-redes";
 import {
-  CANALES, CON_META, DE_LOS_AVISOS, TABLA, abrirBase, canalDe, cerrarBase, cofre, db, filas, llavesDe, preparar, type Escena, type Preparada, type RedConMeta,
+  CANALES, CON_META, DE_LOS_AVISOS, TABLA, abrirBase, canalDe, cerrarBase, cofre, conectaElEquipo, db, filas, llavesDe, preparar, type Escena, type Preparada, type RedConMeta,
 } from "./lib/tienda-con-meta";
 import { encender, type OpcionesDelServidor, type Servidor } from "./lib/viaje-de-redes";
 
@@ -20,6 +20,8 @@ after(cerrarBase);
 /** Todo lo que hay ya se reviso hoy: no vuelve a tocar. */
 const nadaPorRevisar = () => db.query("update redes_privadas.llaves set comprobada_at = now() where estado = 'activa'");
 beforeEach(nadaPorRevisar);
+/** Las que dejo el equipo en otra prueba. */
+beforeEach(() => db.query("delete from public.canales_meta where origen = 'equipo'"));
 
 type EnSuLugar = NonNullable<Preparada["enVivo"]["enSuLugar"]>;
 const CEROS = { ok: true, revisadas: 0, caidas: 0, prendidas: 0, recifradas: 0, porRecifrar: 0, pendientes: 0 };
@@ -28,9 +30,12 @@ const TIRADA = { llave: "retirada", retirada_por: "revocada", guardada: false };
 const sinBase = () => { throw Object.assign(new Error("sin base"), { code: "57P01" }); };
 const CAIDO = () => new TypeError("fetch failed");
 
+/** Las que conecto el equipo se revisan solo con la bandeja de Instagram y Messenger: tienen su prueba al final. */
+const SOLO_LAS_DE_TIENDAS = { bandeja: "0" };
+
 /** Una corrida que termino, con lo que conto. */
 async function corrida(servidor: Servidor): Promise<Fila> {
-  const [una] = await servidor.revisar();
+  const [una] = await servidor.revisar(SOLO_LAS_DE_TIENDAS);
   assert.equal(una!.status, 200, JSON.stringify(una!.cuerpo));
   return una!.cuerpo;
 }
@@ -50,6 +55,13 @@ async function deHaceDias(escena: Escena = {}) {
 }
 type DeHaceDias = Awaited<ReturnType<typeof deHaceDias>>;
 
+/** Una tras otra, repartidas entre esas redes. */
+async function variasTiendas(cuantas: number, redes: readonly RedConMeta[] = CON_META): Promise<DeHaceDias[]> {
+  const tiendas: DeHaceDias[] = [];
+  for (let i = 0; i < cuantas; i += 1) tiendas.push(await deHaceDias({ red: redes[i % redes.length] }));
+  return tiendas;
+}
+
 /** La misma que ya tenia, como la vuelve a compartir su tienda. */
 const laMisma = ({ red, id, cuenta }: Pick<DeHaceDias, "red" | "id" | "cuenta">): Cuenta => ({
   cuenta_id: id,
@@ -64,7 +76,7 @@ const comoEsta = async (tienda: string) => (await filas(`
    where canales.negocio_id = $1 order by l.created_at desc limit 1`, [tienda]))[0];
 
 /** Un solo servidor para varias tiendas: por cada una contesta su Meta, segun de quien es la llave. */
-const entreTodas = (tiendas: ReadonlyArray<Pick<Preparada, "meta">>): { fetch: typeof fetch } => ({
+const entreTodas = (tiendas: ReadonlyArray<{ meta: Pick<Preparada["meta"], "secretas" | "fetch"> }>): { fetch: typeof fetch } => ({
   fetch: async (entrada, opciones) => {
     const llave = new Headers(opciones?.headers).get("authorization")?.replace(/^Bearer /, "") ?? "";
     const suya = tiendas.find(({ meta }) => meta.secretas.includes(llave)) ?? assert.fail("una llave que no es de ninguna");
@@ -82,7 +94,10 @@ const enSentry = ({ sentry }: Servidor) => ({
 const NADA = { avisos: [], fallos: [] };
 const aviso = (titulo: string, cual: string, extra: Fila) => ({
   titulo, level: "warning", tags: { action: "cron_redes_revision" }, fingerprint: ["cron_redes_revision", cual],
-  extra: { caidas: {}, quedaron: {}, prendidas: {}, sinRevisar: {}, sinRecifrar: {}, ...extra },
+  extra: { sinTirar: {}, caidas: {}, quedaron: {}, prendidas: {}, sinRevisar: {}, sinRecifrar: {}, ...extra },
+});
+const seFreno = (extra: Fila) => ({
+  ...aviso("Meta rechazó muchas llaves de «Mis redes» a la vez: no se tiró ninguna", "", extra), level: "error", fingerprint: ["cron_redes_revision", "freno", "ese día"],
 });
 const seCayeron = (extra: Fila) => aviso("Se cayeron cuentas de «Mis redes»", "ese día", extra);
 const noSePudo = (extra: Fila) => aviso("La revisión de «Mis redes» no pudo con todas las cuentas", "no_pudo", extra);
@@ -231,6 +246,10 @@ test("si Meta contesta algo que no se entiende la cuenta se queda como estaba, y
   }
 });
 
+/** Desde cuando esta su WhatsApp fuera de la nube de Meta. */
+const fueraDesde = async (tienda: string) =>
+  (await filas<{ desde: Date | null }>("select fuera_de_la_nube_desde as desde from public.canales_whatsapp where negocio_id = $1", [tienda]))[0]!.desde;
+
 test("si un número no está conectado con Meta, o Meta no lo dice, su cuenta se queda como estaba y con su llave, y el equipo se entera", async () => {
   for (const [caso, responde, porque] of [
     // Puede volver solo: al cambiar de telefono Meta lo saca unos minutos.
@@ -244,6 +263,7 @@ test("si un número no está conectado con Meta, o Meta no lo dice, su cuenta se
     assert.deepEqual(await corrida(ana.vicino), { ...CEROS, pendientes: 1 }, caso);
     assert.deepEqual(ana.meta.pedidas(), [`GET /${ana.id}`], caso);
     assert.deepEqual(await comoEsta(ana.tienda), { conexion: "bien", ...VIVA, hoy: false }, caso);
+    assert.equal((await fueraDesde(ana.tienda)) !== null, porque === "fuera_de_la_nube", `${caso}: se anota solo si Meta lo dijo`);
     assert.deepEqual(enSentry(ana.vicino), { avisos: [noSePudo({ sinRevisar: { [porque]: 1 } })], fallos: [] }, caso);
 
     // En cuanto vuelve se revisa como cualquier otra, sin que su tienda haga nada.
@@ -251,6 +271,75 @@ test("si un número no está conectado con Meta, o Meta no lo dice, su cuenta se
     assert.deepEqual(await corrida(ana.vicino), { ...CEROS, revisadas: 1 }, caso);
     assert.deepEqual(await comoEsta(ana.tienda), { conexion: "bien", ...VIVA, hoy: true }, caso);
   }
+});
+
+test("un número que salió de la nube de Meta se dice en «Mis redes» cuando Meta lo repite otro día, y se quita solo si vuelve o si se conecta otra vez", async () => {
+  /** Lo que la revision le dijo a la base de ese numero. */
+  const anotado = ({ vicino }: DeHaceDias) => vicino.argumentos.filter((args) => "p_sigue" in args).map(({ p_sigue }) => p_sigue);
+  for (const vuelve of ["solo", "y se comprueba", "conectándolo otra vez"]) {
+    const ana = await deHaceDias({ red: "whatsapp" });
+    ana.enVivo.enSuLugar = () => Response.json({ platform_type: "NOT_APPLICABLE" });
+    await corrida(ana.vicino);
+    assert.ok(await fueraDesde(ana.tienda));
+    assert.equal((await ana.enPantalla()).estado, "conectado", "puede estar cambiando de teléfono");
+
+    // Paso mas de un dia y no se le ha podido preguntar otra vez: no se sabe si ya volvio.
+    await filas(`update public.canales_whatsapp set fuera_de_la_nube_desde = fuera_de_la_nube_desde - interval '27 hours',
+      fuera_de_la_nube_hasta = fuera_de_la_nube_hasta - interval '27 hours' where negocio_id = $1`, [ana.tienda]);
+    const primero = await fueraDesde(ana.tienda);
+    assert.equal((await ana.enPantalla()).estado, "conectado", "Meta lo dijo una sola vez");
+
+    // Meta lo repite, y cuenta desde la primera.
+    await corrida(ana.vicino);
+    assert.deepEqual([await fueraDesde(ana.tienda), anotado(ana)], [primero, [false, false]]);
+    assert.equal((await ana.enPantalla()).estado, "sin_meta");
+    assert.deepEqual(await comoEsta(ana.tienda), { conexion: "bien", ...VIVA, hoy: false }, "su llave sirve: puede volver solo");
+    const comprobado = await ana.comprobar();
+    assert.ok("error" in comprobado && comprobado.error.endsWith("Si sigue igual, toca «Volver a conectar»."), JSON.stringify(comprobado));
+
+    ana.enVivo.enSuLugar = undefined;
+    if (vuelve === "solo") await corrida(ana.vicino);
+    else {
+      const comprobada = vuelve === "y se comprueba" ? await ana.comprobar() : { conexion: await ana.conectada() };
+      assert.ok("conexion" in comprobada && comprobada.conexion.estado === "conectado", vuelve);
+    }
+    assert.deepEqual([await fueraDesde(ana.tienda), (await ana.enPantalla()).estado], [null, "conectado"], vuelve);
+    const hastaAqui = anotado(ana).length;
+    await pasaUnDia(ana.tienda);
+    await corrida(ana.vicino);
+    assert.equal(anotado(ana).length, hastaAqui, "del que está bien no se anota nada cada día");
+  }
+
+  // Volvio, y ahora lo que falta es un permiso: eso es lo que se dice.
+  const beto = await deHaceDias({ red: "whatsapp" });
+  beto.enVivo.enSuLugar = () => Response.json({ platform_type: "NOT_APPLICABLE" });
+  await corrida(beto.vicino);
+  beto.enVivo.enSuLugar = (peticion) => (DE_LOS_AVISOS(peticion) ? errorDeMeta(200, { status: 403 }) : undefined);
+  await corrida(beto.vicino);
+  assert.deepEqual([await fueraDesde(beto.tienda), (await beto.enPantalla()).estado, anotado(beto)], [null, "falta_permiso", [false, true]]);
+});
+
+test("«Comprobar» un WhatsApp que no está con Meta manda a conectarlo otra vez a quien puede; a quien ya no puede, a escribirnos", async () => {
+  const ana = await deHaceDias({ red: "whatsapp" });
+  ana.enVivo.enSuLugar = () => Response.json({ platform_type: "NOT_APPLICABLE" });
+  const queHace = async () => {
+    const comprobado = await ana.comprobar();
+    return "error" in comprobado ? comprobado.error.split("Si sigue igual, ")[1] : JSON.stringify(comprobado);
+  };
+  assert.equal(await queHace(), "desconéctalo y vuelve a conectarlo.");
+  await llamar(db, "authenticated", ADMIN, "habilitar_redes_de_vendedor", { p_negocio_id: ana.tienda, p_habilitado: false });
+  assert.equal(await queHace(), "escríbenos.");
+});
+
+test("con la base de antes, que no guarda desde cuándo salió de la nube, la revisión y la pantalla siguen como siempre", async () => {
+  const sinFuncion = (funcion: string) => {
+    if (funcion === "anotar_numero_en_la_nube") throw Object.assign(new Error("Could not find the function"), { code: "PGRST202" });
+  };
+  const ana = await deHaceDias({ red: "whatsapp", servidor: { alLlamar: sinFuncion } });
+  ana.enVivo.enSuLugar = () => Response.json({ platform_type: "NOT_APPLICABLE" });
+  assert.deepEqual(await corrida(ana.vicino), { ...CEROS, pendientes: 1 });
+  assert.equal((await ana.enPantalla()).estado, "conectado");
+  assert.deepEqual(enSentry(ana.vicino), { avisos: [noSePudo({ sinRevisar: { fuera_de_la_nube: 1 } })], fallos: [] });
 });
 
 test("si Meta no admite la pregunta por los mensajes de un Instagram, eso no arregla ni descompone nada", async () => {
@@ -299,22 +388,148 @@ test("con varias caídas va un solo aviso: cuántas y de qué red, sin decir de 
     await deHaceDias({ red: "messenger" }), await deHaceDias({ red: "messenger" }), await deHaceDias({ red: "instagram" }), await deHaceDias({ red: "whatsapp" }),
   ];
   for (const { enVivo } of caidas) enVivo.enSuLugar = () => errorDeMeta(190, { mensaje: "Texto de Meta" });
-  const [apagada, bien] = [await deHaceDias({ red: "instagram" }), await deHaceDias({ red: "instagram" })];
+  const apagada = await deHaceDias({ red: "instagram" });
   apagada.meta.mensajesApagados.add(apagada.cuenta);
-  const todas = [...caidas, apagada, bien];
+  const todas = [...caidas, apagada, ...(await variasTiendas(3))];
   const servidor = await encender(db, cofre, { meta: entreTodas(todas) });
 
   const cuerpo = await corrida(servidor);
-  assert.deepEqual(cuerpo, { ...CEROS, revisadas: 6, caidas: 5 });
+  assert.deepEqual(cuerpo, { ...CEROS, revisadas: 8, caidas: 5 });
   assert.deepEqual(enSentry(servidor), {
     avisos: [seCayeron({ caidas: { messenger: 2, instagram: 2, whatsapp: 1 }, quedaron: { reconectar: 4, mensajes_apagados: 1 } })], fallos: [],
   });
   const canales = await filas(`select id from ${CANALES} where negocio_id = any($1)`, [todas.map(({ tienda }) => tienda)]);
-  assert.equal(canales.length, 6);
+  assert.equal(canales.length, 8);
   const escrito = JSON.stringify([cuerpo, servidor.sentry.captureMessage.llamadas]);
   const deQuien = todas.flatMap(({ tienda, id, cuenta }) => [tienda, id, cuenta]);
   for (const algo of [...deQuien, ...canales.map(({ id }) => String(id)), "Texto de Meta", "Ana", "222 555"]) {
     assert.ok(!escrito.includes(algo), algo);
+  }
+});
+
+// --- El freno ---
+
+/** Lo que contesta Meta de una cuenta cuya llave hay que tirar. */
+const rechaza = ({ red, meta, cuenta, enVivo }: DeHaceDias, vez: number): void => {
+  // Volver personal su Instagram tambien la tira, aunque Meta no lo diga con un 190.
+  if (red === "instagram" && vez % 2 === 1) meta.personales.add(cuenta);
+  else enVivo.enSuLugar = () => errorDeMeta(190);
+};
+const seArregla = ({ meta, enVivo }: DeHaceDias): void => {
+  meta.personales.clear();
+  enVivo.enSuLugar = undefined;
+};
+
+/** Una sola tienda con esas redes, de hace dias, y Meta le rechaza todas. */
+async function rechazadaEn(redes: readonly RedConMeta[]) {
+  const [tienda, pasos] = [await nuevaTienda(db), pasosEn(db, cofre)];
+  const secretas: string[] = [];
+  for (const red of redes) {
+    const { llave } = await pasos.conectar(tienda, red, red === "whatsapp" ? telefono() : pagina());
+    assert.equal(await pasos.anotar(llave.id, "bien"), true);
+    secretas.push(llave.valor);
+  }
+  await pasaUnDia(tienda);
+  return { tienda, meta: { secretas, fetch: (async () => errorDeMeta(190)) satisfies typeof fetch } };
+}
+
+test("si Meta rechaza tres llaves o más, y son la mayoría, no se tira ninguna: va un solo aviso y al otro día se repite", async () => {
+  const [rechazadas, bien, muda] = [await variasTiendas(3), await variasTiendas(2), await deHaceDias()];
+  rechazadas.forEach(rechaza);
+  // De esta Meta no dijo nada: no cuenta ni para un lado ni para el otro.
+  muda.enVivo.enSuLugar = CAIDO;
+  const servidor = await encender(db, cofre, { meta: entreTodas([...rechazadas, ...bien, muda]) });
+  const susLlaves = async () => (await filas("select id, estado, llave_cifrada, comprobada_at from redes_privadas.llaves where negocio_id = any($1) order by id",
+    [rechazadas.map(({ tienda }) => tienda)]));
+  const antes = await susLlaves();
+  assert.equal(antes.length, 3);
+
+  assert.deepEqual(await corrida(servidor), { ...CEROS, revisadas: 2, pendientes: 4 });
+  assert.deepEqual(await susLlaves(), antes, "ni tiradas ni anotadas como comprobadas");
+  for (const { tienda } of rechazadas) assert.deepEqual(await comoEsta(tienda), { conexion: "bien", ...VIVA, hoy: false });
+  assert.deepEqual(enSentry(servidor), { avisos: [seFreno({ sinTirar: { messenger: 1, instagram: 1, whatsapp: 1 } })], fallos: [] });
+
+  // Al otro dia dos ya contestan bien: la que sigue rechazada ya no es la mayoria, y esa si se tira.
+  servidor.sentry.captureMessage.llamadas.length = 0;
+  for (const una of [...rechazadas.slice(1), muda]) seArregla(una);
+  assert.deepEqual(await corrida(servidor), { ...CEROS, revisadas: 4, caidas: 1 });
+  assert.deepEqual(await comoEsta(rechazadas[0]!.tienda), { conexion: "reconectar", ...TIRADA, hoy: true });
+  assert.deepEqual(enSentry(servidor), { avisos: [seCayeron({ caidas: { [rechazadas[0]!.red]: 1 }, quedaron: { reconectar: 1 } })], fallos: [] });
+});
+
+test("con una o dos rechazadas, o con la mitad justa, se tiran: es cosa de cada tienda", async () => {
+  for (const [malas, buenas, fuera, frena] of [
+    [2, 0, 0, false], [3, 3, 0, false], [4, 3, 0, true],
+    // Un numero que Meta dice que no esta en su nube tambien es de una llave que acepto.
+    [3, 2, 1, false],
+  ] as const) {
+    await nadaPorRevisar();
+    const [rechazadas, bien, sinNube] = [await variasTiendas(malas), await variasTiendas(buenas), await variasTiendas(fuera, ["whatsapp"])];
+    rechazadas.forEach(rechaza);
+    for (const { enVivo } of sinNube) enVivo.enSuLugar = () => Response.json({ platform_type: "NOT_APPLICABLE" });
+    const servidor = await encender(db, cofre, { meta: entreTodas([...rechazadas, ...bien, ...sinNube]) });
+    const caso = `${malas} de ${malas + buenas + fuera}`;
+    assert.deepEqual(await corrida(servidor), {
+      ...CEROS, ...(frena ? { revisadas: buenas, pendientes: malas + fuera } : { revisadas: malas + buenas, caidas: malas, pendientes: fuera }),
+    }, caso);
+    for (const { tienda } of rechazadas) {
+      assert.deepEqual(await comoEsta(tienda), frena ? { conexion: "bien", ...VIVA, hoy: false } : { conexion: "reconectar", ...TIRADA, hoy: true }, caso);
+    }
+    assert.equal(enSentry(servidor).avisos.length, 1, caso);
+  }
+});
+
+test("si falla una sola red también se frena, aunque sus llaves no sean la mayoría de todas, y al otro día siguen conectadas", async () => {
+  const [rechazadas, bien] = [await variasTiendas(4, ["instagram"]), await variasTiendas(6, ["messenger", "whatsapp"])];
+  for (const { enVivo } of rechazadas) enVivo.enSuLugar = () => errorDeMeta(190);
+  const servidor = await encender(db, cofre, { meta: entreTodas([...rechazadas, ...bien]) });
+  assert.deepEqual(await corrida(servidor), { ...CEROS, revisadas: 6, pendientes: 4 });
+  assert.deepEqual(enSentry(servidor), { avisos: [seFreno({ sinTirar: { instagram: 4 } })], fallos: [] });
+
+  rechazadas.forEach(seArregla);
+  assert.deepEqual(await corrida(servidor), { ...CEROS, revisadas: 4 });
+  for (const una of rechazadas) assert.equal((await una.enPantalla()).estado, "conectado");
+});
+
+test("si las tres rechazadas son de una sola tienda se tiran: es ella la que le quitó el permiso a VICINO, y si no se quedarían para siempre", async () => {
+  for (const sanas of [0, 2]) {
+    await nadaPorRevisar();
+    const [ana, bien] = [await rechazadaEn(CON_META), await variasTiendas(sanas)];
+    const servidor = await encender(db, cofre, { meta: entreTodas([ana, ...bien]) });
+    assert.deepEqual(await corrida(servidor), { ...CEROS, revisadas: 3 + sanas, caidas: 3 }, `con otras ${sanas}`);
+    assert.deepEqual((await llavesDe(ana.tienda)).map(({ retirada_por }) => retirada_por), ["revocada", "revocada", "revocada"]);
+  }
+
+  // Dos a las que les pasa lo mismo el mismo dia ya no son casualidad.
+  await nadaPorRevisar();
+  const dos = [await rechazadaEn(["messenger", "instagram"]), await rechazadaEn(["messenger", "instagram"])];
+  const servidor = await encender(db, cofre, { meta: entreTodas(dos) });
+  assert.deepEqual(await corrida(servidor), { ...CEROS, pendientes: 4 });
+  assert.deepEqual(enSentry(servidor), { avisos: [seFreno({ sinTirar: { messenger: 2, instagram: 2 } })], fallos: [] });
+});
+
+test("la rechazada que ya no es de la cuenta, o que la base no deja tirar, se queda como está", async () => {
+  for (const red of CON_META) {
+    await nadaPorRevisar();
+    const [ana, beto] = [await deHaceDias({ red }), await deHaceDias({ red })];
+    rechaza(ana, 0);
+    let nueva: string | undefined;
+    // Ana la vuelve a conectar cuando Meta ya rechazo la anterior y falta tirarla.
+    const servidor = await encender(db, cofre, { meta: entreTodas([ana, beto]), alLlamar: async (que) => {
+      if (que !== "anotar_conexion_de_red" || nueva || ana.meta.peticiones.length < 2) return;
+      nueva = (await pasosEn(db, cofre).conectar(ana.tienda, red, laMisma(ana))).llave.cifrada;
+    } });
+    assert.deepEqual(await corrida(servidor), { ...CEROS, revisadas: 1, pendientes: 1 }, red);
+    assert.deepEqual((await llavesDe(ana.tienda)).at(-1), { estado: "activa", retirada_por: null, llave_cifrada: nueva }, red);
+    assert.deepEqual(enSentry(servidor), NADA, red);
+
+    await nadaPorRevisar();
+    const carla = await deHaceDias({ red });
+    rechaza(carla, 0);
+    const sinTirarla = await encender(db, cofre, { meta: carla.meta, alLlamar: (que) => (que === "anotar_conexion_de_red" ? sinBase() : undefined) });
+    assert.deepEqual(await corrida(sinTirarla), { ...CEROS, pendientes: 1 }, red);
+    assert.deepEqual(await comoEsta(carla.tienda), { conexion: "bien", ...VIVA, hoy: false }, red);
+    assert.deepEqual(enSentry(sinTirarla), { avisos: [], fallos: [{ action: "llaveDeCanal", red, paso: "anotar" }] }, red);
   }
 });
 
@@ -412,7 +627,7 @@ test("si a VICINO le falta algo configurado lo dice una vez y no toca ninguna", 
   ] as const) {
     const pasos: string[] = [];
     const servidor = await encender(db, cofre, { meta: MUDO, env, alLlamar: (que) => { pasos.push(que); } });
-    assert.deepEqual(await servidor.revisar(), [{ status: 500, cuerpo: { ok: false, error: "not_configured", pendientes: 2 } }], falta);
+    assert.deepEqual(await servidor.revisar(SOLO_LAS_DE_TIENDAS), [{ status: 500, cuerpo: { ok: false, error: "not_configured", pendientes: 2 } }], falta);
     assert.deepEqual(pasos, ["vencer_conexiones_de_red", "llaves_de_red_por_revisar"], falta);
     const { avisos, fallos } = { avisos: servidor.sentry.captureMessage.llamadas, fallos: servidor.sentry.captureException.llamadas };
     assert.deepEqual([avisos, fallos], [[["No se puede revisar «Mis redes»: falta algo configurado", { level: "error", tags: { action: "cron_redes_revision", falta } }]], []], falta);
@@ -560,7 +775,7 @@ test("si la base todavía no tiene las conexiones de cada tienda, no hay nada qu
   const noExiste = () => { throw Object.assign(new Error("Could not find the function"), { code: "PGRST202" }); };
   const pasos: string[] = [];
   const servidor = await encender(db, cofre, { meta: MUDO, alLlamar: (que) => { pasos.push(que); return noExiste(); } });
-  assert.deepEqual(await servidor.revisar(), [{ status: 200, cuerpo: { ok: true, omitido: "sin_migracion" } }]);
+  assert.deepEqual(await servidor.revisar(SOLO_LAS_DE_TIENDAS), [{ status: 200, cuerpo: { ok: true, omitido: "sin_migracion" } }]);
   assert.deepEqual([pasos, enSentry(servidor)], [["vencer_conexiones_de_red"], NADA]);
 });
 
@@ -619,6 +834,28 @@ test("apagadas las tres banderas no se consulta nada; con cualquiera encendida s
     const [una] = await (await conBandera(bandera)).revisar(bandejas);
     assert.deepEqual(una, { status: 200, cuerpo: { ...CEROS, revisadas: 1 } });
   }
+});
+
+test("las que conectó el equipo se revisan en la misma corrida, aunque la de las tiendas falle", async () => {
+  const [ana, beto, suya] = [await deHaceDias(), await nuevaTienda(db, { nombre: "Beto" }), idDeMeta()];
+  await conectaElEquipo("messenger", beto, { id: suya, avisosEn: suya }, "Panadería Beto");
+  const token = `token-del-equipo-${idDeMeta()}`;
+  // La pagina de Beto existe, y Meta ya no le manda a VICINO lo que le escriben.
+  const deBeto = (direccion: string) => Response.json(direccion.includes("/subscribed_apps") ? { data: [] } : { id: suya, access_token: token });
+  const meta = { fetch: (async (entrada, opciones) =>
+    new Headers(opciones?.headers).get("authorization") === `Bearer ${token}` ? deBeto(String(entrada)) : ana.meta.fetch(entrada, opciones)) satisfies typeof fetch };
+  const deBetoNada = {
+    titulo: "Meta ya no manda los mensajes de una cuenta que conectó el equipo, o no deja comprobarlo", level: "error", tags: { action: "cron_redes_revision" },
+    fingerprint: ["cron_redes_revision", "del_equipo", suya], extra: { paginas: { [suya]: "sin_avisos" } },
+  };
+
+  const servidor = await encender(db, cofre, { meta, env: { META_ACCESS_TOKEN: token } });
+  assert.deepEqual(await servidor.revisar(), [{ status: 200, cuerpo: { ...CEROS, revisadas: 1, delEquipo: { reciben: 0, conProblema: 1, pendientes: 0 } } }]);
+  assert.deepEqual(enSentry(servidor), { avisos: [deBetoNada], fallos: [] });
+
+  const sinLista = await encender(db, cofre, { meta, env: { META_ACCESS_TOKEN: token }, alLlamar: (que) => (que === "llaves_de_red_por_revisar" ? sinBase() : undefined) });
+  assert.deepEqual(await sinLista.revisar(), [{ status: 500, cuerpo: { ok: false, error: "query_failed" } }]);
+  assert.deepEqual(enSentry(sinLista), { avisos: [deBetoNada], fallos: [{ action: "cron_redes_revision", paso: "revisar" }] });
 });
 
 /** Lo que Meta contesta mal repitiendo la llave que se le mando. */

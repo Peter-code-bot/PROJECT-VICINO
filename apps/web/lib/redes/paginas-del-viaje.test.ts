@@ -56,7 +56,7 @@ test("solo la página que abre el boleto carga guiones, y el de WhatsApp solo en
 
 test("al abrir: dice de qué red se trata, qué va a pedir Meta y qué hacer si no fuiste tú", () => {
   const LO_QUE_PIDE: Record<RedConectable, RegExp[]> = {
-    instagram: [/Entra con Instagram o con Facebook/, /portafolio/, /acceso a los mensajes/],
+    instagram: [/Entra con Instagram o con Facebook/, /en el navegador y no en la app/, /tu usuario y tu contraseña/, /portafolio/, /acceso a los mensajes/],
     messenger: [/Entra con Facebook/, /portafolio/, /página/, /permisos/],
     whatsapp: [/Entra con Facebook/, /número/, /portafolio/, /WhatsApp Business/, /Finish/],
   };
@@ -87,6 +87,18 @@ test("antes de abrir la ventana de WhatsApp dice lo que va a cambiar en el telé
     assert.ok(texto.search(cambia) < texto.indexOf("Continuar con Meta"), "antes del botón");
   }
   for (const red of ["instagram", "messenger"] as const) assert.doesNotMatch(paginaParaAbrir({ red, vicino: VICINO }), /en tu teléfono|data-paso|data-errores|terminando|WhatsApp/, red);
+});
+
+test("antes de abrir la ventana de WhatsApp dice cuánto no cuesta y quién cobra lo demás; las otras dos no cobran", () => {
+  const texto = textoDe(DE_WHATSAPP);
+  for (const cobra of [
+    /Cada mes, tus primeras 1,000 respuestas desde VICINO no cuestan/, /Las demás te las cobra Meta, en la tarjeta que registres ahí/, /Sin tarjeta no se entregan/,
+    /desde tu teléfono sigue sin costo/, /pueden cambiar/,
+  ]) {
+    assert.match(texto, cobra);
+    assert.ok(texto.search(cobra) < texto.indexOf("Continuar con Meta"), "antes del botón");
+  }
+  for (const red of ["instagram", "messenger"] as const) assert.doesNotMatch(paginaParaAbrir({ red, vicino: VICINO }), /cobra|tarjeta|cuesta/, red);
 });
 
 test("el botón de WhatsApp no lleva a ninguna dirección, y lo que se va diciendo lo oye quien no ve la pantalla", () => {

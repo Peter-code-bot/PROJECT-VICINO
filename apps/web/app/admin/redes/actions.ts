@@ -4,8 +4,9 @@
  * Admin: conectar la pagina de Facebook de un negocio (Messenger) con el Instagram
  * profesional que tenga vinculado, pausar una de esas cuentas y desconectarla. Del
  * formulario salen solo el negocio y el identificador de la pagina; lo demas lo dice
- * Meta. Y decir que tiendas pueden conectar las suyas ellas mismas: esas cuentas aqui
- * solo se pausan, porque son de quien las conecto.
+ * Meta. Y decir que tiendas pueden conectar las suyas ellas mismas, las de una lista o
+ * todas: esas cuentas aqui solo se pausan, porque son de quien las conecto. La que su
+ * tienda ya solto se quita cuando ella lo pide.
  */
 import { revalidatePath } from "next/cache";
 import * as Sentry from "@sentry/nextjs";
@@ -23,7 +24,8 @@ import {
   type PaginaDeFacebook,
 } from "@/lib/redes/graph";
 import { NOMBRE_DE_RED, type Red } from "@/lib/redes/presentacion";
-import { buscarNegocio, sesionDeAdmin, traducirError, usuarioDeNegocio, type EstadoConexion } from "../whatsapp/apoyo";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { buscarNegocio, sesionDeAdmin, traducirError, usuarioDeNegocio, type ConClave, type EstadoConexion } from "../whatsapp/apoyo";
 
 const conectarSchema = z.strictObject({
   username: usuarioDeNegocio,
@@ -32,9 +34,14 @@ const conectarSchema = z.strictObject({
 
 const desconectadaSchema = z.looseObject({ pagina_id: z.string(), quedan: z.boolean() });
 
+const LA_CONECTO_SU_TIENDA = "esa cuenta la conectó su tienda, y solo ella la conecta o la quita, desde «Mis redes».";
+const YA_LA_SOLTO =
+  "esa cuenta la conectó su tienda, y ya la desconectó. Ella la puede volver a conectar desde «Mis redes». " +
+  "Para conectarla aquí, primero quítala de la lista: se borran sus conversaciones.";
+
 /** Apagada, su pantalla no existe; sus acciones tampoco. */
-const sesionDeBandeja = async (): ReturnType<typeof sesionDeAdmin> =>
-  BANDEJA_META_ACTIVA ? sesionDeAdmin() : { ok: false, mensaje: "La bandeja de Instagram y Messenger no está disponible." };
+const sesionDeBandeja = async (conClave?: ConClave): ReturnType<typeof sesionDeAdmin> =>
+  BANDEJA_META_ACTIVA ? sesionDeAdmin(conClave) : { ok: false, mensaje: "La bandeja de Instagram y Messenger no está disponible." };
 
 type Supabase = Extract<Awaited<ReturnType<typeof sesionDeAdmin>>, { ok: true }>["supabase"];
 
@@ -72,8 +79,9 @@ export async function conectarPagina(_anterior: EstadoConexion, formData: FormDa
   const conectadas: string[] = [];
   const problemas: string[] = [];
   for (const cuenta of cuentasDe(paginaId, leida.pagina)) {
-    if (deSuTienda.some((canal) => canal.plataforma === cuenta.red && canal.cuenta_id === cuenta.id)) {
-      problemas.push(`${NOMBRE_DE_RED[cuenta.red]}: esa cuenta la conectó su tienda, y solo ella la conecta o la quita, desde «Mis redes».`);
+    const suya = deSuTienda.find((canal) => canal.plataforma === cuenta.red && canal.cuenta_id === cuenta.id);
+    if (suya) {
+      problemas.push(`${NOMBRE_DE_RED[cuenta.red]}: ${suya.conexion === "desconectada" ? YA_LA_SOLTO : LA_CONECTO_SU_TIENDA}`);
       continue;
     }
     const { error } = await sesion.supabase.rpc("conectar_canal_meta", {
@@ -136,8 +144,10 @@ export async function eliminarCanalMeta(canalId: string): Promise<EstadoConexion
   const { data: cuenta, error: alLeer } = await sesion.supabase.from("canales_meta").select("*").eq("id", id.data).maybeSingle();
   if (alLeer) return { ok: false, mensaje: traducirError(alLeer, "eliminarCanalMeta") };
   if (!cuenta) return { ok: false, mensaje: "No se encontró esa cuenta." };
-  // Desconectarla aqui borraria sus conversaciones: eso solo lo decide su dueño.
-  if (!esDelEquipo(cuenta)) {
+  // Desconectarla aqui borraria sus conversaciones: eso solo lo decide su dueño. La que ya solto se quita cuando ella lo
+  // pide: mientras siga aqui no puede conectar otra.
+  const yaDesconectada = cuenta.conexion === "desconectada";
+  if (!esDelEquipo(cuenta) && !yaDesconectada) {
     return { ok: false, mensaje: "Esta cuenta la conectó su tienda: solo ella la desconecta, desde «Mis redes». Aquí la puedes pausar." };
   }
 
@@ -145,6 +155,8 @@ export async function eliminarCanalMeta(canalId: string): Promise<EstadoConexion
   if (error) return { ok: false, mensaje: traducirError(error, "eliminarCanalMeta") };
   if (!data) return { ok: false, mensaje: "No se encontró esa cuenta." };
   revalidatePath("/admin/redes");
+  // Sus avisos se pidieron quitar al soltarla, con el permiso de su tienda: el token de VICINO no llega a esa cuenta.
+  if (yaDesconectada) return { ok: true, mensaje: "Cuenta quitada; sus conversaciones y mensajes se borraron." };
 
   const { pagina_id: paginaId, quedan } = desconectadaSchema.parse(data);
   const hecho = "Cuenta desconectada; sus conversaciones y mensajes se borraron.";
@@ -160,8 +172,8 @@ export async function eliminarCanalMeta(canalId: string): Promise<EstadoConexion
 }
 
 /** Mientras nadie pueda conectar, la lista de quien puede no se enseña ni se cambia. */
-const sesionDeQuienHabilita = async (): ReturnType<typeof sesionDeAdmin> =>
-  CONECTAR_REDES_ACTIVO ? sesionDeBandeja() : { ok: false, mensaje: "Conectar redes no está disponible." };
+const sesionDeQuienHabilita = async (conClave?: ConClave): ReturnType<typeof sesionDeAdmin> =>
+  CONECTAR_REDES_ACTIVO ? sesionDeBandeja(conClave) : { ok: false, mensaje: "Conectar redes no está disponible." };
 
 export async function habilitarTienda(_anterior: EstadoConexion, formData: FormData): Promise<EstadoConexion> {
   const sesion = await sesionDeQuienHabilita();
@@ -188,5 +200,29 @@ export async function deshabilitarTienda(negocioId: string): Promise<EstadoConex
   if (error) return { ok: false, mensaje: traducirError(error, "deshabilitarTienda") };
 
   revalidatePath("/admin/redes");
-  return { ok: true, mensaje: "Esa tienda ya no puede conectar sus redes. Las que ya tenía conectadas siguen igual." };
+  // «Ya no puede conectar» sería falso mientras esté abierto a todas.
+  return { ok: true, mensaje: "Esa tienda ya no está en la lista. Las redes que ya tenía conectadas siguen igual." };
+}
+
+/**
+ * Deja conectar a cualquier tienda que cumpla las reglas de siempre, o vuelve a dejar solo a las de
+ * la lista, sin desconectar a nadie. Pide la clave del panel: cambia lo que ven todas las tiendas a la vez.
+ */
+export async function abrirATodas(abierto: boolean, clave: string): Promise<EstadoConexion> {
+  const sesion = await sesionDeQuienHabilita({ clave, accion: "abrir_redes_a_todos" });
+  if (!sesion.ok) return sesion;
+  if (typeof abierto !== "boolean") return { ok: false, mensaje: "Datos inválidos." };
+
+  // Con la sesion no se puede, aunque sea de un administrador: la base no sabe si se comprobo la clave. Quien es si lo
+  // vuelve a mirar ella, y no viene del navegador.
+  const { error } = await createAdminClient().rpc("abrir_redes_a_todos", { p_actor_id: sesion.quien, p_abierto: abierto });
+  if (error) return { ok: false, mensaje: traducirError(error, "abrirATodas") };
+
+  revalidatePath("/admin/redes");
+  return {
+    ok: true,
+    mensaje: abierto
+      ? "Listo: cualquier tienda ya puede conectar sus redes."
+      : "Listo: solo las tiendas de la lista pueden conectar sus redes. Las que ya estaban conectadas siguen igual.",
+  };
 }

@@ -94,8 +94,9 @@ async function prenderYComprobar(cliente: ClienteDeTienda, cuenta: Cuenta, red: 
 }
 
 /**
- * En Instagram, sin página: con la llave de la tienda. Meta no dice cómo ver qué avisos
- * quedaron; lo que se pregunta es si deja leer los mensajes, que pueden estar apagados ahí.
+ * En Instagram, sin página: con la llave de la tienda. Lo que se pregunta es si deja leer los mensajes,
+ * que pueden estar apagados ahí. Qué avisos quedaron también se puede ver (GET /{cuenta}/subscribed_apps,
+ * dice la guía de migración de Meta), pero falta mirar con una cuenta real qué contesta.
  */
 async function prenderEnInstagram(cliente: ClienteDeTienda, cuenta: string): Promise<NoSePudo | null> {
   const prendidos = await suscribirInstagram(cliente, cuenta);
@@ -159,7 +160,7 @@ export async function prenderAvisos(cuenta: Cuenta, red: RedConectable, tienda: 
 export interface AvisosRevisados {
   /** Cómo quedó, ya anotado. Null: no se supo o no se pudo anotar, y la cuenta se queda como estaba. */
   quedo: Revisada | null;
-  /** Meta ya no los mandaba y ahora sí, aunque no se haya podido anotar. De un Instagram no se sabe: ahí se prenden cada vez. */
+  /** Meta ya no los mandaba y ahora sí, aunque no se haya podido anotar. De un Instagram no se pregunta: ahí se prenden cada vez. */
   sePrendieron: boolean;
   /** Por qué no se anotó, si no es algo que se pasa solo: el número de Meta, y nunca su texto, o `fuera_de_la_nube`. */
   raro: string | null;
@@ -186,24 +187,35 @@ async function prenderSiFaltan(cliente: ClienteDeTienda, cuenta: Cuenta, red: Re
 /** Lo que solo se quita cuando Meta dice que ya se arregló. */
 const ESTABA_MAL = new Set(["falta_permiso", "mensajes_apagados"]);
 
+/** Si Meta todavía tiene ese número. Null: no es un WhatsApp, o no se supo. Lo demás se pregunta después, y solo si lo tiene. */
+function sigueConMeta(noSePudo: NoSePudo | null, red: RedConectable): boolean | null {
+  if (red !== "whatsapp") return null;
+  if (noSePudo?.paso !== "numero") return true;
+  return noSePudo.codigo === "fuera_de_la_nube" ? false : null;
+}
+
 /**
  * La revisión de cada día. `conexion` es como estaba. No avisa a Sentry cuenta por cuenta:
  * quien la llama manda un solo aviso con todas. Null: mientras tanto su tienda la soltó o se dio
  * de baja, y sus avisos se quitaron.
  */
 export async function revisarAvisos(
-  { cliente, anotar }: LlaveAbierta,
-  canal: Cuenta & Pick<CanalDeMeta, "conexion">,
+  { cliente, anotar, anotarEnLaNube }: LlaveAbierta,
+  canal: Cuenta & Pick<CanalDeMeta, "conexion" | "fuera_de_la_nube_desde">,
   red: RedConectable,
   app: string,
 ): Promise<AvisosRevisados | null> {
   const { noSePudo, sePrendieron } = await prenderSiFaltan(conPrisa(cliente), canal, red, app);
+  const sigue = sigueConMeta(noSePudo, red);
+  // De la que sigue ahí solo hay algo que quitar si estaba marcada.
+  if (sigue === false || (sigue && canal.fuera_de_la_nube_desde)) await anotarEnLaNube(sigue);
   const parece = noSePudo ? comoQuedo(noSePudo, red) : "bien";
   // «Bien» sin que Meta contestara a todo: vale para la que estaba bien, y a la que no, no la arregla.
   const sinSaber = noSePudo !== null && parece === "bien" && ESTABA_MAL.has(canal.conexion);
   const quedo = await anotado(anotar, sinSaber ? "sin_respuesta" : parece);
   if (SIN_ANOTAR.has(quedo) && (await apagarSiYaNoEsDeNadie(canal, red, cliente))) return null;
-  // Si falló la base, ya lo dijo quien anota; si no, su tienda la conectó otra vez mientras tanto.
+  // Si falló la base, ya lo dijo quien anota; si no, su tienda la conectó otra vez mientras tanto, o
+  // hay que tirar su llave y quien la revisa lo deja para el final.
   if (quedo === "fallo") return { ...NO_SE_SUPO, sePrendieron };
   if (quedo === "sin_respuesta" || quedo === "fuera_de_la_nube") {
     return { ...NO_SE_SUPO, raro: noSePudo && !esTropiezo(noSePudo) ? String(noSePudo.codigo ?? "sin_codigo") : null };

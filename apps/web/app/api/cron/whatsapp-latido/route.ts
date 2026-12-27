@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
+import { resumenIngestaSchema } from "@/lib/whatsapp/webhook-schema";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -71,8 +72,8 @@ async function revisar(request: NextRequest) {
       .lt("created_at", new Date(ahora - DIA_MS).toISOString())
       .order("ultimo_entrante_at", { ...suConversacion, ascending: false, nullsFirst: false })
       .limit(1, suConversacion),
-    // Lo ultimo que mando Meta, de cualquier numero: mensajes, entregados o leidos.
-    supabase.from("eventos_webhook_whatsapp").select("recibido_at").order("recibido_at", { ascending: false }).limit(1),
+    // Lo ultimo que mando Meta, de cualquier numero: mensajes, entregados o leidos. Y que hizo la base con eso.
+    supabase.from("eventos_webhook_whatsapp").select("recibido_at, resultado").order("recibido_at", { ascending: false }).limit(1),
   ]);
   if (canales.error || recibidos.error) {
     Sentry.captureException(canales.error ?? recibidos.error, { tags: { action: "cron_whatsapp_latido" } });
@@ -83,8 +84,10 @@ async function revisar(request: NextRequest) {
   const desconectados = canales.data.filter(({ conexion }) => conexion === "desconectada");
   const callados = activos.filter((canal) => seAcabaDeCallar(loUltimo(canal), ahora));
   const ultimo = recibidos.data[0]?.recibido_at;
+  const traia = resumenIngestaSchema.safeParse(recibidos.data[0]?.resultado).data;
   // Si lo ultimo que llego era de uno que su tienda desconecto, que Meta calle no dice nada de los demas: se miran uno por uno.
-  const eraDelDesconectado = loUltimoDe(desconectados) > loUltimoDe(activos);
+  // Desde la migracion 20261231000600 eso ya no mueve su conversacion, y solo se sabe por lo que conto ese aviso.
+  const eraDelDesconectado = loUltimoDe(desconectados) > loUltimoDe(activos) || Boolean(traia?.sin_canal || traia?.desconectados);
   const sinAvisos = activos.length > 0 && !eraDelDesconectado && seAcabaDeCallar(ultimo, ahora);
   if (sinAvisos) {
     // Con la hora de lo ultimo recibido, cada caida es otro problema. Sentry avisa

@@ -50,6 +50,9 @@ async function abrir(archivo: string, componente: string, props: object, accione
       },
       "next/navigation": { useRouter: () => ({ refresh: () => refrescos.push(true) }) },
       "@/components/ui/button": { Button: "button" },
+      "@/components/ui/dialog": {
+        Dialog: "dialog", DialogContent: "div", DialogDescription: "p", DialogHeader: "header", DialogTitle: "h2", DialogTrigger: "span",
+      },
       "@/components/shared/boton-actualizar": { BotonActualizar },
       "./actions": acciones,
       "../actions": acciones,
@@ -159,7 +162,7 @@ for (const [boton, archivo, componente, props, accion] of [
   ["Aprobar", "verifications/verification-actions.tsx", "VerificationActions", VERIFICACION, "approveVerification"],
   ["Verificar organizador", "comunidades/verificar-boton.tsx", "VerificarBoton", { communityId: "c", verificada: false }, "verificarComunidad"],
   ["Pausar", "whatsapp/conectar-form.tsx", "AccionesCanal", CANAL, "cambiarEstadoCanalWhatsApp"],
-  ["Desconectar", "whatsapp/conectar-form.tsx", "AccionesCanal", CANAL, "eliminarCanalWhatsApp"],
+  ["Desconectar Ana", "whatsapp/conectar-form.tsx", "AccionesCanal", CANAL, "eliminarCanalWhatsApp"],
   ["Cerrar sin acción", "disputes/dispute-actions.tsx", "DisputeActions", { id: "d" }, "resolveDispute"],
 ] as const) {
   test(`«${boton}»: si la llamada se corta, lo dice y el boton sigue vivo`, async () => {
@@ -283,6 +286,14 @@ test("resolver una disputa: si se pierde la respuesta, la nota sigue ahi y repet
   const motivo = "Esta disputa ya se resolvió o ya no existe. Recarga la página.";
   assert.ok(pantalla.texto().includes(motivo));
   assert.equal(buscarElementos(pantalla.arbol(), BotonActualizar)[0]?.props?.mensaje, motivo, "trae con qué recargar");
+});
+
+test("abrir las redes a todas: si la llamada se corta, lo dice, la clave sigue ahi y no se da por hecho", async () => {
+  const pantalla = await abrir("redes/abrir-a-todas.tsx", "AbrirATodas", { abierto: false }, { abrirATodas: cortada });
+  pantalla.campos()[0]?.onChange({ target: { value: "lo que escribio" } });
+  await pantalla.enviar(null);
+  assert.ok(pantalla.texto().includes(MENSAJE_SIN_RESPUESTA));
+  assert.deepEqual([pantalla.campos().map((campo) => campo.value), pantalla.avisos], [["lo que escribio"], []]);
 });
 
 test("denuncia a la autoridad: si la llamada se corta, folio y notas siguen ahi y no se da por presentada", async () => {

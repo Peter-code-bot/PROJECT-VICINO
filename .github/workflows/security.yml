@@ -812,6 +812,16 @@ jobs:
       - name: Lo que llega de una cuenta soltada
         run: pnpm exec tsx scripts/test-soltar-una-red-sql.ts
 
+      # Un WhatsApp que su tienda solto tampoco guarda lo que le llegue (20261231000600). Si lo quita desde su telefono
+      # queda por reconectar y su llave se tira; un aviso repetido o viejo no tumba una conexion mas nueva.
+      - name: Lo que la base sabe de un WhatsApp
+        run: pnpm exec tsx scripts/test-redes-whatsapp-al-dia-sql.ts
+
+      # Abrir Mis redes a todas las tiendas (20261231000700): nace apagado, lo mueve solo el servidor a nombre de un
+      # administrador, queda en la bitacora, y apagarlo no desconecta a nadie.
+      - name: Abrir Mis redes a todas las tiendas
+        run: pnpm exec tsx scripts/test-redes-abrir-a-todos-sql.ts
+
       # Lo que Meta avisa (20261229000300): quien conecto una cuenta quita el permiso o pide que se borre lo suyo. Se tiran
       # sus llaves y las de nadie mas, ni la que dio despues, y con el codigo de su solicitud no se sabe de quien es.
       - name: Avisos de Meta sobre quien conecto una red

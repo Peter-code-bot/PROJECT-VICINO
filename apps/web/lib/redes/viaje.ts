@@ -37,10 +37,10 @@ const PARA_LA_PERSONA: ReadonlyMap<string, string> = new Map([
     "Esta conexión ya se usó o se venció. Empieza de nuevo.",
     "Esta conexión se venció. Empieza de nuevo.",
     "Esa cuenta no es de las que compartiste.",
-    "Ya tienes otra cuenta conectada. Quita esa primero.",
   ].map((texto) => [texto, texto] as const),
-  // El que ya desconectó sigue ocupando su lugar, y de ahí solo lo quita el equipo.
+  // La que ya desconectó sigue ocupando su lugar, y de ahí solo la quita el equipo.
   ["Ya tienes otro número conectado. Quita ese primero.", "Tu tienda ya tiene otro número en VICINO. Para cambiarlo, escríbenos a admin@vicinomarket.com."],
+  ["Ya tienes otra cuenta conectada. Quita esa primero.", "Tu tienda ya tiene otra cuenta de esa red en VICINO. Para cambiarla, escríbenos a admin@vicinomarket.com."],
   ["Esa cuenta ya está conectada a otra tienda de VICINO.", "Esa cuenta ya está conectada a otra tienda de VICINO. Si es tuya, escríbenos."],
 ]);
 export const NO_LA_ENCONTRAMOS = "No encontramos esta conexión. Empieza de nuevo.";
@@ -99,6 +99,8 @@ export async function empezarViaje(
 
 /** La tienda de un intento: la base dice cuál es, no la dirección. */
 const tiendaSchema = z.object({ red: z.enum(REDES_CONECTABLES), tienda: z.string(), usuario: z.string(), desde: z.string() });
+/** `segundos`: lo que le queda al viaje. La base de antes de 20261231000600 no lo dice. */
+const abiertoSchema = tiendaSchema.extend({ segundos: z.number().optional() });
 const vueltaSchema = tiendaSchema.extend({ intento_id: z.string(), negocio_id: z.string(), superficie: z.enum(["web", "app"]) });
 
 /** Lo que contesta la base, comprobado. Null y un rechazo son lo mismo para quien no tiene sesión: no vale. */
@@ -114,7 +116,7 @@ function leer<T>(paso: Paso, schema: z.ZodType<T>, respuesta: Respuesta<unknown>
 /** Cambia el boleto, una sola vez, por un pase que se queda en este navegador. */
 export async function abrirViaje(
   { boleto, inicio }: { boleto: string; inicio: string | null },
-): Promise<(z.infer<typeof tiendaSchema> & { navegador: string }) | "no_vale" | "sin_base"> {
+): Promise<(z.infer<typeof abiertoSchema> & { navegador: string }) | "no_vale" | "sin_base"> {
   const navegador = generarPase();
   const respuesta = await dar("abrir", () =>
     createAdminClient().rpc("abrir_conexion_de_red", {
@@ -122,7 +124,7 @@ export async function abrirViaje(
       p_navegador_hash: huellaDePase(navegador),
       p_inicio_hash: inicio === null ? undefined : huellaDePase(inicio),
     }));
-  const abierto = leer("abrir", tiendaSchema, respuesta);
+  const abierto = leer("abrir", abiertoSchema, respuesta);
   return typeof abierto === "string" ? abierto : { ...abierto, navegador };
 }
 

@@ -2,7 +2,7 @@ import { escaparAtributoHtml as escapar } from "../auth/callback-html";
 import { REGRESO_A_LA_APP } from "./comprobante";
 import { NOMBRE_DE_RED, type RedConectable } from "./estados-de-conexion";
 import { finalSinConectar } from "./finales-del-viaje";
-import { AL_MANDAR_EL_CODIGO, CON_UNA_VENTANA, LO_QUE_CAMBIA_EN_EL_TELEFONO } from "./pagina-de-whatsapp";
+import { AL_MANDAR_EL_CODIGO, CON_UNA_VENTANA, LO_QUE_CAMBIA_EN_EL_TELEFONO, LO_QUE_COBRA_META } from "./pagina-de-whatsapp";
 import type { FinalDelViaje } from "./pases-del-viaje";
 
 /**
@@ -81,7 +81,8 @@ export const fechaLarga = (cuando: string): string => fecha.format(new Date(cuan
 /** Lo que se va a encontrar en la ventana de Meta, dicho antes de abrirla. */
 const LO_QUE_PIDE_META: Record<RedConectable, readonly string[]> = {
   instagram: [
-    "Entra con Instagram o con Facebook.",
+    // Meta la abre ahí aunque el teléfono tenga la app con la sesión iniciada.
+    "Entra con Instagram o con Facebook. Con Instagram se entra en el navegador y no en la app: ten a la mano tu usuario y tu contraseña. VICINO no los ve.",
     "Elige el portafolio de tu negocio. Así llama Meta al lugar donde está tu cuenta.",
     "Elige tu cuenta, acepta los permisos y deja prendido el acceso a los mensajes.",
   ],
@@ -123,7 +124,7 @@ export function paginaParaAbrir({ red, vicino }: { red: RedConectable; vicino: s
 <h1 tabindex="-1">Vas a conectar tu ${laRed} a <bdi data-dato="tienda"></bdi></h1>
 <p>Es la tienda <bdi data-dato="usuario"></bdi>, en VICINO desde el <span data-dato="desde"></span>.</p>
 <p><strong>Si tú no empezaste esto, cierra esta página.</strong></p>
-${conVentana ? LO_QUE_CAMBIA_EN_EL_TELEFONO : ""}<h2>Lo que Meta te va a pedir</h2>
+${conVentana ? LO_QUE_CAMBIA_EN_EL_TELEFONO + LO_QUE_COBRA_META : ""}<h2>Lo que Meta te va a pedir</h2>
 <ol>
 ${LO_QUE_PIDE_META[red].map((paso) => `<li>${paso}</li>`).join("\n")}
 </ol>
@@ -131,7 +132,7 @@ ${conVentana ? CON_UNA_VENTANA : `<a class="boton" id="seguir" hidden>Continuar 
 <p class="aviso" id="sin-meta" hidden>Ahora no podemos abrir la ventana de Meta. No se conectó nada. Inténtalo más tarde.</p>
 </section>${conVentana ? AL_MANDAR_EL_CODIGO : ""}
 <section id="vencida" hidden>
-<h1 tabindex="-1">Esto se venció</h1>
+<h1 tabindex="-1" data-dato="fin">Esto se venció</h1>
 <p>Empieza de nuevo en «Mis redes». Si venías de la app de VICINO, cierra esta página.</p>
 <a class="boton" href="${escapar(vicino)}${MIS_REDES}">Volver a VICINO</a>
 </section>

@@ -170,6 +170,7 @@ const OPERADORES: Record<string, (columna: string, n: number) => string> = {
   eq: (columna, n) => `${columna}::text = $${n}`,
   ilike: (columna, n) => `${columna}::text ilike $${n}`,
   in: (columna, n) => `${columna}::text = any($${n})`,
+  gte: (columna, n) => `${columna} >= $${n}`,
 };
 
 /** Lo que pide supabase-js de una tabla, en SQL. Solo lo que usa la app aqui: con otra cosa truena, en vez de no filtrar. */
@@ -223,6 +224,8 @@ export interface OpcionesDelServidor {
   bandera?: string;
   /** La bandeja de WhatsApp. Apagada, WhatsApp no se puede conectar. */
   bandejaDeWhatsApp?: string;
+  /** La de Instagram y Messenger. Apagada, no se puede conectar ninguna de las dos. */
+  bandejaDeMeta?: string;
   /** Lo que cambia de lo configurado. */
   env?: Entorno;
   /** Con el modulo que habla con Meta, contra este. Sin el, el canje es fingido. */
@@ -237,7 +240,7 @@ export interface OpcionesDelServidor {
 
 /** VICINO encendido, sobre esa base. */
 export async function encender(
-  db: Base, cofre: Cofre, { bandera = "1", bandejaDeWhatsApp: conSuBandeja = "1", env = {}, meta, sinProxy = false, frenado = () => false, alLlamar = () => {} }: OpcionesDelServidor = {},
+  db: Base, cofre: Cofre, { bandera = "1", bandejaDeWhatsApp: conSuBandeja = "1", bandejaDeMeta = "1", env = {}, meta, sinProxy = false, frenado = () => false, alLlamar = () => {} }: OpcionesDelServidor = {},
 ) {
   const suEntorno: Entorno = { ...CONFIGURADO, ...env };
   const sentry = { ...sentryEspia(), flush: espia<[number]>() };
@@ -312,7 +315,7 @@ export async function encender(
   // Nada de aqui sale a la red: quien contesta por Meta es siempre fingido.
   const opciones = { stubs, globales: { fetch: meta?.fetch ?? metaQueDiceQueSi() } };
 
-  const { rutas, acciones, proxy, conexiones } = await conEntorno({ [BANDERA]: bandera, [BANDEJA_DE_WHATSAPP]: conSuBandeja }, async () => ({
+  const { rutas, acciones, proxy, conexiones } = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: bandejaDeMeta, [BANDEJA_DE_WHATSAPP]: conSuBandeja }, async () => ({
     rutas: new Map(await Promise.all(Object.entries(RUTAS).map(async ([ruta, [archivo]]) => [ruta, await cargarReal<Record<string, Ruta>>(archivo, opciones)] as const))),
     acciones: await cargarReal<Acciones>("app/(marketplace)/(redes)/vender/redes/actions.ts", opciones),
     proxy: (await cargarReal<{ proxy: (peticion: NextRequest) => Promise<Response> }>("proxy.ts", opciones)).proxy,
