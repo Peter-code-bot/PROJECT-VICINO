@@ -3229,6 +3229,22 @@ export type Database = {
           },
         ]
       }
+      pagos_pausa_general: {
+        Row: {
+          desde: string | null
+          unica: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          desde?: string | null
+          unica?: boolean
+        }
+        Update: {
+          desde?: string | null
+          unica?: boolean
+        }
+        Relationships: []
+      }
       product_categories: {
         Row: {
           categoria_id: string
@@ -6882,6 +6898,17 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      pagos_avisar_a: {
+        Args: {
+          p_abre: string
+          p_data: Json
+          p_mensaje: string
+          p_tipo: string
+          p_titulo: string
+          p_user_id: string
+        }
+        Returns: undefined
+      }
       pagos_aviso_chat: {
         Args: { p_orden_id: string; p_tipo: string }
         Returns: undefined
@@ -7031,6 +7058,10 @@ export type Database = {
       }
       pagos_motivo_no_elegible: { Args: { p_sale_id: string }; Returns: string }
       pagos_pago_valido: { Args: { p_pago: Json }; Returns: boolean }
+      pagos_pausar_todos: {
+        Args: { p_actor_id: string; p_nota: string }
+        Returns: Json
+      }
       pagos_por_vencer: { Args: { p_limite?: number }; Returns: Json }
       pagos_puede_ofrecer: { Args: { p_sale_id: string }; Returns: boolean }
       pagos_purgar_eventos: {
@@ -7039,6 +7070,10 @@ export type Database = {
       }
       pagos_reactivar_cuenta: {
         Args: { p_actor_id: string; p_nota: string; p_user_id: string }
+        Returns: Json
+      }
+      pagos_reanudar_todos: {
+        Args: { p_actor_id: string; p_nota: string }
         Returns: Json
       }
       pagos_reconciliar_pago: {

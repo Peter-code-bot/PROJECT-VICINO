@@ -16,7 +16,7 @@ import {
   type EstadoAccionPagos,
 } from "./actions";
 
-const control =
+export const control =
   "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold " +
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50";
 const campo = "mt-1 min-h-12 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm";
@@ -28,17 +28,20 @@ type Accion = (prev: EstadoAccionPagos, formData: FormData) => Promise<EstadoAcc
  * de seguridad. El error se queda en el formulario para corregir sin perder lo
  * escrito; el exito lo dice en una linea y la pagina se revalida sola.
  */
-function FormularioAdmin({
+export function FormularioAdmin({
   accion,
   boton,
   hecho,
   peligroso = false,
+  alCancelar,
   children,
 }: {
   accion: Accion;
   boton: string;
   hecho: string;
   peligroso?: boolean;
+  /** Pone un boton «Cancelar», que no se puede tocar mientras se envia. */
+  alCancelar?: () => void;
   children?: React.ReactNode;
 }) {
   const { estado, pendiente, formulario } = useFormularioQueConserva<EstadoAccionPagos>(
@@ -64,6 +67,11 @@ function FormularioAdmin({
         {pendiente && <Loader2 size={16} aria-hidden className="animate-spin" />}
         {boton}
       </button>
+      {alCancelar && (
+        <button type="button" onClick={alCancelar} disabled={pendiente} className={cn(control, "w-full border border-border bg-card")}>
+          Cancelar
+        </button>
+      )}
     </form>
   );
 }
@@ -76,7 +84,7 @@ export function FormHabilitarVendedor() {
       <p className="text-sm font-semibold">Agregar o quitar un vendedor del piloto</p>
       <label htmlFor={idUsuario} className="block text-sm">
         Id del usuario
-        <input id={idUsuario} name="userId" required pattern="[0-9a-fA-F-]{36}" autoComplete="off" className={cn(campo, "font-mono")} />
+        <input id={idUsuario} name="userId" required pattern="[0-9a-fA-F\-]{36}" autoComplete="off" className={cn(campo, "font-mono")} />
       </label>
       <label htmlFor={idHabilitar} className="block text-sm">
         Acción

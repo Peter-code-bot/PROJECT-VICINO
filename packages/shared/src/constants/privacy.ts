@@ -1,24 +1,15 @@
 /**
- * Versiones de los documentos legales, en un solo sitio.
+ * Los textos legales que esta web sabe enseñar, en un solo sitio.
  *
- * AVISO_PRIVACIDAD_VERSION ya existia aqui, pero no lo usaba NADIE: la version
- * se volvia a escribir a mano dentro del JSX de cada pagina ("Version 2.1",
- * "Ultima actualizacion: 17 de junio de 2026"). Dos copias del mismo dato que
- * nada obliga a coincidir.
+ * La página los pinta desde aquí y la confirmación guarda la versión que se leyó: no
+ * pueden decir cosas distintas.
  *
- * Eso hace imposible cumplir dos obligaciones que el propio Aviso se impone:
+ * Cuál vale hoy NO lo dice este archivo. Lo dice la base (legal_documents), con su reloj:
+ * mientras se anuncia un cambio la web lleva los dos textos y pasa sola del uno al otro.
  *
- *   - Registrar QUE VERSION acepto cada usuario. Sin un identificador estable
- *     no hay nada que guardar: "acepto el Aviso" no dice cual.
- *   - Notificar cambios sustanciales con 30 dias de anticipacion (Aviso §18).
- *     Para saber a quien avisar hace falta saber quien acepto una version
- *     anterior.
- *
- * Ahora la pagina MUESTRA la version desde aqui y el registro la GUARDA desde
- * aqui. No pueden desincronizarse.
- *
- * REGLA AL ACTUALIZAR UN DOCUMENTO: subir la version aqui es lo que dispara
- * todo lo demas.
+ * PARA PUBLICAR UN TEXTO NUEVO: su archivo en apps/web/components/legal/textos y un
+ * renglón aquí. En qué orden, y cómo se deshace: docs/CAMBIAR-TEXTOS-LEGALES.md. Un texto
+ * publicado no se edita: quien ya lo aceptó quedaría registrado con algo que no leyó.
  *
  * HISTORIAL
  *   Aviso 2.2 -> 2.3 (8-nov-2026): seccion 4.6 nueva (enlaces de contacto y
@@ -43,17 +34,31 @@
  * registrados como si hubieran aceptado algo que ya no dice lo mismo.
  */
 
-/** Versión vigente del Aviso de Privacidad de VICINO. */
-export const AVISO_PRIVACIDAD_VERSION = "2.3" as const;
+/** Los dos documentos, con el nombre que llevan en la base. */
+export type DocumentoLegal = "terminos" | "aviso";
 
-/** Fecha de la versión vigente, como se muestra al usuario. */
-export const AVISO_PRIVACIDAD_ACTUALIZADO = "8 de noviembre de 2026" as const;
+export interface TextoLegal {
+  /** La misma que en legal_documents. Con ella se llama su archivo: terminos-1.1.tsx. */
+  version: string;
+  /** La fecha que se lee arriba del texto. Desde cuándo vale lo dice la base. */
+  actualizado: string;
+}
 
-/** Versión vigente de los Términos y Condiciones. */
-export const TERMINOS_VERSION = "1.1" as const;
+/** De cada documento, del texto más viejo al más nuevo. */
+export const TEXTOS_LEGALES: Record<DocumentoLegal, readonly [TextoLegal, ...TextoLegal[]]> = {
+  terminos: [
+    { version: "1.1", actualizado: "26 de agosto de 2026" },
+  ],
+  aviso: [
+    { version: "2.3", actualizado: "8 de noviembre de 2026" },
+  ],
+};
 
-/** Fecha de los Términos vigentes, como se muestra al usuario. */
-export const TERMINOS_ACTUALIZADO = "26 de agosto de 2026" as const;
+/** El texto de esa versión, si esta web lo tiene. */
+export function textoLegal(documento: string, version: string): TextoLegal | undefined {
+  if (documento !== "terminos" && documento !== "aviso") return undefined;
+  return TEXTOS_LEGALES[documento].find((texto) => texto.version === version);
+}
 
 /**
  * Tipos de consentimiento que se registran en `verification_consent`.

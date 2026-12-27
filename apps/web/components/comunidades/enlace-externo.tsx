@@ -39,7 +39,7 @@ export function EnlaceExterno({ href, children, className, ariaLabel, "data-inte
     if (!Capacitor.isNativePlatform()) return;
     if (!cargaDentroDelWebView(href, Capacitor.getPlatform()) && !esDelMismoOrigen(href)) return;
     e.preventDefault();
-    void Browser.open({ url: href }).catch(() => {
+    void Browser.open({ url: new URL(href, window.location.href).href }).catch(() => {
       // Si el plugin falla, mejor la pagina en el WebView que nada.
       window.location.assign(href);
     });

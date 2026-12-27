@@ -65,7 +65,6 @@ async function preparar(): Promise<void> {
   await prepararT07();
   for (const nombre of await migracionesPagos()) await db.exec(await migration(nombre));
   await cuentaPiloto();
-  await db.exec(await migration("20260320000014_notifications.sql"));
   await db.exec(tramo(await migration("20261215120000_activacion_panel_admin.sql"),
     "ALTER TABLE public.messages ADD COLUMN es_aviso_automatico", "-- El flujo de citas"));
   await db.exec(`

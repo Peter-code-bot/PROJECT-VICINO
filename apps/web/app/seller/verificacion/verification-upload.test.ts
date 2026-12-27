@@ -51,6 +51,7 @@ const fotosDe = ({ selfie_url = null, ine_front_url = null, ine_back_url = null 
 type Preparar = typeof prepararDocumento;
 const PREPARADOR = "@/lib/verificacion/preparar-documento";
 const PREPARADA = new Blob(["foto preparada"], { type: "image/jpeg" });
+const AvisoPrivacidadModal = () => null;
 
 interface Escritura {
   eq: (columna: string, valor: unknown) => Escritura;
@@ -69,7 +70,7 @@ interface Escritura {
  */
 async function montar(
   status: string,
-  consentir: () => Promise<object> = async () => ({ success: true }),
+  consentir: (avisoVersion: string) => Promise<object> = async () => ({ success: true }),
   fila: Solicitud | null = {},
   navegador?: Record<string, unknown>,
 ) {
@@ -185,6 +186,7 @@ async function montar(
           }),
         },
         "@/app/actions/consentimiento": { registrarConsentimientoBiometrico: consentir },
+        "@/components/legal/aviso-privacidad-modal": { AvisoPrivacidadModal },
         "@/app/actions/verify-document": {
           verifyDocument: async () => { analisis(); return { success: true, status: "pending" }; },
         },
@@ -213,6 +215,7 @@ async function montar(
   );
   const props = {
     userId: "u1",
+    avisoVersion: "8.4",
     yaConsintio: status !== "none",
     verification: null,
     sellerVerification: fila && { id: "fila", status, ...fila },
@@ -222,6 +225,8 @@ async function montar(
   const campo = (id = "file-upload-selfie") => buscarPorProp(arbol(), "id", id)[0]!;
   return {
     leer: () => textoDe(arbol()),
+    /** Las versiones del Aviso que abriría su ventana. */
+    avisoQueSeAbre: () => buscarElementos(arbol(), AvisoPrivacidadModal).map(({ props: ventana }) => ventana?.version),
     tocar,
     base,
     subidas,
@@ -376,6 +381,16 @@ for (const [caso, contestar] of [
     assert.deepEqual(pantalla.subidas.llamadas, [["u1/selfie"]]);
   });
 }
+
+test("el Aviso que se nombra, el que se abre y el que se guarda son el mismo", async () => {
+  const guardadas: string[] = [];
+  const pantalla = await montar("none", async (version) => { guardadas.push(version); return { success: true }; }, null);
+  assert.match(pantalla.leer(), /Aviso de Privacidad \(versión 8\.4\)/);
+  assert.deepEqual(pantalla.avisoQueSeAbre(), ["8.4"]);
+  await pantalla.marcar();
+  assert.deepEqual(guardadas, ["8.4"]);
+  assert.match((await montar("pending")).leer(), /\(versión 8\.4\)/);
+});
 
 test("la primera foto no lee nada; la segunda lee la solicitud recién creada", async () => {
   const pantalla = await montar("none", undefined, null);

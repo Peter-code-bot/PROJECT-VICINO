@@ -24,6 +24,8 @@ export const INTERNAS_T02 = [
   "pagos_hmac_codigo(uuid,text,text)",
   "pagos_alertar(text,uuid,uuid,jsonb)",
   "pagos_aviso_chat(uuid,text)",
+  "pagos_avisar_a(uuid,text,text,text,jsonb,text)",
+  "pagos_avisar_de_disputa()",
   "pagos_venta_con_orden_viva(uuid)",
   "pagos_guardia_venta_protegida()",
 ];

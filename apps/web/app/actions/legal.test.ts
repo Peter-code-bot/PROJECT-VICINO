@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AVISO_PRIVACIDAD_VERSION, TERMINOS_VERSION } from "@vicino/shared";
 import { cargarReal, espia, sentryEspia } from "../../lib/pruebas/cargar-real";
+import { conTextosLegales, estadoLegal } from "../../lib/pruebas/textos-legales";
 
 type Legal = typeof import("./legal");
 const UID = "00000000-0000-4000-8000-000000000001";
-const INPUT = { expectedUserId: UID, terminosVersion: TERMINOS_VERSION, avisoVersion: AVISO_PRIVACIDAD_VERSION, aceptaTerminos: true, acusaAviso: true };
-const STATE = { confirmed: true, documents: [{ documento: "terminos", version: TERMINOS_VERSION, confirmada: true }, { documento: "aviso", version: AVISO_PRIVACIDAD_VERSION, confirmada: true }] };
+/** La web trae dos versiones de los Términos: la que vale y la que viene. */
+const TERMINOS_VERSION = "7.1", TERMINOS_PROXIMOS = "7.2", AVISO_VERSION = "8.4";
+const INPUT = { expectedUserId: UID, terminosVersion: TERMINOS_VERSION, avisoVersion: AVISO_VERSION, aceptaTerminos: true, acusaAviso: true };
+const STATE = estadoLegal(TERMINOS_VERSION, AVISO_VERSION);
 
 async function load(options: { user?: { id: string } | null; error?: object; data?: unknown } = {}) {
   const calls: Array<{ name: string; args: unknown }> = [];
@@ -21,6 +23,7 @@ async function load(options: { user?: { id: string } | null; error?: object; dat
     "@/lib/rate-limit": { writeRateLimit: null, enforce: async () => ({ ok: true }) },
     "@/lib/revalidate-session": { revalidatePath },
     "@sentry/nextjs": sentry,
+    ...conTextosLegales({ terminos: [TERMINOS_VERSION, TERMINOS_PROXIMOS], aviso: [AVISO_VERSION] }),
   } });
   return { legal, calls, sentry, revalidatePath };
 }
@@ -48,8 +51,22 @@ test("acción expresa manda versiones visibles y dos decisiones, nunca fecha/mod
   const f = await load();
   assert.deepEqual(await f.legal.confirmarDocumentosCuenta(INPUT), { success: true });
   assert.deepEqual(f.calls, [{ name: "confirmar_documentos_cuenta", args: {
-    p_terminos_version: TERMINOS_VERSION, p_aviso_version: AVISO_PRIVACIDAD_VERSION, p_acepta_terminos: true, p_acusa_aviso: true,
+    p_terminos_version: TERMINOS_VERSION, p_aviso_version: AVISO_VERSION, p_acepta_terminos: true, p_acusa_aviso: true,
   } }]);
+});
+test("el día del cambio se acepta la versión nueva; una que esta web no enseña, nunca", async () => {
+  const f = await load({ data: estadoLegal(TERMINOS_PROXIMOS, AVISO_VERSION) });
+  assert.deepEqual(await f.legal.confirmarDocumentosCuenta({ ...INPUT, terminosVersion: TERMINOS_PROXIMOS }), { success: true });
+  assert.equal((f.calls[0]?.args as { p_terminos_version: string }).p_terminos_version, TERMINOS_PROXIMOS);
+  for (const input of [{ ...INPUT, terminosVersion: "7.3" }, { ...INPUT, avisoVersion: "8.5" }, { ...INPUT, terminosVersion: AVISO_VERSION }])
+    assert.ok((await f.legal.confirmarDocumentosCuenta(input)).error);
+  assert.equal(f.calls.length, 1);
+});
+test("si entre medias empezó a valer un texto que esta web no tiene, no se dice que quedó confirmado", async () => {
+  // La puerta deja pasar ese estado; la acción no puede leerlo como un sí.
+  const f = await load({ data: estadoLegal(TERMINOS_VERSION, "8.5", ["aviso"]) });
+  assert.ok((await f.legal.confirmarDocumentosCuenta(INPUT)).error);
+  assert.deepEqual(f.revalidatePath.llamadas, []);
 });
 test("al confirmar se olvida el desvío que el navegador guardó; si no se confirmó, no", async () => {
   // Quien llegó desviado desde el inicio de sesión tiene guardado que su destino

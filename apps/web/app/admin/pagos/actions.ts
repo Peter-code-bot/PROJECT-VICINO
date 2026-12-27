@@ -12,6 +12,7 @@ import {
   desvincularCuentaSchema,
   habilitarVendedorSchema,
   leerFormulario,
+  pausaGeneralSchema,
   reactivarCuentaSchema,
   resolverCapturaFallidaSchema,
   resolverDisputaSchema,
@@ -136,6 +137,28 @@ export async function atenderAlerta(_prev: EstadoAccionPagos, formData: FormData
   const { error } = await createAdminClient().rpc("pagos_atender_alerta", {
     p_actor_id: listo.actorId,
     p_alerta_id: listo.datos.alertaId,
+    p_nota: listo.datos.nota,
+  });
+  return terminar(error);
+}
+
+/** Detiene los cobros de todos los vendedores. Repetirla no cambia nada. */
+export async function pausarCobros(_prev: EstadoAccionPagos, formData: FormData): Promise<EstadoAccionPagos> {
+  const listo = await preparar(pausaGeneralSchema, formData);
+  if (!listo.ok) return listo.estado;
+  const { error } = await createAdminClient().rpc("pagos_pausar_todos", {
+    p_actor_id: listo.actorId,
+    p_nota: listo.datos.nota,
+  });
+  return terminar(error);
+}
+
+/** Termina la pausa y regresa solo a quien ella detuvo. Repetirla no cambia nada. */
+export async function reanudarCobros(_prev: EstadoAccionPagos, formData: FormData): Promise<EstadoAccionPagos> {
+  const listo = await preparar(pausaGeneralSchema, formData);
+  if (!listo.ok) return listo.estado;
+  const { error } = await createAdminClient().rpc("pagos_reanudar_todos", {
+    p_actor_id: listo.actorId,
     p_nota: listo.datos.nota,
   });
   return terminar(error);

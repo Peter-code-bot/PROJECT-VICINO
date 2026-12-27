@@ -12,7 +12,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { destinoSeguro } from "../apps/web/lib/auth/destino-seguro.ts";
 import { CLAVES_NOTIFICACION, esClaveNotificacion } from "../apps/web/lib/notificaciones/claves.ts";
-import { getNotificationHref } from "../apps/web/lib/notificaciones/destino.ts";
+import { getNotificationHref, rutaDeAvisoDePago } from "../apps/web/lib/notificaciones/destino.ts";
 import { nombreSinCorreo } from "../packages/shared/src/validators/profile.ts";
 import {
   AVISOS_DE_LA_CAMPANA,
@@ -341,6 +341,27 @@ test("un tipo que solo va en la campana, o que ya suena por otro lado, no se man
   for (const tipo of ["cita_agendada", "cita_cancelada", "message", "comunidad_evento", "constructor"]) {
     const { status, avisos } = await mensajeNuevo(unTelefono, bien, campana(tipo, {}));
     assert.deepEqual([status, avisos], [400, {}], tipo);
+  }
+});
+
+/** Lo que pide la base por un aviso de pagos (pagos_avisar_a, 20261231000300): suena como una oferta y lo que abre va en el id. */
+const dePagos = (id: string) => ({
+  table: "notifications",
+  record: { id, user_id: "clara", tipo: "solicitud_oferta", titulo: "Pago al recibir de $1,250.00", mensaje: "Cuerpo", data: {} },
+});
+
+test("un aviso de pagos suena con el interruptor de ventas y le llega al telefono lo que abre", async () => {
+  for (const [id, abre] of [[`pago-chat:${uuid(5)}:0a1b2c3d4e5f`, `/chat/${uuid(5)}`], ["pago-alerta:0a1b2c3d4e5f", "/admin/pagos"]] as const) {
+    const { status, avisos: { t1 }, preguntas } = await mensajeNuevo(unTelefono, bien, dePagos(id));
+    assert.deepEqual([status, preguntas], [200, [{ p_user_id: "clara", p_tipo: "ventas" }]]);
+    assert.deepEqual(t1.notification, { title: "Pago al recibir de $1,250.00", body: "Cuerpo" });
+    assert.equal(rutaDeAvisoDePago(t1.data.recordId), abre);
+    // Dos avisos de la misma venta no se tapan, y un iPhone no acepta un id de mas de 64 bytes.
+    assert.deepEqual([t1.android.notification.tag, t1.apns.headers["apns-collapse-id"]], [id, id]);
+    assert.ok(Buffer.byteLength(id) <= 64);
+
+    const { cuerpo, avisos } = await mensajeNuevo(unTelefono, bien, dePagos(id), (interruptor) => interruptor !== "ventas");
+    assert.deepEqual([cuerpo.ignored, avisos], [true, {}]);
   }
 });
 

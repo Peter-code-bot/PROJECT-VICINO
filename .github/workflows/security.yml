@@ -215,13 +215,17 @@ jobs:
           pnpm exec tsx --test scripts/test-baja-conserva-disputas-sql.ts
 
       # Pago al recibir (openspec/changes/2026-12-06-pago-al-recibir): el contrato
-      # SQL en PGlite (estados, RPC, topes, codigo, baja y cron), la logica pura
-      # de las Edge Functions y sus manejadores con el proveedor falso, el
+      # SQL en PGlite (estados, RPC, topes, codigo, baja y cron; a quien le llega
+      # cada aviso; la pausa general; la foto de un reclamo y las alertas), la
+      # logica pura de las Edge Functions y sus manejadores con el proveedor falso, el
       # contrato compartido entre carriles (hints, transiciones, textos) y la
       # biblioteca de la web. Nada de esto habla con Stripe ni con Supabase.
       - name: Pago al recibir
         run: |
           pnpm exec tsx scripts/test-pago-al-recibir-sql.ts
+          pnpm exec tsx scripts/test-pagos-avisos-a-las-dos-partes-sql.ts
+          pnpm exec tsx scripts/test-pagos-pausa-general-sql.ts
+          pnpm exec tsx scripts/test-pagos-fotos-y-alertas-sql.ts
           pnpm exec tsx scripts/test-pagos-logica.ts
           pnpm exec tsx --test supabase/functions/pagos-*/handler.test.ts
           pnpm exec tsx scripts/test-pagos-contrato.ts
@@ -267,6 +271,11 @@ jobs:
       # baja de la cuenta se la sigue llevando, y publicar o editar no cambian.
       - name: Una publicacion se elimina cambiando su estado
         run: pnpm exec tsx scripts/test-publicaciones-se-eliminan-por-estado-sql.ts
+
+      # El segundo en que empieza a valer un texto legal: que ensena la web, que se le pide a
+      # cada persona y que se guarda, justo antes y justo despues. Con la web nueva y la vieja.
+      - name: El dia en que cambia un texto legal
+        run: pnpm exec tsx scripts/test-textos-legales-sql.ts
 
       # La lista de categorias de una publicacion cambia de una vez (20261227000200): de una a
       # tres, la primera es la principal, y si algo no vale se queda la que habia. Quien puede
@@ -1015,13 +1024,12 @@ jobs:
             exit 1
           fi
 
-      # Las versiones legales viven en DOS sitios desde que existe la tabla
-      # legal_documents: la constante de packages/shared y la fila de la base.
-      # La pagina muestra la constante y el registro guarda la fila, asi que si
-      # se separan se le ensena a la persona una version y se le registra otra
-      # — y un registro que no coincide con lo que se mostro no acredita nada.
-      # Ninguna restriccion de la base puede vigilar el codigo, asi que se
-      # vigila aqui. Este SI es error y no aviso: no hay divergencia legitima.
+      # Las versiones legales viven en DOS sitios: la base (legal_documents) dice
+      # cual vale y cual se anuncia, y la web lleva los textos (packages/shared).
+      # Si a la web le falta una de esas, ensena la anterior y no le puede pedir
+      # a nadie que confirme la nueva. Ninguna restriccion de la base puede
+      # vigilar el codigo, asi que se vigila aqui. Este SI es error y no aviso.
+      # Que la web traiga de mas esta bien: va primero (docs/CAMBIAR-TEXTOS-LEGALES.md).
       #
       # Corre aunque el paso de los tipos haya fallado: son dos alarmas
       # independientes, y un fallo del CLI de Supabase no debe apagar esta.

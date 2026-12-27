@@ -47,9 +47,9 @@ for (const bodyBlocked of [false, true]) test(`aborto real a 15000ms: cuerpo blo
   assert.equal(signal?.aborted, true);
 });
 
-test('lo que acompana a una lista ya leida se corta a 3000ms', async (t) => {
+test('lo que acompana a una pagina se corta a 3000ms', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  for (const rpc of ['unidades_de_precio', 'titulos_de_mis_guardados']) {
+  for (const rpc of ['unidades_de_precio', 'titulos_de_mis_guardados', 'avisos_legales_pendientes']) {
     let signal: AbortSignal | null | undefined;
     const result = fetchConLimite(async (_input, init) => {
       signal = init?.signal;
@@ -103,6 +103,7 @@ test('solo lecturas verificadas: mutaciones, Auth, Storage y otros origenes dele
     ['/rest/v1/rpc/unidades_de_precio', 'POST', true],
     ['/rest/v1/rpc/contar_ofertas', 'POST', true],
     ['/rest/v1/rpc/titulos_de_mis_guardados', 'POST', true],
+    ['/rest/v1/rpc/avisos_legales_pendientes', 'POST', true],
     ['/rest/v1/rpc/contar_seguidores', 'POST', true],
     ['/rest/v1/rpc/ver_solicitud_de_borrado', 'POST', true], ['/rest/v1/rpc/pedir_borrado_de_meta', 'POST', false],
     ['https://other.invalid/rest/v1/messages', 'GET', false],
