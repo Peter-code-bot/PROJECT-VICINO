@@ -171,6 +171,9 @@ Business, y lo sigue usando en su teléfono. El código está desde el 24-dic-20
 poner `META_LOGIN_CONFIG_WHATSAPP`; lo que hace falta antes está en `apps/web/.env.example`. Al
 quitar esa variable nadie conecta otro, y los que ya están siguen funcionando.
 
+- **Qué tiendas pueden** se decide en `/admin/redes`, con la clave de seguridad del panel. Si la bandeja de
+  Instagram y Messenger está apagada, esa página enseña solo la lista. Lo demás, en
+  `docs/BANDEJA-INSTAGRAM-MESSENGER-2026-12-22.md`, en «Las cuentas que conecta cada tienda».
 - **Son de su tienda.** `/admin/whatsapp` dice quién conectó cada número y cómo está. El equipo lo
   puede pausar; conectarlo y desconectarlo, solo ella.
 - **El enlace para conectarlo** dura 15 minutos desde que se toca «Conectar», y en la ventana de Meta

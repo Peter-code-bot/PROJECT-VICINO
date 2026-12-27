@@ -1,6 +1,6 @@
 -- Reversión de 20261229000100_buscar_por_paginas.sql.
--- No hay que publicar nada antes ni después: sin la función, la web vuelve sola a buscar como antes.
--- No toca las publicaciones.
+-- Antes hay que publicar una web que busque sin la función: desde el 27-dic-2026 /buscar ya no tiene otro camino, y sin
+-- ella dice que no pudo cargar los resultados. No toca las publicaciones.
 
 BEGIN;
 

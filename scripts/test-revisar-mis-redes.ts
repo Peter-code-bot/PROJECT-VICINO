@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { errorDeMeta } from "../apps/web/lib/pruebas/meta-falso";
-import { ADMIN, entorno, idDeMeta, llamar, nuevaTienda, pagina, pasosEn, telefono, type Cuenta, type Fila } from "./lib/pglite-redes";
+import { ADMIN, entorno, idDeMeta, nuevaTienda, pagina, pasosEn, ponerEnLaLista, telefono, type Cuenta, type Fila } from "./lib/pglite-redes";
 import {
   CANALES, CON_META, DE_LOS_AVISOS, TABLA, abrirBase, canalDe, cerrarBase, cofre, conectaElEquipo, db, filas, llavesDe, preparar, type Escena, type Preparada, type RedConMeta,
 } from "./lib/tienda-con-meta";
@@ -327,7 +327,7 @@ test("«Comprobar» un WhatsApp que no está con Meta manda a conectarlo otra ve
     return "error" in comprobado ? comprobado.error.split("Si sigue igual, ")[1] : JSON.stringify(comprobado);
   };
   assert.equal(await queHace(), "desconéctalo y vuelve a conectarlo.");
-  await llamar(db, "authenticated", ADMIN, "habilitar_redes_de_vendedor", { p_negocio_id: ana.tienda, p_habilitado: false });
+  await ponerEnLaLista(db, ana.tienda, false);
   assert.equal(await queHace(), "escríbenos.");
 });
 
@@ -335,7 +335,7 @@ test("«Comprobar» un Instagram que ya es personal dice cómo cambiarlo: quien 
   for (const [puede, luego] of [[true, "vuelve a intentarlo"], [false, "escríbenos"]] as const) {
     const ana = await deHaceDias({ red: "instagram" });
     ana.meta.personales.add(ana.cuenta);
-    if (!puede) await llamar(db, "authenticated", ADMIN, "habilitar_redes_de_vendedor", { p_negocio_id: ana.tienda, p_habilitado: false });
+    if (!puede) await ponerEnLaLista(db, ana.tienda, false);
     const comprobado = await ana.comprobar();
     assert.ok("conexion" in comprobado, JSON.stringify(comprobado));
     const { estado, aviso } = comprobado.conexion;

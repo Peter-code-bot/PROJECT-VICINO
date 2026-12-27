@@ -288,8 +288,9 @@ test("resolver una disputa: si se pierde la respuesta, la nota sigue ahi y repet
   assert.equal(buscarElementos(pantalla.arbol(), BotonActualizar)[0]?.props?.mensaje, motivo, "trae con qué recargar");
 });
 
-test("abrir las redes a todas: si la llamada se corta, lo dice, la clave sigue ahi y no se da por hecho", async () => {
-  const pantalla = await abrir("redes/abrir-a-todas.tsx", "AbrirATodas", { abierto: false }, { abrirATodas: cortada });
+test("agregar o quitar una tienda en las redes, o abrirlas a todas: si la llamada se corta, lo dice, la clave sigue ahi y no se da por hecho", async () => {
+  const pregunta = { boton: "Quitar", titulo: "¿Quitar a Ana?", cuerpo: "Ya no podrá conectar sus redes.", confirmar: "Quitar" };
+  const pantalla = await abrir("redes/confirmar-con-clave.tsx", "ConfirmarConClave", { ...pregunta, hacer: cortada }, {});
   pantalla.campos()[0]?.onChange({ target: { value: "lo que escribio" } });
   await pantalla.enviar(null);
   assert.ok(pantalla.texto().includes(MENSAJE_SIN_RESPUESTA));

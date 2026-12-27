@@ -31,6 +31,7 @@ async function buscar(pagina: string, q: string): Promise<string[]> {
   const { cliente } = crearSupabaseFalso({
     usuario: null,
     tablas: { profiles: (url: URL) => CUENTAS.filter((fila) => coincide(url.searchParams.get("or") ?? "", fila)) },
+    rpc: { buscar_publicaciones: () => ({ status: 200, body: [{ total: 0, ids: [] }] }) },
   });
   const { default: Buscar } = await cargarReal<Pagina>(pagina, {
     stubs: {
@@ -40,7 +41,7 @@ async function buscar(pagina: string, q: string): Promise<string[]> {
       "@/lib/supabase/server": { createClient: async () => cliente },
       "@/lib/session-auth": { usuarioOInvitado: async () => null },
     },
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/perfil/filtro-de-personas", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/university"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/buscar-publicaciones", "@/lib/perfil/filtro-de-personas", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/university"] },
   });
   const enlaces: string[] = [];
   const recorrer = (nodo: unknown): void => {

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Ultimo paso de .github/workflows/fallos-silenciosos.yml: lo pone en rojo por lo que no se habia
- * avisado, por un tropiezo que ya es constante, o por lo que un dia despues sigue igual
- * (scripts/lib/avisos.mjs).
+ * avisado, por un tropiezo que ya es constante, por lo que se habia arreglado y vuelve, o por lo que
+ * un dia despues no ha parado (scripts/lib/avisos.mjs).
  *
  *   PASOS='<toJSON(steps)>' node scripts/avisar-de-lo-nuevo.mjs avisados.json
  *
@@ -10,7 +10,7 @@
  * uno. Sale 1 si hay que avisar, 0 si no, y 2 si PASOS no dice nada: sin mirar no se aprueba.
  *
  * Quien lo corre a mano, o vuelve a correr una corrida, quiere saber como esta ahora, no si ya se
- * dijo: ahi lo repetido tambien sale en rojo.
+ * dijo: ahi lo repetido tambien sale en rojo. Lo que ya paso, no.
  */
 
 import fs from 'node:fs';
@@ -35,22 +35,27 @@ if (!archivo || !pasos) {
   process.exitCode = 2;
 } else {
   const antes = leerAvisados(archivo);
-  const { nuevas, repetidas, avisados } = repartir(pasos, antes, Date.now());
+  const { nuevas, siguen, repetidas, pasadas, avisados } = repartir(pasos, antes, Date.now());
   fs.writeFileSync(archivo, `${JSON.stringify(avisados, null, 2)}\n`);
 
   const titulo = (falla) => {
-    if (antes[falla]) return 'Un dia despues sigue fallando';
-    return falla.endsWith('+') ? 'Ya es constante' : 'Falla nueva';
+    if (siguen.includes(falla)) return 'Un dia despues sigue fallando';
+    if (falla.endsWith('+')) return 'Ya es constante';
+    return antes[falla] ? 'Volvio a fallar' : 'Falla nueva';
   };
-  for (const falla of nuevas) {
+  const tocan = [...nuevas, ...siguen];
+  for (const falla of tocan) {
     console.log(anotacion('error', titulo(falla), `${falla}. Que fallo se lee arriba, en el registro de ese paso.`));
   }
   for (const falla of repetidas) {
     console.log(anotacion('warning', 'Sigue fallando, ya avisado', `${falla}, avisado el ${antes[falla]}.`));
   }
-  if (nuevas.length + repetidas.length === 0) console.log('Nada que avisar.');
+  for (const falla of pasadas) {
+    console.log(anotacion('notice', 'Ya no ha vuelto a fallar', `${falla}, avisado el ${antes[falla]}.`));
+  }
+  if (tocan.length + repetidas.length + pasadas.length === 0) console.log('Nada que avisar.');
 
   // Al volver a correr una, GitHub le deja el evento de la primera vez («schedule»): se nota en el intento.
   const aMano = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch' || Number(process.env.GITHUB_RUN_ATTEMPT) > 1;
-  process.exitCode = nuevas.length > 0 || (aMano && repetidas.length > 0) ? 1 : 0;
+  process.exitCode = tocan.length > 0 || (aMano && repetidas.length > 0) ? 1 : 0;
 }

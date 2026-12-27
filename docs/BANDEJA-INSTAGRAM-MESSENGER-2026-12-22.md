@@ -157,8 +157,17 @@ piden además esta bandeja encendida y su configuración de entrada de Meta; a l
 «Mis redes» dice que todavía no se puede.
 
 - **Quién lo ve**: las tiendas que el equipo habilita en `/admin/redes`, y las que ya conectaron alguna.
-- **Abrirlo a todas**: con «Abrir a todas las tiendas», en `/admin/redes`, que pide la clave de seguridad del
-  panel. Puede conectar entonces cualquier cuenta con modo vendedor que no esté suspendida, esté o no en la
+- **La lista de quién puede** sale en `/admin/redes` con esta bandeja encendida, o con la de WhatsApp. Agregar o
+  quitar una tienda pide la clave de seguridad del panel, y cada cambio queda en `audit_log` como
+  `redes.habilitar`, con quien lo hizo; quién está hoy lo dice la lista, no `audit_log`. La lee y la cambia solo
+  el servidor, desde la migración `20261231001300_lista_de_tiendas_con_clave.sql`, que va después de
+  `20261228000000`: sin ella la lista no carga, y agregar y quitar contestan que no se pudo.
+- **La clave del panel se puede usar 10 veces cada 15 minutos** por persona, esté bien o mal escrita: al agregar
+  tiendas seguidas, de la 11 en adelante hay que esperar. Todo lo que la pide cuenta junto: esta lista, abrir a
+  todas, suspender cuentas, cambiar roles y los pagos. Agregar un usuario que no existe también gasta una; uno
+  con espacios o acentos, que no puede existir, no.
+- **Abrirlo a todas**: con «Abrir a todas las tiendas», en el mismo lugar y con la misma clave. Puede conectar
+  entonces cualquier cuenta con modo vendedor que no esté suspendida, esté o no en la
   lista. Nace cerrado. Al cerrarlo vuelve a contar solo la lista, y lo que ya se conectó sigue conectado. Cada
   cambio queda en `audit_log` como `redes.abrir_a_todos`. El botón sale con la migración
   `20261231000700_redes_abrir_a_todos.sql`, que va después de `20261228000000`.

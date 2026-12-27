@@ -31,6 +31,9 @@ export const REVERSION_DE_AL_DIA = "docs/rollback/20261231000600_redes_whatsapp_
 /** Y la de abrir «Mis redes» a todas las tiendas, sin la lista. */
 export const A_TODOS = "supabase/migrations/20261231000700_redes_abrir_a_todos.sql";
 export const REVERSION_DE_A_TODOS = "docs/rollback/20261231000700_redes_abrir_a_todos_rollback.sql";
+/** Y la que deja esa lista en manos del servidor, que antes pide la clave del panel. */
+export const CON_CLAVE = "supabase/migrations/20261231001300_lista_de_tiendas_con_clave.sql";
+export const REVERSION_DE_CON_CLAVE = "docs/rollback/20261231001300_lista_de_tiendas_con_clave_rollback.sql";
 
 export const PAPELES = ["anon", "authenticated", "service_role"] as const;
 export type Papel = (typeof PAPELES)[number];
@@ -150,7 +153,7 @@ export async function crearBaseDeRedes(): Promise<PGlite> {
 }
 
 /** Las de «Mis redes», en su orden: con la ultima quedan las funciones de hoy. */
-const HASTA_HOY: readonly string[] = [MIGRACION, SOLTAR, AVISOS, AL_DIA, A_TODOS];
+const HASTA_HOY: readonly string[] = [MIGRACION, SOLTAR, AVISOS, AL_DIA, A_TODOS, CON_CLAVE];
 
 /**
  * Las que le faltan a una base para tener las funciones de hoy: todas, o las que van despues de esa. Se detiene si otra migracion
@@ -249,6 +252,15 @@ export const nuevaLlave = () => `EAAfalsa${randomBytes(24).toString("hex")}`;
 /** Un identificador de Meta: solo digitos. */
 export const idDeMeta = () => String(10 ** 14 + randomInt(10 ** 14));
 
+/** Mete o saca a una tienda de la lista, como el panel: el servidor, a nombre de quien administra. En una base sin CON_CLAVE, con su sesion. */
+export async function ponerEnLaLista(db: Base, tienda: string, esta: boolean): Promise<void> {
+  const [base] = await como<{ pide_quien: boolean }>(db, "service_role", null,
+    "select to_regprocedure('public.habilitar_redes_de_vendedor(uuid,uuid,boolean)') is not null as pide_quien");
+  const cambio = { p_negocio_id: tienda, p_habilitado: esta };
+  if (base!.pide_quien) await llamar(db, "service_role", null, "habilitar_redes_de_vendedor", { p_actor_id: ADMIN, ...cambio });
+  else await llamar(db, "authenticated", ADMIN, "habilitar_redes_de_vendedor", cambio);
+}
+
 export interface DatosDeTienda { nombre?: string; negocio?: string; desde?: string; vende?: boolean; piloto?: boolean }
 
 export async function nuevaTienda(
@@ -258,7 +270,7 @@ export async function nuevaTienda(
   await db.query(
     "insert into public.profiles (id, nombre, username, nombre_negocio, seller_type, es_vendedor, created_at) values ($1, $2, $3, $4, $5, $6, $7)",
     [id, nombre, usuarioDe(id), negocio ?? null, negocio ? "business" : "casual", vende, desde]);
-  if (piloto) await llamar(db, "authenticated", ADMIN, "habilitar_redes_de_vendedor", { p_negocio_id: id, p_habilitado: true });
+  if (piloto) await ponerEnLaLista(db, id, true);
   return id;
 }
 export const usuarioDe = (tienda: string) => `u_${tienda.slice(0, 8)}`;

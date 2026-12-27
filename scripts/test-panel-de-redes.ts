@@ -1,6 +1,6 @@
 // El panel del equipo (/admin/redes y /admin/whatsapp) con las cuentas que conecto cada tienda: se ven y se pausan, pero solo su
-// dueño las suelta; la que ya solto la quita el equipo. Y quien puede conectar las suyas, que sale de la bitacora con la sesion
-// de un administrador, y si pueden todas, que pide ademas la clave de seguridad del panel.
+// dueño las suelta; la que ya solto la quita el equipo. Y quien puede conectar las suyas, que sale de la lista de la base y no de
+// la bitacora; cambiarlo, de una en una o para todas, pide la clave de seguridad del panel.
 // Las acciones, la base y las politicas de la bitacora son las de verdad; Meta, no.
 //   pnpm exec tsx scripts/test-panel-de-redes.ts
 import assert from "node:assert/strict";
@@ -22,11 +22,15 @@ const secreto = randomBytes(16).toString("hex");
 before(async () => {
   await abrirBase();
   await filas("insert into vault.secrets (name, secret) values ('whatsapp_app_secret', $1)", [secreto]);
-  // La bitacora, con quien la puede leer segun las migraciones que lo deciden.
+  // La bitacora, con quien la puede leer y escribir segun las migraciones que lo deciden.
   const laCrea = await leerDelRepo("supabase/migrations/20260425000003_audit_log.sql");
   await db.exec(laCrea.slice(laCrea.indexOf("ALTER TABLE audit_log ENABLE"), laCrea.indexOf("-- No UPDATE/DELETE")));
   const laAjusta = await leerDelRepo("supabase/migrations/20260602000001_optimize_rls_performance.sql");
   await db.exec(/ALTER POLICY "admins_read_audit"[^;]+;/.exec(laAjusta)![0]);
+  const laFirma = await leerDelRepo("supabase/migrations/20261221201500_moderacion_permisos_del_equipo.sql");
+  for (const parte of [/ALTER POLICY "admins_insert_audit"[^;]+;/, /REVOKE INSERT ON public\.audit_log[^;]+;/, /GRANT INSERT \(actor_id[^;]+;/]) {
+    await db.exec(parte.exec(laFirma)![0]);
+  }
   // Los perfiles los lee cualquiera, como en la app.
   await db.exec("create policy todos on public.profiles for select using (true); create policy suyos on public.user_roles for select using (true)");
 });
@@ -56,42 +60,59 @@ async function conMetaDelEquipo(pagina: PaginaFalsa) {
   return { pedidas, vicino: await encender(db, cofre, { meta: { fetch }, env: { META_ACCESS_TOKEN: nuevaLlaveDeMeta() } }) };
 }
 
-test("quién puede conectar: el equipo la agrega y la quita, y solo un administrador ve la lista", async () => {
-  const [ana, beto, caro] = [await nuevaTienda(db, { nombre: "Ana", piloto: false }), await nuevaTienda(db, { nombre: "Beto", piloto: false }), await nuevaTienda(db, { nombre: "Caro", piloto: false })];
-  const vicino = await encender(db, cofre);
-  const enLaLista = async (quien = equipo()) => (await vicino.enElPanel(quien, (panel) => panel.habilitadas())).map(({ id }) => id).filter((id) => [ana, beto, caro].includes(id));
+/** La de seguridad del panel, inventada en cada corrida. */
+const CLAVE = randomBytes(12).toString("hex");
+const CON_CLAVE = { env: { ADMIN_SECURITY_PASSWORD: CLAVE } };
+
+test("quién puede conectar: el equipo la agrega y la quita con la clave del panel, y la lista dice quién puede de verdad", async () => {
+  const nueva = (nombre: string) => nuevaTienda(db, { nombre, piloto: false });
+  const [ana, beto, caro, dani] = [await nueva("Ana"), await nueva("Beto"), await nueva("Caro"), await nueva("Dani")];
+  const vicino = await encender(db, cofre, CON_CLAVE);
+  const enLaLista = async () => (await vicino.enElPanel(equipo(), (panel) => panel.habilitadas())).map(({ id }) => id).filter((id) => [ana, beto, caro, dani].includes(id));
   const puede = async (tienda: string) => (await como<{ puede: boolean }>(db, "authenticated", tienda, "select public.puedo_conectar_redes() as puede"))[0]!.puede;
-  const habilitar = (tienda: string, quien = equipo()) => vicino.enElPanel(quien, (panel) => panel.habilitarTienda(NADA, conLosDatos({ username: usuarioDe(tienda) })));
+  const habilitar = (tienda: string, quien = equipo(), clave = CLAVE) => vicino.enElPanel(quien, (panel) => panel.habilitarTienda(usuarioDe(tienda), clave));
+  const quitar = (tienda: string, quien = equipo(), clave = CLAVE) => vicino.enElPanel(quien, (panel) => panel.deshabilitarTienda(tienda, clave));
+  const NO_ES = { ok: false, mensaje: "Clave de seguridad incorrecta." };
   assert.deepEqual(await enLaLista(), []);
+  assert.deepEqual(await habilitar(ana, equipo(), "otra"), NO_ES);
+  assert.deepEqual([await enLaLista(), await puede(ana)], [[], false]);
   for (const tienda of [ana, beto, caro]) assert.equal((await habilitar(tienda)).ok, true);
   assert.deepEqual([await enLaLista(), await puede(ana)], [[caro, beto, ana], true]);
-  // Lo demas que el equipo hace con una tienda tambien queda en la bitacora, y no dice nada de sus redes.
-  await filas("insert into public.audit_log (actor_id, action, target_type, target_id, metadata) values ($1, 'user.suspend', 'profile', $2, '{}')", [ADMIN, ana]);
-  assert.deepEqual(await enLaLista(), [caro, beto, ana]);
+  // En la bitacora un administrador tambien escribe con su pura sesion, sin la clave: eso no mete ni saca a nadie.
+  for (const [tienda, habilitado] of [[ana, false], [dani, true]] as const) {
+    await como(db, "authenticated", ADMIN, "insert into public.audit_log (actor_id, action, target_type, target_id, metadata) values ($1, 'redes.habilitar', 'profile', $2, $3)",
+      [ADMIN, tienda, { habilitado }]);
+  }
+  assert.deepEqual([await enLaLista(), await puede(ana), await puede(dani)], [[caro, beto, ana], true, false]);
 
-  assert.equal((await vicino.enElPanel(equipo(), (panel) => panel.deshabilitarTienda(beto))).ok, true);
+  assert.deepEqual(await quitar(beto, equipo(), "otra"), NO_ES);
+  assert.equal(await puede(beto), true);
+  assert.equal((await quitar(beto)).ok, true);
   assert.deepEqual([await enLaLista(), await puede(beto)], [[caro, ana], false]);
+  // La base sabe quien fue, y no con que clave.
+  assert.deepEqual(await filas("select actor_id, metadata from public.audit_log where action = 'redes.habilitar' and target_id = $1 order by created_at", [beto]),
+    [{ actor_id: ADMIN, metadata: { habilitado: true } }, { actor_id: ADMIN, metadata: { habilitado: false } }]);
+  assert.ok(!JSON.stringify(vicino.argumentos).includes(CLAVE));
   await filas("delete from public.profiles where id = $1", [caro]);
   assert.deepEqual(await enLaLista(), [ana], "la que borró su cuenta ya no sale");
 
   const comoAna = new Navegador("web");
   comoAna.entrar(ana);
-  assert.deepEqual(await enLaLista(comoAna), [], "una tienda no lee la bitácora");
-  assert.equal((await habilitar(beto, comoAna)).ok, false);
-  assert.equal(await puede(beto), false);
+  assert.equal((await habilitar(beto, comoAna)).ok, false, "una tienda no la cambia, aunque sepa la clave");
+  assert.equal((await quitar(ana, comoAna)).ok, false);
+  assert.deepEqual([await puede(beto), await puede(ana)], [false, true]);
 });
 
 test("abrir a todas: con la clave del panel conecta una tienda que no está en la lista; al cerrarlo sigue conectada, y ya no puede conectar otra", async () => {
-  const clave = randomBytes(12).toString("hex");
-  const ana = await preparar({ servidor: { env: { ADMIN_SECURITY_PASSWORD: clave } } });
+  const ana = await preparar({ servidor: CON_CLAVE });
   const { vicino, tienda, navegador } = ana;
-  const abrir = (abierto: boolean, conLaClave = clave, quien = equipo()) => vicino.enElPanel(quien, (panel) => panel.abrirATodas(abierto, conLaClave));
+  const abrir = (abierto: boolean, clave = CLAVE, quien = equipo()) => vicino.enElPanel(quien, (panel) => panel.abrirATodas(abierto, clave));
   const empezar = async () => Object.keys(await vicino.enMisRedes(navegador, (a) => a.empezarConexion("messenger")));
-  assert.equal((await vicino.enElPanel(equipo(), (panel) => panel.deshabilitarTienda(tienda))).ok, true);
+  assert.equal((await vicino.enElPanel(equipo(), (panel) => panel.deshabilitarTienda(tienda, CLAVE))).ok, true);
   assert.deepEqual(await empezar(), ["error"]);
 
   assert.deepEqual(await abrir(true, "otra"), { ok: false, mensaje: "Clave de seguridad incorrecta." });
-  assert.equal((await abrir(true, clave, navegador)).ok, false, "una tienda no, ni con la clave");
+  assert.equal((await abrir(true, CLAVE, navegador)).ok, false, "una tienda no, ni con la clave");
   assert.deepEqual(await empezar(), ["error"]);
 
   assert.equal((await abrir(true)).ok, true);
@@ -102,7 +123,7 @@ test("abrir a todas: con la clave del panel conecta una tienda que no está en l
 
   assert.deepEqual(await filas("select actor_id, metadata from public.audit_log where action = 'redes.abrir_a_todos' order by created_at"),
     [{ actor_id: ADMIN, metadata: { abierto: true } }, { actor_id: ADMIN, metadata: { abierto: false } }]);
-  assert.ok(!JSON.stringify(vicino.argumentos).includes(clave), "la clave no llega a la base");
+  assert.ok(!JSON.stringify(vicino.argumentos).includes(CLAVE), "la clave no llega a la base");
   ana.sinRastro();
 });
 

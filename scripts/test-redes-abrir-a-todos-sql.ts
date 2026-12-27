@@ -11,7 +11,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { aplicar, leerDelRepo, revertir } from "./lib/pglite-moderacion";
 import {
   ADMIN, AL_DIA, AVISOS, A_TODOS, MIGRACION, PAPELES, REVERSION, REVERSION_DE_A_TODOS, SOLTAR, TEXTOS, cargarCofre, como, crearBaseDeRedes, foto,
-  lasQueSiguen, llamar, nuevaTienda, pagina, pasosEn, rechaza, telefono, type Cofre, type Fila,
+  lasQueSiguen, llamar, nuevaTienda, pagina, pasosEn, ponerEnLaLista, rechaza, telefono, type Cofre, type Fila,
 } from "./lib/pglite-redes";
 
 const EN_EL_PILOTO = "redes_privadas.en_el_piloto(uuid)";
@@ -71,7 +71,7 @@ test("nace apagado: puede quien esta en la lista, y nadie mas", async () => {
 test("prendido, conecta de principio a fin cualquiera que venda, tambien quien se habia quitado de la lista", async () => {
   const pasos = pasosEn(db, cofre);
   const [nunca, quitada] = [await fueraDeLaLista(), await nuevaTienda(db)];
-  await llamar(db, "authenticated", ADMIN, "habilitar_redes_de_vendedor", { p_negocio_id: quitada, p_habilitado: false });
+  await ponerEnLaLista(db, quitada, false);
   await abrir(true);
   assert.equal(await abiertas(), true);
   for (const tienda of [nunca, quitada]) {
