@@ -28,6 +28,13 @@ function dentroDeLaPantalla(menu: HTMLElement | null) {
   if (falta > 0) menu.style.transform = `translateX(${falta}px)`;
 }
 
+/**
+ * Junto a un mensaje el boton mide 26 px y se toca en 44: crece hacia arriba y a la derecha, donde no hay nada, para no
+ * tapar el mensaje de al lado ni el de abajo.
+ */
+const ZONA_JUNTO_AL_MENSAJE =
+  "relative after:absolute after:-top-3.5 after:-right-3.5 after:-bottom-1 after:-left-1 after:content-['']";
+
 interface ReportMenuButtonProps {
   targetType: ReportTargetType;
   targetId: string;
@@ -142,7 +149,7 @@ export function ReportMenuButton({
           aria-label={ariaLabel}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
-          className={`p-1.5 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground transition-colors ${className}`}
+          className={`p-1.5 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground transition-colors ${targetType === "message" ? ZONA_JUNTO_AL_MENSAJE : ""} ${className}`}
           disabled={blocking}
         >
           {blocking ? (

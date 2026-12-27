@@ -18,6 +18,8 @@
  *   E9-E10b «Comprobando la cuenta» and its 6 s fallbacks («Reintentar», «ya no está»).
  *   E11     Quick replies: they are B's, the chosen one waits in the box with the focus,
  *           and the arrows keep the marked one in sight.
+ *   E12     One-line messages in a row, in B's chat and in A's: each «Reportar mensaje» is
+ *           touched in 44 px of its own, covers no message and moves nothing.
  *   F1, F2  Item 8f. «Volver a Chats» in the shell's two notices (the chat could
  *           not open; «Esa cuenta ya no está en este dispositivo.»). The shell of
  *           commit 5383bcfd (before 8f) and the one on disk are painted with the
@@ -74,7 +76,8 @@
  *     @/lib/chat/acciones-de-otra-cuenta, @/lib/supabase/client (replaced by a double,
  *     or wrapped around the real one in G0-G2), @/lib/auth/con-tope (TOPE_ACCION_MS,
  *     MOTIVO_TOPE, esTope, conTope), ../actions, @/lib/chat/responder-operacion,
- *     @/lib/chat/leer-operaciones, @/lib/push/registro, sonner, @/hooks/use-visible-chat-read,
+ *     @/lib/chat/leer-operaciones, @/lib/chat/proponer-venta, @/lib/chat/producto-del-chat,
+ *     @/lib/push/registro, sonner, @/hooks/use-visible-chat-read,
  *     @/hooks/use-firmas-adjuntos, @/lib/haptics, @/lib/realtime/canales-gestionados
  *     and recuperacion-conexion.
  *
@@ -88,6 +91,7 @@ import assert from "node:assert/strict";
 import { readFile, mkdir } from "node:fs/promises";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { faltaZona, zonasParaTocar } from "./lib/zona-para-tocar.mjs";
 
 const lanzarChrome = (chromium) => process.env.VICINO_BROWSER_EXECUTABLE
   ? chromium.launch({ executablePath: process.env.VICINO_BROWSER_EXECUTABLE, headless: true })
@@ -190,6 +194,9 @@ async function main() {
     "../actions": accionesServidor,
     "@/lib/chat/responder-operacion": "export const responderOperacion=async()=>{window.t16.acciones.push('responderOperacion');return {error:'fuera del arnes'};};",
     "@/lib/chat/leer-operaciones": "export const leerOperaciones=async()=>{window.t16.acciones.push('leerOperaciones');return {items:[],nextCursor:null};};",
+    "@/lib/chat/proponer-venta": "export const proponerVenta=async()=>{window.t16.acciones.push('proponerVenta');return {error:'fuera del arnes'};};",
+    "@/lib/chat/producto-del-chat": `export const leerCatalogo=async()=>{window.t16.acciones.push('leerCatalogo');return {data:[],sellers:[],sellerId:'${OTRO}'};};
+      export const elegirProducto=async()=>{window.t16.acciones.push('elegirProducto');return {error:'fuera del arnes'};};`,
     "@/lib/push/registro": "export const pedirRegistroPush=()=>{window.t16.events.push('pedirRegistroPush');};",
     "sonner": `const push=(tipo)=>(m)=>{window.t16.toasts.push(tipo+':'+m);};
       export const toast=Object.assign(push('toast'),{error:push('error'),success:push('success'),info:push('info'),warning:push('warning'),message:push('message'),dismiss:()=>{}});
@@ -363,6 +370,8 @@ async function main() {
     // other tab there); `persistir` keeps events and router calls in
     // sessionStorage, so they outlive a hard navigation of this tab.
     const { antes = null, persistir = false, conProveedor = true } = opts;
+    // E12: what the other person writes after the usual four messages.
+    const { ademas = [] } = opts;
     if (SOLO && !SOLO.test(name)) return;
     const context = await browser.newContext({ viewport });
     const extra = antes ? await antes(context) : undefined;
@@ -401,7 +410,7 @@ async function main() {
       }
       const original = window.fetch.bind(window);
       window.fetch = (input, init) => { window.t16.fetches.push(typeof input === "string" ? input : input.url); return original(input, init); };
-    }, { vault, cfg, pista, session, theme, modo, hojaCuenta, A, CHAT, datos: { [A]: datosDe(A), [B]: datosDe(B) }, persistir, conProveedor });
+    }, { vault, cfg, pista, session, theme, modo, hojaCuenta, A, CHAT, datos: Object.fromEntries([A, B].map((yo) => [yo, { ...datosDe(yo), initialMessages: [...filas(yo), ...ademas.map((texto, i) => mensaje(5 + i, OTRO, texto))] }])), persistir, conProveedor });
     const bundleFor = await bundleDe(version);
     await page.addStyleTag({ content: globalCss + "\n" + bundleFor.css + "\n" + fonts.css });
     // Fonts first: the glass measures its box on mount, and a late font changes it.
@@ -628,7 +637,7 @@ async function main() {
     let s = await state();
     assert.ok(s.acciones.includes("leerOperaciones"), "operations are fetched as today");
     await page.getByRole("button", { name: "Cambiar producto" }).click();
-    await expect.poll(async () => (await state()).acciones.includes("getChatProducts")).toBe(true);
+    await expect.poll(async () => (await state()).acciones.includes("leerCatalogo")).toBe(true);
     assert.equal(await hoja(page).count(), 0, "no switch sheet in A's chat");
     await page.getByRole("button", { name: "Reportar mensaje" }).first().click();
     await page.getByRole("menuitem", { name: "Reportar mensaje" }).click();
@@ -638,6 +647,34 @@ async function main() {
     s = await state();
     assert.equal(s.leerHook.conCuenta, false, "A's read receipt goes the cookie way");
   });
+
+  // What a finger finds around each button, not the box it paints: 26 px that are touched in 44.
+  const CORTOS = ["Hola", "Ok", "¿A qué hora?", "Paso por ella en la tarde, si todavía la tienes guardada", "Sí", "Gracias"];
+  for (const modo of ["cascaron", "activa"]) for (const [vp, theme] of VIEWS.slice(0, 2)) {
+    await scenario(`E12 one-line messages in a row (${modo}): each «Reportar mensaje» is touched in 44 px of its own, covers no message and moves nothing`, { modo, pista: modo === "activa" ? null : B, viewport: vp, theme, ademas: CORTOS }, async ({ page }) => {
+      const reportar = page.getByRole("button", { name: "Reportar mensaje" });
+      await expect(reportar).toHaveCount(3 + CORTOS.length);
+      const zonas = await reportar.evaluateAll(zonasParaTocar);
+      assert.deepEqual(faltaZona(zonas), [], "44 px touch target, and nothing on top of it");
+      assert.deepEqual(zonas.filter(({ seVe }) => seVe > 26.5), [], "it still paints 26 px");
+      const tapados = await page.locator("[data-message-id] p").evaluateAll((textos) => textos.filter((texto) => {
+        texto.scrollIntoView({ block: "center", behavior: "instant" });
+        const r = texto.getBoundingClientRect();
+        return [[r.left + 1, r.top + 1], [r.right - 1, r.top + 1], [r.left + 1, r.bottom - 1], [r.right - 1, r.bottom - 1]].some(([x, y]) => document.elementFromPoint(x, y)?.closest("button"));
+      }).map((texto) => texto.textContent));
+      assert.deepEqual(tapados, [], "no message under a button");
+      // Where everything is with the list at the end, and how much the list scrolls.
+      const cajas = () => page.evaluate(() => {
+        const listas = [...document.querySelectorAll("#root .overflow-y-auto")];
+        for (const lista of listas) lista.scrollTop = lista.scrollHeight;
+        return [...listas.map((lista) => lista.scrollWidth + "x" + lista.scrollHeight), ...[...document.querySelectorAll("#root *")].map((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(" "); })];
+      });
+      const conZona = await cajas();
+      await reportar.evaluateAll((botones) => botones.forEach((boton) => boton.classList.remove("relative", ...[...boton.classList].filter((clase) => clase.startsWith("after:")))));
+      assert.equal(faltaZona(await reportar.evaluateAll(zonasParaTocar)).length, zonas.length, "without it, 26 px");
+      assert.deepEqual(await cajas(), conZona, "the zone moves nothing");
+    });
+  }
 
   const domDe = async (version) => {
     let html = "";

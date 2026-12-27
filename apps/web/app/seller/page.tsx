@@ -11,7 +11,10 @@ import { TRUST_LEVELS } from "@vicino/shared";
 import { leerConfianza } from "@/lib/perfil/confianza";
 import { tamanoDelTotal } from "@/lib/precio/tamano-del-total";
 import { cn } from "@/lib/utils";
+import { leerReembolsos } from "@/lib/pagos/leer-reembolsos";
+import { faltaSaber, sinDevueltas, totalVendido } from "@/lib/pagos/reembolsos";
 import { AvisoEnRevision } from "@/components/shared/aviso-en-revision";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { SelloVerificado } from "@/components/shared/sello-verificado";
 import { Star, ChevronRight } from "lucide-react";
 import { ComoGanoPuntos } from "./como-gano-puntos";
@@ -20,6 +23,18 @@ import { SiguientePaso } from "./siguiente-paso";
 import { cargarPendientes } from "./te-esperan";
 
 export const metadata = { title: "Dashboard Vendedor" };
+
+const SIN_TOTAL = "No pudimos calcular tu total. Recarga la página en un momento.";
+
+/** En lugar de un total que podría ser falso. */
+function SinTotal() {
+  return (
+    <>
+      <p role="status" className="text-sm font-semibold text-[color:var(--fg)]">{SIN_TOTAL}</p>
+      <BotonActualizar mensaje={SIN_TOTAL} />
+    </>
+  );
+}
 
 export default async function SellerOverviewPage() {
   const supabase = await createClient();
@@ -51,6 +66,7 @@ export default async function SellerOverviewPage() {
     { data: completedSales },
     { data: sellerReviews },
     pendientes,
+    reembolsos,
   ] = await Promise.all([
     supabase
       .from("profiles")
@@ -60,7 +76,7 @@ export default async function SellerOverviewPage() {
       .single(),
     supabase
       .from("sale_confirmations")
-      .select("precio_acordado")
+      .select("id, status, modo_cobro, precio_acordado")
       .throwOnError()
       .eq("seller_id", user.id)
       .eq("status", "completed")
@@ -68,10 +84,10 @@ export default async function SellerOverviewPage() {
     publicaciones(false, "disponible"),
     publicaciones(false, "pausado", "agotado", "borrador"),
     publicaciones(true, "disponible", "pausado", "agotado", "borrador"),
-    // Pending reviews (completed sales without seller_to_buyer review)
+    // Pending reviews (completed sales without seller_to_buyer review). También dicen si alguna se cobró con tarjeta.
     supabase
       .from("sale_confirmations")
-      .select("id")
+      .select("id, status, modo_cobro")
       .throwOnError()
       .eq("seller_id", user.id)
       .eq("status", "completed"),
@@ -86,9 +102,12 @@ export default async function SellerOverviewPage() {
       Sentry.captureException(error, { tags: { surface: "seller-te-esperan" } });
       return catalogFailure(error);
     }),
+    leerReembolsos(supabase, "seller_id", user.id),
   ]);
 
-  const vendidoEsteMes = formatPrice(monthlySales?.reduce((sum, s) => sum + Number(s.precio_acordado), 0) ?? 0);
+  // Lo que se devolvió no se vendió. Sin poder saberlo no hay total que decir.
+  const vendidoEsteMes = formatPrice(totalVendido(monthlySales ?? [], reembolsos));
+  const ventasTotales = faltaSaber(completedSales ?? [], reembolsos) ? null : sinDevueltas(profile?.total_sales ?? 0, reembolsos ?? {});
   const reviewedIds = new Set(sellerReviews?.map((r) => r.sale_confirmation_id) ?? []);
   const pendingReviews = completedSales?.filter((s) => !reviewedIds.has(s.id)).length ?? 0;
   const sinResenas = !profile?.reviews_count;
@@ -138,9 +157,13 @@ export default async function SellerOverviewPage() {
             <h3 className="font-bold text-xl text-[color:var(--fg)]">Mes Actual</h3>
             <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">Vendido y confirmado</p>
           </div>
-          <p className={cn(tamanoDelTotal(vendidoEsteMes), "sm:text-4xl font-heading font-extrabold text-[color:var(--fg)] tabular-nums")}>
-            {vendidoEsteMes}
-          </p>
+          {vendidoEsteMes === null ? (
+            <SinTotal />
+          ) : (
+            <p className={cn(tamanoDelTotal(vendidoEsteMes), "sm:text-4xl font-heading font-extrabold text-[color:var(--fg)] tabular-nums")}>
+              {vendidoEsteMes}
+            </p>
+          )}
         </div>
 
         {/* Card 2: Inventario */}
@@ -183,9 +206,13 @@ export default async function SellerOverviewPage() {
             <h3 className="font-bold text-xl text-[color:var(--fg)]">Histórico</h3>
             <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">Ventas totales</p>
           </div>
-          <p className="text-3xl sm:text-4xl font-heading font-extrabold text-[color:var(--fg)] tabular-nums">
-            {profile?.total_sales ?? 0}
-          </p>
+          {ventasTotales === null ? (
+            <SinTotal />
+          ) : (
+            <p className="text-3xl sm:text-4xl font-heading font-extrabold text-[color:var(--fg)] tabular-nums">
+              {ventasTotales}
+            </p>
+          )}
         </div>
       </div>
 

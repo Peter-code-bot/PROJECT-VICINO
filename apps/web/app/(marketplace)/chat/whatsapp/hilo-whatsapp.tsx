@@ -14,6 +14,7 @@ import {
   MENSAJE_DEMASIADO_LARGO,
   MENSAJE_SIN_CONFIRMAR,
   TEXTO_MAXIMO_WHATSAPP,
+  YA_NO_ESTA_CONECTADO,
   mensajeParaUsuario,
   textoDeMensaje,
 } from "@/lib/whatsapp/presentacion";
@@ -125,7 +126,7 @@ const WHATSAPP: CanalDeHilo = {
   mensajeParaUsuario,
   avisos: {
     pausado: "Tu número está pausado: no puedes responder hasta que el equipo de VICINO lo reactive. Los mensajes que te lleguen se siguen guardando.",
-    desconectado: "Tu WhatsApp ya no está conectado a VICINO. Puedes leer esta conversación, pero no contestarla aquí.",
+    desconectado: YA_NO_ESTA_CONECTADO,
     desconocido: "No se pudo comprobar el estado de tu número. Recarga la página; si sigue así, avisa al equipo de VICINO.",
   },
   burbuja: "bg-emerald-600",

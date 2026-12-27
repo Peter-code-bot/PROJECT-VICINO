@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { compararPagos } from "../_shared/pagos/comparar-pagos.ts";
 import {
   depsDePrueba,
   leer,
@@ -14,7 +15,7 @@ import {
 } from "../_shared/pagos/dobles.ts";
 import { ErrorPagos } from "../_shared/pagos/errores.ts";
 import type { RespuestaRpcFalsa } from "../_shared/pagos/rpc.ts";
-import type { EventoNormalizado } from "../_shared/pagos/tipos.ts";
+import type { ContracargoNormalizado, EventoNormalizado } from "../_shared/pagos/tipos.ts";
 import { crearManejadorTrabajador } from "./handler.ts";
 
 /** Marcador de prueba, no es un secreto. */
@@ -58,13 +59,14 @@ function escenario(o: {
       ...respuestasDeOperacion(op),
       pagos_purgar_eventos: () => 0,
       pagos_registrar_latido: () => null,
+      pagos_tomar_comparaciones: () => [],
       ...(o.servicio ?? {}),
     },
   });
   base.proveedor.fijarCuenta(CUENTA, { estado: "activa", puedeCobrar: true });
   base.proveedor.fijarPago(PAGO, { estado: "requiere_captura", capturable: 25000 });
   base.proveedor.fijarPago(SIN_AVISO.pago_externo_id, { estado: "requiere_captura", capturable: 25000, tresDS: "authenticated" });
-  const deps = { ...base, ahora: () => reloj, presupuestoMs: o.presupuestoMs ?? 20000 };
+  const deps = { ...base, ahora: () => reloj, presupuestoMs: o.presupuestoMs ?? 20000, presupuestoCompararMs: 8000 };
   return { deps, op, avanzar: (ms: number) => { reloj += ms; } };
 }
 
@@ -86,7 +88,7 @@ test("trabajador: eventos, relectura, vencer, operaciones, purga y latido en ese
   const { deps, op } = escenario();
   deps.config.habilitado = false; // sigue apagado
   const r = await leer(await crearManejadorTrabajador(deps)(peticion({}, { cabeceras: { authorization: `Bearer ${SECRETO}` } })));
-  assert.deepEqual(r, { status: 200, cuerpo: { ok: true, datos: { eventos: 1, operaciones: 1, vencidas: 2 } } });
+  assert.deepEqual(r, { status: 200, cuerpo: { ok: true, datos: { eventos: 1, operaciones: 1, vencidas: 2, comparadas: 0 } } });
   assert.deepEqual(deps.servicio.nombres(), [
     "pagos_tomar_eventos",
     "aplicar_evento_pago",
@@ -98,13 +100,14 @@ test("trabajador: eventos, relectura, vencer, operaciones, purga y latido en ese
     "registrar_resultado_operacion",
     "pagos_purgar_eventos",
     "pagos_registrar_latido",
+    "pagos_tomar_comparaciones",
   ]);
   assert.equal((deps.servicio.llamadas[1]!.args.p_evento as { eventoId?: string }).eventoId, eventoCuenta(1).id);
   assert.equal(op.estado, "ok");
   assert.deepEqual(deps.proveedor.llamadas.filter((l) => l.metodo === "anular"), [{ metodo: "anular", clave: UUID_OPERACION, pagoId: PAGO }]);
   // La alerta de vencer_ordenes va a Sentry solo con ids internos.
   assert.deepEqual(deps.avisos, [["captura_atascada", { orden_id: UUID_ORDEN }]]);
-  assert.deepEqual(deps.servicio.llamadas.at(-1)!.args, { p_detalle: { eventos: 1, operaciones: 1, vencidas: 2 } });
+  assert.deepEqual(deps.servicio.llamadas.at(-2)!.args, { p_detalle: { eventos: 1, operaciones: 1, vencidas: 2 } });
 });
 
 test("trabajador: antes de vencer pregunta como va el pago de las que ya tienen uno", async () => {
@@ -201,7 +204,7 @@ test("trabajador: la que no se puede preguntar no detiene a las demas ni al venc
   const nombres = deps.servicio.nombres();
   assert.equal(nombres.filter((n) => n === "aplicar_evento_pago").length, 1);
   assert.ok(nombres.includes("vencer_ordenes"));
-  assert.equal(nombres.at(-1), "pagos_registrar_latido");
+  assert.ok(nombres.includes("pagos_registrar_latido"));
 });
 
 test("trabajador: si la lista de las que van a vencer falla, lo demas sigue y no hay latido", async () => {
@@ -235,14 +238,15 @@ test("trabajador: deja de tomar trabajo al pasar el presupuesto", async () => {
   });
   avanzar = a;
   const r = await leer(await crearManejadorTrabajador(deps)(peticion({}, { cabeceras: { authorization: `Bearer ${SECRETO}` } })));
-  assert.deepEqual(r, { status: 200, cuerpo: { ok: true, datos: { eventos: 2, operaciones: 0, vencidas: 2 } } });
+  assert.deepEqual(r, { status: 200, cuerpo: { ok: true, datos: { eventos: 2, operaciones: 0, vencidas: 2, comparadas: 0 } } });
   const nombres = deps.servicio.nombres();
   assert.equal(nombres.filter((n) => n === "aplicar_evento_pago").length, 2);
   // vencer, purga y latido siguen; no se pregunta por mas pagos ni se toman operaciones.
   assert.ok(!nombres.includes("pagos_por_vencer"));
   assert.ok(nombres.includes("vencer_ordenes"));
   assert.ok(!nombres.includes("pagos_tomar_operaciones"));
-  assert.deepEqual(nombres.slice(-2), ["pagos_purgar_eventos", "pagos_registrar_latido"]);
+  // La comparacion de cada dia tiene su propio tiempo: no depende de lo que se gasto aqui.
+  assert.deepEqual(nombres.slice(-3), ["pagos_purgar_eventos", "pagos_registrar_latido", "pagos_tomar_comparaciones"]);
   assert.equal(op.estado, "pendiente");
 });
 
@@ -263,4 +267,168 @@ test("trabajador: deja de preguntar al pasar el presupuesto, y vencer sigue", as
   const nombres = deps.servicio.nombres();
   assert.equal(nombres.filter((n) => n === "aplicar_evento_pago").length, 1);
   assert.ok(nombres.includes("vencer_ordenes"));
+});
+
+// ---------------------------------------------------------------- La comparacion de cada dia
+
+const AUTORIZACION = { cabeceras: { authorization: `Bearer ${SECRETO}` } };
+const disputa = (id: string, estado: ContracargoNormalizado["estado"]): ContracargoNormalizado =>
+  ({ id, monto: 25000, motivo: "fraudulent", estado, fechaLimite: null });
+/** El tipo, el pago y la disputa de cada evento que se aplico. */
+const aplicados = (llamadas: ReadonlyArray<{ funcion: string; args: Record<string, unknown> }>) =>
+  llamadas.filter((l) => l.funcion === "aplicar_evento_pago").map((l) => l.args.p_evento as EventoNormalizado)
+    .map((e) => [e.pagoExternoId, e.tipo, e.contracargo?.id ?? null, "eventoId" in e]);
+
+/** `cuantas` ordenes por comparar, ya cobradas, que la base da de `p_limite` en `p_limite` y una sola vez. */
+function porComparar(
+  cuantas: number,
+  servicio: Record<string, RespuestaRpcFalsa> = {},
+  distintas: Record<number, Partial<typeof SIN_AVISO>> = {},
+) {
+  const ordenes = Array.from({ length: cuantas }, (_, i) => ({
+    orden_id: `orden-${i}`, proveedor: "falso", cuenta_externa_id: CUENTA, pago_externo_id: `pi_falso_cobrado_${i}`,
+    ...distintas[i],
+  }));
+  const faltan = [...ordenes];
+  const e = escenario({
+    eventos: 0,
+    servicio: {
+      vencer_ordenes: () => ({ expiradas: 0, canceladas: 0, alertas: [] }),
+      pagos_tomar_operaciones: () => [],
+      pagos_tomar_comparaciones: ({ p_limite }) => faltan.splice(0, Number(p_limite)),
+      pagos_anotar_comparacion: () => null,
+      ...servicio,
+    },
+  });
+  for (const { pago_externo_id } of ordenes) e.deps.proveedor.fijarPago(pago_externo_id, { estado: "capturado", capturado: 25000 });
+  const anotadas = () => e.deps.servicio.llamadas.filter((l) => l.funcion === "pagos_anotar_comparacion").map((l) => l.args);
+  return { ...e, ordenes, anotadas };
+}
+
+test("comparar: relee el pago y sus disputas, los aplica como avisos sin fila del buzon y anota lo leido", async () => {
+  const { deps, ordenes, anotadas } = porComparar(2, {
+    aplicar_evento_pago: ({ p_evento }) => {
+      const { contracargo } = p_evento as EventoNormalizado;
+      return { aplicado: true, motivo: null, orden_id: "orden-0", estado: "en_disputa", alerta: contracargo ? "contracargo" : null };
+    },
+    pagos_anotar_comparacion: ({ p_orden_id }) => (p_orden_id === "orden-1" ? "inconsistencia" : null),
+  });
+  const [cobrado, suelto] = ordenes.map((o) => o.pago_externo_id) as [string, string];
+  deps.proveedor.fijarPago(cobrado, { reembolsado: 5000 });
+  deps.proveedor.fijarContracargo("dp_ganada", disputa("dp_ganada", "ganado"), cobrado);
+  deps.proveedor.fijarContracargo("dp_abierta", disputa("dp_abierta", "abierto"), cobrado);
+  deps.proveedor.fijarContracargo("dp_de_otro_pago", disputa("dp_de_otro_pago", "perdido"), "pi_falso_de_otro");
+  deps.proveedor.fijarPago(suelto, { estado: "anulado", capturado: 0 });
+  const r = await leer(await crearManejadorTrabajador(deps)(peticion({}, AUTORIZACION)));
+  assert.deepEqual(r, { status: 200, cuerpo: { ok: true, datos: { eventos: 0, operaciones: 0, vencidas: 0, comparadas: 2 } } });
+  const eventos = aplicados(deps.servicio.llamadas);
+  assert.deepEqual(eventos.filter(([pago]) => pago === cobrado), [
+    [cobrado, "pago.sincronizado", null, false],
+    [cobrado, "contracargo.cerrado", "dp_ganada", false],
+    [cobrado, "contracargo.abierto", "dp_abierta", false],
+  ]);
+  assert.deepEqual(eventos.filter(([pago]) => pago === suelto), [[suelto, "pago.sincronizado", null, false]]);
+  // Sin cobro no hay disputas que pedir.
+  assert.deepEqual(deps.proveedor.llamadas.filter((l) => l.metodo === "listarContracargos").map((l) => l.pagoId), [cobrado]);
+  const porOrden = new Map(anotadas().map((a) => [a.p_orden_id, a]));
+  assert.deepEqual(porOrden.get("orden-0"), {
+    p_orden_id: "orden-0",
+    p_pago: deps.proveedor.pago(cobrado),
+    p_contracargos: [disputa("dp_ganada", "ganado"), disputa("dp_abierta", "abierto")],
+  });
+  assert.deepEqual(porOrden.get("orden-1"), { p_orden_id: "orden-1", p_pago: deps.proveedor.pago(suelto), p_contracargos: [] });
+  // Lo que se aplico y lo que no cuadro van a Sentry, solo con ids internos.
+  assert.deepEqual([...deps.avisos].sort(), [
+    ["contracargo", { orden_id: "orden-0" }], ["contracargo", { orden_id: "orden-0" }], ["inconsistencia", { orden_id: "orden-1" }],
+  ]);
+});
+
+test("comparar: la que falla no detiene a las demas, no queda anotada y no tumba la pasada", async () => {
+  const { deps, anotadas } = porComparar(6, {
+    // La 2 falla al aplicar.
+    aplicar_evento_pago: ({ p_evento }) => {
+      if ((p_evento as EventoNormalizado).pagoExternoId === "pi_falso_cobrado_2") throw new ErrorPagos("error_interno", 500);
+      return { aplicado: false, motivo: "repetido", orden_id: null, estado: null, alerta: null };
+    },
+    // La 0 es de otro proveedor y la 1 no se puede leer.
+  }, { 0: { proveedor: "stripe" }, 1: { pago_externo_id: "pi_falso_que_no_contesta" } });
+  deps.proveedor.programar("consultarPago", "desconocido");
+  // De la 3, la primera que llega a pedirlas, no se pueden leer las disputas.
+  deps.proveedor.programar("listarContracargos", "desconocido");
+  const r = await leer(await crearManejadorTrabajador(deps)(peticion({}, AUTORIZACION)));
+  assert.equal(r.status, 200);
+  assert.equal(r.cuerpo.datos.comparadas, 2);
+  assert.deepEqual(anotadas().map((a) => a.p_orden_id), ["orden-4", "orden-5"]);
+  assert.ok(deps.servicio.nombres().includes("pagos_registrar_latido"));
+});
+
+test("comparar: cada orden que falla deja una linea con su id y el codigo, y nada del pago", async () => {
+  const { deps } = porComparar(4, {
+    aplicar_evento_pago: () => ({ alerta: null, estado: null }),
+    pagos_anotar_comparacion: ({ p_orden_id }) => {
+      if (p_orden_id === "orden-1") throw new ErrorPagos("evento_invalido", 422);
+      if (p_orden_id === "orden-3") throw new TypeError("algo de pi_falso_cobrado_3");
+      return null;
+    },
+  });
+  // La 0 no se puede leer; la 1 y la 3 fallan en la base.
+  deps.proveedor.programar("consultarPago", "desconocido");
+  const lineas: string[] = [];
+  const base = { rpc: deps.servicio, proveedor: deps.proveedor, avisar: deps.avisar };
+  assert.equal(await compararPagos(base, () => true, (linea) => lineas.push(linea)), 1);
+  assert.deepEqual(lineas.map((linea) => JSON.parse(linea)), [
+    { evento: "pagos.comparacion", orden_id: "orden-0", codigo: "proveedor_no_disponible" },
+    { evento: "pagos.comparacion", orden_id: "orden-1", codigo: "evento_invalido" },
+    { evento: "pagos.comparacion", orden_id: "orden-3", codigo: "error_interno" },
+  ]);
+});
+
+test("comparar: a lo mas 20 por pasada, de 4 en 4", async () => {
+  const { deps, anotadas } = porComparar(23, { aplicar_evento_pago: () => ({ alerta: null, estado: null }) });
+  // Cuantas se leen al mismo tiempo.
+  let enCurso = 0;
+  let masALaVez = 0;
+  const { consultarPago } = deps.proveedor;
+  deps.proveedor.consultarPago = async (i) => {
+    masALaVez = Math.max(masALaVez, ++enCurso);
+    await new Promise((listo) => setTimeout(listo, 1));
+    enCurso--;
+    return consultarPago(i);
+  };
+  const manejar = crearManejadorTrabajador(deps);
+  assert.equal((await leer(await manejar(peticion({}, AUTORIZACION)))).cuerpo.datos.comparadas, 20);
+  assert.equal(masALaVez, 4);
+  assert.equal((await leer(await manejar(peticion({}, AUTORIZACION)))).cuerpo.datos.comparadas, 3);
+  assert.equal(new Set(anotadas().map((a) => a.p_orden_id)).size, 23);
+});
+
+test("comparar: tiene su propio tope de tiempo y nunca le quita el suyo a lo demas", async () => {
+  let avanzar = (_ms: number) => {};
+  // Cada tanda de 4 tarda 5 s: la segunda empieza antes de los 8 s y ya no hay tercera.
+  const { deps, avanzar: a } = porComparar(20, {
+    aplicar_evento_pago: () => ({ alerta: null, estado: null }),
+    // Lo de hoy ya se gasto sus 20 s, y aun asi se compara.
+    vencer_ordenes: () => {
+      avanzar(21000);
+      return { expiradas: 0, canceladas: 0, alertas: [] };
+    },
+    pagos_anotar_comparacion: ({ p_orden_id }) => {
+      if (Number(String(p_orden_id).split("-")[1]) % 4 === 0) avanzar(5000);
+      return null;
+    },
+  });
+  avanzar = a;
+  const r = await leer(await crearManejadorTrabajador(deps)(peticion({}, AUTORIZACION)));
+  assert.equal(r.cuerpo.datos.comparadas, 8);
+  const nombres = deps.servicio.nombres();
+  assert.ok(nombres.indexOf("pagos_registrar_latido") < nombres.indexOf("pagos_tomar_comparaciones"), "el latido no la espera");
+});
+
+test("comparar: con la base de antes no compara, y todo lo demas sale igual", async () => {
+  const { deps, op } = escenario({ servicio: { pagos_tomar_comparaciones: () => { throw new ErrorPagos("error_interno", 500); } } });
+  const r = await leer(await crearManejadorTrabajador(deps)(peticion({}, AUTORIZACION)));
+  assert.deepEqual(r, { status: 200, cuerpo: { ok: true, datos: { eventos: 1, operaciones: 1, vencidas: 2, comparadas: 0 } } });
+  assert.equal(op.estado, "ok");
+  assert.equal(deps.servicio.nombres().filter((n) => n === "pagos_tomar_comparaciones").length, 1);
+  assert.ok(deps.servicio.nombres().includes("pagos_registrar_latido"));
 });

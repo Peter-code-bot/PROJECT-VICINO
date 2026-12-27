@@ -141,6 +141,17 @@ async function main(): Promise<void> {
     });
   });
 
+  await test("la función de entrega lee con su llave si es la pausa de todos; a quien vende la base no le dice por qué", async () => {
+    await sinRastro(async () => {
+      const motivo = "SELECT suspendida_motivo FROM pagos_cuentas_vendedor WHERE user_id = $1";
+      const otra = await vendedor({ estado: "suspendida", motivo: "codigos_fallidos" });
+      await pausar();
+      assert.equal(await servicioDentro(motivo, [B]), "pausa_general");
+      assert.equal(await servicioDentro(motivo, [otra]), "codigos_fallidos");
+      await rejects(() => actorDentro(B, motivo, [B]), "42501");
+    });
+  });
+
   await test("a quien ya tenía abierto el formulario de la tarjeta el banco le aparta el monto, y no se le cobra mientras dure", async () => {
     await sinRastro(async () => {
       const orden = await ordenDentro(await nuevaVenta(), "pendiente_pago", { pago_externo_id: "pi_falso_abierto" });

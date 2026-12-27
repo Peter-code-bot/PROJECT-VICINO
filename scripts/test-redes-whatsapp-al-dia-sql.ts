@@ -12,8 +12,8 @@ import type { PGlite } from "@electric-sql/pglite";
 import { aplicar, leerDelRepo, revertir } from "./lib/pglite-moderacion";
 import {
   ADMIN, AL_DIA, AVISOS, MIGRACION, REVERSION, REVERSION_DE_AL_DIA, REVERSION_DE_AVISOS, REVERSION_DE_SOLTAR, SOLTAR,
-  avisoDeCuentaDeWhatsApp, avisoDeWhatsApp, cargarCofre, como, crearBaseDeRedes, foto, idDeMeta, llamar, nuevaLlave, nuevaTienda, pagina,
-  pasosEn, rechaza, telefono, type Cofre, type Cuenta, type Fila,
+  avisoDeCuentaDeWhatsApp, avisoDeWhatsApp, cargarCofre, como, crearBaseDeRedes, foto, idDeMeta, lasQueSiguen, llamar, nuevaLlave,
+  nuevaTienda, pagina, pasosEn, rechaza, telefono, type Cofre, type Cuenta, type Fila,
 } from "./lib/pglite-redes";
 import { entrante, haceMinutos, texto, wamid, type Persona } from "./lib/pglite-whatsapp";
 
@@ -32,9 +32,11 @@ const MINUTO = 60;
 const HORA = 60 * MINUTO;
 
 let cofre: Cofre;
-/** La base con todo, y la misma sin esta migracion: para comparar lo que contesta cada una. */
+/** La base con todo, hasta las que siguieron, y la misma sin esta migracion: para comparar lo que contesta cada una. */
 let db: PGlite;
 let deAntes: PGlite;
+/** La primera, recien puesta esta y sin las que siguieron: lo que cambia es solo de ella. */
+let recienPuesta: Awaited<ReturnType<typeof foto>>;
 
 async function crear(...migraciones: string[]): Promise<PGlite> {
   const base = await crearBaseDeRedes();
@@ -46,6 +48,8 @@ async function crear(...migraciones: string[]): Promise<PGlite> {
 before(async () => {
   cofre = await cargarCofre();
   [db, deAntes] = [await crear(MIGRACION, SOLTAR, AVISOS, AL_DIA), await crear(MIGRACION, SOLTAR, AVISOS)];
+  recienPuesta = await foto(db);
+  for (const siguiente of lasQueSiguen(AL_DIA)) await aplicar(db, siguiente);
 });
 after(async () => { await Promise.all([db?.close(), deAntes?.close()]); });
 
@@ -444,7 +448,7 @@ test("lo de adentro no lo llama nadie, y lo del servidor, solo el servidor", asy
 const LAS_COLUMNAS = ["desde", "hasta"].map((cual) => `public canales_whatsapp fuera_de_la_nube_${cual} timestamp with time zone YES`);
 
 test("cambia tres funciones por dentro, y agrega dos y dos columnas: nada mas", async () => {
-  const [ahora, antes] = [await foto(db), await foto(deAntes)];
+  const [ahora, antes] = [recienPuesta, await foto(deAntes)];
   assert.deepEqual(ahora.columnas.filter((linea) => !antes.columnas.includes(linea)), LAS_COLUMNAS);
   const deAntesDe = new Map(antes.funciones.map((funcion) => [funcion.firma, funcion]));
   const [viejas, nuevas] = [ahora.funciones.filter(({ firma }) => deAntesDe.has(firma)), ahora.funciones.filter(({ firma }) => !deAntesDe.has(firma))];
@@ -466,16 +470,21 @@ test("el texto no lleva ninguna orden de borrar, ni su propia transaccion", asyn
 });
 
 test("se puede aplicar otra vez, ya con numeros conectados, sueltos y marcados", async () => {
-  const [marcado, suelto] = [await conSuNumero(), await conSuNumero()];
-  await enLaNube(marcado.llave, false);
-  await soltar(suelto);
-  const todo = async () => ({
-    ...(await foto(db)),
-    guardado: await Promise.all(["public.canales_whatsapp", "redes_privadas.llaves"].map((tabla) => filas(`select * from ${tabla} order by id`))),
-  });
-  const primera = await todo();
-  await aplicar(db, AL_DIA);
-  assert.deepEqual(await todo(), primera);
+  const base = await crear(MIGRACION, SOLTAR, AVISOS, AL_DIA);
+  try {
+    const [marcado, suelto] = [await conSuNumero(telefono(), base), await conSuNumero(telefono(), base)];
+    await llamar(base, "service_role", null, "anotar_numero_en_la_nube", { p_llave_id: marcado.llave, p_sigue: false });
+    assert.equal(await pasosEn(base, cofre).desconectar(suelto.tienda, "whatsapp", suelto.canal), true);
+    const todo = async () => ({
+      ...(await foto(base)),
+      guardado: await Promise.all(["public.canales_whatsapp", "redes_privadas.llaves"].map((tabla) => filas(`select * from ${tabla} order by id`, [], base))),
+    });
+    const primera = await todo();
+    await aplicar(base, AL_DIA);
+    assert.deepEqual(await todo(), primera);
+  } finally {
+    await base.close();
+  }
 });
 
 test("con ella puesta, las dos de donde salen sus funciones ya no se repiten: se detienen y no cambian nada", async () => {

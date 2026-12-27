@@ -23,7 +23,7 @@ import { formatPrice, formatRelativeTime, cleanDisplayName } from "@vicino/share
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { ArrowUp, ChevronDown, ChevronLeft, Handshake, Check, CheckCheck, Loader2, Clock, MoreVertical } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { sendMessage, getMessagesBefore, selectChatProduct } from "../actions";
+import { sendMessage, getMessagesBefore } from "../actions";
 import { attributionCaptureEnabled } from "@/lib/atribucion/flags";
 import { hapticMedium } from "@/lib/haptics";
 import { sinLanzar } from "@/lib/sin-lanzar";
@@ -41,11 +41,12 @@ import { esAvisoDeVenta, sePuedeVolverAPedir, type VentaAnterior } from "@/lib/c
 import { apuntarEnvio, juntarConLaCaja, recuperarEscrito, terminarEnvio } from "@/lib/chat/borrador-guardado";
 import { forgetChatViewState, guardarLoEscrito, readChatViewState, saveChatDraft, saveChatViewState } from "@/lib/chat/view-state";
 import { ChatSalesHistoryDrawer } from "./chat-sales-history-drawer";
-import { SaleConfirmationForm } from "./sale-confirmation-form";
+import { SaleConfirmationForm, olvidarVentasEnDuda } from "./sale-confirmation-form";
 import { ChatProductSelector } from "./chat-product-selector";
 import { AvisoDeVenta, BotonVolverAPedir } from "./venta-vencida";
 import { UnidadEnElChat } from "./unidad-en-el-chat";
 import { productoElegible, reconciliarProducto, type ProductoActivoChat, type ProductoChat } from "@/lib/chat/producto-activo";
+import { elegirProducto } from "@/lib/chat/producto-del-chat";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
 // El Button de components/ui; el de glisse (arriba) es el de la cabecera.
@@ -74,6 +75,7 @@ import { MAX_ADJUNTOS_POR_MENSAJE, type ChatAttachment } from "@vicino/shared";
 import { usePagosDeOperaciones } from "@/hooks/use-pagos-de-operaciones";
 import { pagosHabilitado } from "@/lib/pagos/flag";
 import { esAvisoDePago, ventaCandidata } from "@/lib/pagos/oferta";
+import { reembolsoDe } from "@/lib/pagos/reembolsos";
 import { AvisoDePago } from "@/components/pagos/aviso-de-pago";
 import { BotonPagarAlRecibir } from "@/components/pagos/boton-pagar-al-recibir";
 import { OrdenPagoCard } from "@/components/pagos/orden-pago-card";
@@ -94,6 +96,10 @@ const ACCIONES_DE_LA_ACTIVA: AccionesDelChat = { enviar: sendMessage, anteriores
 const AVISO_FOTOS = "No se pudieron enviar las fotos";
 
 const NO_SE_ABRIO = "No pudimos abrir la confirmación. Revisa tu conexión e intenta de nuevo.";
+
+/** El formulario que se abrió: para qué producto, con qué revisión del chat y, si se vuelve a pedir una venta vencida, cuál. */
+interface VentaAMedias { productId: string; revision: number; anterior?: VentaAnterior }
+const claveDeVenta = ({ productId, revision, anterior }: VentaAMedias) => `${revision}:${productId}:${anterior?.id ?? ""}`;
 
 interface Message {
   id: string;
@@ -237,7 +243,13 @@ export function ChatWindow({
   }
   const product = activeProduct.product;
   const applyProduct = useCallback((next: ProductoActivoChat) => setActiveProduct(prev => reconciliarProducto(prev, next)), []);
-  const [ventaAMedias, setSaleDraft] = useState<{ productId: string; revision: number; anterior?: VentaAnterior } | null>(null);
+  /** Los cambios de producto que se cortaron. Cuál quedó solo lo dice una lectura que empezó después. */
+  const cortesDeProducto = useRef(0);
+  const [revisandoProducto, setRevisandoProducto] = useState(false);
+  /** La revisión que se ve, para quien la pregunta después de una espera. */
+  const revisionALaVista = useRef(activeProduct.revision);
+  useEffect(() => { revisionALaVista.current = activeProduct.revision; }, [activeProduct.revision]);
+  const [ventaAMedias, setSaleDraft] = useState<VentaAMedias | null>(null);
   const [selectorAbierto, setShowProductSelector] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [restoredHistory, setRestoredHistory] = useState<{ ids: string[]; cursor: OperationCursor | null } | null>(null);
@@ -268,10 +280,18 @@ export function ChatWindow({
   /** Si quien compra puede pagar la venta con tarjeta al recibir; null mientras se le pregunta a la base. */
   const ofrecePago = (op: ChatOperation) => op.saleId && pagosHabilitado() && ventaCandidata(op, currentUserId)
     ? pagos.porVenta.get(op.saleId)?.puedeOfrecer ?? null : false;
+  /** Lo que se devolvio de una venta, para que su tarjeta no la siga llamando «completada». */
+  const reembolso = (op: ChatOperation) => reembolsoDe(op.saleId ? pagos.porVenta.get(op.saleId)?.orden : null);
   const [expandedOperations, setExpandedOperations] = useState<Set<string>>(new Set());
   const historyTriggerRef = useRef<HTMLButtonElement>(null);
   const historyOpenerRef = useRef<HTMLButtonElement | null>(null);
   const pendingOperation = chatCerrado ? undefined : operations.operations.find(op => op.status === "accepted" || op.status === "pending_confirmation");
+  const hayVentaPorConfirmar = !!pendingOperation;
+  /** No se mandó desde el formulario: la propuso la otra persona, o sale de aceptar su solicitud. */
+  const esOtraVenta = !!pendingOperation && (pendingOperation.initiatedBy !== currentUserId || pendingOperation.source !== "manual");
+  useEffect(() => { if (hayVentaPorConfirmar) olvidarVentasEnDuda(currentUserId, chatId, esOtraVenta); }, [hayVentaPorConfirmar, esOtraVenta, currentUserId, chatId]);
+  /** Se propuso una venta: su tarjeta sale de volver a leer el chat. Si se cortó, esas lecturas se repiten solas. */
+  const alProponer = (llego: boolean) => { operations.anotarCambio(llego); syncChatRef.current(); void operations.refresh(); };
   const toggleOperation = (id: string) => setExpandedOperations(previous => {
     const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next;
   });
@@ -295,10 +315,13 @@ export function ChatWindow({
     let { revision } = activeProduct;
     // La venta se registra sobre el producto activo del chat.
     if (product?.id !== op.productId) {
-      const elegido = await sinLanzar(selectChatProduct({ chatId, productId: op.productId, expectedRevision: revision }), NO_SE_ABRIO);
+      const elegido = await elegirProducto({ chatId, productId: op.productId, expectedRevision: revision }).catch(() => null);
+      const sinRespuesta = !elegido || ("error" in elegido && elegido.code === "UNAVAILABLE");
+      operations.anotarCambio(!sinRespuesta);
       // Haya cambiado aqui o en el otro telefono, el siguiente toque va con el de ahora.
       syncChatRef.current();
-      if ("error" in elegido) return "code" in elegido && elegido.code === "UNAVAILABLE" ? NO_SE_ABRIO : elegido.error;
+      if (sinRespuesta) return NO_SE_ABRIO;
+      if ("error" in elegido) return elegido.error;
       applyProduct(elegido.data);
       revision = elegido.data.revision;
     }
@@ -333,7 +356,7 @@ export function ChatWindow({
         return hecho;
       }}
       accionesDeVentaOcultas={!!pago?.orden}
-      ofrecePago={!sinConversacion && ofrecePago(operation)}
+      ofrecePago={!sinConversacion && ofrecePago(operation)} reembolso={reembolso(operation)}
       onVolverAPedir={alVolverAPedir(operation)}
       sinConversacion={sinConversacion}
       pago={pago?.orden && rolPago
@@ -714,6 +737,7 @@ export function ChatWindow({
         if (disposed || !authorized || !navigator.onLine || document.visibilityState === "hidden") return;
         reintentoDeMensajes.parar();
         const revision = recoveryRevision;
+        const cortes = cortesDeProducto.current;
         if (needsRecovery) setRecovery("recovering");
         changedMessages.clear();
         const result = await reconciliarChat(supabase, {
@@ -757,6 +781,7 @@ export function ChatWindow({
           incompleteRef.current = result.intervalo;
         }
         applyProduct(result.activeProduct);
+        if (cortes === cortesDeProducto.current) setRevisandoProducto(false);
         connection.confirmada();
         reintentoDeMensajes.exito();
         if (revision !== recoveryRevision) return;
@@ -1215,14 +1240,17 @@ export function ChatWindow({
       {/* Sale confirmation form */}
       {showSaleForm && (
         <SaleConfirmationForm
-          key={`${activeProduct.revision}:${product?.id}:${saleDraft.anterior?.id ?? ""}`}
+          key={claveDeVenta(saleDraft)}
           chatId={chatId}
           currentUserId={currentUserId}
           product={product}
           productRevision={activeProduct.revision}
           anterior={saleDraft.anterior}
-          onClose={() => setSaleDraft(null)}
-          onCreated={() => { syncChatRef.current(); void operations.refresh(); }}
+          hayVentaPorConfirmar={hayVentaPorConfirmar}
+          esOtraVenta={esOtraVenta}
+          onClose={() => setSaleDraft(actual => actual && claveDeVenta(actual) === claveDeVenta(saleDraft) ? null : actual)}
+          onCreated={() => alProponer(true)}
+          onSinRespuesta={() => alProponer(false)}
           onProductRefresh={() => { syncChatRef.current(); router.refresh(); }}
         />
       )}
@@ -1261,8 +1289,14 @@ export function ChatWindow({
         )}
       </div>
       {!otraCuenta && showProductSelector && <ChatProductSelector key={activeProduct.revision} chatId={chatId} currentUserId={currentUserId} active={activeProduct}
+        revisando={revisandoProducto}
         onRefresh={() => retryRecoveryRef.current()}
-        onSelected={(next) => { applyProduct(next); setSaleDraft(null); setShowProductSelector(false); syncChatRef.current(); }} />}
+        onSinRespuesta={(revision) => {
+          cortesDeProducto.current += 1; setRevisandoProducto(true); operations.anotarCambio(false); syncChatRef.current();
+          return revision === revisionALaVista.current;
+        }}
+        onSelected={(next) => { operations.anotarCambio(true); applyProduct(next); syncChatRef.current(); }}
+        onClose={() => { setSaleDraft(null); setShowProductSelector(false); }} />}
       {saleDraft && !showSaleForm && salesStatus === "ready" && <p role="status" className="mx-4 text-xs text-muted-foreground">
         El producto cambió o dejó de estar disponible. Revisa la selección y abre una nueva confirmación.
       </p>}
@@ -1447,7 +1481,8 @@ export function ChatWindow({
                   onClick={() => otraCuenta.pedirCambio()}
                   aria-label="Reportar mensaje"
                   aria-haspopup="dialog"
-                  className="rounded-full p-1.5 text-muted-foreground opacity-40 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100"
+                  // La misma zona para tocar que su gemelo, en report-menu-button.tsx.
+                  className="relative rounded-full p-1.5 text-muted-foreground opacity-40 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100 after:absolute after:-top-3.5 after:-right-3.5 after:-bottom-1 after:-left-1 after:content-['']"
                 >
                   <MoreVertical size={14} aria-hidden="true" />
                 </button>
@@ -1601,6 +1636,7 @@ export function ChatWindow({
           }}
           tienePago={(op) => !!op.saleId && !!pagos.porVenta.get(op.saleId)?.orden}
           ofrecePago={ofrecePago}
+          reembolso={reembolso}
           alVolverAPedir={alVolverAPedir}
         />
       )}

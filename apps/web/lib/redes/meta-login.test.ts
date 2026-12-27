@@ -648,9 +648,14 @@ test("si Meta dice que falta un permiso al leer las cuentas, es eso y no que no 
   assert.deepEqual(await deMessenger.pedir(), { motivo: "falta_permiso" });
   const deWhatsApp = await canjear({ vuelta: DE_WHATSAPP, enSuLugar: en(`${SU_WHATSAPP.id}/phone_numbers`, deCuentaPersonal) });
   assert.deepEqual(await deWhatsApp.pedir(), { motivo: "falta_permiso" });
-  // Una llave recién dada que Meta no reconoce no es un permiso que la persona pueda prender.
-  const { pedir } = await canjear({ enSuLugar: en("me/assigned_pages", () => errorDeMeta(190, { status: 401 })) });
-  assert.deepEqual(await pedir(), { motivo: "meta_no_responde" });
+  // Una llave recién dada que Meta no reconoce no es un permiso que la persona pueda prender (el 0 dice lo mismo que el 190),
+  // y con un número que no está en la lista no se sabe qué fue.
+  for (const [vuelta, ruta] of [[VUELTA, "me/assigned_pages"], [DE_WHATSAPP, `${SU_WHATSAPP.id}/phone_numbers`]] as const) {
+    for (const codigo of [190, 0, 999999]) {
+      const { pedir } = await canjear({ vuelta, enSuLugar: en(ruta, () => errorDeMeta(codigo, { status: 401 })) });
+      assert.deepEqual(await pedir(), { motivo: "meta_no_responde" }, `${ruta}: ${codigo}`);
+    }
+  }
 });
 
 test("el portafolio se guarda si Meta lo dice; si no, se conecta igual", async () => {

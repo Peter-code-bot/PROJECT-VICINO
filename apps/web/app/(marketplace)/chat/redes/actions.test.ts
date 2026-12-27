@@ -148,8 +148,10 @@ test("si Meta lo rechaza queda fallido con su codigo; solo se avisa de lo que to
   for (const [respuesta, codigo, avisos] of [
     [errorDeMeta(10, 2534022), 2534022, 0],
     [errorDeMeta(551), 551, 0],
+    [errorDeMeta(230), 230, 0],
     [errorDeMeta(613), 613, 0],
     [errorDeMeta(200), 200, 1],
+    [errorDeMeta(190), 190, 1],
     [errorDeMeta(2018300), 2018300, 1],
     [errorDeMeta(100), 100, 1],
   ] as const) {
@@ -208,11 +210,11 @@ test("marcar leida: la base contesta ya y el visto sale despues, sin hacer esper
   assert.equal(f.avisos(), 0);
 });
 
-test("marcar leida: sin nada por leer no se le dice nada a Meta, y el fallo del visto solo importa si es de permisos", async () => {
+test("marcar leida: sin nada por leer no se le dice nada a Meta, y el fallo del visto solo importa si es de la llave o de un permiso", async () => {
   const alDia = await cargar({ rpc: { marcar_leida_conversacion_meta: { data: null } } });
   assert.deepEqual(await alDia.acciones.marcarLeidaRedes({ conversacionId: CONV }), { ok: true });
   assert.equal(alDia.despues.length, 0);
-  for (const [respuesta, avisos] of [[errorDeMeta(200), 1], [errorDeMeta(551), 0], [new TypeError("fetch failed"), 0]] as const) {
+  for (const [respuesta, avisos] of [[errorDeMeta(200), 1], [errorDeMeta(190), 1], [errorDeMeta(551), 0], [errorDeMeta(230), 0], [new TypeError("fetch failed"), 0]] as const) {
     const f = await cargar({ rpc: { marcar_leida_conversacion_meta: { data: DESTINO } }, meta: [TOKEN_OK, respuesta] });
     await f.acciones.marcarLeidaRedes({ conversacionId: CONV });
     await f.despues[0]?.();

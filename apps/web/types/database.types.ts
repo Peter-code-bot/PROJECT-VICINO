@@ -2774,6 +2774,8 @@ export type Database = {
           clase_plazo: string
           cobrada_at: string | null
           comision_vicino: number
+          comparacion_tomada_at: string | null
+          comparada_at: string | null
           creada_at: string
           cuenta_externa_id: string
           entregar_antes_de: string | null
@@ -2806,6 +2808,8 @@ export type Database = {
           clase_plazo: string
           cobrada_at?: string | null
           comision_vicino?: number
+          comparacion_tomada_at?: string | null
+          comparada_at?: string | null
           creada_at?: string
           cuenta_externa_id: string
           entregar_antes_de?: string | null
@@ -2837,6 +2841,8 @@ export type Database = {
           clase_plazo?: string
           cobrada_at?: string | null
           comision_vicino?: number
+          comparacion_tomada_at?: string | null
+          comparada_at?: string | null
           creada_at?: string
           cuenta_externa_id?: string
           entregar_antes_de?: string | null
@@ -6868,6 +6874,10 @@ export type Database = {
         Returns: boolean
       }
       pagos_anonimizar_usuario: { Args: { p_user_id: string }; Returns: number }
+      pagos_anotar_comparacion: {
+        Args: { p_contracargos?: Json; p_orden_id: string; p_pago: Json }
+        Returns: string
+      }
       pagos_atender_alerta: {
         Args: { p_actor_id: string; p_alerta_id: string; p_nota: string }
         Returns: undefined
@@ -6884,6 +6894,8 @@ export type Database = {
           clase_plazo: string
           cobrada_at: string | null
           comision_vicino: number
+          comparacion_tomada_at: string | null
+          comparada_at: string | null
           creada_at: string
           cuenta_externa_id: string
           entregar_antes_de: string | null
@@ -6940,6 +6952,8 @@ export type Database = {
           clase_plazo: string
           cobrada_at: string | null
           comision_vicino: number
+          comparacion_tomada_at: string | null
+          comparada_at: string | null
           creada_at: string
           cuenta_externa_id: string
           entregar_antes_de: string | null
@@ -6987,6 +7001,8 @@ export type Database = {
           clase_plazo: string
           cobrada_at: string | null
           comision_vicino: number
+          comparacion_tomada_at: string | null
+          comparada_at: string | null
           creada_at: string
           cuenta_externa_id: string
           entregar_antes_de: string | null
@@ -7076,6 +7092,13 @@ export type Database = {
         Args: { p_actor_id: string; p_nota: string }
         Returns: Json
       }
+      pagos_por_comparar: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          desde: string
+          orden_id: string
+        }[]
+      }
       pagos_por_vencer: { Args: { p_limite?: number }; Returns: Json }
       pagos_puede_ofrecer: { Args: { p_sale_id: string }; Returns: boolean }
       pagos_purgar_eventos: {
@@ -7147,6 +7170,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      pagos_tomar_comparaciones: { Args: { p_limite?: number }; Returns: Json }
       pagos_tomar_eventos: { Args: { p_limite?: number }; Returns: Json }
       pagos_tomar_operaciones: { Args: { p_limite?: number }; Returns: Json }
       pagos_transicion_valida: {

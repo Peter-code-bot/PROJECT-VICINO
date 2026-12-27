@@ -158,6 +158,7 @@ jobs:
               scripts/test-chat-de-otra-cuenta-sesion-browser.ts
               scripts/test-s04a-browser.ts
               scripts/test-historial-responsive.mjs
+              scripts/test-mis-ventas-browser.ts
               scripts/test-onboarding-ui.mjs
               scripts/test-plan-20260929.mjs
               scripts/test-challenger2-next-integration.mjs

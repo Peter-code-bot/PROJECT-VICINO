@@ -1,5 +1,5 @@
 interface Opciones {
-  metodo?: "POST" | "PATCH";
+  metodo?: "POST" | "PATCH" | "PUT";
   /** Cuánto se espera, en milisegundos. */
   tope: number;
   /** Para poder cortarlo antes desde fuera. */

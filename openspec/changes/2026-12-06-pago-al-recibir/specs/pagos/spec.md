@@ -87,6 +87,123 @@ recomendacion, 22-dic).
 - WHEN the buyer looks at the payment screen
 - THEN it offers to ask again, not to pay again
 
+## ADDED Requirement: Lo reembolsado no cuenta como vendido
+
+Where the app adds up or lists sales it SHALL discount `monto_reembolsado`, without changing the
+sale. A fully refunded sale SHALL NOT add to the month nor to the total sales of the shop panel, nor
+to the completed sales of the history, and the lists of both parties SHALL say it was refunded
+instead of completed. A partially refunded one SHALL add only what was kept, and the lists SHALL say
+how much was refunded. The public number of sales of a profile is its stored counter and SHALL keep
+counting it until Fase 2. When the orders cannot be read, the app SHALL NOT state a total that could
+be false and SHALL offer to read again; the chat SHALL ask again by itself. With payments switched
+off the shop panel, the list of sales and the history SHALL NOT read any order (decidido por
+recomendacion, 26-dic).
+
+### Scenario: A fully refunded sale
+
+- GIVEN a sale of $200 completed this month whose order has its whole amount refunded
+- WHEN the seller opens the shop panel and each party opens the history
+- THEN the month says $0, the total sales leave it out and both histories say "Reembolsada", not "Completada"
+
+### Scenario: The orders cannot be read
+
+- GIVEN a sale completed this month that was paid with "Pagar al recibir" and `ordenes_pago` cannot be read
+- WHEN the seller opens the shop panel
+- THEN it says the total could not be worked out and offers to reload, without an amount
+
+### Scenario: The chat could not read the order
+
+- GIVEN payments switched on and an open chat with a fully refunded sale whose `ordenes_pago` could not be read
+- WHEN the table can be read again
+- THEN the card of the sale says "Venta reembolsada" without anyone touching the screen
+
+## ADDED Requirement: Un corte de la conexion se dice como tal
+
+When a payment call of the web is cut, the app SHALL say it was the connection and what to do, and
+SHALL NOT present an answer of the server as a lost connection. If the call could have changed
+something (create, deliver, cancel, claim or answer a claim), the message SHALL NOT claim that it
+was not done and the screen SHALL read again how it ended. When the photos of a claim do not upload,
+the app SHALL blame them only if one could not be opened or is too heavy (decidido por
+recomendacion, 26-dic).
+
+### Scenario: The code is typed without signal
+
+- GIVEN an `autorizada` order and a phone that loses its signal
+- WHEN the seller types the delivery code
+- THEN the screen says the connection was cut and that it is not known whether it went through, and reads the order again
+
+### Scenario: The code is typed again after it did go through
+
+- GIVEN an order that was charged and a screen that still shows it as `autorizada`
+- WHEN the seller types the delivery code again
+- THEN the screen says the payment already changed, not that the bank has yet to set the amount aside, and reads the order again
+
+## ADDED Requirement: La pantalla abierta sigue el pago
+
+The chat SHALL read an order again by itself while it is in a short state that no notice announces:
+`captura_pendiente` and, for the buyer, `autorizada` from the moment they ask there for their code
+until it expires. It SHALL wait 5 s between one reading and the next, 30 s after 10 minutes, SHALL stop
+after 1 hour or while the screen is hidden, and SHALL NOT ask anything without an order in one of those
+states. A claim being written SHALL keep its reason, text and photos while the order is
+`captura_pendiente`: it SHALL NOT be sent then, the screen SHALL say why, and it SHALL be possible to
+send it as soon as the database accepts it. When both parties act at once, the late one SHALL read what
+happened until they do something else, and SHALL NOT keep reading it once it stops being true. When a
+cancellation fails or nobody answers it, and the order is then read as being charged, charged or in
+review, the screen SHALL say it was not cancelled, and SHALL NOT say when the charge started (decidido por
+recomendacion, 27-dic).
+
+### Scenario: The charge fails while the buyer watches
+
+- GIVEN a buyer who asked for the delivery code and keeps the chat open
+- WHEN the seller types it and the bank rejects the charge
+- THEN the card of the buyer goes to "No se pudo cobrar" without anyone touching the screen
+
+### Scenario: The charge starts while a claim is being written
+
+- GIVEN a buyer with a claim half written on an `autorizada` order
+- WHEN the order goes to `captura_pendiente` and then to `cobrada`
+- THEN the claim is still there with its reason and photos, says it can be sent when the charge ends, and then it can
+
+### Scenario: One cancels while the other charges
+
+- GIVEN an `autorizada` order whose code was just accepted
+- WHEN the buyer cancels it and the order is read again
+- THEN the screen says it was not cancelled because the charge had already started, until the buyer does something else
+
+### Scenario: Nobody answers a cancellation
+
+- GIVEN a buyer without signal who cancels an `autorizada` order and reads that nobody knows if it was done
+- WHEN the order is read as `captura_pendiente`
+- THEN the screen says it was not cancelled, unless the buyer asked for the delivery code after trying to cancel
+
+## ADDED Requirement: A quien vende se le habla de su pausa
+
+When a seller types a delivery code and the charges are paused, the app SHALL say whether the pause is
+theirs or the one of all VICINO, that the amount is still held and is not charged meanwhile, and that
+the bank frees it if the deadline comes first. If it is theirs, it SHALL also say where to see what to do:
+Stripe may be asking them for data. `/vender/pagos` SHALL tell both pauses apart too. The app SHALL NOT
+say why an account was suspended: `pagos-entrega` and `pagos-alta-vendedor` SHALL only answer whether it
+is the general pause. The buyer SHALL read about the seller as before (decidido por recomendacion,
+27-dic).
+
+### Scenario: The seller types the code during the general pause
+
+- GIVEN an `autorizada` order and every charge paused from `/admin/pagos`
+- WHEN the seller types the delivery code
+- THEN the screen says the charges are paused in all VICINO and what happens with the amount that was held
+
+### Scenario: Stripe stopped the charges of one seller
+
+- GIVEN an `autorizada` order of a seller whose account Stripe restricted for missing data
+- WHEN the seller types the delivery code
+- THEN the screen says their charges are paused and sends them to "Cobros con tarjeta", where they can finish their data
+
+### Scenario: The seller opens "Cobros con tarjeta" during the general pause
+
+- GIVEN every charge paused from `/admin/pagos`
+- WHEN a seller opens `/vender/pagos`
+- THEN the screen says the charges are paused in all VICINO and there is nothing to do for now, and does not ask them to write
+
 ## ADDED Requirement: Estados y plazos de la orden
 
 An order SHALL move only along these transitions: `pendiente_pago` → `autorizada` |

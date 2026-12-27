@@ -1,14 +1,17 @@
 /**
  * Un servidor que no contesta no deja la tarjeta girando: a los 20 segundos se puede volver a tocar, dice que
- * no se sabe si se hizo y pide leer otra vez la orden, que es la que sabe.
+ * no se sabe si se hizo y pide leer otra vez la orden, que es la que sabe. Si lo que falla es la conexion, lo
+ * dice en cuanto se corta, y tampoco afirma que no se hizo.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { FunctionsFetchError, FunctionsHttpError } from "@supabase/supabase-js";
 import { TOPE_ACCION_MS } from "../../lib/auth/con-tope";
 import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe, type ComponentePintado } from "../../lib/pruebas/pintar-cliente";
 
 const NO_SE_SABE = "No sabemos si se completó. Si en un momento no ves el cambio, inténtalo de nuevo.";
+const SE_CORTO = "Se cortó la conexión y no sabemos si se completó. Revisa tu internet y, si no ves el cambio, inténtalo de nuevo.";
 const FECHA = "2099-12-23T02:21:00.000Z";
 const MINUTO = 60_000;
 
@@ -19,6 +22,19 @@ interface Elemento { type: unknown; props?: { children?: unknown } & Record<stri
 const nunca = () => new Promise<never>(() => {});
 /** Deja correr las promesas pendientes sin mover el reloj de la prueba. */
 const vuelta = () => new Promise<void>((listo) => setImmediate(listo));
+
+type Servidor = Record<"invoke" | "rpc", () => Promise<unknown>>;
+const NO_CONTESTA: Servidor = { invoke: nunca, rpc: nunca };
+/** Como cuenta supabase-js una peticion que se corta. */
+const SE_CORTA: Servidor = {
+  invoke: async () => ({ data: null, error: new FunctionsFetchError(new TypeError("Failed to fetch")) }),
+  rpc: async () => ({ data: null, error: { message: "TypeError: Failed to fetch", details: "", hint: "", code: "" } }),
+};
+/** Asi contesta la base a un codigo cuando el pago ya no esta apartado: porque se cobro, o se cancelo. */
+const YA_CAMBIO: Servidor = {
+  invoke: async () => ({ data: null, error: new FunctionsHttpError(new Response('{"ok":false,"error":"orden_no_autorizada"}', { status: 409 })) }),
+  rpc: async () => ({ data: null, error: { message: "pagos: orden no autorizada", details: null, hint: "orden_no_autorizada", code: "PT409" } }),
+};
 
 /** Un componente por su nombre, aunque el archivo no lo exporte. */
 function porNombre(nodo: unknown, nombre: string): Elemento | undefined {
@@ -48,25 +64,25 @@ interface Donde {
   subir?: (...args: unknown[]) => Promise<Adjunto[]>;
 }
 
-/** La tarjeta con su cliente de pagos de verdad y un servidor que nunca contesta. */
-async function montar(i: Donde) {
+/** La tarjeta con su cliente de pagos de verdad y un servidor que no contesta. */
+async function montar(i: Donde, servidor = NO_CONTESTA) {
   // Cada componente lleva sus hooks: los del padre solo sirven para llegar al de adentro.
   let pintor = pintorDeCliente();
   const hook = (nombre: string) => (...args: unknown[]) => (pintor.react[nombre] as (...a: unknown[]) => unknown)(...args);
   const onCambio = espia();
   const mandados = espia<[string]>();
   const borradas = espia<[string[]]>();
-  const sinContestar = (nombre: string) => {
+  const mandar = (como: keyof Servidor) => (nombre: string) => {
     mandados(nombre);
-    return nunca();
+    return servidor[como]();
   };
   const modulo = await cargarReal<Record<string, Componente>>(`components/pagos/${i.archivo}.tsx`, {
     stubs: {
       react: { useState: hook("useState"), useRef: hook("useRef"), useEffect: () => {}, useMemo: (crear: () => unknown) => crear() },
       "@/lib/supabase/client": {
         createClient: () => ({
-          functions: { invoke: sinContestar },
-          rpc: sinContestar,
+          functions: { invoke: mandar("invoke") },
+          rpc: mandar("rpc"),
           storage: { from: () => ({ remove: async (rutas: string[]) => borradas(rutas) }) },
         }),
       },
@@ -156,20 +172,81 @@ for (const { que, donde, abrir, mandar } of CASOS) {
     await vuelta();
     assert.equal(mandados.llamadas.length, 2, "se puede repetir");
   });
+
+  test(`${que}: si se corta, el aviso dice que es la conexión y no que falló`, async () => {
+    const { tarjeta, onCambio, mandados } = await montar(donde, SE_CORTA);
+    await abrir?.(tarjeta);
+    await mandar(tarjeta);
+    await vuelta();
+    assert.equal(girando(tarjeta), false);
+    assert.ok(textoDe(tarjeta.arbol()).includes(SE_CORTO), textoDe(tarjeta.arbol()));
+    assert.equal(onCambio.llamadas.length, 1, "vuelve a leer la orden");
+
+    await mandar(tarjeta);
+    await vuelta();
+    assert.equal(mandados.llamadas.length, 2, "se puede repetir");
+  });
 }
 
-test("un reclamo sin respuesta conserva sus fotos: puede que sí se haya guardado", async (t) => {
-  const { tarjeta, mandados, borradas } = await montar({ ...ABRIR, subir: async () => [{ path: "c1/u1/0.webp", tipo: "image" }] });
-  await llenarReclamo(tarjeta, 1);
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  mandarFormulario(tarjeta);
-  await vuelta();
-  assert.deepEqual(mandados.llamadas, [["abrir_reclamo_orden"]]);
-  t.mock.timers.tick(TOPE_ACCION_MS);
-  await vuelta();
-  assert.ok(textoDe(tarjeta.arbol()).includes(NO_SE_SABE));
-  assert.deepEqual(borradas.llamadas, []);
-});
+const CON_EL_CODIGO: typeof CASOS = [
+  ...CASOS.filter(({ que }) => que === "cobrar con el código"),
+  { que: "pedir el código", donde: { archivo: "codigo-entrega", padre: "CodigoEntrega", props: { ordenId: "o1" } }, mandar: (t) => t.tocar("Ya estoy con el vendedor") },
+];
+for (const { que, donde, abrir, mandar } of CON_EL_CODIGO) {
+  test(`${que} otra vez, tras un corte en que el pago sí se cobró: no se dice que el banco no lo aparta`, async () => {
+    let servidor = SE_CORTA;
+    const { tarjeta, onCambio } = await montar(donde, { invoke: () => servidor.invoke(), rpc: () => servidor.rpc() });
+    await abrir?.(tarjeta);
+    await mandar(tarjeta);
+    await vuelta();
+    servidor = YA_CAMBIO;
+    await mandar(tarjeta);
+    await vuelta();
+    assert.ok(textoDe(tarjeta.arbol()).includes("Este pago ya cambió. Espera a que se actualice."), textoDe(tarjeta.arbol()));
+    assert.equal(onCambio.llamadas.length, 2, "vuelve a leer la orden: ahí dice en qué quedó");
+  });
+}
+
+for (const [como, servidor, aviso] of [["sin respuesta", NO_CONTESTA, NO_SE_SABE], ["cortado", SE_CORTA, SE_CORTO]] as const) {
+  test(`un reclamo ${como} conserva sus fotos: puede que sí se haya guardado`, async (t) => {
+    const { tarjeta, mandados, borradas } = await montar({ ...ABRIR, subir: async () => [{ path: "c1/u1/0.webp", tipo: "image" }] }, servidor);
+    await llenarReclamo(tarjeta, 1);
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    mandarFormulario(tarjeta);
+    await vuelta();
+    assert.deepEqual(mandados.llamadas, [["abrir_reclamo_orden"]]);
+    t.mock.timers.tick(TOPE_ACCION_MS);
+    await vuelta();
+    assert.ok(textoDe(tarjeta.arbol()).includes(aviso));
+    assert.deepEqual(borradas.llamadas, []);
+  });
+}
+
+const SON_LAS_FOTOS = "Las fotos no son válidas (máximo 3).";
+const NO_SON_LAS_FOTOS = "No se pudo completar. Intenta de nuevo.";
+/** La causa que deja el almacen. Sin causa, la foto no se pudo ni abrir. */
+const NO_SUBEN: Array<[porque: string, aviso: string, causa?: { name: string; status?: number; statusCode?: string }]> = [
+  ["se corta la conexión", "Se cortó la conexión. Revisa tu internet e inténtalo de nuevo.", { name: "StorageUnknownError" }],
+  ["el almacén está caído", NO_SON_LAS_FOTOS, { name: "StorageApiError", status: 503, statusCode: "503" }],
+  ["la sesión venció", NO_SON_LAS_FOTOS, { name: "StorageApiError", status: 400, statusCode: "403" }],
+  ["una no se puede abrir", SON_LAS_FOTOS],
+  ["una pesa de más", SON_LAS_FOTOS, { name: "StorageApiError", status: 400, statusCode: "413" }],
+  ["una pesa de más y ni llega al almacén", SON_LAS_FOTOS, { name: "StorageApiError", status: 413 }],
+];
+for (const [porque, aviso, causa] of NO_SUBEN) {
+  test(`si las fotos no suben porque ${porque}, el reclamo no se manda y el aviso lo dice`, async () => {
+    const subir = async () => {
+      throw new Error("no se pudo subir una de ellas. Intenta de nuevo.", causa && { cause: Object.assign(new Error("x"), causa) });
+    };
+    const { tarjeta, mandados } = await montar({ ...ABRIR, subir });
+    await llenarReclamo(tarjeta, 1);
+    mandarFormulario(tarjeta);
+    await vuelta();
+    assert.equal(girando(tarjeta), false);
+    assert.ok(textoDe(tarjeta.arbol()).includes(aviso), textoDe(tarjeta.arbol()));
+    assert.deepEqual(mandados.llamadas, []);
+  });
+}
 
 test("una subida lenta que sí avanza no se corta: el reclamo sale y conserva sus fotos", async (t) => {
   let terminar: (adjuntos: Adjunto[]) => void = () => {};

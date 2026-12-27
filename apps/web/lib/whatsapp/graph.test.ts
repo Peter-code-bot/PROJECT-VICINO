@@ -322,7 +322,7 @@ test("dos 190 seguidos: se avisa una vez a quien dio la llave y la persona lee q
   assert.equal(t.visto.rechazos, 1);
   assert.ok(!r.ok);
   assert.deepEqual([r.codigo, r.sinConfirmar], [CODIGO_HAY_QUE_RECONECTAR, false]);
-  assert.equal(r.mensajeUsuario, "Hay que volver a conectar tu WhatsApp. Hazlo en Mis redes.");
+  assert.equal(r.mensajeUsuario, "Tu WhatsApp dejó de funcionar en VICINO. En Mis redes te decimos qué hacer.");
   assert.match(r.detalle, /HTTP 401: \(#190\) sintetico/);
 
   const lectura = await deUnaTienda(RECHAZADA, RECHAZADA);

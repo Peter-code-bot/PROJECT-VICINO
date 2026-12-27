@@ -26,6 +26,11 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
     color:
       "bg-[color:var(--brand-tint)] text-[color:var(--trust-emerald)] border border-[color:var(--trust-emerald)]/30 rounded-[var(--r-pill)] text-xs px-2 py-0.5 font-medium",
   },
+  reembolsada: {
+    label: "Reembolsada",
+    color:
+      "bg-[color:var(--bg-elev-2)] text-[color:var(--fg)] border border-[color:var(--border)] rounded-[var(--r-pill)] text-xs px-2 py-0.5 font-medium",
+  },
   cancelled: {
     label: "Cancelada",
     color:
@@ -116,7 +121,7 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
           {/* COMPLETADAS */}
           <div className="min-w-0 flex flex-col items-center text-center py-3 px-2 gap-1 [overflow-wrap:anywhere]">
             <span className="text-xl font-bold text-[color:var(--trust-gold)]">
-              {data.stats.completadas}
+              {data.stats.completadas ?? "—"}
             </span>
             <span className="text-[10px] uppercase tracking-wide text-[color:var(--fg-dim)]">
               COMPLETADAS
@@ -135,6 +140,7 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
       )}
 
       {tab === "ventas" && !data.stats && errorMessage("No pudimos cargar las estadísticas de ventas.")}
+      {(current.faltanReembolsos || (tab === "ventas" && data.stats?.completadas === null)) && errorMessage("No pudimos comprobar si hubo reembolsos.")}
       {data.reviewsError && !current.error && errorMessage("No pudimos comprobar tus reseñas. Reintenta para poder dejar una reseña.")}
       <div aria-live="polite" className="sr-only">{retrying ? "Actualizando historial" : ""}</div>
       {/* Items */}
@@ -151,7 +157,8 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
             const reviewType = tab === "ventas" ? "seller_to_buyer" : "buyer_to_seller";
             const hasReviewed = reviewedSales.has(`${item.id}-${reviewType}`);
             const canReview = item.status === "completed" && !hasReviewed && !data.reviewsError;
-            const status = STATUS_LABELS[item.status] ?? { label: item.status, color: "" };
+            const { reembolso } = item;
+            const status = STATUS_LABELS[reembolso?.queda === 0 ? "reembolsada" : item.status] ?? { label: item.status, color: "" };
             const { verificada, nivel } = leerConfianza(otherUser);
 
             return (
@@ -208,6 +215,10 @@ export function HistorialTabs({ data }: { data: HistorialData }) {
                     <span className="text-xs text-[color:var(--trust-emerald)]">✓ Reseña dejada</span>
                   )}
                 </div>
+
+                {reembolso && reembolso.queda > 0 && (
+                  <p className="text-xs font-medium text-[color:var(--fg)]">Se reembolsaron {formatPrice(reembolso.devuelto / 100)}.</p>
+                )}
               </div>
             );
           })}

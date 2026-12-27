@@ -9,8 +9,8 @@ import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { aplicar, leerDelRepo, revertir } from "./lib/pglite-moderacion";
 import {
-  ADMIN, MIGRACION, REVERSION, REVERSION_DE_SOLTAR, SOLTAR, avisoDeMeta, cargarCofre, como, crearBaseDeRedes, foto, idDeMeta, llamar,
-  nuevaLlave, nuevaTienda, pagina, pasosEn, rechaza, type Cofre, type Fila,
+  ADMIN, MIGRACION, REVERSION, REVERSION_DE_SOLTAR, SOLTAR, avisoDeMeta, cargarCofre, como, crearBaseDeRedes, foto, idDeMeta,
+  lasQueSiguen, llamar, nuevaLlave, nuevaTienda, pagina, pasosEn, rechaza, type Cofre, type Fila,
 } from "./lib/pglite-redes";
 
 type RedDeMeta = "instagram" | "messenger";
@@ -24,9 +24,11 @@ const MINUTO = 60_000;
 const DIA = 24 * 60 * MINUTO;
 
 let cofre: Cofre;
-/** La base con todo, y la misma sin esta migracion: para comparar lo que contesta cada una. */
+/** La base con todo, hasta las que siguieron, y la misma sin esta migracion: para comparar lo que contesta cada una. */
 let db: PGlite;
 let deAntes: PGlite;
+/** La primera, recien puesta esta y sin las que siguieron: lo que cambia es solo de ella. */
+let recienPuesta: Awaited<ReturnType<typeof foto>>;
 
 async function crear(): Promise<PGlite> {
   const base = await crearBaseDeRedes();
@@ -39,6 +41,8 @@ before(async () => {
   cofre = await cargarCofre();
   [db, deAntes] = [await crear(), await crear()];
   await aplicar(db, SOLTAR);
+  recienPuesta = await foto(db);
+  for (const siguiente of lasQueSiguen(SOLTAR)) await aplicar(db, siguiente);
 });
 after(async () => { await Promise.all([db?.close(), deAntes?.close()]); });
 
@@ -258,7 +262,7 @@ const sinLaColumna = ({ columnas, ...resto }: Awaited<ReturnType<typeof foto>>) 
 const sinLedger = <T extends { ledger: string[] }>({ ledger: _, ...resto }: T) => resto;
 
 test("cambia dos funciones por dentro y agrega una columna: nada mas, ni un permiso", async () => {
-  const [ahora, antes] = [await foto(db), await foto(deAntes)];
+  const [ahora, antes] = [recienPuesta, await foto(deAntes)];
   assert.deepEqual(ahora.columnas.filter((linea) => !antes.columnas.includes(linea)), ["public canales_meta conectada_at timestamp with time zone YES"]);
   const cuerpos = (lista: typeof ahora.funciones) => new Map(lista.map(({ firma, cuerpo }) => [firma, cuerpo]));
   const [nuevos, viejos] = [cuerpos(ahora.funciones), cuerpos(antes.funciones)];
@@ -275,13 +279,19 @@ test("el texto no lleva ninguna orden de borrar", async () => {
 });
 
 test("se puede aplicar otra vez, ya con cuentas conectadas y soltadas", async () => {
-  const tienda = await nuevaTienda(db);
-  const { canal: id } = await conectar(tienda, "messenger");
-  await soltar(tienda, "messenger", id);
-  const todo = async () => ({ ...(await foto(db)), canales: await filas("select * from public.canales_meta order by id") });
-  const primera = await todo();
-  await aplicar(db, SOLTAR);
-  assert.deepEqual(await todo(), primera);
+  const base = await crear();
+  try {
+    await aplicar(base, SOLTAR);
+    const [tienda, pasos] = [await nuevaTienda(base), pasosEn(base, cofre)];
+    const { canal: id } = await pasos.conectar(tienda, "messenger", pagina());
+    assert.equal(await pasos.desconectar(tienda, "messenger", id), true);
+    const todo = async () => ({ ...(await foto(base)), canales: await filas("select * from public.canales_meta order by id", [], base) });
+    const primera = await todo();
+    await aplicar(base, SOLTAR);
+    assert.deepEqual(await todo(), primera);
+  } finally {
+    await base.close();
+  }
 });
 
 test("si alguna de las dos no es la que se reviso, o falta, no se aplica nada", async () => {

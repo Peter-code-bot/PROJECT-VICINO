@@ -10,8 +10,8 @@ import { after, afterEach, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { aplicar, leerDelRepo, revertir } from "./lib/pglite-moderacion";
 import {
-  ADMIN, A_TODOS, MIGRACION, PAPELES, REVERSION, REVERSION_DE_A_TODOS, TEXTOS, cargarCofre, como, crearBaseDeRedes, foto, llamar, nuevaTienda,
-  pagina, pasosEn, rechaza, telefono, type Cofre, type Fila,
+  ADMIN, AL_DIA, AVISOS, A_TODOS, MIGRACION, PAPELES, REVERSION, REVERSION_DE_A_TODOS, SOLTAR, TEXTOS, cargarCofre, como, crearBaseDeRedes, foto,
+  lasQueSiguen, llamar, nuevaTienda, pagina, pasosEn, rechaza, telefono, type Cofre, type Fila,
 } from "./lib/pglite-redes";
 
 const EN_EL_PILOTO = "redes_privadas.en_el_piloto(uuid)";
@@ -19,9 +19,11 @@ const ABRIR = "public.abrir_redes_a_todos(uuid,boolean)";
 const ABIERTAS = "public.redes_abiertas_a_todos()";
 
 let cofre: Cofre;
-/** La base con todo, y la misma sin esta migracion. */
+/** La base con todo, hasta las que siguieron, y la misma sin esta migracion. */
 let db: PGlite;
 let deAntes: PGlite;
+/** La primera, recien puesta esta y sin las que siguieron: lo que cambia es solo de ella. */
+let recienPuesta: Awaited<ReturnType<typeof forma>>;
 
 async function crear(...migraciones: string[]): Promise<PGlite> {
   const base = await crearBaseDeRedes();
@@ -31,7 +33,10 @@ async function crear(...migraciones: string[]): Promise<PGlite> {
 
 before(async () => {
   cofre = await cargarCofre();
-  [db, deAntes] = [await crear(MIGRACION, A_TODOS), await crear(MIGRACION)];
+  const deAntesDeEsta = [MIGRACION, SOLTAR, AVISOS, AL_DIA];
+  [db, deAntes] = [await crear(...deAntesDeEsta, A_TODOS), await crear(...deAntesDeEsta)];
+  recienPuesta = await forma(db);
+  for (const siguiente of lasQueSiguen(A_TODOS)) await aplicar(db, siguiente);
 });
 after(async () => { await Promise.all([db?.close(), deAntes?.close()]); });
 
@@ -161,7 +166,7 @@ test("con la pura sesion de un administrador no se puede, y a la tabla no llega 
 // --- Aplicarla y quitarla ---
 
 test("cambia una funcion por dentro, y agrega dos y una tabla: nada mas", async () => {
-  const [ahora, antes] = [await forma(), await forma(deAntes)];
+  const [ahora, antes] = [recienPuesta, await forma(deAntes)];
   assert.deepEqual(ahora.privadas.filter(({ cuerpo }, i) => cuerpo !== antes.privadas[i]?.cuerpo).map(({ firma }) => firma), [EN_EL_PILOTO]);
   const sinCuerpo = (lista: typeof antes.privadas) => lista.map(({ cuerpo: _, ...resto }) => resto);
   assert.deepEqual(sinCuerpo(ahora.privadas), sinCuerpo(antes.privadas), "mismos permisos y search_path");
