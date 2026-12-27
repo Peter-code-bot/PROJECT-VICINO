@@ -31,6 +31,15 @@
 
 ## 22-dic-2026 — PERF-EDIT-20261130 · Integración del editor de perfil
 
+### Corte vigente del 26-dic-2026
+
+- Rebase local sin conflictos de 16 commits sobre `origin/master 8a7959a4` (PR #525), respaldo `backup/perf-edit-integracion-65372d12`. Commit de pruebas `1612d788`. La migración `20261230006000` sigue sin colisión y sin cambios. Se mantiene la verificación previa de staging y la decisión de conservar la tienda al pasar a Casual sin aviso de borrado.
+- Playwright aislado `30 passed (1.3m)` en Chromium escritorio y móvil y WebKit móvil. Nuevo caso con sesión simulada vencida, aviso y botón Entrar, borrador intacto, ausencia de escritura y un único envío al reintentar con doble clic tras recuperar la sesión en la simulación. Perfil 162/162, PGlite de edición, ESLint focalizado y tipos web exit 0. Windows resolvió el enlace real de Facebook al perfil esperado con HEAD 302. Los formatos p, v, r y g devolvieron la guía sin peticiones adicionales.
+- Faltan la clave pública de staging para la web autenticada, dispositivos con compilación QA y origen alojado para Facebook. Sin acceso a Vercel. Sin cambios remotos de base de datos ni publicación. Aplicar y verificar la migración de producción antes de publicar en master, solo con autorización explícita.
+- Matriz física y web de diez casos en el relevo local y criterios en [QA de Notion](https://app.notion.com/p/3ea98e8a0cfa8124a5cee689a2345b26). El contenedor estándar carga producción. Usar una compilación QA apuntada al candidato de staging.
+
+### Historial de integración
+
 - Cierre disponible 25-dic-2026: se añadió cobertura de dos pestañas con una instantánea inicial común, guardado de nombre y biografía independientes y recarga de ambas, conservando los dos cambios. Regresión focalizada 3/3, suite completa `27 passed (2.1m)` exit 0, ESLint focalizado exit 0. Javier indicó que está fuera de casa y pidió continuar con lo disponible. Staging persistente y fixture sintético preparados; falta clave pública staging para la prueba de web real, y aceptación física y validación Facebook desde entorno alojado. La prueba Facebook real local aprobó. La vista simulada queda activa en loopback. Rama aislada, sin publicación.
 
 
