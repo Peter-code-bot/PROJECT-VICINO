@@ -31,7 +31,14 @@
 
 ## 22-dic-2026 — PERF-EDIT-20261130 · Integración del editor de perfil
 
-### Corte vigente del 27-dic-2026
+### 27-dic-2026 · Producción verificada antes de publicar en master
+
+- Javier autorizó aplicar únicamente `20261230006000_editar_perfil_parcial.sql` y publicar en master. Integración `16b04b56` sobre `adb4c192` (PR #531), con respaldo `backup/perf-edit-integracion-ceac4222`. El único conflicto fue en los tipos de base de datos. Se conservaron las funciones de Mis redes y de Editar perfil.
+- PGlite aprobó edición parcial, vendedor, permisos, reversión y cuotas. Fotos 5/5. Node reportó `fail 0` en perfil, saneo y confirmación legal. Playwright aprobó 30/30 en 1,3 minutos al repetir la suite sola tras dos tiempos agotados en WebKit. `pnpm build` terminó con `1 successful, 1 total` en 7m24.887s. Hubo dos intentos previos fallidos por memoria y descarga de Inter. El proceso final usó 5120 MiB para Node, un trabajador y preferencia por IPv4. Sin cambios permanentes de configuración. Dos avisos de obsolescencia de Sentry.
+- Antes del push se aplicó la migración en VICINO / main Production desde el Dashboard integrado. Las huellas previas de alta y desactivación coincidieron con master. Transacción con comprobaciones y registro de la versión, resultado `Success. No rows returned.` Una lectura independiente confirmó una entrada, diez versiones posteriores, el cuerpo esperado del alta y nueve comprobaciones correctas de permisos, avatares y cuotas. No repetir la migración.
+- Pendientes de aceptación específica en Android e iPhone físicos, resolución de Facebook desde servidor alojado y variantes de QA con otras cuentas o sesiones. Véase el plan PERF-EDIT-20261130 en Notion.
+
+### Corte anterior del 27-dic-2026
 
 - Rebase sin conflictos de 20 commits sobre `origin/master c9639d8a` (PR #527), respaldo `backup/perf-edit-integracion-85ed9765`. En `8a1989af` pasaron 37/37 pruebas de edición, Facebook y confirmación legal. El editor, su migración y la configuración de Next no variaron frente a la prueba autenticada. No se repitió la sesión real tras el rebase. En staging la única versión registrada desde `20261230006000` inclusive era la de perfil. Conciliar las migraciones posteriores de solicitudes y pagos antes de publicar.
 - La clave pública configurada permitió el acceso mediante la web local de VICINO. En Chrome con la cuenta sintética, dos pestañas abiertas desde la misma instantánea guardaron nombre y biografía por separado. Hubo un POST durante cada guardado, incluido el doble clic en Guardar biografía. Ambas conservaron los dos valores tras recargar. Un intento previo de doble clic en nombre dio un aviso de guardado no confirmado con huella intacta. El tiempo de espera venció durante la restauración automática de la prueba exitosa. Se restauraron los dos campos en el Dashboard y se confirmó que los once campos comparados coincidían con los originales.
