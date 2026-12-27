@@ -63,7 +63,7 @@ const administra = (quien: string, rol = "admin") => db.query("INSERT INTO user_
 /** El mismo tipo cuenta otra cosa según su detalle. */
 const VARIANTES: readonly (readonly [tipo: string, detalle: Fila])[] = [
   ["contracargo", { estado: "ganado" }], ["contracargo", { estado: "perdido" }],
-  ["inconsistencia", { motivo: "vencimiento_fallido" }],
+  ["inconsistencia", { motivo: "vencimiento_fallido" }], ["inconsistencia", { motivo: "sin_comparar" }],
 ];
 const EL_GENERAL = "Hay una alerta nueva de pagos";
 
@@ -250,12 +250,13 @@ async function main(): Promise<void> {
       .map((funcion): Promise<string | undefined> => scalar("SELECT md5(replace(prosrc, chr(13), '')) FROM pg_proc WHERE oid = to_regprocedure($1)", [funcion])));
     const DE_LOS_AVISOS = "20261231000300_pagos_avisos_a_las_dos_partes.sql";
     await sinRastro(async () => {
+      // 20261231000900 le agregó un texto al disparador: se quita antes, o el freno no reconoce el cuerpo.
+      await quitarLoDeDespues(MIGRACION);
       const puestas = await huellas();
       await db.exec(texto);
       assert.deepEqual(await huellas(), puestas);
       await rejects(() => servicioDentro("SELECT pagos_avisar_de_alerta()"), "42501");
 
-      await quitarLoDeDespues(MIGRACION);
       await db.exec(await reversa(nombreReversa(MIGRACION)));
       const [laDeAntes, delDisparador] = await huellas();
       assert.equal(delDisparador, undefined);

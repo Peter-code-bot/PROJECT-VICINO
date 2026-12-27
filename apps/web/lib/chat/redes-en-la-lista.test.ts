@@ -85,9 +85,26 @@ test("la lista trae los chats de VICINO y, aparte, las conversaciones de Instagr
   const f = await cargarLista();
   const lista = await f.modulo.getChatList();
   assert.deepEqual(lista?.value.visibleChats.map((chat) => chat.id), ["c-1"]);
-  assert.deepEqual(lista?.value.redes, { conversaciones: [CONVERSACION], error: false });
+  assert.deepEqual(lista?.value.redes, { conversaciones: [CONVERSACION], error: false, porReconectar: [] });
   assert.equal(f.despues.length, 0, "ya se sabe como se llama: no hay nada que pedirle a Meta");
   assert.deepEqual(f.filtros(), [["canales_meta", "eq", "negocio_id", NEGOCIO], ...A_LA_VISTA]);
+});
+
+test("dice cuales hay que volver a conectar: las mismas que en «Mis redes» llevan ese boton", async () => {
+  const cuenta = (plataforma: string, conexion?: string, estado = "activo") => ({ id: `k-${plataforma}`, plataforma, estado, conexion });
+  const SE_CAYO: Array<[cuentas: object[], porReconectar: string[]]> = [
+    [[cuenta("instagram", "reconectar"), cuenta("messenger", "bien")], ["instagram"]],
+    [[cuenta("instagram", "falta_permiso"), cuenta("messenger", "reconectar")], ["instagram", "messenger"]],
+    // Lo de estas no lo arregla volver a conectar: ahi manda la app de la red, el equipo, o la solto su tienda.
+    [[cuenta("instagram", "mensajes_apagados"), cuenta("messenger", "reconectar", "pausado")], []],
+    [[cuenta("instagram", "desconectada"), cuenta("messenger", "conectando")], []],
+    // La base de antes de 20261228000000 no trae la columna.
+    [[cuenta("instagram")], []],
+  ];
+  for (const [cuentas, porReconectar] of SE_CAYO) {
+    const lista = await (await cargarLista({ canales_meta: ok(cuentas) })).modulo.getChatList();
+    assert.deepEqual(lista?.value.redes, { conversaciones: [CONVERSACION], error: false, porReconectar }, JSON.stringify(cuentas));
+  }
 });
 
 test("si falta el nombre de alguien, se pide despues de entregar la lista", async () => {

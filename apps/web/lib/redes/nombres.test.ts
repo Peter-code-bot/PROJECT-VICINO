@@ -122,13 +122,15 @@ test("si Meta no contesta o pide bajar el ritmo, no se apunta: se vuelve a pedir
   }
 });
 
-test("sin el permiso para leer nombres se avisa una vez, no una por persona", async () => {
-  const m = await montar([fila(1), fila(2)], () => errorDeMeta(200));
-  await m.pedir();
-  await m.pedir();
-  assert.equal(m.guardados.length, 4);
-  assert.equal(m.sentry.captureMessage.llamadas.length, 1);
-  assert.deepEqual((m.sentry.captureMessage.llamadas[0]?.[1] as { tags: object }).tags, { surface: "chat", codigo: "200" });
+test("sin el permiso para leer nombres, o sin una llave que sirva, se avisa una vez y no una por persona", async () => {
+  for (const codigo of [200, 190]) {
+    const m = await montar([fila(1), fila(2)], () => errorDeMeta(codigo));
+    await m.pedir();
+    await m.pedir();
+    assert.equal(m.guardados.length, 4);
+    assert.equal(m.sentry.captureMessage.llamadas.length, 1);
+    assert.deepEqual((m.sentry.captureMessage.llamadas[0]?.[1] as { tags: object }).tags, { surface: "chat", codigo: String(codigo) });
+  }
 });
 
 test("sin token en el servidor no se le pide nada a nadie", async () => {

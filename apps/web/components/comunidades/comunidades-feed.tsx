@@ -7,10 +7,12 @@ import { Button } from "glisse";
 import { formatRelativeTime } from "@vicino/shared";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { ElegirZona } from "@/components/home/hoja-de-zona";
-import { cargarDescubrir, cancelarSolicitud } from "@/app/(marketplace)/comunidades/actions";
+import { cancelarSolicitud } from "@/app/(marketplace)/comunidades/actions";
+import { alDia, cambiando } from "@/lib/comunidades/al-dia";
 import { tiempoQueFalta } from "@/lib/comunidades/errores";
 import { conRelacion } from "@/lib/comunidades/relacion";
-import { esFalloDeRed } from "@/lib/net/fallo-de-red";
+import { avisoDeRed, esFalloDeRed } from "@/lib/net/fallo-de-red";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { replaceCommunityNavigationUrl } from "@/lib/navigation/retorno-comunidad";
 import type {
   PostComunidad,
@@ -20,7 +22,7 @@ import type {
   EstadoCuotaFundacion,
   CursorComunidad,
 } from "@/lib/comunidades/tipos";
-import { BuscarComunidades } from "./buscar-comunidades";
+import { BuscarComunidades, Fallo } from "./buscar-comunidades";
 import { SubTabs, type SubTabComunidades } from "./sub-tabs";
 import { MuroComunidad } from "./muro-comunidad";
 import { CommunityCarousel } from "./community-carousel";
@@ -28,6 +30,8 @@ import { FundarDrawer } from "./fundar-drawer";
 import { AccesoPublicacionesGuardadas, PublicacionesGuardadas } from "./publicaciones-guardadas";
 import type { EstadoRelacion } from "./join-button";
 import { toast } from "sonner";
+
+const cargarDescubrir = enSegundoPlano("cargarDescubrir");
 
 /** Lo mas que da descubrir_comunidades de una vez: de ahi en adelante no estan todas. */
 const TOPE_DESCUBRIR = 30;
@@ -122,7 +126,7 @@ export function ComunidadesFeed({
   useEffect(() => {
     if (tab !== "descubrir" || cercanas !== null || errorCercanas !== null || lat === null || lng === null || !user) return;
     let vivo = true;
-    cargarDescubrir({ lat, lng }).then(
+    alDia(() => cargarDescubrir({ lat, lng })).then(
       (r) => {
         if (!vivo) return;
         if (r.error) setErrorCercanas(r.error);
@@ -134,11 +138,7 @@ export function ComunidadesFeed({
         // `errorCercanas` sigan en null, y la guarda del efecto impide
         // reintentar. Encima el rechazo salia a Sentry como bug.
         if (!vivo) return;
-        setErrorCercanas(
-          esFalloDeRed(err)
-            ? "Sin conexión. Revisa tu red e inténtalo de nuevo."
-            : "No se pudieron cargar las comunidades cercanas.",
-        );
+        setErrorCercanas(avisoDeRed(err) ?? "No se pudieron cargar las comunidades cercanas.");
       },
     );
     return () => {
@@ -155,7 +155,7 @@ export function ComunidadesFeed({
     setSolicitudes((prev) => prev.filter((x) => x.id !== s.id));
     let r: Awaited<ReturnType<typeof cancelarSolicitud>>;
     try {
-      r = await cancelarSolicitud(s.id, s.community_id);
+      r = await cambiando(cancelarSolicitud(s.id, s.community_id));
     } catch (err) {
       // El onClick la llama con `void`: sin este catch el fallo de red salia
       // como rechazo no capturado y la fila se quedaba borrada de la lista
@@ -388,7 +388,7 @@ export function ComunidadesFeed({
                 ))}
               </div>
             ) : errorCercanas ? (
-              <p className="py-10 text-center text-sm text-[color:var(--fg-muted)]">{errorCercanas}</p>
+              <Fallo error={errorCercanas} onReintentar={() => setErrorCercanas(null)} />
             ) : cercanas && cercanas.length === 0 ? (
               // descubrir_comunidades excluye las comunidades donde ya soy
               // miembro: cero filas NO significa "no hay ninguna" si estoy

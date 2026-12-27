@@ -5,8 +5,9 @@
  * actualizado cualquiera lo habria podido leer sin sesion (igual que
  * profiles.updated_at, que el trigger sella en cada UPDATE).
  *
- * La llama el proxy (lib/supabase/middleware.ts) en cada peticion con sesion,
- * pero solo escribe una vez por cuenta, dispositivo y dia: la cookie guarda
+ * La llama el proxy (lib/supabase/middleware.ts) en cada peticion con sesion, y
+ * lib/net/anotar-sin-proxy.ts en las que no pasan por el, pero solo escribe
+ * una vez por cuenta, dispositivo y dia: la cookie guarda
  * "<cuenta>:<dia>". Lleva la cuenta porque la app deja cambiar de cuenta en el
  * mismo dispositivo, y con solo el dia la segunda cuenta no se registraria
  * nunca. La base tampoco cuenta dos veces el mismo dia (llave primaria), asi
@@ -47,7 +48,7 @@ export function faltaMarcarHoy(valorCookie: string | undefined, userId: string, 
 export function marcarVistoHoy(
   supabase: SupabaseClient<Database>,
   request: NextRequest,
-  response: NextResponse,
+  response: { cookies: Pick<NextResponse["cookies"], "set"> },
   userId: string
 ): void {
   const hoy = diaEnCdmx(new Date());

@@ -22,6 +22,8 @@ import {
   respondPurchaseIntentSchema,
   type ChatAttachment,
 } from "@vicino/shared";
+import { SESION_CERRADA } from "@/lib/auth/aviso-de-cierre";
+import { esFaltaDeSesion } from "@/lib/auth/falta-de-sesion";
 import { enforce, writeRateLimit, chatReadRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
 import { esHintPagos, mensajePagos } from "@/lib/pagos/errores";
@@ -32,7 +34,7 @@ import {
 import { enviarMensaje, prevalidarTexto } from "@/lib/chat/nucleos/enviar";
 import { marcarLeido } from "@/lib/chat/nucleos/marcar-leido";
 import { ocultarChat } from "@/lib/chat/nucleos/ocultar";
-import { mensajesAnteriores, type ResultadoAnteriores } from "@/lib/chat/nucleos/anteriores";
+import { mensajesAnteriores, SIN_LOS_ANTERIORES, type ResultadoAnteriores } from "@/lib/chat/nucleos/anteriores";
 import { contarNoLeidos, type ResultadoNoLeidos } from "@/lib/chat/nucleos/no-leidos";
 import { avisarSolicitudRechazada, avisarVentaCerrada } from "@/lib/chat/avisar-venta-cerrada";
 import { hayBloqueoEntre } from "@/lib/chat/bloqueo-entre";
@@ -197,9 +199,13 @@ export async function getMessagesBefore(
 ): Promise<ResultadoAnteriores> {
   const supabase = await createClient();
   const {
-    data: { user },
+    data: { user }, error: authError,
   } = await supabase.auth.getUser();
-  if (!user) return { items: [], nextCursor: null, error: "No autenticado" };
+  if (!user) {
+    // El chat pinta tal cual lo que diga aqui. Si Auth no contesto, no se sabe que la sesion se haya cerrado.
+    const cerrada = !authError || esFaltaDeSesion(authError);
+    return { items: [], nextCursor: null, error: cerrada ? SESION_CERRADA : SIN_LOS_ANTERIORES };
+  }
 
   return mensajesAnteriores({ supabase, userId: user.id }, { chatId, cursor, limit });
 }

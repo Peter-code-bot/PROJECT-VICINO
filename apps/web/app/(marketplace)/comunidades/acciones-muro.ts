@@ -30,6 +30,7 @@ import {
 import { leerBooleano, PAGINA_MURO, type CursorComunidad, type PostComunidad } from "@/lib/comunidades/tipos";
 import { conAutoresVerificados } from "@/lib/comunidades/autores-verificados";
 import { conFotosFirmadas } from "@/lib/comunidades/eventos/leer-eventos";
+import { porQueNoHayUsuario } from "@/lib/comunidades/sin-usuario";
 import type { EventoConFoto, EventoLeido } from "@/lib/comunidades/eventos/vista-evento";
 
 /**
@@ -73,8 +74,9 @@ export async function cargarEventosDePublicaciones(
   const supabase = await createClient();
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
-  if (!user) return { error: "Inicia sesión para continuar." };
+  if (!user) return { error: porQueNoHayUsuario(authError) };
 
   const freno = await enforce(readHeavyRateLimit, `read:${getClientIp(await headers())}`);
   if (!freno.ok) return { error: freno.error };
@@ -171,8 +173,8 @@ export async function cargarPublicacionesGuardadas(input: {
 }): Promise<{ items: PostComunidad[]; nextCursor: CursorComunidad | null; total: number; error?: string }> {
   const vacio = { items: [], nextCursor: null, total: 0 };
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { ...vacio, error: "Inicia sesión para continuar." };
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (!user) return { ...vacio, error: porQueNoHayUsuario(authError) };
 
   const freno = await enforce(readHeavyRateLimit, `read:${getClientIp(await headers())}`);
   if (!freno.ok) return { ...vacio, error: freno.error };

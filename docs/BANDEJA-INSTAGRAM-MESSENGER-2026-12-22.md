@@ -14,7 +14,8 @@ lista de chats de VICINO, junto a los de WhatsApp, y lo contesta desde ahí.
   regla de Meta: fuera de ese plazo la pantalla lo dice antes de escribir y la base lo rechaza.
 - Lo que el negocio contesta desde su teléfono, en Instagram o en Facebook, también aparece.
 - Muestra entregado y leído (Instagram solo avisa de leído), las ediciones y los borrados: si la
-  persona borra un mensaje, su texto se borra aquí también.
+  persona borra un mensaje, su texto se borra aquí también. Las ediciones de un Instagram que conectó
+  su tienda desde «Mis redes» no llegan: con esa forma de entrar Meta no las avisa.
 
 ## Qué no hace
 
@@ -36,6 +37,7 @@ lista de chats de VICINO, junto a los de WhatsApp, y lo contesta desde ahí.
 | Lista y conversación | `/chat` y `/chat/redes/<id>` |
 | Conectar, pausar y desconectar cuentas | `/admin/redes` |
 | Lo que se le pide a Meta | `apps/web/lib/redes/graph.ts` |
+| Qué quiere decir cada error de Meta | `apps/web/lib/redes/clasificar.ts`; en corto, más abajo |
 | Mandar un mensaje inventado, firmado | `scripts/meta-simular-webhook.mjs` |
 | Decisiones y su porqué | `openspec/changes/2026-12-22-bandeja-instagram-messenger/design.md` |
 
@@ -98,8 +100,9 @@ sistema. Los tokens se copian directo de Meta a Vercel; nunca pasan por un chat 
 12. Campos que hay que marcar:
     - Messenger: `messages`, `message_echoes`, `message_deliveries`, `message_reads`,
       `message_edits`, `messaging_postbacks`.
-    - Instagram: `messages` (ya trae lo que se contesta desde el teléfono), `message_edit` (aquí en
-      singular), `messaging_seen`, `messaging_postbacks`.
+    - Instagram: `messages` (ya trae lo que se contesta desde el teléfono), `messaging_seen` y
+      `messaging_postbacks`. `message_edit` (aquí en singular) solo si sale en la lista: Meta no lo
+      ofrece con la forma de entrar que usa «Mis redes».
 
 **F. Conectar y probar**
 
@@ -146,6 +149,36 @@ lista de ese negocio.
   la página. Al encenderla otra vez hay que volver a conectar cada página (no se pierde nada de lo
   guardado).
 
+## Las cuentas que conecta cada tienda
+
+En «Mis redes» (`/vender/redes`) cada tienda conecta su Instagram y su Messenger con su propia llave.
+Está **apagado**: se enciende con `NEXT_PUBLIC_VICINO_CONECTAR_REDES` = `1`. Instagram y Messenger
+piden además esta bandeja encendida y su configuración de entrada de Meta; a la que le falte algo,
+«Mis redes» dice que todavía no se puede.
+
+- **Quién lo ve**: las tiendas que el equipo habilita en `/admin/redes`, y las que ya conectaron alguna.
+- **La lista de quién puede** sale en `/admin/redes` con esta bandeja encendida, o con la de WhatsApp. Agregar o
+  quitar una tienda pide la clave de seguridad del panel, y cada cambio queda en `audit_log` como
+  `redes.habilitar`, con quien lo hizo; quién está hoy lo dice la lista, no `audit_log`. La lee y la cambia solo
+  el servidor, desde la migración `20261231001300_lista_de_tiendas_con_clave.sql`, que va después de
+  `20261228000000`: sin ella la lista no carga, y agregar y quitar contestan que no se pudo.
+- **La clave del panel se puede usar 10 veces cada 15 minutos** por persona, esté bien o mal escrita: al agregar
+  tiendas seguidas, de la 11 en adelante hay que esperar. Todo lo que la pide cuenta junto: esta lista, abrir a
+  todas, suspender cuentas, cambiar roles y los pagos. Agregar un usuario que no existe también gasta una; uno
+  con espacios o acentos, que no puede existir, no.
+- **Abrirlo a todas**: con «Abrir a todas las tiendas», en el mismo lugar y con la misma clave. Puede conectar
+  entonces cualquier cuenta con modo vendedor que no esté suspendida, esté o no en la
+  lista. Nace cerrado. Al cerrarlo vuelve a contar solo la lista, y lo que ya se conectó sigue conectado. Cada
+  cambio queda en `audit_log` como `redes.abrir_a_todos`. El botón sale con la migración
+  `20261231000700_redes_abrir_a_todos.sql`, que va después de `20261228000000`.
+- **Lo que puede hacer el equipo**: pausarlas. Quitarlas, solo las que su tienda ya desconectó y cuando
+  ella lo pide, porque se borran sus conversaciones. Mientras siga ahí, la tienda no puede conectar otra.
+- **Su llave** se comprueba cada día (`/api/cron/redes-revision`). La que Meta rechaza se tira: en
+  Mensajes la tienda lee que esa red dejó de funcionar, y en «Mis redes», qué hacer.
+- **Si Meta rechaza muchas el mismo día**, no se tira ninguna: Sentry avisa y se repite al otro. Son
+  muchas si pasan de dos, son de varias tiendas y son más que las que aceptó, entre todas o en una sola
+  red. Mientras, la de una tienda sí se tira si ella toca «Comprobar de nuevo» o contesta un mensaje.
+
 ## Qué se guarda y por cuánto tiempo
 
 El identificador que Meta da a la persona para esa cuenta, su nombre y su usuario, el texto, el
@@ -154,11 +187,59 @@ Meta: solo su huella, para no contarlo dos veces. Lo lee únicamente el negocio 
 un administrador ve qué cuenta es de qué negocio, no los mensajes.
 
 Se borra solo: los avisos a los 7 días; los mensajes a los 180; las conversaciones, a los 180 sin
-actividad. También al desconectar la cuenta o al darse de baja el negocio.
+actividad. También al darse de baja el negocio, o cuando el equipo quita la cuenta en `/admin/redes`. Si su
+tienda solo la desconecta desde «Mis redes», se quedan.
 
-En esos dos casos se le pide a Meta que deje de avisar de la página. Si Meta no lo hace, la cuenta se
-borra igual y Sentry recibe el identificador de la página, para quitar los avisos a mano. También lo
+En los tres casos se le pide a Meta que deje de avisar de la página. Si Meta no lo hace, la cuenta se borra o
+se desconecta igual, y Sentry recibe el identificador de la página, para quitar los avisos a mano. También lo
 recibe si una baja se corta sin saberse si terminó. Lo que siga llegando no se guarda.
+
+## Qué quiere decir el número de un error de Meta
+
+Sale en el aviso de Sentry y en `error_codigo` de cada mensaje que no salió. La lista es una sola para
+Instagram, Messenger y WhatsApp, `apps/web/lib/redes/clasificar.ts`: de ahí sale lo que hace VICINO y lo que
+lee la tienda. En corto:
+
+| Número | Qué pasó | Qué hacer |
+| --- | --- | --- |
+| 1, 2, 1200, 131000, 131016, 133004 | Meta falló por dentro | nada: se pasa solo. Si se repite, leer `detalle`: el 1 también sale si la petición va mal armada |
+| 4, 17, 32, 341, 613, 80001, 80002, 80006, 80007, 80008, 130429, 2534040 | Meta frenó: vamos muy rápido | nada: se pasa solo |
+| 131057 | la cuenta de WhatsApp está en mantenimiento, por ejemplo mientras Meta la prepara para mandar más rápido | nada: se pasa solo. Si es por eso, tarda hasta un minuto |
+| 131056 | muchos mensajes seguidos a la misma persona | esperar unos segundos |
+| 0, 102, 190 | la llave ya no sirve | la de una tienda: que vuelva a conectar en «Mis redes». La del equipo: otro token, con el paso 7 o, si es de WhatsApp, el 8 de su guía |
+| 3, 10, 131005 y de 200 a 299 (menos el 230) | a la llave le falta un permiso | la de una tienda: que vuelva a conectar y lo deje prendido. La del equipo: los mismos pasos, con todos sus permisos |
+| 2534041 | ese Instagram tiene apagado el acceso a mensajes. A veces llega solo el 200, y lo dice `detalle` | prenderlo en su app: paso 3 |
+| 2018028 | Meta todavía no aprueba la app: solo deja escribirle a quien tenga un rol en ella | **App Review**: paso 17 |
+| 2018065, 2018278, 2534022, 131047 | pasaron las 24 horas para contestar | esperar a que la persona vuelva a escribir |
+| 230, 551, 1545041, 2018001, 2018108, 2534014 | a esa persona no se le puede escribir: bloqueó la cuenta, cerró la suya o no dio permiso | nada |
+| 130497 | WhatsApp no deja que esa cuenta le escriba, ni le conteste, a personas de ese país | nada desde VICINO. Si parece un error, reclamarlo a Meta |
+| 2018336 | las reglas de privacidad de Europa y Japón no dejaron salir el mensaje | que la tienda conteste desde la app de esa red |
+| 131026 | ese número no tiene WhatsApp, o su versión es muy vieja | nada |
+| 131062 | el cliente no enseña su número | nada |
+| 131021 | es el propio número de la tienda | nada |
+| 131030 | el número de prueba de Meta solo escribe a los autorizados | autorizarlo: paso 4 de la guía de WhatsApp |
+| 131048, 131049 | WhatsApp frenó por la calidad de los mensajes | esperar, y ver la calidad del número en WhatsApp Manager |
+| 368, 131031, 1893063, 2534029 | Meta sancionó la cuenta | leer los avisos de Meta en esa cuenta |
+| 131042 | Meta no pudo cobrar | revisar el pago en WhatsApp Manager |
+| 33 | Meta no encuentra lo que se le pidió, o esa llave no lo puede ver | ver que la cuenta siga existiendo. Si es del equipo, que su token la tenga asignada: paso 6 |
+| 133010 | ese número no está registrado con Meta | el de una tienda: que toque «Comprobar de nuevo» en «Mis redes». El del equipo: registrarlo otra vez en Meta |
+| 131037 | es un número de los que da Meta (555), y el nombre que muestra no está aprobado | cambiar ese nombre en WhatsApp Manager |
+| 2534077 | Meta no pudo comprobar que ese Instagram y su página estén vinculados | que lo estén, y que quien los administra tenga la verificación en dos pasos |
+| 2018300, 2534037 | otra herramienta conectada a la cuenta atiende esa conversación | quitarla en la configuración de la página |
+| 100 | un dato no vale. Al conectar, es que el código ya se usó o venció | al conectar, empezar de nuevo. En lo demás, leer `detalle` en el aviso |
+| 36008 | la dirección de regreso no es la que tiene la app de Meta | que ahí esté `https://conectar.vicinomarket.com/api/redes/vuelta` |
+| otro | no está en la lista | leer `detalle`. Si se repite, sumarlo a la lista con lo que diga la documentación de Meta |
+
+- **Si salen dos**, como `100/36008`, el segundo dice más, pero solo si está en la lista. El 33, solo junto al 100;
+  en WhatsApp también llega sin otro, y es que ese número ya no existe.
+- **De los números de Meta, solo el 190 tira la llave de una tienda**, y solo si Meta lo repite al momento. Lo
+  que no está en la lista no tira ninguna ni le pide a nadie que vuelva a conectar.
+- **También se tira sin un 190**: si su Instagram resulta personal (-6), si la tienda quita a VICINO desde su
+  WhatsApp Business, y si quien la conectó le quita el permiso en Meta.
+- **Los negativos son de VICINO**: -1, falta el token en el servidor; -2, un error interno; -3, la tienda tiene
+  que volver a conectar; -4, Meta no reconoció su llave, pero no basta para tirarla; -5, su Instagram tiene
+  apagado el acceso a mensajes; -6, su Instagram es personal.
+- **La ventana donde se conecta un WhatsApp** da otros números: `apps/web/lib/redes/pagina-de-whatsapp.ts`.
 
 ## Si Sentry avisa «Alguien pidió en Meta que se borre lo suyo»
 
@@ -180,7 +261,7 @@ SELECT DISTINCT c.id, c.plataforma, c.nombre_mostrado, c.conexion, l.retirada_po
  WHERE s.codigo = '<código>';
 ```
 
-- `conexion` dice `desconectada`: se borra la cuenta, y con ella sus conversaciones y sus mensajes.
+- `conexion` dice `desconectada`: se quita en `/admin/redes`, y con ella sus conversaciones y sus mensajes.
 - La volvió a conectar alguien: solo lo que se guardó hasta `cortada_at`.
 - Solo sale como `reemplazada`: ya la tenía otra persona, y se queda como está.
 - Pudo conectar también un número de WhatsApp: se busca con la consulta de
@@ -213,17 +294,63 @@ UPDATE redes_privadas.solicitudes_de_borrado SET terminada_at = now(), usuario_m
  WHERE codigo = '<código>';
 ```
 
+## Si alguien pide que se borre lo que le escribió a una tienda
+
+`/eliminar-cuenta` y la página de cada solicitud dicen que se pide por correo, aunque la persona no tenga
+cuenta de VICINO. Todavía no hay un botón: se hace en Supabase, igual para las tres redes.
+
+**1. Comprobar que la cuenta es suya.** Se le pide que desde ella le mande a esa tienda una palabra que
+se inventa en ese momento. Con la palabra sale su conversación:
+
+```sql
+SELECT v.id, p.nombre_negocio, v.plataforma AS red, v.nombre_perfil, v.usuario_perfil AS usuario
+  FROM public.mensajes_meta m
+  JOIN public.conversaciones_meta v ON v.id = m.conversacion_id
+  JOIN public.profiles p ON p.id = v.negocio_id
+ WHERE m.direccion = 'entrante' AND m.texto ILIKE '%<palabra>%' AND m.created_at > now() - interval '7 days'
+UNION ALL
+SELECT v.id, p.nombre_negocio, 'whatsapp', v.nombre_perfil, coalesce(v.wa_id, v.usuario_perfil)
+  FROM public.mensajes_whatsapp m
+  JOIN public.conversaciones_whatsapp v ON v.id = m.conversacion_id
+  JOIN public.profiles p ON p.id = v.negocio_id
+ WHERE m.direccion = 'entrante' AND m.texto ILIKE '%<palabra>%' AND m.created_at > now() - interval '7 days';
+```
+
+Si no sale, la tienda pudo desconectar esa red, y lo que llega ya no se guarda. Entonces se busca por
+`usuario_perfil` en `conversaciones_meta`, o por los últimos diez dígitos de `wa_id` en
+`conversaciones_whatsapp`, y se le pide una captura de esa conversación en su app.
+
+**2. Borrarla**, con el `id` que salió. Se van con ella sus mensajes:
+
+```sql
+UPDATE public.eventos_webhook_whatsapp e SET cuerpo = public.whatsapp_aviso_recortado(e.cuerpo)
+  FROM public.conversaciones_whatsapp v
+ WHERE v.id = '<id>' AND NOT e.cuerpo ? 'redactado'
+   AND (strpos(e.cuerpo::text, right(v.wa_id, 10)) > 0 OR strpos(e.cuerpo::text, v.bsuid) > 0);
+DELETE FROM public.conversaciones_whatsapp WHERE id = '<id>';
+DELETE FROM public.conversaciones_meta WHERE id = '<id>';
+```
+
+Lo primero es solo de WhatsApp: cada aviso de Meta se guarda 7 días con su texto y su número. Se vacía y
+no se borra, para que uno que Meta repita no traiga de vuelta la conversación. Son diez dígitos porque un
+celular de México llega unas veces con «521» y otras con «52».
+
+**3. Contestarle** que ya está, y que en su app sigue. Si le vuelve a escribir a esa tienda, se guarda.
+
 ## Antes de abrirla a negocios de verdad
 
 - El aviso de privacidad tiene que nombrar los datos que llegan de WhatsApp, Instagram y Messenger, y
   que se guardan 180 días. Va en el aviso nuevo que se está redactando.
-- `/eliminar-cuenta` explica cómo borrar una cuenta de VICINO. Le falta decir qué hace quien no la
-  tiene y solo escribió por Instagram o Messenger.
-- Falta una forma de borrar la conversación de **una** persona sin desconectar al negocio: una función
-  solo para administradores, en otra migración. Hoy solo se borra al desconectar la cuenta entera.
+- `/eliminar-cuenta` y la página de cada solicitud ya dicen cómo se borra lo de las redes. La primera,
+  con cualquiera de los tres interruptores prendido. Falta ensayarlo una vez con alguien que no tiene
+  cuenta de VICINO y solo escribió por Instagram o Messenger.
+- Falta un botón para borrar la conversación de **una** persona sin desconectar al negocio: una función
+  solo para administradores, en otra migración. Hoy se hace a mano, con los pasos de «Si alguien pide que
+  se borre lo que le escribió a una tienda».
 - `/api/cron/whatsapp-latido`, que avisa si una cuenta deja de recibir, solo mira WhatsApp, y
-  `/api/cron/redes-revision`, que comprueba que Meta siga mandando los mensajes, solo mira las cuentas
-  que conectó cada tienda desde «Mis redes». Las que conecta el equipo no las revisa nadie todavía.
+  `/api/cron/redes-revision` comprueba que Meta siga mandando los mensajes de las cuentas que conectó
+  cada tienda desde «Mis redes» y de las de Instagram y Messenger que conectó el equipo. De las del
+  equipo solo avisa a Sentry: se arreglan con «Conectar» en `/admin/redes`, con la misma página.
 - Quien pide en Meta que se borre lo suyo pudo conectar también su WhatsApp. Ese número está en
   `canales_whatsapp` y no sale en una consulta que solo mire `canales_meta`: la que lo trae está en
   `docs/BANDEJA-WHATSAPP-2026-11-08.md`, en «Si alguien pide en Meta que se borre lo suyo».

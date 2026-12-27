@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { sinCargar } from "./lib/migraciones.mjs";
 import { comoUsuario, darRol, extraerFuncion, nuevaComunidad, nuevoPerfil } from "./lib/pglite-comunidades";
 import { aplicar, bitacora, crearBaseModeracion, deshaciendo, estado, leerDelRepo, rechaza, revertir } from "./lib/pglite-moderacion";
 
@@ -164,6 +165,12 @@ prueba("lo que se rechaza no cambia nada ni se anota", async () => {
 });
 
 // --- Aplicar, repetir y revertir ------------------------------------------------------
+
+test("las cuatro funciones que se prueban son las de hoy", () => {
+  // Si otra migracion vuelve a escribir una, va tambien en la base de este guion: sin ella se prueba la de antes.
+  const cargadas = ["20261214120000_comunidades_organizadores", "20261217100000_bandeja_whatsapp", NOMBRE];
+  assert.deepEqual(sinCargar(cargadas, (funcion) => FUNCIONES.some((firma) => firma.startsWith(`${funcion}(`))), []);
+});
 
 test("solo cambian esas cuatro funciones; se puede repetir y revertir", async () => {
   const base = await crearBase();

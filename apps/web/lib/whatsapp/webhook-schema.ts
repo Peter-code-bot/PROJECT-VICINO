@@ -41,6 +41,8 @@ export const resumenIngestaSchema = z.looseObject({
   editados: cuenta.optional(),
   eliminados: cuenta.optional(),
   fallidos: cuenta.optional(),
+  // Desde 20261231000600: los avisos de una cuenta entera que dejaron un número por reconectar.
+  desconectados: cuenta.optional(),
   codigo: z.string().max(10).optional(),
 });
 

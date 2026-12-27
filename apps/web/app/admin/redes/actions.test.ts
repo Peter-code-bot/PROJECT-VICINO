@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { cargarReal, espia, sentryEspia } from "../../../lib/pruebas/cargar-real";
 
 type Acciones = typeof import("./actions");
 
 const NEGOCIO = "00000000-0000-4000-8000-00000000000a";
+/** Quien administra, segun su sesion. */
+const QUIEN = "00000000-0000-4000-8000-00000000000d";
+/** La de seguridad del panel, inventada en cada corrida. */
+const CLAVE = randomBytes(12).toString("hex");
 const CANAL = "33333333-3333-4333-8333-333333333333";
 const PAGINA = "100200300400500";
 const INSTAGRAM = "17841400000000001";
@@ -24,7 +29,10 @@ const deSuTienda = (conexion: string) => ({ ...DEL_EQUIPO, origen: "vendedor", c
 const rechazo = (code: number): RespuestaMeta => ({ status: 400, json: { error: { message: "sintetico", code } } });
 
 interface Opciones {
+  /** La bandeja de Instagram y Messenger. */
   apagada?: true;
+  /** La de WhatsApp, encendida. */
+  whatsapp?: true;
   /** «Mis redes» no deja conectar a nadie. */
   sinConectar?: true;
   admin?: false;
@@ -44,9 +52,12 @@ interface Opciones {
 async function cargar(o: Opciones = {}) {
   if (o.apagada) delete process.env.NEXT_PUBLIC_VICINO_BANDEJA_META;
   else process.env.NEXT_PUBLIC_VICINO_BANDEJA_META = "1";
+  if (o.whatsapp) process.env.NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP = "1";
+  else delete process.env.NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP;
   if (o.sinConectar) delete process.env.NEXT_PUBLIC_VICINO_CONECTAR_REDES;
   else process.env.NEXT_PUBLIC_VICINO_CONECTAR_REDES = "1";
   delete process.env.META_ACCESS_TOKEN;
+  process.env.ADMIN_SECURITY_PASSWORD = CLAVE;
   if (o.sinToken) delete process.env.WHATSAPP_ACCESS_TOKEN;
   else process.env.WHATSAPP_ACCESS_TOKEN = "TOKEN-DEL-SISTEMA";
 
@@ -59,6 +70,15 @@ async function cargar(o: Opciones = {}) {
   const respuestas = [...(o.meta ?? [])];
   const deRpc = [...(o.rpc ?? [])];
   let cuentas = o.cuentas ?? [DEL_EQUIPO];
+  type Argumentos = { p_plataforma?: string; p_canal_id?: string };
+  /** `quien`: vacio es la sesion de quien administra; si no, el servidor. */
+  const llamar = (quien = "") => async (nombre: string, args: Argumentos) => {
+    pasos.push([quien, nombre, args.p_plataforma].filter(Boolean).join(" "));
+    rpc.push(args);
+    const r = deRpc.shift();
+    if (nombre === "eliminar_canal_meta") cuentas = cuentas.filter(({ id }) => id !== args.p_canal_id);
+    return { data: r?.data ?? null, error: r?.error ?? null };
+  };
 
   const acciones = await cargarReal<Acciones>("app/admin/redes/actions.ts", {
     stubs: {
@@ -66,7 +86,7 @@ async function cargar(o: Opciones = {}) {
         requireAdmin: async () => {
           if (o.admin === false) throw new Error("Forbidden");
           return {
-            user: { id: "00000000-0000-4000-8000-00000000000d" },
+            user: { id: QUIEN },
             supabase: {
               from: (tabla: string) => ({
                 select: () => ({
@@ -88,17 +108,12 @@ async function cargar(o: Opciones = {}) {
                   }),
                 }),
               }),
-              rpc: async (nombre: string, args: { p_plataforma?: string; p_canal_id?: string }) => {
-                pasos.push([nombre, args.p_plataforma].filter(Boolean).join(" "));
-                rpc.push(args);
-                const r = deRpc.shift();
-                if (nombre === "eliminar_canal_meta") cuentas = cuentas.filter(({ id }) => id !== args.p_canal_id);
-                return { data: r?.data ?? null, error: r?.error ?? null };
-              },
+              rpc: llamar(),
             },
           };
         },
       },
+      "@/lib/supabase/admin": { createAdminClient: () => ({ rpc: llamar("servidor") }) },
       "@/lib/rate-limit": {
         writeRateLimit: null,
         enforce: async () => (o.frenado ? { ok: false, error: "Demasiadas solicitudes." } : { ok: true }),
@@ -123,13 +138,11 @@ async function cargar(o: Opciones = {}) {
     for (const [campo, valor] of Object.entries({ username: "@ana", pagina_id: PAGINA, ...campos })) datos.set(campo, valor);
     return acciones.conectarPagina({ ok: false, mensaje: null }, datos);
   };
-  const habilitar = (username: string) => {
-    const datos = new FormData();
-    datos.set("username", username);
-    return acciones.habilitarTienda({ ok: false, mensaje: null }, datos);
-  };
-  return { acciones, conectar, habilitar, pasos, rpc, cuerpos, revalidadas, sentry };
+  const habilitar = (usuario: string) => acciones.habilitarTienda(usuario, CLAVE);
+  const quitar = (negocioId = NEGOCIO) => acciones.deshabilitarTienda(negocioId, CLAVE);
+  return { acciones, conectar, habilitar, quitar, pasos, rpc, cuerpos, revalidadas, sentry };
 }
+type Cargado = Awaited<ReturnType<typeof cargar>>;
 
 const LEER = [`GET ${PAGINA} (sistema)`, `GET ${INSTAGRAM} (pagina)`];
 const YA_TIENE = "canales_meta por negocio_id";
@@ -138,13 +151,12 @@ const GUARDAR = ["conectar_canal_meta messenger", "conectar_canal_meta instagram
 const PEDIR_AVISOS = `POST ${PAGINA}/subscribed_apps (pagina)`;
 
 test("apagada, sus acciones no existen: una pestaña que se quedó abierta no toca ni la base ni Meta", async () => {
-  const f = await cargar({ apagada: true });
-  const respuestas = [
-    await f.conectar(), await f.acciones.cambiarEstadoCanalMeta(CANAL, false), await f.acciones.eliminarCanalMeta(CANAL),
-    await f.habilitar("ana"), await f.acciones.deshabilitarTienda(NEGOCIO),
-  ];
-  for (const r of respuestas) assert.deepEqual(r, { ok: false, mensaje: "La bandeja de Instagram y Messenger no está disponible." });
-  assert.deepEqual(f.pasos, []);
+  for (const opciones of [{ apagada: true }, { apagada: true, whatsapp: true }] as const) {
+    const f = await cargar(opciones);
+    const respuestas = [await f.conectar(), await f.acciones.cambiarEstadoCanalMeta(CANAL, false), await f.acciones.eliminarCanalMeta(CANAL)];
+    for (const r of respuestas) assert.deepEqual(r, { ok: false, mensaje: "La bandeja de Instagram y Messenger no está disponible." });
+    assert.deepEqual(f.pasos, []);
+  }
 });
 
 test("sin rol admin, con el freno puesto o con datos raros no se toca ni la base ni Meta", async () => {
@@ -153,8 +165,6 @@ test("sin rol admin, con el freno puesto o con datos raros no se toca ni la base
   assert.deepEqual(await sinRol.conectar(), soloAdmin);
   assert.deepEqual(await sinRol.acciones.cambiarEstadoCanalMeta(CANAL, false), soloAdmin);
   assert.deepEqual(await sinRol.acciones.eliminarCanalMeta(CANAL), soloAdmin);
-  assert.deepEqual(await sinRol.habilitar("ana"), soloAdmin);
-  assert.deepEqual(await sinRol.acciones.deshabilitarTienda(NEGOCIO), soloAdmin);
 
   const frenado = await cargar({ frenado: true });
   assert.deepEqual(await frenado.conectar(), { ok: false, mensaje: "Demasiadas solicitudes." });
@@ -167,7 +177,8 @@ test("sin rol admin, con el freno puesto o con datos raros no se toca ni la base
   assert.deepEqual(await f.acciones.cambiarEstadoCanalMeta(CANAL, "si" as unknown as boolean), malos);
   assert.deepEqual(await f.acciones.eliminarCanalMeta("x"), malos);
   assert.match((await f.habilitar("ana maria")).mensaje ?? "", /usuario/);
-  assert.deepEqual(await f.acciones.deshabilitarTienda("x"), malos);
+  for (const nada of ["", undefined, [["ana"]]]) assert.match((await f.habilitar(nada as string)).mensaje ?? "", /^Escribe el usuario/);
+  assert.deepEqual(await f.quitar("x"), malos);
 
   for (const cargado of [sinRol, frenado, f]) assert.deepEqual(cargado.pasos, []);
 });
@@ -209,8 +220,11 @@ test("una página sin Instagram profesional conecta solo Messenger, y lo dice", 
 });
 
 test("conectar no toca una que conectó su tienda, aunque ya la haya soltado: lo dice y sigue con la otra", async () => {
-  const suya = "Messenger: esa cuenta la conectó su tienda, y solo ella la conecta o la quita, desde «Mis redes».";
-  for (const conexion of ["bien", "desconectada"]) {
+  for (const [conexion, suya] of [
+    ["bien", "Messenger: esa cuenta la conectó su tienda, y solo ella la conecta o la quita, desde «Mis redes»."],
+    ["desconectada", "Messenger: esa cuenta la conectó su tienda, y ya la desconectó. Ella la puede volver a conectar desde «Mis redes». " +
+      "Para conectarla aquí, primero quítala de la lista: se borran sus conversaciones."],
+  ] as const) {
     const conInstagram = await cargar({ cuentas: [deSuTienda(conexion)], meta: [pagina(), CUENTA, HECHO] });
     assert.deepEqual(await conInstagram.conectar(), { ok: false, mensaje: `Instagram conectado a Panaderia Ana. ${suya}` });
     assert.deepEqual(conInstagram.pasos, ["perfil ana", ...LEER, YA_TIENE, GUARDAR[1], PEDIR_AVISOS]);
@@ -321,8 +335,15 @@ test("desconectar: una que su tienda ya soltó no necesita los avisos de la pág
   assert.deepEqual([sinSaber.pasos.at(-1), sinSaber.sentry.captureException.llamadas.length], ["canales_meta por pagina_id", 1]);
 });
 
+test("quitar: la que su tienda ya soltó se borra y a Meta no se le pide nada, que ahí no llega el token de VICINO", async () => {
+  const f = await cargar({ cuentas: [deSuTienda("desconectada")], rpc: [{ data: { pagina_id: PAGINA, quedan: false } }] });
+  assert.deepEqual(await f.acciones.eliminarCanalMeta(CANAL), { ok: true, mensaje: "Cuenta quitada; sus conversaciones y mensajes se borraron." });
+  assert.deepEqual([f.pasos, f.rpc], [[DE_QUIEN_ES, "eliminar_canal_meta"], [{ p_canal_id: CANAL }]]);
+  assert.deepEqual([f.revalidadas.llamadas, f.sentry.captureMessage.llamadas], [[["/admin/redes"]], []]);
+});
+
 test("desconectar: una que conectó su tienda solo la quita ella; el equipo la puede pausar", async () => {
-  for (const conexion of ["bien", "reconectar", "desconectada"]) {
+  for (const conexion of ["conectando", "bien", "reconectar", "falta_permiso", "mensajes_apagados"]) {
     const f = await cargar({ cuentas: [deSuTienda(conexion)], rpc: [{ data: true }] });
     assert.deepEqual(await f.acciones.eliminarCanalMeta(CANAL), {
       ok: false, mensaje: "Esta cuenta la conectó su tienda: solo ella la desconecta, desde «Mis redes». Aquí la puedes pausar.",
@@ -348,13 +369,16 @@ test("desconectar: si Meta no quita los avisos, la cuenta ya no está y se dice 
   }
 });
 
-test("quién puede conectar sus redes: se agrega por su usuario y se quita de la lista", async () => {
-  const f = await cargar();
-  assert.deepEqual(await f.habilitar("@ana"), { ok: true, mensaje: "Panaderia Ana ya puede conectar sus redes." });
-  assert.deepEqual(await f.acciones.deshabilitarTienda(NEGOCIO), { ok: true, mensaje: "Esa tienda ya no puede conectar sus redes. Las que ya tenía conectadas siguen igual." });
-  assert.deepEqual(f.pasos, ["perfil ana", "habilitar_redes_de_vendedor", "habilitar_redes_de_vendedor"]);
-  assert.deepEqual(f.rpc, [{ p_negocio_id: NEGOCIO, p_habilitado: true }, { p_negocio_id: NEGOCIO, p_habilitado: false }]);
-  assert.deepEqual(f.revalidadas.llamadas, [["/admin/redes"], ["/admin/redes"]]);
+test("quién puede conectar sus redes: se agrega por su usuario y se quita de la lista, y lo hace el servidor a nombre de quien administra", async () => {
+  // Con cualquiera de las dos bandejas hay redes que conectar, y la lista cuenta para todas.
+  for (const opciones of [{}, { whatsapp: true }, { apagada: true, whatsapp: true }] as const) {
+    const f = await cargar(opciones);
+    assert.deepEqual(await f.habilitar("@ana"), { ok: true, mensaje: "Panaderia Ana ya puede conectar sus redes." });
+    assert.deepEqual(await f.quitar(), { ok: true, mensaje: "Esa tienda ya no está en la lista. Las redes que ya tenía conectadas siguen igual." });
+    assert.deepEqual(f.pasos, ["perfil ana", "servidor habilitar_redes_de_vendedor", "servidor habilitar_redes_de_vendedor"]);
+    assert.deepEqual(f.rpc, [true, false].map((p_habilitado) => ({ p_actor_id: QUIEN, p_negocio_id: NEGOCIO, p_habilitado })), "la clave no va a la base");
+    assert.deepEqual(f.revalidadas.llamadas, [["/admin/redes"], ["/admin/redes"]]);
+  }
 
   const sinNegocio = await cargar({ perfil: null });
   assert.deepEqual(await sinNegocio.habilitar("ana"), { ok: false, mensaje: "No hay ningún perfil con el usuario @ana." });
@@ -362,17 +386,90 @@ test("quién puede conectar sus redes: se agrega por su usuario y se quita de la
 
   const noVende = { error: { code: "22023", message: "Ese perfil no existe o no tiene el modo vendedor activo." } };
   const roto = { error: { code: "57P01", message: "terminating connection" } };
-  for (const [error, mensaje, aSentry] of [[noVende, noVende.error.message, 0], [roto, "No se pudo completar. Intenta de nuevo.", 2]] as const) {
+  // La base sin 20261231001300, que no conoce la que recibe quien lo pide.
+  const sinLaNueva = { error: { code: "PGRST202", message: "Could not find the function" } };
+  for (const [error, mensaje, aSentry] of [
+    [noVende, noVende.error.message, 0], [roto, "No se pudo completar. Intenta de nuevo.", 2], [sinLaNueva, "No se pudo completar. Intenta de nuevo.", 2],
+  ] as const) {
     const g = await cargar({ rpc: [error, error] });
-    for (const r of [await g.habilitar("ana"), await g.acciones.deshabilitarTienda(NEGOCIO)]) assert.deepEqual(r, { ok: false, mensaje });
+    for (const r of [await g.habilitar("ana"), await g.quitar()]) assert.deepEqual(r, { ok: false, mensaje });
     assert.deepEqual([g.revalidadas.llamadas, g.sentry.captureException.llamadas.length], [[], aSentry]);
   }
 });
 
-test("mientras nadie pueda conectar sus redes, la lista no se cambia", async () => {
-  const f = await cargar({ sinConectar: true });
-  for (const r of [await f.habilitar("ana"), await f.acciones.deshabilitarTienda(NEGOCIO)]) {
-    assert.deepEqual(r, { ok: false, mensaje: "Conectar redes no está disponible." });
+test("abrir a todas pide la clave del panel, y lo hace el servidor a nombre de quien administra", async () => {
+  const f = await cargar();
+  assert.deepEqual(await f.acciones.abrirATodas(true, CLAVE), { ok: true, mensaje: "Listo: cualquier tienda ya puede conectar sus redes." });
+  assert.deepEqual(await f.acciones.abrirATodas(false, CLAVE), {
+    ok: true, mensaje: "Listo: solo las tiendas de la lista pueden conectar sus redes. Las que ya estaban conectadas siguen igual.",
+  });
+  assert.deepEqual(f.pasos, ["servidor abrir_redes_a_todos", "servidor abrir_redes_a_todos"]);
+  assert.deepEqual(f.rpc, [{ p_actor_id: QUIEN, p_abierto: true }, { p_actor_id: QUIEN, p_abierto: false }], "la clave no va a la base");
+  assert.deepEqual(f.revalidadas.llamadas, [["/admin/redes"], ["/admin/redes"]]);
+
+  const roto = { error: { code: "57P01", message: "terminating connection" } };
+  const sinRol = { error: { code: "42501", message: "Solo un administrador puede cambiar esto." } };
+  for (const [error, mensaje, aSentry] of [[roto, "No se pudo completar. Intenta de nuevo.", 1], [sinRol, "Solo un administrador puede hacer esto.", 0]] as const) {
+    const g = await cargar({ rpc: [error] });
+    assert.deepEqual(await g.acciones.abrirATodas(true, CLAVE), { ok: false, mensaje });
+    assert.deepEqual([g.revalidadas.llamadas, g.sentry.captureException.llamadas.length], [[], aSentry]);
+  }
+});
+
+/** Lo que cambia quién puede conectar, y con qué nombre queda anotada la clave que no era. */
+const QUIEN_PUEDE: ReadonlyArray<[que: string, hacer: (f: Cargado, clave: string) => Promise<unknown>, accion: string]> = [
+  ["abrir a todas", (f, clave) => f.acciones.abrirATodas(true, clave), "abrir_redes_a_todos"],
+  ["dejar solo la lista", (f, clave) => f.acciones.abrirATodas(false, clave), "abrir_redes_a_todos"],
+  ["agregar una", (f, clave) => f.acciones.habilitarTienda("@ana", clave), "habilitar_redes_de_vendedor"],
+  ["quitar una", (f, clave) => f.acciones.deshabilitarTienda(NEGOCIO, clave), "habilitar_redes_de_vendedor"],
+];
+
+test("sin la clave, sin rol, con el freno puesto o sin nada que conectar no se cambia quién puede: ni una tienda, ni todas", async (t) => {
+  // La clave que no es deja su renglon en la consola del servidor, sin decir cual era.
+  const consola: unknown[][] = [];
+  t.mock.method(console, "warn", (...que: unknown[]) => { consola.push(que); });
+  const CASOS: Array<[caso: string, opciones: Opciones, clave: unknown, mensaje: string]> = [
+    ["con otra clave", {}, `${CLAVE}0`, "Clave de seguridad incorrecta."],
+    ["sin escribirla", {}, "", "Escribe la clave de seguridad para confirmar."],
+    ["sin mandarla", {}, undefined, "Escribe la clave de seguridad para confirmar."],
+    ["con algo que no es texto", {}, [CLAVE], "Escribe la clave de seguridad para confirmar."],
+    ["sin rol", { admin: false }, CLAVE, "Solo un administrador puede hacer esto."],
+    ["con el freno puesto", { frenado: true }, CLAVE, "Demasiadas solicitudes."],
+    ["con «Mis redes» apagada", { sinConectar: true, whatsapp: true }, CLAVE, "Conectar redes no está disponible."],
+    ["sin ninguna bandeja", { apagada: true }, CLAVE, "Conectar redes no está disponible."],
+  ];
+  for (const [que, hacer, accion] of QUIEN_PUEDE) {
+    for (const [caso, opciones, clave, mensaje] of CASOS) {
+      const f = await cargar(opciones);
+      consola.length = 0;
+      assert.deepEqual(await hacer(f, clave as string), { ok: false, mensaje }, `${que}, ${caso}`);
+      assert.deepEqual([f.pasos, f.revalidadas.llamadas], [[], []], `${que}, ${caso}`);
+      if (caso !== "con otra clave") continue;
+      assert.equal((JSON.parse(String(consola[0]?.[1])) as { action: string }).action, accion, que);
+      assert.ok(!JSON.stringify(consola).includes(CLAVE), que);
+    }
+  }
+  const f = await cargar();
+  assert.deepEqual(await f.acciones.abrirATodas("si" as unknown as boolean, CLAVE), { ok: false, mensaje: "Datos inválidos." });
+  assert.deepEqual(f.pasos, []);
+});
+
+test("los intentos con la clave se cuentan juntos: al llegar al tope tampoco sirve la buena, para ninguna", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const f = await cargar();
+  for (let intento = 0; intento < 10; intento++) {
+    const [que, hacer] = QUIEN_PUEDE[intento % QUIEN_PUEDE.length]!;
+    assert.deepEqual(await hacer(f, "otra"), { ok: false, mensaje: "Clave de seguridad incorrecta." }, `${que}, intento ${intento + 1}`);
+  }
+  for (const [que, hacer] of QUIEN_PUEDE) assert.deepEqual(await hacer(f, CLAVE), { ok: false, mensaje: "Demasiados intentos. Espera unos minutos." }, que);
+  assert.deepEqual(f.pasos, []);
+});
+
+test("un usuario mal escrito no gasta intentos de la clave: se dice, y al corregirlo la buena sigue sirviendo", async () => {
+  const f = await cargar();
+  for (let intento = 0; intento < 10; intento++) {
+    assert.deepEqual(await f.habilitar("panadería ana"), { ok: false, mensaje: "El usuario solo lleva letras, números y guion bajo (3 a 30)." });
   }
   assert.deepEqual(f.pasos, []);
+  assert.equal((await f.habilitar("@ana")).ok, true);
 });

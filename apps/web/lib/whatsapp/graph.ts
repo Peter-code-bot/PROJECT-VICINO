@@ -20,6 +20,7 @@
  */
 import "server-only";
 
+import { laLlaveYaNoSirve, motivoDeMeta, numeroQueExplica } from "@/lib/redes/clasificar";
 import type { Llave } from "@/lib/redes/cofre";
 import type { DireccionDeGraph } from "./config";
 import { CODIGO_LLAVE_EN_DUDA, MENSAJE_SIN_CONFIRMAR, TEXTO_MAXIMO_WHATSAPP, mensajeParaUsuario } from "./presentacion";
@@ -90,14 +91,6 @@ const RE_BSUID = /^[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]{1,128}$/;
 const RE_WAMID = /^[A-Za-z0-9._+/=-]{10,200}$/;
 const TIMEOUT_POR_DEFECTO_MS = 15_000;
 
-/**
- * Codigos con los que Meta reconoce una falla suya sin decir la causa: 1 (posible
- * error del servidor), 2 y 131016 (servicio caido) y 131000 (error desconocido al
- * enviar). Los demas explican un rechazo. Tabla de errores de la Cloud API,
- * consultada el 22-dic-2026.
- */
-const CODIGOS_DE_FALLO_INTERNO = new Set([1, 2, 131000, 131016]);
-
 interface ErrorGraph {
   message?: unknown;
   code?: unknown;
@@ -167,10 +160,10 @@ export function pedirAGraph(cliente: ClienteGraph, peticion: PeticionGraph): Pro
 }
 
 const llaveRechazada = (r: RespuestaGraph): boolean =>
-  r.red === undefined && r.status >= 400 && (r.json as { error?: ErrorGraph } | null)?.error?.code === 190;
+  r.red === undefined && r.status >= 400 && laLlaveYaNoSirve((r.json as { error?: ErrorGraph } | null)?.error?.code);
 
 /**
- * Una llave perdida obliga al vendedor a conectar otra vez: un 190 suelto se vuelve a
+ * Una llave perdida obliga al vendedor a conectar otra vez: un rechazo suelto se vuelve a
  * preguntar y solo cuentan dos seguidos. Con un 4xx no salio nada y se puede repetir; con
  * un 5xx o sin respuesta quiza si, asi que eso ni se repite ni dice nada de la llave.
  */
@@ -258,10 +251,11 @@ export async function enviarTextoWhatsApp(cliente: ClienteGraph, envio: EnvioTex
     return fallo(null, `HTTP ${r.status}: respuesta sin identificador de mensaje usable`, MENSAJE_SIN_CONFIRMAR, true);
   }
 
-  const { codigo: deMeta, detalle } = leerError(r.json, cliente.token, persona);
-  const codigo = r.conexion ?? deMeta;
-  // Un 5xx puede llegar cuando Meta ya acepto el mensaje.
-  if (r.status >= 500 && (codigo === null || CODIGOS_DE_FALLO_INTERNO.has(codigo))) {
+  const { codigo: deMeta, subcodigo, detalle } = leerError(r.json, cliente.token, persona);
+  // Meta dice que WhatsApp ya no da subcodigo, pero se ha visto el 33 junto al 100: ese numero no existe, o la llave no lo ve.
+  const codigo = r.conexion ?? numeroQueExplica(deMeta, subcodigo);
+  // Un 5xx puede llegar cuando Meta ya acepto el mensaje, salvo que su codigo explique un rechazo.
+  if (r.status >= 500 && (codigo === null || motivoDeMeta(codigo) === "temporal")) {
     return fallo(codigo, `HTTP ${r.status}: ${detalle}`, MENSAJE_SIN_CONFIRMAR, true);
   }
   return fallo(codigo, `HTTP ${r.status}: ${detalle}`, codigo === null ? `Meta rechazó la solicitud (HTTP ${r.status}).` : mensajeParaUsuario(codigo));

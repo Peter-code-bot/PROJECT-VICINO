@@ -25,8 +25,9 @@ test("lo que no es un aviso de Meta no pasa", () => {
 test("el resumen se entiende con la base de antes y con la que separa lo del teléfono, lo editado y lo eliminado", () => {
   const deAntes = { duplicado: false, nuevos: 1, estados: 0, estados_sin_mensaje: 0, sin_canal: 0, ignorados: 0 };
   const deAhora = { ...deAntes, ecos: 1, editados: 1, eliminados: 0, fallidos: 1, codigo: "23514" };
-  for (const resumen of [deAntes, deAhora]) assert.deepEqual(resumenIngestaSchema.parse(resumen), resumen);
-  for (const malo of [{ fallidos: -1 }, { fallidos: "1" }, { ecos: 1.5 }, { codigo: 23514 }]) {
+  const conLosDeUnaCuenta = { ...deAhora, desconectados: 1 };
+  for (const resumen of [deAntes, deAhora, conLosDeUnaCuenta]) assert.deepEqual(resumenIngestaSchema.parse(resumen), resumen);
+  for (const malo of [{ fallidos: -1 }, { fallidos: "1" }, { ecos: 1.5 }, { codigo: 23514 }, { desconectados: "1" }]) {
     assert.equal(resumenIngestaSchema.safeParse({ ...deAhora, ...malo }).success, false, JSON.stringify(malo));
   }
 });

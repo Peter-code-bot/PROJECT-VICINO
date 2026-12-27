@@ -6,7 +6,7 @@ import { CreditCard, Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { crearClientePagos } from "@/lib/pagos/cliente";
 import { ENTREGA_COMPRADOR } from "@/lib/pagos/entrega";
-import { mensajePagos, SIN_RESPUESTA } from "@/lib/pagos/errores";
+import { mensajePagos, pudoHacerse } from "@/lib/pagos/errores";
 import { rutaDePago } from "@/lib/pagos/acciones";
 import { cn } from "@/lib/utils";
 
@@ -40,7 +40,7 @@ export function BotonPagarAlRecibir({ saleId, disabled, onCambio }: { saleId: st
       // Solo si ya hay una orden, o pudo quedar creada, vale la pena volver a
       // leer: refrescar por cualquier otro motivo puede quitar el boton y, con
       // el, este error.
-      if (resultado.error === "venta_con_orden_viva" || resultado.error === SIN_RESPUESTA) onCambio();
+      if (resultado.error === "venta_con_orden_viva" || pudoHacerse(resultado.error)) onCambio();
       return;
     }
     onCambio();

@@ -143,6 +143,8 @@ export const COLUMNAS_REDACTADAS = {
   update_profile_and_pause_products: [
     "p_nombre", "p_bio", "p_foto", "p_ubicacion", "p_nombre_negocio", "p_descripcion_negocio",
   ],
+  // El parche incluye los valores personales y del negocio; se tacha completo.
+  guardar_edicion_perfil: ["p_cambios"],
   guardar_enlaces_negocio: ["p_enlaces"],
   // Estos argumentos vinculan la misma interacción de compra con una ficha o chat.
   registrar_toque_compra_panel: ["p_clave", "p_producto_id"],
@@ -241,6 +243,7 @@ export const COLUMNAS_REDACTADAS = {
   // que la integracion no adjunta. Quedan la red, la cuenta y lo que se anoto.
   leer_llave_de_red: ["p_negocio_id"],
   anotar_conexion_de_red: ["p_llave_id"],
+  anotar_numero_en_la_nube: ["p_llave_id"],
   recifrar_llave_de_red: ["p_llave_id", "p_anterior", "p_nueva"],
   // Los avisos de Meta sobre una persona: su numero para esta app es un dato personal.
   // El codigo es con el que ve como va su solicitud. Queda cuando lo firmo Meta.

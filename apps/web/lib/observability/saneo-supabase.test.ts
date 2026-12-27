@@ -57,6 +57,10 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     tachar: { p_llave_id: "00000000-0000-4000-8000-0000000000a2" },
     dejar: { p_conexion: "reconectar" },
   },
+  anotar_numero_en_la_nube: {
+    tachar: { p_llave_id: "00000000-0000-4000-8000-0000000000a2" },
+    dejar: { p_sigue: false },
+  },
   recifrar_llave_de_red: {
     tachar: {
       p_llave_id: "00000000-0000-4000-8000-0000000000a2",
@@ -91,6 +95,10 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     },
     // Los metodos de pago salen de una lista fija de chips: no son de la persona.
     dejar: { p_user_id: ID_FILA, p_es_vendedor: true, p_seller_type: "business", p_metodos_pago_aceptados: "Efectivo, Transferencia" },
+  },
+  guardar_edicion_perfil: {
+    tachar: { p_cambios: { nombre: NOMBRE, bio: BIO, foto: FOTO, nombre_negocio: NEGOCIO } },
+    dejar: {},
   },
   guardar_enlaces_negocio: {
     tachar: { p_enlaces: { whatsapp_numero: "+52 000 000 0000", instagram_usuario: "cuenta_sintetica_ig", facebook_messenger: true } },

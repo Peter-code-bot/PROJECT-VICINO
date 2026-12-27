@@ -267,18 +267,20 @@ Anchored at `apps/web/components/product/product-card.tsx:166-175`.
 
 WHEN a user navigates to `/buscar?category=<slug>`, the system SHALL partition results into two tiers:
 
-- products whose primary category matches the filter (sourced as `primaryIds`)
+- products whose primary category matches the filter
 - products whose secondary category matches the filter (the rest of the matched set)
 
-The system SHALL sort each tier independently by `params.sort` (price asc/desc, most_sold, or recency) and concatenate primary-first before paginating.
+The system SHALL sort each tier independently by `params.sort` (price asc/desc, most_sold, or recency) and concatenate primary-first before paginating. Two exceptions: sorted by distance (`nearest`), distance rules and the tiers do not apply; and when the user also typed a text, how well each product matches it comes before the tiers.
 
-Anchored at `apps/web/app/(marketplace)/buscar/page.tsx:85` (`primaryIds` declaration), `:115` (assignment from the pivot query), `:124` (merge with `secondaryIds` to drive the `.in(orderedIds)` filter), and `:196-216` (the partition, sort, concatenate, paginate block).
+The database does it: `public.buscar_publicaciones` filters, sorts and pages, and the page only asks for it through `apps/web/lib/catalogo/buscar-publicaciones.ts`.
+
+Anchored at `supabase/migrations/20261230005000_buscar_por_sinonimos_y_errores.sql` (`secundaria` in `buscar_publicaciones`, created in `20261229000100_buscar_por_paginas.sql`). Proven by `scripts/test-buscar-por-paginas-sql.ts`.
 
 #### Scenario: A product whose secondary category matches appears after a product whose primary matches
 
 - GIVEN product X has primary 'tecnologia' and product Y has secondary 'tecnologia'
 - AND both pass the other filters of the search
-- WHEN the user navigates `/buscar?category=tecnologia&sort=most_sold` (or any sort)
+- WHEN the user navigates `/buscar?category=tecnologia&sort=most_sold` (or any sort except by distance)
 - THEN X appears before Y in the result list, regardless of sort criterion
 
 ### Requirement: Detail page resolves by slug only

@@ -4,7 +4,7 @@ import { leerConfig } from "./config.ts";
 import { crearProveedorFalso } from "./proveedor-falso.ts";
 import { crearProveedorStripe } from "./proveedor-stripe.ts";
 import { iniciarSentry } from "./sentry.ts";
-import { clienteServicio, usuarioDePeticion } from "./supabase.ts";
+import { clienteServicio, enPausaGeneral, usuarioDePeticion } from "./supabase.ts";
 import type { ConfigPagos, DepsBase, ProveedorPagos } from "./tipos.ts";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
@@ -25,6 +25,7 @@ export function depsBase(): DepsBase {
   return {
     config,
     servicio: clienteServicio(),
+    enPausaGeneral,
     proveedor: elegirProveedor(config),
     usuario: usuarioDePeticion,
     avisar: iniciarSentry(config.sentryDsn),

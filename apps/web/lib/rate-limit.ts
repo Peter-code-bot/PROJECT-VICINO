@@ -33,17 +33,16 @@ const redis = hasUpstash ? Redis.fromEnv() : null;
 
 // Que la ausencia se oiga.
 //
-// La estrategia de arranque de arriba es correcta -- no romperle el entorno a
-// nadie por una dependencia ausente -- pero tenia un agujero: en produccion, sin
-// las credenciales, TODOS los limites de este archivo se vuelven un no-op y no
-// lo dice nadie. El login queda sin freno contra fuerza bruta, las escrituras
-// sin freno contra scripts, la busqueda sin freno contra scraping, y la unica
-// senal es que no pasa nada.
+// Sin las credenciales todos los limitadores de este archivo valen null. Con
+// eso enforce() y check() dejan pasar, para no romperle el entorno a nadie por
+// una dependencia ausente (menos la clave del panel, que en produccion cierra);
+// enforceStrict() y checkStrict(), los de crear la cuenta y darse de baja,
+// cierran siempre.
 //
-// Comprobado el 27-ago-2026 contra vicinomarket.com: 48 peticiones seguidas a
-// /auth/callback-server, cuyo limite declarado es 20/min por IP, devolvieron
-// las 48 un 200. O sea que hoy esto es exactamente lo que describe el parrafo
-// anterior.
+// En desarrollo es lo esperado. En produccion seria quedarse sin freno en el
+// login, las escrituras y la busqueda sin que nadie lo dijera: paso hasta el
+// 4-oct-2026, cuando entraron las credenciales. Ese dia /auth/callback-server,
+// que admite 20/min por IP, ya rechazo la peticion 21.
 //
 // Hoy la senal que cuenta es el guard de build (scripts/check-rate-limit-env.mjs):
 // desde 6eb060c ROMPE el despliegue de produccion si faltan las credenciales, y
@@ -135,6 +134,10 @@ export const oauthCallbackRateLimit = makeLimiter("1 m", 20, "rl:oauth-cb");
 // admin actions, etc.). Per user. 30/min is well above human pace but blocks
 // scripted abuse.
 export const writeRateLimit = makeLimiter("1 m", 30, "rl:write");
+
+// Los cambios de perfil y las consultas de ID no guardan eventos de analítica.
+export const profileEditWriteRateLimit = makeLimiter("1 m", 30, "rl:profile-edit", false);
+export const profileUsernameLookupRateLimit = makeLimiter("1 m", 60, "rl:profile-username", false);
 
 // Read receipts are background acknowledgements, not sends. Sharing the write
 // quota would let incoming messages exhaust the user's ability to reply.

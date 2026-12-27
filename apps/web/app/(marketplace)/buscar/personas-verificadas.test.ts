@@ -16,7 +16,9 @@ const PERSONAS = [persona("aprobada", "nuevo", true), persona("activa", "verific
 
 for (const [donde, archivo] of [["el buscador", "app/(marketplace)/buscar/page.tsx"], ["la lista de personas", "app/(marketplace)/buscar/usuarios/page.tsx"]] as const) {
   test(`${donde}: el sello lo lleva quien tiene la identidad aprobada, y nadie más`, async () => {
-    const { cliente, peticiones } = crearSupabaseFalso({ usuario: null, tablas: { profiles: PERSONAS } });
+    const { cliente, peticiones } = crearSupabaseFalso({
+      usuario: null, tablas: { profiles: PERSONAS }, rpc: { buscar_publicaciones: () => ({ status: 200, body: [{ total: 0, ids: [] }] }) },
+    });
     const { default: Pagina } = await cargarReal<Pagina>(archivo, {
       stubs: {
         "@sentry/nextjs": sentryEspia(),
@@ -25,7 +27,7 @@ for (const [donde, archivo] of [["el buscador", "app/(marketplace)/buscar/page.t
         "@/lib/session-auth": { usuarioOInvitado: async () => null },
         "@/components/shared/sello-verificado": { SelloVerificado: Sello },
       },
-      aislarEntrada: { reales: ["@vicino/shared", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/university"] },
+      aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/buscar-publicaciones", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/university"] },
     });
     const pantalla = await Pagina({ searchParams: Promise.resolve({ q: "a" }) });
     const conSello = PERSONAS.filter(({ id }) => {

@@ -46,12 +46,14 @@ export function redirect(href){throw {redirect:href}}
 const bundle = await build({
  stdin: { contents: `import {createRoot} from 'react-dom/client'; import Page from './app/(account)/historial/page'; import ReviewPage from './app/(account)/historial/review/page'; import ReviewError from './app/(account)/historial/review/error'; const root=createRoot(document.body); const render=()=>{const component=location.pathname==='/historial/review'?ReviewPage:Page;component({searchParams:Promise.resolve(Object.fromEntries(new URLSearchParams(location.search)))}).then(page=>root.render(page)).catch(error=>{if(error.redirect)location.replace(error.redirect);else root.render(<ReviewError reset={render} retry={render}/>)});}; window.__refresh=render; render();`, resolveDir:web, loader:'tsx' },
  bundle:true, write:false, format:'iife', platform:'browser', jsx:'automatic',
+ // En el navegador no hay `process`: en la app, Next pone aqui su valor.
+ define:{'process.env.NEXT_PUBLIC_PAGOS_HABILITADO':'""'},
  alias:{'@':web,'@vicino/shared':resolve(root,'packages/shared/src/index.ts')},
  plugins:[{name:'synthetic-boundaries',setup(b){
  if(mode==='before') b.onLoad({filter:/historial[\\/](page|historial-tabs)\.tsx$/},a=>({loader:'tsx',resolveDir:dirname(a.path),contents:execFileSync('git',['show',`${process.env.HISTORIAL_BASE_REF||'733721753c552e315bb98d51d711fe5db5f18ad4'}:apps/web/app/(account)/historial/${a.path.split(/[\\/]/).pop()}`],{cwd:root,encoding:'utf8'})}));
- b.onResolve({filter:/^(next\/link|next\/navigation|next\/image|@\/lib\/supabase\/(?:server|client)|@\/lib\/observability\/reportar)$/},a=>({path:a.path,namespace:'fixture'}));
+ b.onResolve({filter:/^(next\/link|next\/navigation|next\/image|@\/lib\/supabase\/(?:server|client)|(?:@\/lib|\.\.)\/observability\/reportar)$/},a=>({path:a.path,namespace:'fixture'}));
  b.onLoad({filter:/.*/,namespace:'fixture'},a=>({loader:'tsx',resolveDir:web,contents:
- a.path==='@/lib/observability/reportar' ? `export const reportarError=()=>{};export const reportarMensaje=()=>{}` :
+ a.path.endsWith('/observability/reportar') ? `export const reportarError=()=>{};export const reportarMensaje=()=>{}` :
  a.path==='next/link' ? `export default function Link(props){return <a {...props}/>}` :
  a.path==='next/navigation' ? navigation : a.path==='next/image' ? `export default function Image({fill,...props}){return <img {...props}/>} ` : fixture}));
  }}]

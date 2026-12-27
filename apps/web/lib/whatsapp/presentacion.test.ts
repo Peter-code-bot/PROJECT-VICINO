@@ -43,7 +43,7 @@ test("etiquetaUltimoMensaje traduce el tipo entre corchetes que guarda la base y
 test("mensajeParaUsuario: codigos propios, codigos de Meta, sin codigo y por defecto; nunca ingles ni internos", () => {
   assert.match(mensajeParaUsuario(CODIGO_SIN_CONFIGURAR), /no está configurado/);
   assert.match(mensajeParaUsuario(CODIGO_RESPUESTA_INESPERADA), /error interno/);
-  assert.equal(mensajeParaUsuario(CODIGO_HAY_QUE_RECONECTAR), "Hay que volver a conectar tu WhatsApp. Hazlo en Mis redes.");
+  assert.equal(mensajeParaUsuario(CODIGO_HAY_QUE_RECONECTAR), "Tu WhatsApp dejó de funcionar en VICINO. En Mis redes te decimos qué hacer.");
   assert.equal(mensajeParaUsuario(CODIGO_LLAVE_EN_DUDA), "WhatsApp no reconoció tu conexión esta vez. Intenta de nuevo en un momento.");
   assert.match(mensajeParaUsuario(131047), /24 horas/);
   assert.match(mensajeParaUsuario(131030), /destinatarios de prueba/);

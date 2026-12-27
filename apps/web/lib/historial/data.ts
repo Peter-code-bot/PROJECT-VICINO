@@ -1,11 +1,13 @@
 import type { createClient } from "@/lib/supabase/server";
+import { leerReembolsos } from "../pagos/leer-reembolsos";
+import { faltaSaber, sinDevueltas, type Reembolsos } from "../pagos/reembolsos";
 import { HISTORIAL_PAGE_SIZE, type HistorialLocation } from "./navigation";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
 
 async function loadPage(client: Client, userId: string, role: "seller_id" | "buyer_id", requestedPage: number) {
   const query = (page: number) => client.from("sale_confirmations").select(`
-    id, precio_acordado, cantidad, status, created_at, completed_at,
+    id, precio_acordado, cantidad, status, modo_cobro, created_at, completed_at,
     buyer_id, seller_id, terms_snapshot,
     products_services(id, titulo, imagen_principal),
     buyer:profiles!buyer_id(nombre, trust_level, is_verified, es_vendedor, seller_type, nombre_negocio),
@@ -42,11 +44,22 @@ async function loadStats(client: Client, userId: string, now: Date) {
   } catch { return null; }
 }
 
+/** A cada venta, lo que se devolvio de ella: en la base sigue «completed». */
+function conReembolsos(page: Awaited<ReturnType<typeof loadPage>>, reembolsos: Reembolsos | null) {
+  return {
+    ...page,
+    items: page.items.map(item => ({ ...item, reembolso: item.status === "completed" ? reembolsos?.[item.id] ?? null : null })),
+    faltanReembolsos: faltaSaber(page.items, reembolsos),
+  };
+}
+
 export async function loadHistorial(client: Client, userId: string, location: HistorialLocation, now = new Date()) {
-  const [ventas, compras, stats] = await Promise.all([
+  const [ventas, compras, stats, deVentas, deCompras] = await Promise.all([
     loadPage(client, userId, "seller_id", location.ventasPage),
     loadPage(client, userId, "buyer_id", location.comprasPage),
     loadStats(client, userId, now),
+    leerReembolsos(client, "seller_id", userId),
+    leerReembolsos(client, "buyer_id", userId),
   ]);
   const ids = [...new Set([...ventas.items, ...compras.items].map(item => item.id))];
   const reviewedSales: string[] = [];
@@ -59,7 +72,13 @@ export async function loadHistorial(client: Client, userId: string, location: Hi
       else reviewedSales.push(...result.data.map(r => `${r.sale_confirmation_id}-${r.review_type}`));
     } catch { reviewsError = true; }
   }
-  return { ventas, compras, stats, reviewedSales, reviewsError };
+  return {
+    ventas: conReembolsos(ventas, deVentas),
+    compras: conReembolsos(compras, deCompras),
+    stats: stats && { ...stats, completadas: sinDevueltas(stats.completadas, deVentas) },
+    reviewedSales,
+    reviewsError,
+  };
 }
 
 export type HistorialData = Awaited<ReturnType<typeof loadHistorial>>;

@@ -147,6 +147,17 @@ test("si ya se ofrece Comprobar de nuevo, Opciones no lo repite; el permiso que 
   assert.match(incompleta.texto(), /Leer y contestar tus mensajes \(falta\)/);
 });
 
+test("un WhatsApp que Meta ya no tiene conectado lo dice y ofrece volver a conectar; también se puede comprobar, por si volvió solo", async () => {
+  const { llamadas, accion } = enEspera();
+  const fila = await pintarFila({ ...CONECTADA, red: "whatsapp", estado: "sin_meta", cuenta: "+52 222 555 0101" }, { conectar: accion });
+  assert.match(fila.texto(), /WhatsApp: Ya no está conectado con Meta/);
+  assert.match(fila.texto(), /no recibes ni contestas WhatsApp en VICINO/);
+  await fila.tocar("Opciones de WhatsApp");
+  assert.deepEqual(fila.botones(), ["Volver a conectar WhatsApp", "Opciones de WhatsApp", "Comprobar de nuevo WhatsApp", "Desconectar WhatsApp"]);
+  fila.boton("Volver a conectar WhatsApp").onClick();
+  assert.deepEqual(llamadas, ["whatsapp"]);
+});
+
 test("conectando ya hay una cuenta enlazada: se puede desconectar sin esperar la confirmación", async () => {
   const fila = await pintarFila({ ...CONECTADA, estado: "conectando" });
   assert.deepEqual(fila.botones(), ["Reintentar con Instagram", "Opciones de Instagram"]);

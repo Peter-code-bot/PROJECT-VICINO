@@ -28,6 +28,8 @@ const REALES: Record<string, string> = {
   '@/lib/publicaciones/repartir-por-cuenta': path.join(web, 'lib/publicaciones/repartir-por-cuenta.ts'),
   // Lee las resenas del perfil y lanza si la lectura falla: un stub diria que no hay.
   '@/lib/perfil/resenas': path.join(web, 'lib/perfil/resenas.ts'),
+  // Le pide a la base cada pagina de /buscar: un stub la dejaria sin ninguna consulta.
+  '@/lib/catalogo/buscar-publicaciones': path.join(web, 'lib/catalogo/buscar-publicaciones.ts'),
   // Pone en cada fila por que se cobra su precio: un stub las dejaria sin publicaciones.
   '@/lib/precio/leer-unidades': path.join(web, 'lib/precio/leer-unidades.ts'),
 };
@@ -103,7 +105,7 @@ export async function load(file: string, client: object, overrides: Record<strin
   const module = { exports: {} as { default: (props: object) => Promise<unknown>; updateSession: (request: unknown) => Promise<{ status: number; headers: Headers; cookies: { get: (name: string) => unknown } }> } };
   const context = vm.createContext({ module, exports: module.exports, require, process: { env: { NEXT_PUBLIC_SUPABASE_URL: 'https://synthetic.invalid', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'synthetic' } },
     __testClient: client, __testShared: require('@vicino/shared'), __testFetch: async () => { throw new Error('unexpected transport'); }, fetch, Headers, URL, Response, crypto, console });
-  new vm.Script(result.outputFiles[0].text, { filename: file }).runInContext(context);
+  new vm.Script(result.outputFiles[0]!.text, { filename: file }).runInContext(context);
   return module.exports;
 }
 

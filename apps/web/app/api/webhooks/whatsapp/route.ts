@@ -5,7 +5,8 @@
  *         hub.verify_token y hub.challenge; si el token coincide con
  *         WHATSAPP_VERIFY_TOKEN se responde 200 con el challenge tal cual.
  *   POST  un aviso (mensajes entrantes, lo que el negocio contesta desde su
- *         telefono, ediciones, retiros y estados de los nuestros), firmado con
+ *         telefono, ediciones, retiros, estados de los nuestros, y que una
+ *         tienda quito su numero desde el telefono), firmado con
  *         X-Hub-Signature-256 = sha256=HMAC(cuerpo, App Secret).
  *
  * DOS VERIFICACIONES DE LA MISMA FIRMA, A PROPOSITO:

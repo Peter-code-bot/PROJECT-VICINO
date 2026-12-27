@@ -4,7 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { publicProfileName } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
-import { conectoAlguna, conexionesDe, leerCanales } from "@/lib/redes/conexiones";
+import { conectoAlguna, conexionesDe, leerCanales, puedeConectar } from "@/lib/redes/conexiones";
 import { MisRedes } from "./mis-redes";
 
 export const metadata = CONECTAR_REDES_ACTIVO ? { title: "Mis redes" } : {};
@@ -14,9 +14,9 @@ export const maxDuration = 60;
 
 /**
  * Donde quien vende conecta su Instagram, su Messenger y su WhatsApp para contestar
- * desde Mensajes. Conectar pide la bandera encendida y vender. Sin eso solo entra quien
- * ya conectó alguna por su cuenta, a verla, comprobarla o soltarla; para cualquier otra
- * persona es un 404, igual que «Cobros con tarjeta».
+ * desde Mensajes. Conectar pide la bandera encendida y que el equipo haya habilitado a la
+ * tienda (puedeConectar). Sin eso solo entra quien ya conectó alguna por su cuenta, a verla,
+ * comprobarla o soltarla; para cualquier otra persona es un 404, igual que «Cobros con tarjeta».
  */
 export default async function MisRedesPage() {
   const supabase = await createClient();
@@ -29,14 +29,16 @@ export default async function MisRedesPage() {
   }
 
   // Un fallo se lanza (app/error.tsx deja reintentar): un 404 diría que la pantalla no existe.
-  const { data: perfil } = await supabase
-    .from("profiles")
-    .select("es_vendedor, nombre, seller_type, nombre_negocio")
-    .eq("id", user.id)
-    .maybeSingle()
-    .throwOnError();
+  const [{ data: perfil }, sePuedeConectar] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("es_vendedor, nombre, seller_type, nombre_negocio")
+      .eq("id", user.id)
+      .maybeSingle()
+      .throwOnError(),
+    puedeConectar(supabase),
+  ]);
   if (!perfil) notFound();
-  const sePuedeConectar = CONECTAR_REDES_ACTIVO && perfil.es_vendedor === true;
   if (!sePuedeConectar && !(await conectoAlguna(supabase, user.id))) notFound();
   const todas = conexionesDe(await leerCanales(supabase, user.id));
   const redes = sePuedeConectar ? todas : todas.filter(({ estado }) => estado !== "no_conectado");

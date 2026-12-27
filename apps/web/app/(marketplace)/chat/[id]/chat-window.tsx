@@ -13,6 +13,7 @@ import { sinTextoDelFallo } from "@/lib/chat/sin-texto-del-fallo";
 import { SESION_CERRADA } from "@/lib/auth/aviso-de-cierre";
 import { conTope } from "@/lib/auth/con-tope";
 import { irAEntrar } from "@/lib/auth/sesion-cerrada";
+import { pideActualizar } from "@/lib/avisar-error";
 import { SIN_CONFIRMAR, esElEnvio, idGuardado, motivoDelRechazo, sinLosQueSiSalieron, type Envio } from "@/lib/chat/envio-sin-confirmar";
 import { cambiarA, escribeComo, respondesComo, ventasSeManejanDesde } from "@/lib/chat/textos-de-cuenta";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
@@ -23,7 +24,8 @@ import { formatPrice, formatRelativeTime, cleanDisplayName } from "@vicino/share
 import { priceFallbackLabel } from "@/lib/price-mode";
 import { ArrowUp, ChevronDown, ChevronLeft, Handshake, Check, CheckCheck, Loader2, Clock, MoreVertical } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { sendMessage, getMessagesBefore, selectChatProduct } from "../actions";
+import { sendMessage } from "../actions";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { attributionCaptureEnabled } from "@/lib/atribucion/flags";
 import { hapticMedium } from "@/lib/haptics";
 import { sinLanzar } from "@/lib/sin-lanzar";
@@ -41,11 +43,12 @@ import { esAvisoDeVenta, sePuedeVolverAPedir, type VentaAnterior } from "@/lib/c
 import { apuntarEnvio, juntarConLaCaja, recuperarEscrito, terminarEnvio } from "@/lib/chat/borrador-guardado";
 import { forgetChatViewState, guardarLoEscrito, readChatViewState, saveChatDraft, saveChatViewState } from "@/lib/chat/view-state";
 import { ChatSalesHistoryDrawer } from "./chat-sales-history-drawer";
-import { SaleConfirmationForm } from "./sale-confirmation-form";
+import { SaleConfirmationForm, olvidarVentasEnDuda } from "./sale-confirmation-form";
 import { ChatProductSelector } from "./chat-product-selector";
 import { AvisoDeVenta, BotonVolverAPedir } from "./venta-vencida";
 import { UnidadEnElChat } from "./unidad-en-el-chat";
 import { productoElegible, reconciliarProducto, type ProductoActivoChat, type ProductoChat } from "@/lib/chat/producto-activo";
+import { elegirProducto } from "@/lib/chat/producto-del-chat";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
 // El Button de components/ui; el de glisse (arriba) es el de la cabecera.
@@ -74,6 +77,7 @@ import { MAX_ADJUNTOS_POR_MENSAJE, type ChatAttachment } from "@vicino/shared";
 import { usePagosDeOperaciones } from "@/hooks/use-pagos-de-operaciones";
 import { pagosHabilitado } from "@/lib/pagos/flag";
 import { esAvisoDePago, ventaCandidata } from "@/lib/pagos/oferta";
+import { reembolsoDe } from "@/lib/pagos/reembolsos";
 import { AvisoDePago } from "@/components/pagos/aviso-de-pago";
 import { BotonPagarAlRecibir } from "@/components/pagos/boton-pagar-al-recibir";
 import { OrdenPagoCard } from "@/components/pagos/orden-pago-card";
@@ -87,13 +91,17 @@ import { PagosSinVentas } from "@/components/pagos/pagos-sin-ventas";
 const INITIAL_PAGE_SIZE = 50;
 const LOAD_OLDER_PAGE_SIZE = 30;
 
-/** Sin CuentaDelChatProvider se manda y se pagina como siempre: acciones de servidor con la cookie. */
-const ACCIONES_DE_LA_ACTIVA: AccionesDelChat = { enviar: sendMessage, anteriores: getMessagesBefore };
+/** Sin CuentaDelChatProvider se manda y se pagina como siempre, con la cookie. Lo de antes, sin detener lo que se manda. */
+const ACCIONES_DE_LA_ACTIVA: AccionesDelChat = { enviar: sendMessage, anteriores: enSegundoPlano("getMessagesBefore") };
 
 // El aviso que el chat ya da cuando las fotos fallan sin un texto para la persona.
 const AVISO_FOTOS = "No se pudieron enviar las fotos";
 
 const NO_SE_ABRIO = "No pudimos abrir la confirmación. Revisa tu conexión e intenta de nuevo.";
+
+/** El formulario que se abrió: para qué producto, con qué revisión del chat y, si se vuelve a pedir una venta vencida, cuál. */
+interface VentaAMedias { productId: string; revision: number; anterior?: VentaAnterior }
+const claveDeVenta = ({ productId, revision, anterior }: VentaAMedias) => `${revision}:${productId}:${anterior?.id ?? ""}`;
 
 interface Message {
   id: string;
@@ -183,6 +191,14 @@ export function ChatWindow({
   const nombreQueResponde = cuenta ? cuenta.nombre : nombreDeLaActiva(cuentas, currentUserId);
   const [replyTo, setReplyTo] = useState<{ id: string; label: string } | null>(null);
   const chatAccessRef = useRef({ allowed: true });
+  // A5.1: refs for the load-older flow.
+  // scrollContainerRef -- the overflow-y-auto wrapper around the message
+  //   list, owns the scroll position we must preserve across prepend.
+  // pendingScrollSnapshotRef -- holds the {scrollHeight, scrollTop}
+  //   captured right before the older page goes on top; consumed by the
+  //   useLayoutEffect of that same commit to restore the visual position.
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const pendingScrollSnapshotRef = useRef<{ height: number; top: number } | null>(null);
   // A5.1: cursor-based load-older via the shared hook. The hook owns
   // the messages buffer; setItems is exposed for the FIFO temp-id
   // reclaim (Realtime INSERT echo) and the mark-as-read UPDATE handler
@@ -197,15 +213,20 @@ export function ChatWindow({
     appendLive: appendMessage,
     setItems: setMessages,
   } = useInfiniteCursor<Message, string>({
-    action: async ({ cursor, limit }) => {
+    // Estable: si cambiara con cada repintado, el observador de arriba se pondria de nuevo y, con la marca aun a la
+    // vista, lo que acaba de fallar se pediria sin parar.
+    action: useCallback(async ({ cursor, limit }) => {
       const access = chatAccessRef.current;
       if (!access.allowed) return { items: [], nextCursor: null };
       // The hook only invokes the action when cursor !== null (gated by
       // hasMore). The non-null assertion is safe.
       const result = await acciones.anteriores(chatId, cursor as string, limit);
       if (!access.allowed || access !== chatAccessRef.current) return { items: [], nextCursor: null };
+      // Se mide al llegar y no al pedirlos: con mala senal, mientras tanto entra otro mensaje o quien lee se mueve.
+      const list = scrollContainerRef.current;
+      if (list && !result.error) pendingScrollSnapshotRef.current = { height: list.scrollHeight, top: list.scrollTop };
       return { items: result.items as Message[], nextCursor: result.nextCursor, error: result.error };
-    },
+    }, [acciones, chatId]),
     initialItems: initialMessages,
     initialCursor:
       initialMessages.length === INITIAL_PAGE_SIZE && initialMessages[0]
@@ -237,7 +258,13 @@ export function ChatWindow({
   }
   const product = activeProduct.product;
   const applyProduct = useCallback((next: ProductoActivoChat) => setActiveProduct(prev => reconciliarProducto(prev, next)), []);
-  const [ventaAMedias, setSaleDraft] = useState<{ productId: string; revision: number; anterior?: VentaAnterior } | null>(null);
+  /** Los cambios de producto que se cortaron. Cuál quedó solo lo dice una lectura que empezó después. */
+  const cortesDeProducto = useRef(0);
+  const [revisandoProducto, setRevisandoProducto] = useState(false);
+  /** La revisión que se ve, para quien la pregunta después de una espera. */
+  const revisionALaVista = useRef(activeProduct.revision);
+  useEffect(() => { revisionALaVista.current = activeProduct.revision; }, [activeProduct.revision]);
+  const [ventaAMedias, setSaleDraft] = useState<VentaAMedias | null>(null);
   const [selectorAbierto, setShowProductSelector] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [restoredHistory, setRestoredHistory] = useState<{ ids: string[]; cursor: OperationCursor | null } | null>(null);
@@ -268,10 +295,18 @@ export function ChatWindow({
   /** Si quien compra puede pagar la venta con tarjeta al recibir; null mientras se le pregunta a la base. */
   const ofrecePago = (op: ChatOperation) => op.saleId && pagosHabilitado() && ventaCandidata(op, currentUserId)
     ? pagos.porVenta.get(op.saleId)?.puedeOfrecer ?? null : false;
+  /** Lo que se devolvio de una venta, para que su tarjeta no la siga llamando «completada». */
+  const reembolso = (op: ChatOperation) => reembolsoDe(op.saleId ? pagos.porVenta.get(op.saleId)?.orden : null);
   const [expandedOperations, setExpandedOperations] = useState<Set<string>>(new Set());
   const historyTriggerRef = useRef<HTMLButtonElement>(null);
   const historyOpenerRef = useRef<HTMLButtonElement | null>(null);
   const pendingOperation = chatCerrado ? undefined : operations.operations.find(op => op.status === "accepted" || op.status === "pending_confirmation");
+  const hayVentaPorConfirmar = !!pendingOperation;
+  /** No se mandó desde el formulario: la propuso la otra persona, o sale de aceptar su solicitud. */
+  const esOtraVenta = !!pendingOperation && (pendingOperation.initiatedBy !== currentUserId || pendingOperation.source !== "manual");
+  useEffect(() => { if (hayVentaPorConfirmar) olvidarVentasEnDuda(currentUserId, chatId, esOtraVenta); }, [hayVentaPorConfirmar, esOtraVenta, currentUserId, chatId]);
+  /** Se propuso una venta: su tarjeta sale de volver a leer el chat. Si se cortó, esas lecturas se repiten solas. */
+  const alProponer = (llego: boolean) => { operations.anotarCambio(llego); syncChatRef.current(); void operations.refresh(); };
   const toggleOperation = (id: string) => setExpandedOperations(previous => {
     const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next;
   });
@@ -295,10 +330,13 @@ export function ChatWindow({
     let { revision } = activeProduct;
     // La venta se registra sobre el producto activo del chat.
     if (product?.id !== op.productId) {
-      const elegido = await sinLanzar(selectChatProduct({ chatId, productId: op.productId, expectedRevision: revision }), NO_SE_ABRIO);
+      const elegido = await elegirProducto({ chatId, productId: op.productId, expectedRevision: revision }).catch(() => null);
+      const sinRespuesta = !elegido || ("error" in elegido && elegido.code === "UNAVAILABLE");
+      operations.anotarCambio(!sinRespuesta);
       // Haya cambiado aqui o en el otro telefono, el siguiente toque va con el de ahora.
       syncChatRef.current();
-      if ("error" in elegido) return "code" in elegido && elegido.code === "UNAVAILABLE" ? NO_SE_ABRIO : elegido.error;
+      if (sinRespuesta) return NO_SE_ABRIO;
+      if ("error" in elegido) return elegido.error;
       applyProduct(elegido.data);
       revision = elegido.data.revision;
     }
@@ -333,7 +371,7 @@ export function ChatWindow({
         return hecho;
       }}
       accionesDeVentaOcultas={!!pago?.orden}
-      ofrecePago={!sinConversacion && ofrecePago(operation)}
+      ofrecePago={!sinConversacion && ofrecePago(operation)} reembolso={reembolso(operation)}
       onVolverAPedir={alVolverAPedir(operation)}
       sinConversacion={sinConversacion}
       pago={pago?.orden && rolPago
@@ -343,19 +381,6 @@ export function ChatWindow({
           : undefined} />;
   }
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  // A5.1: refs for the load-older flow.
-  // scrollContainerRef -- the overflow-y-auto wrapper around the message
-  //   list, owns the scroll position we must preserve across prepend.
-  // topSentinelRef -- a 1px div at the very top of the message list;
-  //   when the IntersectionObserver reports it visible, we snapshot the
-  //   scroll position and fire loadMore.
-  // pendingScrollSnapshotRef -- holds the {scrollHeight, scrollTop}
-  //   captured BEFORE awaiting loadMore; consumed by useLayoutEffect on
-  //   messages.length to restore the visual position after prepend.
-  // lastMessageIdRef -- the id of the LAST message currently rendered.
-  //   Used to discriminate "new message at bottom" (auto-scroll) from
-  //   "older messages prepended at top" (do NOT auto-scroll).
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
   // El composer flota sobre la lista (spec Liquid Glass, «iOS 26 Flotante»):
   // se mide para que el final de la lista deje su hueco. Si la lista estaba
   // abajo del todo y el composer crece (llega la tira de fotos, o un renglon
@@ -449,24 +474,13 @@ export function ChatWindow({
     guardadoRef.current = input;
     guardarLoEscrito(currentUserId, chatId, input);
   }, [input, currentUserId, chatId]);
+  // topSentinelRef -- a 1px div at the very top of the message list;
+  //   when the IntersectionObserver reports it visible, loadMore fires.
+  // lastMessageIdRef -- the id of the LAST message currently rendered.
+  //   Used to discriminate "new message at bottom" (auto-scroll) from
+  //   "older messages prepended at top" (do NOT auto-scroll).
   const topSentinelRef = useRef<HTMLDivElement>(null);
-  const pendingScrollSnapshotRef = useRef<{ height: number; top: number } | null>(null);
   const lastMessageIdRef = useRef<string | null>(null);
-  // CODEX H1 fix: isPrependingRef discriminates the source of a
-  // messages.length increment for the useLayoutEffect below.
-  //   true  -> the change came from cursor load-older (prepend path);
-  //            apply the scroll-position adjustment from the snapshot.
-  //   false -> the change came from a Realtime INSERT / optimistic send
-  //            (append path); skip the adjustment, let auto-scroll-to-
-  //            bottom take over.
-  // Without this, a Realtime INSERT arriving WHILE a loadOlder is
-  // in-flight would change messages.length first, the useLayoutEffect
-  // would consume the snapshot meant for the (still-pending) prepend,
-  // and once the prepend resolves a second useLayoutEffect run would
-  // find no snapshot and skip the adjustment -- the user would see a
-  // jump. The flag is set synchronously around loadOlder() so it is
-  // open exactly across the window where the prepend commits.
-  const isPrependingRef = useRef(false);
   // createClient() devuelve el singleton del navegador; otra cuenta trae el suyo.
   const clienteDeLaCuenta = cuenta?.supabase;
   const supabase = useMemo(() => clienteDeLaCuenta ?? createClient(), [clienteDeLaCuenta]);
@@ -714,6 +728,7 @@ export function ChatWindow({
         if (disposed || !authorized || !navigator.onLine || document.visibilityState === "hidden") return;
         reintentoDeMensajes.parar();
         const revision = recoveryRevision;
+        const cortes = cortesDeProducto.current;
         if (needsRecovery) setRecovery("recovering");
         changedMessages.clear();
         const result = await reconciliarChat(supabase, {
@@ -757,6 +772,7 @@ export function ChatWindow({
           incompleteRef.current = result.intervalo;
         }
         applyProduct(result.activeProduct);
+        if (cortes === cortesDeProducto.current) setRevisandoProducto(false);
         connection.confirmada();
         reintentoDeMensajes.exito();
         if (revision !== recoveryRevision) return;
@@ -862,25 +878,17 @@ export function ChatWindow({
 
   // A5.1: scroll preservation on prepend. Runs synchronously BEFORE
   // paint (useLayoutEffect, NOT useEffect) so the user does NOT see a
-  // one-frame jump when older messages prepend.
-  //
-  // CODEX H1 fix: gate on isPrependingRef. Without the gate, a Realtime
-  // INSERT arriving during an in-flight loadOlder would increment
-  // messages.length first, consume the snapshot (calculating a delta
-  // against the wrong scrollHeight), and corrupt the subsequent prepend
-  // commit. With the gate, the snapshot is consumed ONLY when the change
-  // is a prepend, never when it is a bottom append.
+  // one-frame jump when older messages prepend. Only a prepend leaves a
+  // snapshot, taken right before this commit: a bottom append (Realtime
+  // INSERT, optimistic send) finds none, even with a loadOlder in flight.
   useLayoutEffect(() => {
-    if (!isPrependingRef.current) return;
-    isPrependingRef.current = false;
     const snap = pendingScrollSnapshotRef.current;
     pendingScrollSnapshotRef.current = null;
-    if (!snap) return;
     const container = scrollContainerRef.current;
-    if (!container) return;
+    if (!snap || !container) return;
     const delta = container.scrollHeight - snap.height;
     container.scrollTop = snap.top + delta;
-  }, [messages.length]);
+  }, [messages]);
 
   // A5.1: gated auto-scroll-to-bottom. Only fires when the LAST message
   // id changed (a NEW message arrived at the bottom: Realtime INSERT,
@@ -909,31 +917,13 @@ export function ChatWindow({
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, currentUserId, quedarse, seguir, sigue]);
 
-  // CODEX ts-M1 + H1 fix: ref-mirror of isLoadingOlder so the
-  // IntersectionObserver callback can read the latest value without
-  // forcing the effect (and the observer) to re-arm on every toggle.
-  // Declared BEFORE the observer effect so the closure capture is
-  // legal under TypeScript's temporal-dead-zone semantics for const.
-  const isLoadingOlderRef = useRef(false);
-  useEffect(() => {
-    isLoadingOlderRef.current = isLoadingOlder;
-  }, [isLoadingOlder]);
-
-  // A5.1: IntersectionObserver on the top sentinel triggers loadOlder.
-  // CRITICAL: snapshot {scrollHeight, scrollTop} BEFORE awaiting the
-  // action and flip isPrependingRef = true so the useLayoutEffect above
-  // can compute the correct delta and discriminate this commit from a
-  // Realtime INSERT append.
+  // A5.1: IntersectionObserver on the top sentinel triggers loadOlder,
+  // which ignores the call if another one is in flight.
   //
-  // CODEX ts-M1 fix: isLoadingOlder is read from the ref above, NOT a
-  // dep of the effect. Previously the effect re-armed on every load
-  // start/finish, and if the sentinel was still visible at the moment
-  // of re-arm, the new observer fired immediately. The hook's
-  // inFlightRef collapsed the duplicate loadMore, but the snapshot was
-  // still being written each time. With isLoadingOlder out of the deps
-  // the observer is set up once per hasOlder transition and the
-  // inflight check runs only inside the callback against the latest
-  // ref value.
+  // A new observer fires immediately if the sentinel is still visible,
+  // so it is only set up again when the list changes: what fits on
+  // screen without scrolling keeps loading, and what failed waits for
+  // the person to scroll up again.
   useEffect(() => {
     if (!hasOlder) return;
     const sentinel = topSentinelRef.current;
@@ -941,29 +931,13 @@ export function ChatWindow({
     if (!sentinel || !container) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        const entry = entries[0];
-        if (!entry?.isIntersecting) return;
-        if (isLoadingOlderRef.current) return;
-        // CODEX H1 fix: set the prepend flag SYNCHRONOUSLY around the
-        // loadOlder call so the useLayoutEffect can distinguish this
-        // commit from a concurrent Realtime INSERT append.
-        isPrependingRef.current = true;
-        pendingScrollSnapshotRef.current = {
-          height: container.scrollHeight,
-          top: container.scrollTop,
-        };
-        void loadOlder().catch(() => {
-          // Reset the flag if loadOlder rejects so a subsequent
-          // unrelated append does not consume the stale snapshot.
-          isPrependingRef.current = false;
-          pendingScrollSnapshotRef.current = null;
-        });
+        if (entries[0]?.isIntersecting) void loadOlder();
       },
       { root: container, threshold: 0.1 },
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasOlder, loadOlder]);
+  }, [hasOlder, loadOlder, messages]);
 
   // Todas las rutas visibles, firmadas de una sola vez. El hook compara por
   // contenido para no pedir firmas nuevas en cada repintado.
@@ -1215,14 +1189,17 @@ export function ChatWindow({
       {/* Sale confirmation form */}
       {showSaleForm && (
         <SaleConfirmationForm
-          key={`${activeProduct.revision}:${product?.id}:${saleDraft.anterior?.id ?? ""}`}
+          key={claveDeVenta(saleDraft)}
           chatId={chatId}
           currentUserId={currentUserId}
           product={product}
           productRevision={activeProduct.revision}
           anterior={saleDraft.anterior}
-          onClose={() => setSaleDraft(null)}
-          onCreated={() => { syncChatRef.current(); void operations.refresh(); }}
+          hayVentaPorConfirmar={hayVentaPorConfirmar}
+          esOtraVenta={esOtraVenta}
+          onClose={() => setSaleDraft(actual => actual && claveDeVenta(actual) === claveDeVenta(saleDraft) ? null : actual)}
+          onCreated={() => alProponer(true)}
+          onSinRespuesta={() => alProponer(false)}
           onProductRefresh={() => { syncChatRef.current(); router.refresh(); }}
         />
       )}
@@ -1261,8 +1238,14 @@ export function ChatWindow({
         )}
       </div>
       {!otraCuenta && showProductSelector && <ChatProductSelector key={activeProduct.revision} chatId={chatId} currentUserId={currentUserId} active={activeProduct}
+        revisando={revisandoProducto}
         onRefresh={() => retryRecoveryRef.current()}
-        onSelected={(next) => { applyProduct(next); setSaleDraft(null); setShowProductSelector(false); syncChatRef.current(); }} />}
+        onSinRespuesta={(revision) => {
+          cortesDeProducto.current += 1; setRevisandoProducto(true); operations.anotarCambio(false); syncChatRef.current();
+          return revision === revisionALaVista.current;
+        }}
+        onSelected={(next) => { operations.anotarCambio(true); applyProduct(next); syncChatRef.current(); }}
+        onClose={() => { setSaleDraft(null); setShowProductSelector(false); }} />}
       {saleDraft && !showSaleForm && salesStatus === "ready" && <p role="status" className="mx-4 text-xs text-muted-foreground">
         El producto cambió o dejó de estar disponible. Revisa la selección y abre una nueva confirmación.
       </p>}
@@ -1317,14 +1300,26 @@ export function ChatWindow({
             sentinel still mounts but the observer is not armed. */}
         {hasOlder && <div ref={topSentinelRef} className="h-px" aria-hidden="true" />}
         {isLoadingOlder && (
-          <div className="flex justify-center py-2 text-[color:var(--fg-muted)]">
+          <div className="flex min-h-12 items-center justify-center text-[color:var(--fg-muted)]">
             <Loader2 className="h-4 w-4 animate-spin" />
           </div>
         )}
+        {/* Con su boton al lado mide lo mismo que la espera: si falla mientras se lee mas abajo, nada se mueve. */}
         {loadOlderError && (
-          <p className="px-2 py-1 text-center text-[10px] text-[color:var(--danger)]">
-            {loadOlderError}
-          </p>
+          <div className="flex items-center justify-center">
+            <p className="px-2 py-1 text-center text-[10px] text-[color:var(--danger)]">
+              {loadOlderError}
+            </p>
+            {!pideActualizar(loadOlderError) && (
+              <button
+                type="button"
+                className="min-h-12 min-w-12 shrink-0 px-2 text-sm font-semibold text-brand-texto"
+                onClick={loadOlderError === SESION_CERRADA ? irAEntrar : () => void loadOlder()}
+              >
+                {loadOlderError === SESION_CERRADA ? "Entrar" : "Reintentar"}
+              </button>
+            )}
+          </div>
         )}
         {loadOlderError && <BotonActualizar mensaje={loadOlderError} />}
         <div ref={contenidoRef} className="space-y-2">
@@ -1447,7 +1442,8 @@ export function ChatWindow({
                   onClick={() => otraCuenta.pedirCambio()}
                   aria-label="Reportar mensaje"
                   aria-haspopup="dialog"
-                  className="rounded-full p-1.5 text-muted-foreground opacity-40 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100"
+                  // La misma zona para tocar que su gemelo, en report-menu-button.tsx.
+                  className="relative rounded-full p-1.5 text-muted-foreground opacity-40 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100 after:absolute after:-top-3.5 after:-right-3.5 after:-bottom-1 after:-left-1 after:content-['']"
                 >
                   <MoreVertical size={14} aria-hidden="true" />
                 </button>
@@ -1601,6 +1597,7 @@ export function ChatWindow({
           }}
           tienePago={(op) => !!op.saleId && !!pagos.porVenta.get(op.saleId)?.orden}
           ofrecePago={ofrecePago}
+          reembolso={reembolso}
           alVolverAPedir={alVolverAPedir}
         />
       )}

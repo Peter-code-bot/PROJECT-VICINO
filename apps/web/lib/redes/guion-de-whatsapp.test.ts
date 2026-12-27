@@ -147,6 +147,40 @@ test("después de «Reintentar», que se esconde con el foco puesto, el foco va 
 
 const DIEZ_MINUTOS = 600_000;
 
+/** El servidor dice cuántos segundos le quedan al viaje. Sin eso, como el de antes, se cuentan los 15 minutos desde que abre la página. */
+const leQuedan = (segundos: number) => ({ boleto: () => Response.json({ ...DATOS, ventana: { ...VENTANA, segundos } }) });
+
+test("el plazo cuenta lo que le queda al viaje, que empezó antes de abrir la página", async () => {
+  // Lo abrió cinco minutos después de pedirlo: le quedan diez, y en la ventana se van hasta cinco.
+  for (const [segundos, hasta] of [[600, 300_000], [900, DIEZ_MINUTOS]] as const) {
+    const { pagina, facebook } = await conElBoton(leQuedan(segundos));
+    await pagina.avanzar(hasta - 1);
+    assert.deepEqual([pagina.seVe(), botones(pagina)], [["tienda"], ["seguir"]], String(segundos));
+    await pagina.avanzar(1);
+    assert.deepEqual(pagina.seVe(), ["vencida"], String(segundos));
+
+    // Y al tocar, si el reloj de la página se atrasó.
+    const otra = await conElBoton(leQuedan(segundos));
+    otra.pagina.enSegundoPlano(hasta);
+    otra.pagina.uno("seguir").tocar();
+    assert.deepEqual([otra.pagina.seVe(), otra.facebook.abiertas.length, facebook.abiertas.length], [["vencida"], 0, 0], String(segundos));
+  }
+});
+
+test("si al llegar ya queda muy poco, lo dice antes de que empiece nada", async () => {
+  for (const segundos of [0, 60, 359]) {
+    const pagina = await abrir(leQuedan(segundos));
+    assert.deepEqual([pagina.seVe(), pagina.puestos, "fbAsyncInit" in pagina.ventana], [["vencida"], [], false], `${segundos}: a Facebook no se le pide nada`);
+    assert.ok(pagina.conFoco().includes("vencida h1"), String(segundos));
+    assert.deepEqual(pagina.dato("fin"), ["Ya no alcanza el tiempo"], `${segundos}: todavía no se vence`);
+    await pagina.avanzar(DIEZ_MINUTOS);
+    assert.deepEqual([pagina.seVe(), pagina.puestos], [["vencida"], []], String(segundos));
+  }
+  // Un minuto para leer y tocar: justo alcanza.
+  const pagina = await abrir(leQuedan(360));
+  assert.deepEqual([pagina.seVe(), pagina.puestos.length], [["tienda"], 1]);
+});
+
 test("a los 10 minutos sin una ventana abierta, en vez del botón sale que se venció", async () => {
   const CASOS: Array<[string, () => Promise<PaginaFingida>]> = [
     ["con el botón", async () => (await conElBoton()).pagina],
@@ -166,6 +200,7 @@ test("a los 10 minutos sin una ventana abierta, en vez del botón sale que se ve
     await pagina.avanzar(1);
     assert.deepEqual(pagina.seVe(), ["vencida"], caso);
     assert.ok(pagina.conFoco().includes("vencida h1"), caso);
+    assert.deepEqual(pagina.dato("fin"), [""], `${caso}: lo que ya decía la página`);
   }
   // Aunque la hora del teléfono se haya atrasado.
   const { pagina } = await conElBoton();

@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { buscarElementos, buscarPorProp, cargarReal, sentryEspia } from "../pruebas/cargar-real";
-import { crearSupabaseFalso, type Fila } from "../pruebas/supabase-falso";
+import { crearSupabaseFalso, type Fila, type OpcionesSupabaseFalso } from "../pruebas/supabase-falso";
 
 type Cliente = ReturnType<typeof crearSupabaseFalso>["cliente"];
 const YO = "00000000-0000-4000-8000-0000000000a1";
@@ -28,6 +28,7 @@ interface Pagina {
   archivo: string;
   props?: object;
   tablas: (filas: Fila[]) => Record<string, Fila[]>;
+  rpc?: (filas: Fila[]) => OpcionesSupabaseFalso["rpc"];
   stubs?: (cliente: Cliente) => Record<string, object>;
   reales?: string[];
   /** Lo que llega a la pantalla de cada publicación, en orden. */
@@ -46,12 +47,13 @@ const PAGINAS: Record<string, Pagina> = {
     archivo: "app/(marketplace)/buscar/page.tsx",
     props: { searchParams: Promise.resolve({}) },
     tablas: (filas) => ({ products_services: filas }),
+    rpc: (filas) => ({ buscar_publicaciones: () => ({ status: 200, body: [{ total: filas.length, ids: filas.map(({ id }) => id) }] }) }),
     stubs: () => ({
       "next/headers": { cookies: async () => ({ get: () => undefined }) },
       "@/lib/session-auth": { usuarioOInvitado: async () => null },
       "@/lib/university-data": { getViewerUniversity: async () => null, getUniversitySellerIds: async () => [] },
     }),
-    reales: ["@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/university"],
+    reales: ["@/lib/catalogo/buscar-publicaciones", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/university"],
     llega: (arbol) => buscarPorProp(arbol, "metricSurface", "buscar").map(({ unidadPrecio }) => unidadPrecio),
     porMes: "mes", sola: undefined,
   },
@@ -129,9 +131,10 @@ const Enlace = ({ children }: { children?: ReactNode }) => children;
 
 /** Abre la página; `unidades` es lo que contesta la base, o nada si todavía no tiene la función. */
 async function abrir(pagina: Pagina, ids: string[], unidades?: Array<{ id: string; unidad_precio: string }>) {
+  const filas = ids.map(publicacion);
   const { cliente, peticiones } = crearSupabaseFalso({
-    usuario: { id: YO }, tablas: pagina.tablas(ids.map(publicacion)),
-    rpc: { autor_vetado_para_mi: () => ({ status: 200, body: false }), ...(unidades && { unidades_de_precio: () => ({ status: 200, body: unidades }) }) },
+    usuario: { id: YO }, tablas: pagina.tablas(filas),
+    rpc: { autor_vetado_para_mi: () => ({ status: 200, body: false }), ...pagina.rpc?.(filas), ...(unidades && { unidades_de_precio: () => ({ status: 200, body: unidades }) }) },
   });
   const sentry = sentryEspia();
   const seFue = () => assert.fail("la página se fue a otra parte");

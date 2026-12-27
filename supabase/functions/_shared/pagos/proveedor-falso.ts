@@ -18,7 +18,13 @@ import {
 } from "./tipos.ts";
 
 export type RespuestaProgramada = "ok" | "rechazo" | "desconocido" | "desconocido_tras_efecto";
-export type MetodoProgramable = "capturar" | "anular" | "reembolsar" | "crearReserva" | "consultarPago";
+export type MetodoProgramable =
+  | "capturar"
+  | "anular"
+  | "reembolsar"
+  | "crearReserva"
+  | "consultarPago"
+  | "listarContracargos";
 
 export interface ProveedorFalso extends ProveedorPagos {
   programar(metodo: MetodoProgramable, ...respuestas: RespuestaProgramada[]): void;
@@ -26,7 +32,8 @@ export interface ProveedorFalso extends ProveedorPagos {
   fijarPago(pagoId: string, pago: Partial<PagoNormalizado>): void;
   /** Extras de prueba, fuera del contrato de T-12. */
   fijarCuenta(cuentaId: string, cuenta: CuentaNormalizada): void;
-  fijarContracargo(contracargoId: string, contracargo: ContracargoNormalizado): void;
+  /** Con `pagoId` tambien sale en listarContracargos. */
+  fijarContracargo(contracargoId: string, contracargo: ContracargoNormalizado, pagoId?: string): void;
   pago(pagoId: string): PagoNormalizado | undefined;
 }
 
@@ -55,7 +62,7 @@ export function crearProveedorFalso(): ProveedorFalso {
   const porClave = new Map<string, unknown>();
   const pagos = new Map<string, PagoGuardado>();
   const cuentas = new Map<string, CuentaNormalizada>();
-  const contracargos = new Map<string, ContracargoNormalizado>();
+  const contracargos = new Map<string, { pagoId: string | null; contracargo: ContracargoNormalizado }>();
   let siguiente = 1;
 
   const turno = (metodo: MetodoProgramable): RespuestaProgramada => programadas.get(metodo)?.shift() ?? "ok";
@@ -114,8 +121,9 @@ export function crearProveedorFalso(): ProveedorFalso {
       cuentas.set(cuentaId, { ...cuenta });
     },
 
-    fijarContracargo(contracargoId, contracargo) {
-      contracargos.set(contracargoId, { ...contracargo });
+    fijarContracargo(contracargoId, contracargo, pagoId) {
+      const suPago = pagoId ?? contracargos.get(contracargoId)?.pagoId ?? null;
+      contracargos.set(contracargoId, { pagoId: suPago, contracargo: { ...contracargo } });
     },
 
     pago(pagoId) {
@@ -206,7 +214,13 @@ export function crearProveedorFalso(): ProveedorFalso {
       llamadas.push({ metodo: "consultarContracargo" });
       const c = contracargos.get(contracargoId);
       if (!c) throw caido();
-      return { ...c };
+      return { ...c.contracargo };
+    },
+
+    async listarContracargos({ pagoId }) {
+      llamadas.push({ metodo: "listarContracargos", pagoId });
+      if (turno("listarContracargos") !== "ok") throw caido();
+      return [...contracargos.values()].filter((c) => c.pagoId === pagoId).map((c) => ({ ...c.contracargo }));
     },
 
     async verificarWebhook(cuerpo, firma) {

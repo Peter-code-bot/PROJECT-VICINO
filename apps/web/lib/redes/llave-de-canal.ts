@@ -41,6 +41,8 @@ export interface LlaveAbierta {
   cliente: ClienteDeTienda;
   /** Contesta si quedo: no, si esa llave ya no es la de la cuenta o si fallo la base. */
   anotar: (como: Revisada) => Promise<boolean>;
+  /** Solo de un WhatsApp: si Meta todavia tiene su numero. La base guarda desde cuando no. Nunca lanza. */
+  anotarEnLaNube: (sigue: boolean) => Promise<void>;
 }
 
 export type LlaveDeCanal =
@@ -120,6 +122,7 @@ async function recifrar(admin: Admin, cifrada: string, lugar: LugarDeLlave): Pro
 const abierta = (admin: Admin, cuenta: string, cifrada: string, lugar: LugarDeLlave): LlaveAbierta => ({
   cliente: armarCliente(admin, cuenta, cifrada, lugar),
   anotar: (como) => anotar(admin, cuenta, lugar, como),
+  anotarEnLaNube: (sigue) => anotarEnLaNube(admin, cuenta, lugar, sigue),
 });
 
 /** Todo lo que puede faltar se mira aqui, antes de preparar ningun envio. */
@@ -146,6 +149,12 @@ async function anotar(admin: Admin, cuenta: string, { fila, red }: LugarDeLlave,
   const { data, error } = await admin.rpc("anotar_conexion_de_red", { p_llave_id: fila, p_conexion: como });
   if (error) avisar(error, "anotar", red, cuenta);
   return data === true;
+}
+
+async function anotarEnLaNube(admin: Admin, cuenta: string, { fila, red }: LugarDeLlave, sigue: boolean): Promise<void> {
+  const { error } = await admin.rpc("anotar_numero_en_la_nube", { p_llave_id: fila, p_sigue: sigue });
+  // PGRST202: la base todavia no tiene la funcion. Sin ella la fila se queda como antes, y no es un fallo.
+  if (error && error.code !== "PGRST202") avisar(error, "nube", red, cuenta);
 }
 
 const darPorPerdida = async (admin: Admin, cuenta: string, lugar: LugarDeLlave): Promise<number> =>

@@ -158,6 +158,7 @@ jobs:
               scripts/test-chat-de-otra-cuenta-sesion-browser.ts
               scripts/test-s04a-browser.ts
               scripts/test-historial-responsive.mjs
+              scripts/test-mis-ventas-browser.ts
               scripts/test-onboarding-ui.mjs
               scripts/test-plan-20260929.mjs
               scripts/test-challenger2-next-integration.mjs
@@ -245,6 +246,11 @@ jobs:
       # se ve y ningun boton responde.
       - name: Se puede leer en un iPhone viejo
         run: node scripts/test-navegadores-viejos.mjs
+
+      # Un mensaje que sale cuando ya se cambio de pantalla se pierde si Next se lo
+      # pasa a una ruta de /api.
+      - name: Las acciones llegan desde cualquier pantalla
+        run: node scripts/test-acciones-en-todas.mjs
 
       - name: Medir y probar
         working-directory: apps/web

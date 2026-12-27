@@ -239,6 +239,24 @@ test("al salir no se pide nada si no contestó, o si lo último que pidió no ll
   }
 });
 
+test("proponer una venta o cambiar de producto también cuenta: la pantalla a la que se sale se pide si se sabe que llegó", async () => {
+  for (const [caso, llego, avisos] of [["contestaron", true, 1], ["se cortó", false, 0]] as const) {
+    const abierto = await abrirChat();
+    abierto.chat().anotarCambio(llego);
+    assert.equal(abierto.mundo.avisos, 0, `${caso}: con el chat abierto no se pide nada`);
+    abierto.salir();
+    assert.equal(abierto.mundo.avisos, avisos, caso);
+    mock.timers.reset();
+  }
+  // Salió antes de que contestaran, y luego contestaron.
+  const { mundo, chat, salir } = await abrirChat();
+  const { anotarCambio } = chat();
+  salir();
+  assert.equal(mundo.avisos, 0);
+  anotarCambio(true);
+  assert.equal(mundo.avisos, 1);
+});
+
 test("aceptar una solicitud sin precio manda el que se le puso", async () => {
   const id = "00000000-0000-4000-8000-000000000003";
   const solicitud = venta({ id, intentMessageId: id, saleId: null, status: "requested", price: null, canRespond: true, canConfirm: false });

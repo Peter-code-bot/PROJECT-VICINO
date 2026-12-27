@@ -38,6 +38,7 @@ import { leerBooleano, leerNumero, leerTexto } from "@/lib/comunidades/tipos";
 import { esRutaDeAutor } from "@/lib/comunidades/media";
 import { argumentosDeCursor, siguienteCursorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
 import { conFotosFirmadas, leerEventosConFoto } from "@/lib/comunidades/eventos/leer-eventos";
+import { porQueNoHayUsuario } from "@/lib/comunidades/sin-usuario";
 import type { AsistenteLeido, EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 
 /**
@@ -323,8 +324,9 @@ export async function cargarAsistentes(
   const supabase = await createClient();
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
-  if (!user) return { error: "Inicia sesión para continuar." };
+  if (!user) return { error: porQueNoHayUsuario(authError) };
 
   const freno = await enforce(readHeavyRateLimit, `read:${getClientIp(await headers())}`);
   if (!freno.ok) return { error: freno.error };

@@ -17,17 +17,17 @@ import {
 } from "@/components/ui/dialog";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { avisarError } from "@/lib/avisar-error";
+import { alDia, cambiando } from "@/lib/comunidades/al-dia";
 import { MENSAJE_LISTA_SIN_CONEXION, MENSAJE_SE_PUEDE_REPETIR, yaNoEsMiembro } from "@/lib/comunidades/errores";
 import { puedoSacar } from "@/lib/comunidades/miembros";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { avisoDeCorte } from "@/lib/sin-lanzar";
 import { unirPorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
 import type { PadronCompartido } from "./use-padron";
 import type { MiembroComunidad, RolComunidad, VetadoDeComunidad } from "@/lib/comunidades/tipos";
-import {
-  cargarVetados,
-  expulsarMiembro,
-  quitarVeto,
-} from "@/app/(marketplace)/comunidades/acciones-miembros";
+import { expulsarMiembro, quitarVeto } from "@/app/(marketplace)/comunidades/acciones-miembros";
+
+const cargarVetados = enSegundoPlano("cargarVetados");
 
 interface MiembrosSeccionProps {
   communityId: string;
@@ -85,7 +85,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron, onCambio
     const pedido = ++pedidoRef.current;
     let r: Awaited<ReturnType<typeof cargarVetados>>;
     try {
-      r = await cargarVetados(communityId);
+      r = await alDia(() => cargarVetados(communityId));
     } catch (error) {
       r = { error: avisoDeCorte(error, MENSAJE_LISTA_SIN_CONEXION) };
     }
@@ -149,7 +149,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron, onCambio
     const objetivo = porSacar;
     setSacando(true);
     try {
-      const r = await expulsarMiembro({ communityId, userId: objetivo.user_id, vetar: tambienVetar });
+      const r = await cambiando(expulsarMiembro({ communityId, userId: objetivo.user_id, vetar: tambienVetar }));
       if ("error" in r && yaNoEsMiembro(r.error)) {
         // Ya estaba hecho. El veto no se da por hecho: solo se veta a quien es miembro.
         setPorSacar(null);
@@ -199,7 +199,7 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron, onCambio
     if (quitandoVeto) return;
     setQuitandoVeto(v.user_id);
     try {
-      const r = await quitarVeto({ communityId, userId: v.user_id });
+      const r = await cambiando(quitarVeto({ communityId, userId: v.user_id }));
       if ("error" in r) {
         toast.error(r.error);
         return;

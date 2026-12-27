@@ -1,5 +1,9 @@
 # Proposal — Liquid navigation (barra inferior del móvil)
 
+> **Archivado el 27-dic-2026.** Terminado con `cf2409b7` (27-ago-2026), que está en `master`.
+> No traía deltas, así que no hubo nada que fusionar en `openspec/specs/`. Los estilos de hoy
+> son de `openspec/changes/2026-11-22-liquid-glass-web`.
+
 ## Why
 
 Alejandro pidió el 27-ago-2026 que la barra inferior de la app se parezca a la

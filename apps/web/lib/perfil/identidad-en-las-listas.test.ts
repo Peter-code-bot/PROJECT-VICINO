@@ -3,10 +3,11 @@
  *
  * La búsqueda por zona no lo trae: se lee aparte, y si esa lectura falla las publicaciones
  * salen igual, sin el sello. Corren los cargadores reales con supabase-js de verdad.
+ * /buscar no sale de ahí: su sello lo prueba page.por-paginas.test.ts.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buscarPorProp, cargarReal, sentryEspia } from "../pruebas/cargar-real";
+import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
 import { crearSupabaseFalso, type Fila } from "../pruebas/supabase-falso";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -79,13 +80,6 @@ const LISTAS: Record<string, (b: ReturnType<typeof base>) => Promise<{ todas: nu
     const { getMoreFeedProducts } = await cargarReal<{ getMoreFeedProducts: (c: string, n: number, lat: number, lng: number) => Promise<{ items: ConPerfil[] }> }>("app/(marketplace)/actions.ts", { stubs });
     const { items } = await getMoreFeedProducts(`${FECHA}|${id(999)}`, 30, 19.0437, -98.1987);
     return { todas: items.length, conSello: conSello(items) };
-  },
-  "Buscar": async ({ stubs }) => {
-    const { default: Buscar } = await cargarReal<{ default: (p: object) => Promise<unknown> }>("app/(marketplace)/buscar/page.tsx", {
-      stubs, aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/buscar-publicaciones", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/precio/leer-unidades", "@/lib/university", "@/lib/perfil/cuentas-de-publicaciones"] },
-    });
-    const tarjetas = buscarPorProp(await Buscar({ searchParams: Promise.resolve({}) }), "metricSurface", "buscar");
-    return { todas: tarjetas.length, conSello: tarjetas.filter((t) => (t.vendedor as { is_verified?: boolean }).is_verified === true).map((t) => String(t.id)) };
   },
 };
 

@@ -211,16 +211,18 @@ jobs:
 
       # Pago al recibir (openspec/changes/2026-12-06-pago-al-recibir): el contrato
       # SQL en PGlite (estados, RPC, topes, codigo, baja y cron; a quien le llega
-      # cada aviso; la pausa general; la foto de un reclamo y las alertas), la
-      # logica pura de las Edge Functions y sus manejadores con el proveedor falso, el
-      # contrato compartido entre carriles (hints, transiciones, textos) y la
-      # biblioteca de la web. Nada de esto habla con Stripe ni con Supabase.
+      # cada aviso; la pausa general; la foto de un reclamo y las alertas; la
+      # comparacion de cada dia), la logica pura de las Edge Functions y sus
+      # manejadores con el proveedor falso, el contrato compartido entre carriles
+      # (hints, transiciones, RPC, textos) y la biblioteca de la web. Nada de esto
+      # habla con Stripe ni con Supabase.
       - name: Pago al recibir
         run: |
           pnpm exec tsx scripts/test-pago-al-recibir-sql.ts
           pnpm exec tsx scripts/test-pagos-avisos-a-las-dos-partes-sql.ts
           pnpm exec tsx scripts/test-pagos-pausa-general-sql.ts
           pnpm exec tsx scripts/test-pagos-fotos-y-alertas-sql.ts
+          pnpm exec tsx scripts/test-pagos-comparacion-diaria-sql.ts
           pnpm exec tsx scripts/test-pagos-logica.ts
           pnpm exec tsx --test supabase/functions/pagos-*/handler.test.ts
           pnpm exec tsx scripts/test-pagos-contrato.ts
@@ -328,6 +330,11 @@ jobs:
       # para produccion (solo lectura) y la reversion.
       - name: Topes de largo del perfil
         run: pnpm exec tsx scripts/test-perfiles-largo-de-textos-sql.ts
+
+      - name: Edición parcial del perfil, avatares y cuotas del ID
+        run: |
+          pnpm exec tsx scripts/test-editar-perfil-sql.ts
+          pnpm exec tsx --test scripts/test-edicion-foto-sql.test.ts
 
       # Una base armada desde el repo ya no lee email ni telefono de profiles
       # ni edita los contadores de una publicacion: los candados de columnas
@@ -575,6 +582,11 @@ jobs:
       - name: Funciones sin UPDATE ni DELETE sin WHERE
         run: node --test scripts/test-safeupdate-migraciones.mjs
 
+      # Las pruebas de base de las redes y de WhatsApp cargan una lista de migraciones, y fallan
+      # si otra vuelve a escribir una de sus funciones. Esto cuida que la vean, la escriba entera o no.
+      - name: Que funciones escribe cada migracion
+        run: node --test scripts/test-funciones-de-las-migraciones.mjs
+
       # product-media ya no se lista sin sesion: cada cuenta lee solo su
       # carpeta. El dueno sigue subiendo (INSERT ... RETURNING) y borrando
       # (DELETE ... RETURNING); review-media no cambia.
@@ -599,6 +611,13 @@ jobs:
       # no repite la misma falla. Se corren sus pasos como estan en el YAML.
       - name: La alarma no repite la misma falla
         run: node --test scripts/test-avisar-de-lo-nuevo.mjs
+
+      # Lo que esa alarma lee (20261231001200): la base guarda cada hora lo que
+      # fallo, sin saltarse horas, sin crecer y sin la autorizacion, y solo entra
+      # el dueno. La alarma lo junta con lo de ahora sin contarlo dos veces, y no
+      # aprueba si algo se quedo sin mirar, ni si ya nadie contesta.
+      - name: Las respuestas que fallaron se guardan cada hora
+        run: pnpm exec tsx scripts/test-respuestas-que-fallaron-sql.ts
 
       # Largo y ritmo de mensajes (20261214004500): un INSERT directo no mete
       # mas de 2000 caracteres ni pasa de 30 mensajes por minuto o 300 por
@@ -764,6 +783,11 @@ jobs:
       - name: Avisos de una venta por confirmar
         run: pnpm exec tsx scripts/test-avisos-de-venta-por-confirmar-sql.ts
 
+      # Confirmar una venta con un bloqueo de por medio (20261231001000): se rechaza en los dos sentidos y no cambia nada.
+      # Lo ya confirmado, las canceladas y las que van con Pago al recibir contestan igual que antes.
+      - name: Confirmar una venta con bloqueo
+        run: pnpm exec tsx scripts/test-confirmar-venta-con-bloqueo-sql.ts
+
       # Cuantas personas siguen a una tienda y a cuantas sigue (20261229000500): solo los numeros, a quien sea que la visite.
       - name: Conteo de seguidores
         run: pnpm exec tsx scripts/test-contar-seguidores-sql.ts
@@ -812,6 +836,21 @@ jobs:
       - name: Lo que llega de una cuenta soltada
         run: pnpm exec tsx scripts/test-soltar-una-red-sql.ts
 
+      # Un WhatsApp que su tienda solto tampoco guarda lo que le llegue (20261231000600). Si lo quita desde su telefono
+      # queda por reconectar y su llave se tira; un aviso repetido o viejo no tumba una conexion mas nueva.
+      - name: Lo que la base sabe de un WhatsApp
+        run: pnpm exec tsx scripts/test-redes-whatsapp-al-dia-sql.ts
+
+      # Abrir Mis redes a todas las tiendas (20261231000700): nace apagado, lo mueve solo el servidor a nombre de un
+      # administrador, queda en la bitacora, y apagarlo no desconecta a nadie.
+      - name: Abrir Mis redes a todas las tiendas
+        run: pnpm exec tsx scripts/test-redes-abrir-a-todos-sql.ts
+
+      # La lista de quien puede conectar (20261231001300): la cambia solo el servidor, que antes pide la clave del panel, a
+      # nombre de un administrador. Con la pura sesion de uno ya no se puede. La bitacora dice quien fue; quien esta, la lista.
+      - name: La lista de tiendas de Mis redes, con la clave del panel
+        run: pnpm exec tsx scripts/test-lista-de-tiendas-con-clave-sql.ts
+
       # Lo que Meta avisa (20261229000300): quien conecto una cuenta quita el permiso o pide que se borre lo suyo. Se tiran
       # sus llaves y las de nadie mas, ni la que dio despues, y con el codigo de su solicitud no se sabe de quien es.
       - name: Avisos de Meta sobre quien conecto una red
@@ -847,6 +886,12 @@ jobs:
         run: |
           createdb --template=template0 --encoding=UTF8 redes
           PGDATABASE=redes pnpm exec tsx scripts/test-redes-dos-conexiones.ts
+
+      # Bloquear y confirmar una venta a la vez: manda lo que entro primero. En el mismo PostgreSQL, en su propia base.
+      - name: Confirmar una venta y bloquear a la vez
+        run: |
+          createdb --template=template0 --encoding=UTF8 ventas
+          PGDATABASE=ventas pnpm exec tsx scripts/test-confirmar-venta-dos-conexiones.ts
 
       # Contestar en esas conexiones: las acciones del chat sobre la misma base, con un Meta fingido. Cada mensaje sale con
       # la llave de su tienda, la de una no sirve en la cuenta de otra, y lo que conecto el equipo se contesta igual.

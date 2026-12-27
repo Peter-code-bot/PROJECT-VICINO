@@ -36,7 +36,9 @@ function textoDeEstado(estado: DatosEstadoAlta): string {
     case "restringida":
       return "El procesador de pagos pide más datos para activar tus cobros.";
     case "suspendida":
-      return "Tus cobros con tarjeta están pausados. Si no sabes por qué, escríbenos.";
+      return estado.pausaGeneral
+        ? "Los cobros con tarjeta están en pausa en todo VICINO. Por ahora no tienes que hacer nada."
+        : "Tus cobros con tarjeta están pausados. Si no sabes por qué, escríbenos.";
     case "desconectada":
       return "Tu cuenta de cobro se desvinculó. Escríbenos para revisarlo.";
   }

@@ -36,6 +36,7 @@ const ESPERADO: Record<EstadoDeConexion, readonly [string, string, string, strin
   falta_permiso: ["Falta un permiso", "atencion", "conectar", "Volver a conectar", true],
   mensajes_apagados: ["Mensajes apagados en Instagram", "atencion", "comprobar", "Comprobar de nuevo", true],
   reconectar: ["Hay que volver a conectarlo", "atencion", "conectar", "Volver a conectar", true],
+  sin_meta: ["Ya no está conectado con Meta", "atencion", "conectar", "Volver a conectar", true],
   desconectado: ["Desconectado", "neutro", "conectar", "Volver a conectar", false],
   en_pausa: ["En pausa por el equipo de VICINO", "pausa", "escribir", "Escríbenos", true],
 };
@@ -48,7 +49,7 @@ for (const estado of ESTADOS_DE_CONEXION) {
 }
 
 test("cada estado de cada red dice qué pasa, qué significa y qué hacer", () => {
-  assert.equal(TODAS.length, 48);
+  assert.equal(TODAS.length, 54);
   for (const { caso, vista } of TODAS) {
     for (const texto of [vista.etiqueta, vista.explicacion, vista.principal.texto]) assert.ok(texto.trim(), caso);
     // Una frase, no un párrafo: se lee de pie, en el teléfono.
@@ -110,7 +111,7 @@ test("conectando no hace esperar a que cambie solo: la pantalla no vuelve a preg
 test("cuando se corta la conexión se dice qué pasa con las conversaciones", () => {
   for (const red of REDES_CONECTABLES) {
     for (const sePuedeConectar of [true, false]) {
-      for (const estado of ["reconectar", "desconectado"] as const) {
+      for (const estado of ["reconectar", "sin_meta", "desconectado"] as const) {
         assert.match(vistaDeConexion(red, estado, sePuedeConectar).explicacion, /conversaciones siguen en Mensajes/, `${red}, ${estado}`);
       }
       const { titulo, descripcion } = confirmacionDeDesconectar(red, sePuedeConectar);
@@ -128,10 +129,16 @@ test("un WhatsApp que ahora no está conectado con Meta pide esperar primero, y 
   const DICE = "Tu WhatsApp no está conectado con Meta en este momento. Si acabas de cambiar de teléfono, espera unos minutos y toca " +
     "«Comprobar de nuevo». Si sigue igual, desconéctalo y vuelve a conectarlo.";
   // «Comprobar de nuevo» está en «Opciones»; mientras se conecta, el que pregunta es el botón principal.
-  for (const estado of ["conectado", "falta_permiso", "mensajes_apagados", "en_pausa"] as const) assert.equal(whatsappSinMeta(estado), DICE, estado);
+  for (const estado of ["conectado", "mensajes_apagados", "en_pausa"] as const) assert.equal(whatsappSinMeta(estado), DICE, estado);
   assert.equal(whatsappSinMeta("conectando"), DICE.replace("Comprobar de nuevo", "Reintentar"));
+  // Donde ya se ve «Volver a conectar» no hace falta que lo suelte antes.
+  for (const estado of ["falta_permiso", "sin_meta"] as const) {
+    assert.equal(whatsappSinMeta(estado), DICE.replace("desconéctalo y vuelve a conectarlo", "toca «Volver a conectar»"), estado);
+  }
   // Cuando ya no se puede conectar, no se le pide que la suelte: no podría volver.
-  assert.equal(whatsappSinMeta("conectado", false), DICE.replace("desconéctalo y vuelve a conectarlo", "escríbenos"));
+  for (const estado of ["conectado", "sin_meta"] as const) {
+    assert.equal(whatsappSinMeta(estado, false), DICE.replace("desconéctalo y vuelve a conectarlo", "escríbenos"), estado);
+  }
 });
 
 test("los permisos que dio se distinguen de los que faltan", () => {

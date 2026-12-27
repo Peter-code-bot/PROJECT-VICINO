@@ -17,6 +17,7 @@ import { RegistroServiceWorker } from "@/components/registro-service-worker";
 import { RuedaEnNumeros } from "@/components/rueda-en-numeros";
 import { Toaster } from "sonner";
 import { origenSupabasePreconnect } from "@/lib/supabase/origen-preconnect";
+import "@/lib/net/acciones-en-todas";
 // La hoja de glisse va en el HTML del servidor: glisse tambien la inyecta en
 // tiempo de ejecucion, pero eso llega despues de hidratar, y hasta entonces
 // la barra inferior y el header se pintaban sin estilos (sus etiquetas,

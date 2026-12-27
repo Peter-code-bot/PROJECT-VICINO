@@ -3,10 +3,13 @@
 import { useEffect } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { rememberCampaign, claimCampaign } from "@/lib/atribucion/actions";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { CAMPAIGN_PARAM, campaignCode } from "@/lib/atribucion/contrato";
 import { attributionCaptureEnabled } from "@/lib/atribucion/flags";
 import { enqueueCampaign } from "@/lib/atribucion/cola";
+
+const rememberCampaign = enSegundoPlano("rememberCampaign");
+const claimCampaign = enSegundoPlano("claimCampaign");
 
 /** Mounted, visible navigation only: RSC renders and prefetch have no effects.
  * Only the opaque campaign code crosses the action boundary, never the URL.

@@ -35,11 +35,12 @@ const SUSTITUTOS: Record<string, string> = {
   "./fundar-drawer": "export const FundarDrawer=()=>null;",
   "./publicaciones-guardadas": "export const AccesoPublicacionesGuardadas=()=>null;export const PublicacionesGuardadas=()=>null;",
   "@/app/(marketplace)/comunidades/actions": `
-    export const cargarDescubrir=async()=>({items:[]});export const cancelarSolicitud=async()=>({data:{}});
-    export const alternarMembresia=async()=>({data:{soy_miembro:true,miembros_count:4,archivada:false}});
+    export const cancelarSolicitud=async()=>({data:{}});
+    export const alternarMembresia=id=>window.prueba.entrar(id);
     export const solicitarUnion=async()=>({data:{}});export const cancelarSolicitudPropia=async()=>({data:{}});
     export const archivarComunidad=async()=>({data:{}});`,
-  "@/app/(marketplace)/comunidades/acciones-buscar": "export const buscarComunidades=pedido=>window.prueba.buscar(pedido);",
+  "@/lib/net/segundo-plano": `const acciones={cargarDescubrir:async()=>({items:[]}),buscarComunidades:pedido=>window.prueba.buscar(pedido)};
+    export const enSegundoPlano=accion=>acciones[accion];`,
   "@/app/(marketplace)/comunidades/acciones-mando": "export const pasarComunidad=pedido=>window.prueba.pasar(pedido);",
 };
 
@@ -66,9 +67,19 @@ const ENTRADA = `
   const PERSONAS = [persona(9, "Yo", "owner"), persona(11, "Ana", "member"), persona(12, "${NOMBRE_LARGO}", "member"), persona(13, "Beto", "moderator")];
 
   window.prueba = {
-    pedidos: [], rutas: [],
+    pedidos: [], rutas: [], mias: new Set(),
     router: { refresh: () => window.prueba.rutas.push("refresh"), replace: (r) => window.prueba.rutas.push(r), push() {} },
-    buscar: async (pedido) => { window.prueba.pedidos.push(pedido); return { data: RESULTADOS }; },
+    buscar: async (pedido) => {
+      window.prueba.pedidos.push(pedido);
+      return { data: RESULTADOS.map((c) => (window.prueba.mias.has(c.id) ? { ...c, soy_miembro: true, mi_rol: "member" } : c)) };
+    },
+    /** Entra cuando lo dice la prueba. */
+    entrar: (cual) => new Promise((listo) => {
+      window.prueba.contestar = () => {
+        window.prueba.mias.add(cual);
+        listo({ data: { soy_miembro: true, miembros_count: 4, archivada: false } });
+      };
+    }),
     pasar: (pedido) => { window.prueba.pedidos.push(pedido); return new Promise((listo) => { window.prueba.contestar = listo; }); },
   };
 
@@ -200,6 +211,13 @@ async function buscar(page: Pagina): Promise<void> {
 
   await tarjetas.nth(0).getByRole("button", { name: "Únete" }).click();
   await expect(tarjetas.nth(0)).toContainText("Ya eres parte");
+  // Si se sigue escribiendo antes de que eso conteste, la búsqueda lo espera: si no, volvería a decir «Únete».
+  await caja.fill("vecinos d");
+  await page.waitForTimeout(700);
+  assert.equal(await page.evaluate("prueba.pedidos.length"), 1);
+  await page.evaluate("prueba.contestar()");
+  await expect(tarjetas.nth(0)).toContainText("Ya eres parte");
+  assert.equal(await page.evaluate("prueba.pedidos.length"), 2);
 
   // Con el teclado: Enter lo esconde sin perder los resultados, y borrar regresa a la caja con la lista de cerca.
   await caja.focus();

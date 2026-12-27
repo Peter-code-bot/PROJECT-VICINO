@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ChatOperation } from "@/lib/chat/operations";
+import { reintentoSolo } from "@/lib/net/reintento-solo";
 import { createClient } from "@/lib/supabase/client";
 import { crearClientePagos } from "@/lib/pagos/cliente";
 import { pagosHabilitado } from "@/lib/pagos/flag";
@@ -32,7 +33,8 @@ const VACIO: ReadonlyMap<string, PagoDeVenta> = new Map();
  * consulta fallida por cada chat abierto seria ruido en Sentry).
  *
  * Un fallo de lectura conserva lo que ya habia: una tarjeta que desaparece por
- * un corte de red invitaria a confirmar la venta por el camino de siempre.
+ * un corte de red invitaria a confirmar la venta por el camino de siempre. Y se
+ * vuelve a pedir solo: sin su orden, una venta devuelta se lee «completada».
  *
  * `vuelta` cambia con cada `refrescar`, para quien lee pagos aparte (PagosSinVentas).
  */
@@ -74,9 +76,13 @@ export function usePagosDeOperaciones(i: {
     const ids = llaveVentas.split(",");
     const idsCandidatas = llaveCandidatas === "" ? [] : llaveCandidatas.split(",");
 
-    void (async () => {
+    const leer = async () => {
       const leidas = await leerOrdenes(supabase, { ventas: ids });
-      if (!vigente || !leidas) return;
+      if (!vigente) return;
+      if (!leidas) {
+        reintento.fallo();
+        return;
+      }
 
       const ordenPorVenta = new Map(leidas.flatMap((leida) => (leida.orden.sale_confirmation_id ? [[leida.orden.sale_confirmation_id, leida] as const] : [])));
       const sinOrden = idsCandidatas.filter((venta) => !ordenPorVenta.has(venta));
@@ -100,10 +106,13 @@ export function usePagosDeOperaciones(i: {
         }
         return siguiente;
       });
-    })();
+    };
+    const reintento = reintentoSolo(() => void leer());
+    void leer();
 
     return () => {
       vigente = false;
+      reintento.parar();
     };
       // firma y vuelta no se leen dentro: estan para volver a leer cuando cambia
     // una venta o alguien pide refrescar.

@@ -40,15 +40,13 @@ function precio(escrito: string | undefined): number | undefined {
 
 /**
  * Una página de resultados: la base filtra, ordena y cuenta (buscar_publicaciones, 20261229000100), y contesta solo con
- * los ids. Los datos de cada publicación se leen después, con los permisos de quien busca.
- *
- * null: la base todavía no tiene la función.
+ * los ids. Los datos de cada publicación se leen después, con los permisos de quien busca. Si la base falla, lanza.
  */
 export async function buscarPublicaciones(
   supabase: Cliente,
   { q, tipo, price_min, price_max }: Escrito,
   { categoria, soloDe, zona, orden, desde, cuantas }: Busqueda,
-): Promise<PaginaDeResultados | null> {
+): Promise<PaginaDeResultados> {
   const { data, error } = await supabase
     .rpc("buscar_publicaciones", {
       p_texto: q?.normalize("NFC") || undefined,
@@ -65,7 +63,6 @@ export async function buscarPublicaciones(
       p_cuantas: cuantas,
     })
     .single();
-  if (error?.code === "PGRST202") return null;
   if (error) throw error;
   return data;
 }
