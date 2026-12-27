@@ -1,5 +1,5 @@
 // Prueba del matcher de apps/web/proxy.ts: los dos archivos de asociacion de
-// /.well-known/ no pasan por el proxy; el resto de /.well-known/ si.
+// /.well-known/ y security.txt no pasan por el proxy; el resto de /.well-known/ si.
 //
 //   node scripts/test-matcher-proxy.mjs        (desde la raiz)
 //
@@ -41,6 +41,8 @@ const req = createRequire(resolve(web, "package.json"));
 const EXCLUIDAS = [
   "/.well-known/assetlinks.json",
   "/.well-known/apple-app-site-association",
+  // Lo lee cualquiera sin cuenta: a donde avisar de una falla de seguridad.
+  "/.well-known/security.txt",
   "/api/cron/wallet-sync",
   "/sentry-tunnel",
   "/sw.js",
@@ -69,12 +71,13 @@ const INCLUIDAS = [
   `/comunidades/unirse/${TOKEN_INVITACION}`,
   `/comunidades/unirse/${TOKEN_INVITACION}.rsc`,
   `/comunidades/unirse/${TOKEN_INVITACION}.segments/_tree.segment.rsc`,
-  // Bajo /.well-known/ solo salen los dos archivos, y exactos. Lo demas lo
+  // Bajo /.well-known/ solo salen esos tres, y exactos. Lo demas lo
   // atiende [categoria]/[slug] y tiene que seguir pasando por aqui.
   "/.well-known",
   "/.well-known/otra-cosa",
   "/.well-known/otra-cosa.rsc",
   "/.well-known/assetlinks.json.bak",
+  "/.well-known/security.txt.bak",
   // De robots.txt y sitemap.xml solo salen las dos direcciones exactas.
   "/robots.txt/x",
   "/robots.txt.bak",

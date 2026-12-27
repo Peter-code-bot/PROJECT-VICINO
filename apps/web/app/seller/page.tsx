@@ -15,8 +15,9 @@ import { AvisoEnRevision } from "@/components/shared/aviso-en-revision";
 import { SelloVerificado } from "@/components/shared/sello-verificado";
 import { Star, ChevronRight } from "lucide-react";
 import { ComoGanoPuntos } from "./como-gano-puntos";
+import { cargarOportunidades, TeEsperanYOportunidades } from "./oportunidades-cerca";
 import { SiguientePaso } from "./siguiente-paso";
-import { cargarPendientes, TeEsperan } from "./te-esperan";
+import { cargarPendientes } from "./te-esperan";
 
 export const metadata = { title: "Dashboard Vendedor" };
 
@@ -26,6 +27,8 @@ export default async function SellerOverviewPage() {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
+  // Aquí no se espera: son varias consultas, y la página sale sin ellas.
+  const oportunidades = cargarOportunidades(supabase, user.id);
 
   // Sales this month: el mes de Puebla (UTC-6 todo el año), no el del servidor, que va en UTC.
   const startOfMonth = `${periodoEnCdmx(new Date())}-01T00:00:00-06:00`;
@@ -118,7 +121,8 @@ export default async function SellerOverviewPage() {
       {(cuentaEnRevision || enRevision > 0) && <AvisoEnRevision de={cuentaEnRevision ? "cuenta" : enRevision} />}
 
       {Array.isArray(pendientes)
-        ? <TeEsperan pendientes={pendientes} />
+        // Con la cuenta en revisión no se puede ofertar.
+        ? <TeEsperanYOportunidades pendientes={pendientes} oportunidades={cuentaEnRevision ? null : oportunidades} />
         : <CatalogQueryState failure={pendientes} section="lo que te espera" />}
 
       {/* Con la cuenta en revisión, publicar o compartir la tienda no lleva a nadie a verla. */}

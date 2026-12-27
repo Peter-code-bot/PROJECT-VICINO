@@ -30,6 +30,7 @@
  * imprime nunca, y la respuesta de Supabase tampoco.
  */
 
+import { dejarHuellas, huella, sinLoQueCambia } from './lib/avisos.mjs';
 import { PROJECT_REF, SIN_TOKEN, anotacion, leerToken, sinRespuesta, veredicto } from './lib/token-supabase.mjs';
 
 const ENDPOINT = `https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`;
@@ -43,6 +44,7 @@ const informar = ({ codigo, titulo, mensaje }) => {
   } else {
     console.error(`${titulo}: ${mensaje}`);
   }
+  if (codigo !== 0) dejarHuellas([huella(sinLoQueCambia(titulo))]);
   return codigo;
 };
 

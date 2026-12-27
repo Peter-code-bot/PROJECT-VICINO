@@ -135,7 +135,7 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     tag: null,
     accent: false,
   },
-  // Oferta recibida en una solicitud propia (20261222190000).
+  // Oferta recibida en una solicitud propia (20261222190000), o que se cerró una en la que ofertaste (20261231000100).
   solicitud_oferta: {
     icon: Handshake,
     iconBg: "bg-[color:var(--fg)]",

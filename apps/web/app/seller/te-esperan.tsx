@@ -1,10 +1,11 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { CalendarClock, ChevronRight, Handshake, MessageCircle, type LucideIcon } from "lucide-react";
 import { citaPasada } from "@/lib/citas/pasada";
 import { aUtcDesdePuebla, diaAnterior, diaSiguiente, formatoHoraPuebla, partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import type { createClient } from "@/lib/supabase/server";
 
-interface Pendiente {
+export interface Pendiente {
   href: string;
   texto: string;
   Icono: LucideIcon;
@@ -78,22 +79,28 @@ export async function cargarPendientes(supabase: Awaited<ReturnType<typeof creat
   ];
 }
 
-/** Va antes que lo demás. Si nadie espera nada, no sale. */
-export function TeEsperan({ pendientes }: { pendientes: Pendiente[] }) {
+export function FilaDePendiente({ href, texto, Icono }: Pendiente) {
+  return (
+    // La raya va arriba y no con divide-y: mientras falta la última fila, abajo se pintaría una de más.
+    <li className="border-t border-border/40 first:border-t-0">
+      <Link href={href} className="flex min-h-14 items-center gap-3 px-4 py-3 transition-opacity hover:opacity-80 sm:px-5">
+        <Icono className="h-5 w-5 shrink-0 text-brand-texto" aria-hidden />
+        <span className="min-w-0 flex-1 text-sm font-semibold text-[color:var(--fg)]">{texto}</span>
+        <ChevronRight className="h-5 w-5 shrink-0 text-[color:var(--fg-muted)]" aria-hidden />
+      </Link>
+    </li>
+  );
+}
+
+/** Va antes que lo demás. Si nadie espera nada, no sale. `children`: la fila que llega después. */
+export function TeEsperan({ pendientes, children }: { pendientes: Pendiente[]; children?: ReactNode }) {
   if (pendientes.length === 0) return null;
   return (
     <section aria-labelledby="te-esperan" className="space-y-3">
       <h2 id="te-esperan" className="font-heading text-base font-bold text-[color:var(--fg)] sm:text-lg">Te esperan</h2>
-      <ul className="divide-y divide-border/40 overflow-hidden rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)]">
-        {pendientes.map(({ href, texto, Icono }) => (
-          <li key={texto}>
-            <Link href={href} className="flex min-h-14 items-center gap-3 px-4 py-3 transition-opacity hover:opacity-80 sm:px-5">
-              <Icono className="h-5 w-5 shrink-0 text-brand-texto" aria-hidden />
-              <span className="min-w-0 flex-1 text-sm font-semibold text-[color:var(--fg)]">{texto}</span>
-              <ChevronRight className="h-5 w-5 shrink-0 text-[color:var(--fg-muted)]" aria-hidden />
-            </Link>
-          </li>
-        ))}
+      <ul className="overflow-hidden rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)]">
+        {pendientes.map((pendiente) => <FilaDePendiente key={pendiente.texto} {...pendiente} />)}
+        {children}
       </ul>
     </section>
   );

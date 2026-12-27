@@ -78,7 +78,7 @@ const TIPOS: readonly TipoNotificacion[] = [
     clave: "ventas",
     titulo: "Ventas y citas",
     descripcion:
-      "Cuando alguien te quiere comprar, ventas por confirmar o canceladas, citas y sus recordatorios, y ofertas a tus solicitudes.",
+      "Cuando alguien te quiere comprar, ventas por confirmar o canceladas, citas y sus recordatorios, ofertas a tus solicitudes y cuando se cierra una en la que ofertaste.",
     Icono: ShoppingBag,
   },
   {

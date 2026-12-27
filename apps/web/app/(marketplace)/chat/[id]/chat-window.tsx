@@ -115,7 +115,8 @@ interface Message {
 }
 
 const idDelMensaje = (mensaje: Message): string => mensaje.id;
-
+/** En su lugar va la tarjeta de la venta. */
+const llevaTarjeta = (mensaje: Message): boolean => ["purchase_intent", "sale_proposed"].includes(mensaje.message_type ?? "");
 
 export interface ChatWindowProps {
   chatId: string;
@@ -236,15 +237,21 @@ export function ChatWindow({
   }
   const product = activeProduct.product;
   const applyProduct = useCallback((next: ProductoActivoChat) => setActiveProduct(prev => reconciliarProducto(prev, next)), []);
-  const [saleDraft, setSaleDraft] = useState<{ productId: string; revision: number; anterior?: VentaAnterior } | null>(null);
-  const [showProductSelector, setShowProductSelector] = useState(false);
+  const [ventaAMedias, setSaleDraft] = useState<{ productId: string; revision: number; anterior?: VentaAnterior } | null>(null);
+  const [selectorAbierto, setShowProductSelector] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [restoredHistory, setRestoredHistory] = useState<{ ids: string[]; cursor: OperationCursor | null } | null>(null);
   const [operationsAllowed, setOperationsAllowed] = useState(true);
+  const router = useRouter();
   const operations = useChatOperations(chatId, [
-    ...messages.filter(message => ["purchase_intent", "sale_proposed", "venta_vencida"].includes(message.message_type ?? "")).map(message => message.id),
+    ...messages.filter(message => llevaTarjeta(message) || message.message_type === "venta_vencida").map(message => message.id),
     ...saleConfirmations.map(sale => sale.id),
-  ], restoredHistory, operationsAllowed && !otraCuenta);
+  ], restoredHistory, operationsAllowed && !otraCuenta, () => router.refresh());
+  /** Con el chat cerrado (un bloqueo, una cuenta oculta), la venta que todavía se puede cancelar. */
+  const { porCancelar, chatCerrado } = operations;
+  // En él ya no se propone otra: lo que estuviera a medias espera por si se vuelve a abrir.
+  const saleDraft = chatCerrado ? null : ventaAMedias;
+  const showProductSelector = selectorAbierto && !chatCerrado;
   const refreshOperationsRef = useRef<() => void>(() => {});
   const { refresh: refreshOperations } = operations;
   useEffect(() => { refreshOperationsRef.current = () => { void refreshOperations(); }; }, [refreshOperations]);
@@ -264,7 +271,7 @@ export function ChatWindow({
   const [expandedOperations, setExpandedOperations] = useState<Set<string>>(new Set());
   const historyTriggerRef = useRef<HTMLButtonElement>(null);
   const historyOpenerRef = useRef<HTMLButtonElement | null>(null);
-  const pendingOperation = operations.operations.find(op => op.status === "accepted" || op.status === "pending_confirmation");
+  const pendingOperation = chatCerrado ? undefined : operations.operations.find(op => op.status === "accepted" || op.status === "pending_confirmation");
   const toggleOperation = (id: string) => setExpandedOperations(previous => {
     const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next;
   });
@@ -275,8 +282,8 @@ export function ChatWindow({
   // Sin producto elegible y sin nada publicado por ninguno de los dos, no hay
   // venta posible: se ocultan "Confirmar Venta" y el selector, que solo
   // decian "Ningun participante tiene productos disponibles". Si no se pudo
-  // saber (null) se muestran como antes.
-  const hayQueVender = eligibleProduct || hayProductosDisponibles !== false;
+  // saber (null) se muestran como antes. En un chat cerrado tampoco la hay.
+  const hayQueVender = !chatCerrado && (eligibleProduct || hayProductosDisponibles !== false);
   const showSaleForm = !otraCuenta && salesStatus === "ready" && !!saleDraft && saleDraft.revision === activeProduct.revision && saleDraft.productId === product?.id && eligibleProduct;
 
   /** Abre el formulario con los datos de una venta que vencio; no manda nada. Devuelve por que no se pudo, o null. */
@@ -305,10 +312,35 @@ export function ChatWindow({
   function alVolverAPedir(op: ChatOperation): (() => Promise<string | null>) | undefined {
     const pago = op.saleId ? pagos.porVenta.get(op.saleId) : undefined;
     // Una venta con Pago al recibir no se vuelve a pedir. Mientras no se sepa si lo lleva, tampoco se ofrece.
-    if (otraCuenta || pago?.orden || (leerPagos && op.saleId && !pago)) return undefined;
+    if (otraCuenta || chatCerrado || pago?.orden || (leerPagos && op.saleId && !pago)) return undefined;
     // Si el producto es otro, la base dice al elegirlo si sigue disponible.
     if (op.productId === product?.id && !eligibleProduct) return undefined;
     return sePuedeVolverAPedir(op, operations.operations) ? () => volverAPedir(op) : undefined;
+  }
+
+  function tarjetaDeVenta(operation: ChatOperation) {
+    const key = operation.intentMessageId ?? operation.id;
+    const sinConversacion = operation === porCancelar;
+    const pago = operation.saleId ? pagos.porVenta.get(operation.saleId) : undefined;
+    const rolPago = pago?.orden ? (pago.orden.buyer_id === currentUserId ? "comprador" : pago.orden.seller_id === currentUserId ? "vendedor" : null) : null;
+    return <ChatOperationCard operation={operation} currentUserId={currentUserId}
+      expanded={expandedOperations.has(key)} onToggle={() => toggleOperation(key)}
+      busy={operations.isPending(operation)} disabled={sinConversacion ? !chatCerrado : !operations.ready} error={operations.errorFor(operation)}
+      onBeforeProduct={saveView}
+      onAction={async (action, proposal) => {
+        const hecho = await operations.mutate(operation, action, proposal);
+        refrescarPagos();
+        return hecho;
+      }}
+      accionesDeVentaOcultas={!!pago?.orden}
+      ofrecePago={!sinConversacion && ofrecePago(operation)}
+      onVolverAPedir={alVolverAPedir(operation)}
+      sinConversacion={sinConversacion}
+      pago={pago?.orden && rolPago
+        ? <OrdenPagoCard orden={pago.orden} reclamo={pago.reclamo} disputaDelBanco={pago.disputaDelBanco} rol={rolPago} chatId={chatId} userId={currentUserId} onCambio={refrescarPagos} />
+        : pago?.puedeOfrecer && operation.saleId && !sinConversacion
+          ? <BotonPagarAlRecibir saleId={operation.saleId} disabled={operations.isPending(operation) || !operations.ready} onCambio={refrescarPagos} />
+          : undefined} />;
   }
   const messagesEndRef = useRef<HTMLDivElement>(null);
   // A5.1: refs for the load-older flow.
@@ -445,7 +477,6 @@ export function ChatWindow({
   const clienteId = isBuyer || !FICHAS_DE_CLIENTE_ACTIVAS ? null : otherUser?.id ?? null;
   const ficha = useFichaDeCliente({ supabase, userId: currentUserId, clienteId });
 
-  const router = useRouter();
   const deletedAtRef = useRef(deletedAt);
   const recoveredCursorRef = useRef<Cursor | null>(ultimoConfirmado(initialMessages));
   const incompleteRef = useRef<Intervalo | null>(null);
@@ -1269,10 +1300,10 @@ export function ChatWindow({
         </BarraDeProducto>
       )}
 
-      {!otraCuenta && operations.error && <div role="alert" className="mx-4 text-sm text-fg-muted">
+      {!otraCuenta && operations.error && <div role="alert" className={cn("mx-4 text-sm text-fg-muted", chatCerrado && "py-2")}>
         {operations.error} {operations.error === SESION_CERRADA
           ? <button type="button" className="min-h-12 min-w-12 font-semibold text-brand-texto" onClick={irAEntrar}>Entrar</button>
-          : <button type="button" className="min-h-12 font-semibold text-brand-texto" onClick={operations.actualizar}>Actualizar operaciones</button>}
+          : !chatCerrado && <button type="button" className="min-h-12 font-semibold text-brand-texto" onClick={operations.actualizar}>Actualizar operaciones</button>}
       </div>}
       {/* Mensajes y composer flotante. Las burbujas pasan por detras del
           composer (vidrio que si desenfoca); el hueco final las deja asomar
@@ -1321,9 +1352,13 @@ export function ChatWindow({
           }
           const isOwn = msg.autor_id === currentUserId;
           const sinGuardar = msg.id.startsWith("temp-");
+          const operation = llevaTarjeta(msg)
+            ? operationForMessage(porCancelar ? [porCancelar, ...operations.operations] : operations.operations, msg)
+            : undefined;
           // En el chat de otra cuenta, las de intencion y venta van como texto
-          // de solo lectura (R8): sus operaciones no se consultan.
-          const isOperation = !otraCuenta && ["purchase_intent", "sale_proposed"].includes(msg.message_type ?? "");
+          // de solo lectura (R8): sus operaciones no se consultan. En uno que
+          // se cerro, igual las que ya no se pueden leer.
+          const isOperation = !otraCuenta && llevaTarjeta(msg) && !(chatCerrado && !operation);
           // Read receipt: check if the OTHER party has read the message
           const isRead = isOwn
             ? (isBuyer ? msg.leido_por_vendedor : msg.leido_por_comprador)
@@ -1356,30 +1391,9 @@ export function ChatWindow({
                 />
                 {/* Una foto sola viaja con texto vacio: pintar el parrafo
                     igual dejaria una linea en blanco bajo la imagen. */}
-                {isOperation && (() => {
-                  const operation = operationForMessage(operations.operations, msg);
-                  if (!operation) return <p className="text-sm text-fg-muted" role="status">{operations.error ?? "Consultando operación…"}</p>;
-                  const key = operation.intentMessageId ?? operation.id;
-                  const pago = operation.saleId ? pagos.porVenta.get(operation.saleId) : undefined;
-                  const rolPago = pago?.orden ? (pago.orden.buyer_id === currentUserId ? "comprador" : pago.orden.seller_id === currentUserId ? "vendedor" : null) : null;
-                  return <ChatOperationCard operation={operation} currentUserId={currentUserId}
-                    expanded={expandedOperations.has(key)} onToggle={() => toggleOperation(key)}
-                    busy={operations.isPending(operation)} disabled={!operations.ready} error={operations.errorFor(operation)}
-                    onBeforeProduct={saveView}
-                    onAction={async (action, proposal) => {
-                      const hecho = await operations.mutate(operation, action, proposal);
-                      refrescarPagos();
-                      return hecho;
-                    }}
-                    accionesDeVentaOcultas={!!pago?.orden}
-                    ofrecePago={ofrecePago(operation)}
-                    onVolverAPedir={alVolverAPedir(operation)}
-                    pago={pago?.orden && rolPago
-                      ? <OrdenPagoCard orden={pago.orden} reclamo={pago.reclamo} disputaDelBanco={pago.disputaDelBanco} rol={rolPago} chatId={chatId} userId={currentUserId} onCambio={refrescarPagos} />
-                      : pago?.puedeOfrecer && operation.saleId
-                        ? <BotonPagarAlRecibir saleId={operation.saleId} disabled={operations.isPending(operation) || !operations.ready} onCambio={refrescarPagos} />
-                        : undefined} />;
-                })()}
+                {isOperation && (operation
+                  ? tarjetaDeVenta(operation)
+                  : <p className="text-sm text-fg-muted" role="status">{operations.error ?? "Consultando operación…"}</p>)}
                 {!isOperation && msg.texto.trim() !== "" && (
                   <p className="whitespace-pre-wrap break-words">{msg.texto}</p>
                 )}
@@ -1455,6 +1469,10 @@ export function ChatWindow({
             </div>
           );
         })}
+        {/* El mensaje de la venta puede no verse desde aqui: con un bloqueo cada quien solo ve los suyos. */}
+        {porCancelar && !messages.some((msg) => llevaTarjeta(msg) && operationForMessage([porCancelar], msg)) && (
+          <div className="w-full max-w-sm">{tarjetaDeVenta(porCancelar)}</div>
+        )}
         {/* Sin ventas que leer (un bloqueo, una cuenta oculta) no hay tarjetas
             donde poner los pagos: se leen aparte. Tambien con la bandera
             apagada: el bloqueo le esconde al vendedor los avisos de pago, que

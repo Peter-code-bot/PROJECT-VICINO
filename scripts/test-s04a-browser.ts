@@ -71,6 +71,8 @@ const fixtureSource = `
       f.removed++;channel.emitStatus('CLOSED');return 'ok';
     };
     client.realtime.disconnect=()=>{};
+    // Los canales no se abren sin el pase de la sesión.
+    client.realtime.accessTokenValue='synthetic-session';
     f.status=status=>f.active.at(-1).emitStatus(status);
     f.send=text=>new Promise(resolve=>{
       const m=f.append(f.nextSend++,text,true);f.pendingSends.push({row:m,resolve});

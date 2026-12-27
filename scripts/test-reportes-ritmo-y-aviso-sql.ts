@@ -35,7 +35,7 @@ const REPORTAR = `insert into public.reports (reporter_id, target_type, target_i
   values ($1, 'listing', $2, $3::public.report_reason)`;
 const AVISAR = `update public.critical_reports
      set authority_notified_at = now(), authority_notification_reference = $2, notes = $3
-   where id = $1`;
+   where id = $1 and authority_notified_at is null`;
 const DEMASIADOS = /demasiados reportes/i;
 const POR_HORA = 10;
 
@@ -226,6 +226,17 @@ async function main() {
       await comoUsuario(db, adminA, () => rechaza(db,
         "update public.critical_reports set authority_notification_reference = 'OTRO' where id = $1", [id],
         "P0001", /immutable once recorded/));
+      assert.equal((await bitacora(db)).length, 1);
+    });
+
+    await prueba("si dos admin registran el mismo aviso, el segundo no cambia nada y no es un error", async () => {
+      const id = await critico();
+      const adminB = await nuevoPerfil(db);
+      await darRol(db, adminB, "admin");
+      await comoUsuario(db, adminA, () => db.query(AVISAR, [id, "FOLIO-DE-PRUEBA", null]));
+      const segundo = await comoUsuario(db, adminB, () => db.query(`${AVISAR} returning id`, [id, "OTRO-FOLIO", "Otra nota"]));
+      assert.deepEqual(segundo.rows, []);
+      assert.deepEqual(await aviso(id), { con_fecha: true, folio: "FOLIO-DE-PRUEBA", notas: null });
       assert.equal((await bitacora(db)).length, 1);
     });
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { readLocation, writeLocation, updateLocationLabel, isValidRadius, COOKIE_LOCATION, COOKIE_RADIUS, STORAGE_KEY } from "./location-storage";
+import { readLocation, writeLocation, updateLocationLabel, isValidRadius, nombreDePunto, COOKIE_LOCATION, COOKIE_RADIUS, RECENT_LOCATIONS_KEY, STORAGE_KEY } from "./location-storage";
 
 const prior = { lat: 19.04, lng: -98.2, radius: 10000, name: "Anterior" };
 const next = { lat: 19.07238, lng: -98.22414, radius: 25000, name: "Centro", fullName: "Centro, Puebla, México" };
@@ -107,7 +107,64 @@ test("label enrichment updates only the mirror and label consumers, preserving r
   assert.equal(readLocation()?.radius, next.radius);
   assert.equal(events.filter(event => event.type === "vicino_location_updated").length, 1);
   assert.equal(events.filter(event => event.type === "vicino_location_label_updated").length, 1);
-  assert.equal(JSON.parse(storage.get(STORAGE_KEY)!).lat, next.lat);
+  assert.equal(JSON.parse(storage.get(STORAGE_KEY)!).lat, 19.072);
+});
+
+/** Los decimales que solo tiene el punto exacto, en el almacenamiento y en las cookies. */
+const quedaElExacto = () => /07238|22414/.test(JSON.stringify([...storage, ...cookies]));
+
+test("the phone never keeps the exact point: neither when choosing it nor when naming it", () => {
+  assert.equal(writeLocation(next), true);
+  assert.equal(quedaElExacto(), false);
+  assert.equal(updateLocationLabel(next, { name: "Dirección GPS", fullName: "Dirección GPS" }), true);
+  assert.equal(quedaElExacto(), false);
+  assert.equal(JSON.stringify(events.map(event => event.detail)).includes("07238"), false);
+  assert.equal("marca" in readLocation()!, false);
+  // El alta llama por sus números, y con más decimales, al punto que se quedó sin dirección.
+  assert.equal(writeLocation({ ...next, name: "19.0724, -98.2241", fullName: undefined }), true);
+  assert.equal(JSON.parse(storage.get(STORAGE_KEY)!).name, "19.072, -98.224");
+});
+
+test("an exact point saved by an earlier version is rounded on read, keeping its name, radius and recents", () => {
+  const exacto = { ...next, accuracy: 12 };
+  const delMapa = { lat: 19.07238, lng: -98.22414, name: "Punto del mapa (19.0724, -98.2241)", fullName: "Punto del mapa (19.0724, -98.2241)", timestamp: 7 };
+  cookies.set(COOKIE_LOCATION, "19.072,-98.224");
+  cookies.set(COOKIE_RADIUS, "25000");
+  storage.set(STORAGE_KEY, JSON.stringify(exacto));
+  storage.set(RECENT_LOCATIONS_KEY, JSON.stringify([{ ...exacto, timestamp: 9 }, delMapa, "basura", null]));
+  assert.deepEqual(readLocation(), { ...exacto, lat: 19.072, lng: -98.224 });
+  assert.equal(quedaElExacto(), false);
+  assert.deepEqual(JSON.parse(storage.get(RECENT_LOCATIONS_KEY)!), [
+    { ...exacto, lat: 19.072, lng: -98.224, timestamp: 9 },
+    { lat: 19.072, lng: -98.224, name: nombreDePunto(19.072, -98.224), fullName: nombreDePunto(19.072, -98.224), timestamp: 7 },
+    "basura", null,
+  ]);
+  assert.doesNotMatch(storage.get(RECENT_LOCATIONS_KEY)!, /0724|2241/);
+  // Ya redondeado no se vuelve a escribir: cada escritura avisa a las otras pestañas.
+  let escrituras = 0;
+  const { localStorage } = globalThis;
+  const guardar = localStorage.setItem;
+  localStorage.setItem = (llave, valor) => { escrituras += 1; guardar(llave, valor); };
+  readLocation();
+  assert.equal(escrituras, 0);
+});
+
+test("without a cookie the old exact mirror is still rounded, and unreadable data is left alone", () => {
+  cookies.clear();
+  storage.set(STORAGE_KEY, JSON.stringify(next));
+  storage.set(RECENT_LOCATIONS_KEY, "{no es json");
+  assert.equal(readLocation(), null);
+  assert.equal(quedaElExacto(), false);
+  assert.equal(JSON.parse(storage.get(STORAGE_KEY)!).name, next.name);
+  assert.equal(storage.get(RECENT_LOCATIONS_KEY), "{no es json");
+});
+
+test("a neighbour chosen in another tab keeps its own name", () => {
+  assert.equal(writeLocation(next), true);
+  // La otra pestaña: mismo punto redondeado, otra marca.
+  storage.set(STORAGE_KEY, JSON.stringify({ ...JSON.parse(storage.get(STORAGE_KEY)!), name: "Vecino", marca: "otra" }));
+  assert.equal(updateLocationLabel(next, { name: "Antigua", fullName: "Antigua" }), false);
+  assert.equal(readLocation()?.name, "Vecino");
 });
 
 test("late labels cannot replace another point, including a newer point in the same grid", () => {

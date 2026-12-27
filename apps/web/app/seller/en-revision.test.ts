@@ -41,6 +41,7 @@ async function abrir(archivo: string, filas: Fila[], { cuenta = {}, ...opciones 
   const { default: Pagina } = await cargarReal<{ default: () => Promise<ReactElement> }>(archivo, {
     stubs: {
       "@sentry/nextjs": sentry,
+      "next/headers": { cookies: async () => ({ get: () => undefined }) },
       "next/navigation": { redirect: espia(), useRouter: () => ({}) },
       "@/lib/supabase/server": { createClient: async () => cliente },
       "./listing-actions": { ListingActions: (props: Record<string, unknown>) => { menus.push(props); return null; } },

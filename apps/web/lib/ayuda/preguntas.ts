@@ -101,7 +101,7 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
       {
         id: "cerrar-una-solicitud",
         pregunta: "¿Cómo cierro una solicitud?",
-        texto: "Abre tu solicitud y toca «Cerrar solicitud». Deja de recibir ofertas y ya no se puede volver a abrir. Si no la cierras, termina sola cuando se acaba el tiempo que elegiste.",
+        texto: "En «Solicitudes», elige «Mis solicitudes», abre la tuya y toca «Cerrar solicitud». Deja de recibir ofertas, les avisamos a quienes te hicieron una, y ya no se puede volver a abrir. Si no la cierras, termina sola cuando se acaba el tiempo que elegiste. Si después quieres pedir lo mismo, toca «Volver a pedir» en «Mis solicitudes».",
       },
       {
         id: "agendar-una-cita",
@@ -171,7 +171,7 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
       {
         id: "cancelar-una-venta",
         pregunta: "¿Qué pasa si cancelo una venta?",
-        texto: "Antes de completarse puedes tocar «Cancelar confirmación», si tú la iniciaste, o «Rechazar venta». Se le avisa a la otra persona, no se puede deshacer y, si la venta ya estaba registrada, te resta puntos de confianza. Una venta completada ya no se cancela.",
+        texto: "Antes de completarse puedes tocar «Cancelar confirmación», si tú la iniciaste, o «Rechazar venta». Se le avisa a la otra persona, salvo que haya un bloqueo entre ustedes o su conversación ya no esté disponible. No se puede deshacer y, si la venta ya estaba registrada, te resta puntos de confianza. Una venta completada ya no se cancela.",
       },
       {
         id: "tarjeta-de-lealtad",
@@ -366,7 +366,12 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
       {
         id: "bloquear-y-desbloquear",
         pregunta: "¿Cómo bloqueo o desbloqueo a alguien?",
-        texto: "En el perfil de la persona, toca los tres puntos y elige «Bloquear usuario». Ya no podrán escribirse, y ninguno verá el perfil ni las publicaciones del otro. Para deshacerlo, entra a Configuración, «Personas bloqueadas», y toca «Desbloquear».",
+        texto: "En el perfil de la persona, toca los tres puntos y elige «Bloquear usuario». Ya no podrán escribirse, y ninguno verá el perfil ni las publicaciones del otro. Si tenían una venta por confirmar, la puedes cancelar en el chat que tenían. Para deshacer el bloqueo, entra a Configuración, «Personas bloqueadas», y toca «Desbloquear».",
+      },
+      {
+        id: "falla-de-seguridad",
+        pregunta: "¿A quién le aviso si encontré una falla de seguridad?",
+        texto: `Escribe a ${CORREO_DE_SOPORTE} y cuéntanos qué viste y cómo llegaste ahí. Si puedes, manda una captura. No entres a cuentas de otras personas para probarla.`,
       },
     ],
   },
