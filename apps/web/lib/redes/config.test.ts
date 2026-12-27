@@ -3,7 +3,10 @@ import test from "node:test";
 import { cargarReal } from "../pruebas/cargar-real";
 
 type Config = typeof import("./config");
-const cargar = () => cargarReal<Config>("lib/redes/config.ts");
+/** Con las dos bandejas encendidas, salvo que se diga otra cosa. */
+const cargar = ({ meta = true, whatsapp = true } = {}) => cargarReal<Config>("lib/redes/config.ts", {
+  stubs: { "@/lib/redes/bandera": { BANDEJA_META_ACTIVA: meta }, "@/lib/whatsapp/bandera": { BANDEJA_WHATSAPP_ACTIVA: whatsapp } },
+});
 
 const WHATSAPP = {
   WHATSAPP_ACCESS_TOKEN: "TOKEN-WA",
@@ -72,6 +75,19 @@ test("WhatsApp se enciende con su propia configuracion, y no presta la de las ot
   assert.equal(c.configuracionDeLaVentana("messenger", { META_LOGIN_CONFIG_WHATSAPP: "900000000000009" }), null);
   for (const mal of [undefined, "", "1234", "la-de-whatsapp"]) {
     assert.equal(c.configuracionDeLaVentana("whatsapp", { ...todas, META_LOGIN_CONFIG_WHATSAPP: mal }), null, String(mal));
+  }
+});
+
+test("una red se conecta solo con su bandeja encendida: la de Instagram y Messenger, o la de WhatsApp", async () => {
+  const env = { META_LOGIN_CONFIG_MESSENGER: "200000000000002", META_LOGIN_CONFIG_INSTAGRAM: "400000000000004", META_LOGIN_CONFIG_WHATSAPP: "900000000000009" };
+  for (const [encendidas, sePueden] of [
+    [{}, ["instagram", "messenger", "whatsapp"]],
+    [{ meta: false }, ["whatsapp"]],
+    [{ whatsapp: false }, ["instagram", "messenger"]],
+    [{ meta: false, whatsapp: false }, []],
+  ] as const) {
+    const { configuracionDeLaVentana } = await cargar(encendidas);
+    assert.deepEqual((["instagram", "messenger", "whatsapp"] as const).filter((red) => configuracionDeLaVentana(red, env) !== null), sePueden, JSON.stringify(encendidas));
   }
 });
 

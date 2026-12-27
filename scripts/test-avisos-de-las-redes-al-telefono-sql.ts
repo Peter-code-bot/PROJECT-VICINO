@@ -11,13 +11,19 @@ import assert from "node:assert/strict";
 import { createHmac, randomInt } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
 import { textoDelAviso } from "../supabase/functions/send-push/textos.ts";
-import { ANA, BASE, BETO, crearBandeja, entrante, haceMinutos, migracion, reversion, texto, wamid, type Fila, type Persona } from "./lib/pglite-whatsapp";
+import {
+  ANA, BASE, BETO, HASTA_HOY, crearBandeja, entrante, haceMinutos, migracion, reversion, sinCargar, texto, wamid, type Fila, type Persona,
+} from "./lib/pglite-whatsapp";
 
 const VERSION = "20261228000800_avisos_de_las_redes_al_telefono";
-const BANDEJAS = [
-  ...BASE, "20261227000700_whatsapp_sin_numero", "20261227000800_whatsapp_telefono_y_ediciones",
-  "20261222235500_bandeja_meta", "20261223235800_redes_edicion_y_visto",
-];
+/** Con las que siguieron, en su orden y una vez cada una: lo de aqui tiene que seguir valiendo con las funciones de hoy. */
+const TODAS = [...new Set([
+  ...BASE, "20261223235800_redes_edicion_y_visto", "20261227000700_whatsapp_sin_numero", "20261227000800_whatsapp_telefono_y_ediciones",
+  VERSION, "20261228001000_redes_soltar_una_cuenta", ...HASTA_HOY,
+])].sort();
+/** Lo que mueve una conversacion de las tres redes, y lo que lo avisa. */
+const LAS_QUE_SUENAN =
+  /^public\.(?:(?:ingerir_webhook|preparar_envio|cerrar_envio|marcar_leida_conversacion)_(?:whatsapp|meta)|(?:whatsapp|meta)_\w+|call_send_push_on_unread_conversation)$/;
 
 const NUMERO = "5215512345678";
 const ID = "MX.13491208655302741918";
@@ -32,7 +38,7 @@ let sql: string;
 const aplicar = () => b.db.exec(`BEGIN; ${sql} COMMIT;`);
 
 before(async () => {
-  b = await crearBandeja(BANDEJAS);
+  b = await crearBandeja(TODAS);
   await b.db.exec(`
     CREATE SCHEMA net;
     CREATE TABLE net.llamadas (n serial, url text, headers jsonb, body jsonb, espera integer);
@@ -40,7 +46,6 @@ before(async () => {
       LANGUAGE sql AS $$ INSERT INTO net.llamadas (url, headers, body, espera) VALUES ($1, $2, $3, $4); SELECT 1::bigint $$;
     INSERT INTO vault.decrypted_secrets (name, decrypted_secret) VALUES ('service_role_key', 'de-mentira');`);
   sql = await migracion(VERSION);
-  await aplicar();
 });
 after(() => b.db.close());
 beforeEach(async () => {
@@ -65,6 +70,10 @@ async function salieron(): Promise<Llamada[]> {
 }
 /** Las conversaciones que sonaron. */
 const sonaron = async () => (await salieron()).map(({ body }) => body.record.id);
+
+test("las funciones que se prueban son las de hoy", () => {
+  assert.deepEqual(sinCargar(TODAS, LAS_QUE_SUENAN), [], "van en HASTA_HOY, de scripts/lib/pglite-whatsapp.ts");
+});
 
 // --- WhatsApp ---
 

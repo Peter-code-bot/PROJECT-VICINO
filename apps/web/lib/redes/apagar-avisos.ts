@@ -6,8 +6,8 @@ import "server-only";
  * Va en dos tiempos. Al darse de baja, la llave se abre antes de borrar, porque después ya no
  * está, y a Meta se le pide cuando la baja ya se hizo: lo que haga falta se queda dentro de la
  * función que se devuelve. Nada de esto impide soltar la cuenta: si Meta no contesta o no
- * quiere, la base ya no guarda lo que llegue (la de WhatsApp, con la migración 20261229000400, que
- * se pide antes de encenderlo), y en Sentry queda cuál es para quitárselos a mano.
+ * quiere, la base ya no guarda lo que llegue (lo de un WhatsApp, desde la migración
+ * 20261231000600), y en Sentry queda cuál es para quitárselos a mano.
  *
  * Los de una página se quitan con el token de la app y no hace falta la llave de la tienda; los
  * de un Instagram sin página y los de WhatsApp, con ella. Por qué, en graph.ts.

@@ -80,12 +80,13 @@ Negocio abre /seller/bandeja
 | Pieza | Archivo |
 | --- | --- |
 | Migracion (5 tablas, RLS, 7 RPC, realtime, 4 purgas) | `supabase/migrations/20261217100000_bandeja_whatsapp.sql` |
-| Arnes que la ejecuta en un Postgres embebido (168 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
+| Arnes que la ejecuta en un Postgres embebido, con las que la cambian despues (177 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
 | Pruebas de base de lo que vino despues | `scripts/test-whatsapp-sin-numero-sql.ts`, `scripts/test-whatsapp-telefono-sql.ts` |
 | Webhook (GET verificacion, POST avisos) | `apps/web/app/api/webhooks/whatsapp/route.ts` |
 | Revision diaria: avisa si Meta, o un numero, deja de mandar durante 24 h | `apps/web/app/api/cron/whatsapp-latido/route.ts` (Vercel Cron, `apps/web/vercel.json`) |
 | Cliente de Graph (enviar texto, marcar leido; `server-only`) | `apps/web/lib/whatsapp/graph.ts` |
 | Frases para la persona, etiquetas y constantes compartidas | `apps/web/lib/whatsapp/presentacion.ts` |
+| Que quiere decir cada error de Meta | `apps/web/lib/redes/clasificar.ts`, tambien para Instagram y Messenger |
 | Firma HMAC y comparacion en tiempo constante | `apps/web/lib/whatsapp/firma.ts` |
 | Ventana de 24 h (calculo y etiquetas) | `apps/web/lib/whatsapp/ventana.ts` |
 | Configuracion del servidor (token, version, verify token, app secret) | `apps/web/lib/whatsapp/config.ts` |
@@ -170,18 +171,37 @@ Business, y lo sigue usando en su teléfono. El código está desde el 24-dic-20
 poner `META_LOGIN_CONFIG_WHATSAPP`; lo que hace falta antes está en `apps/web/.env.example`. Al
 quitar esa variable nadie conecta otro, y los que ya están siguen funcionando.
 
+- **Qué tiendas pueden** se decide en `/admin/redes`, con la clave de seguridad del panel. Si la bandeja de
+  Instagram y Messenger está apagada, esa página enseña solo la lista. Lo demás, en
+  `docs/BANDEJA-INSTAGRAM-MESSENGER-2026-12-22.md`, en «Las cuentas que conecta cada tienda».
 - **Son de su tienda.** `/admin/whatsapp` dice quién conectó cada número y cómo está. El equipo lo
   puede pausar; conectarlo y desconectarlo, solo ella.
-- **Al desconectarlo**, sus conversaciones se quedan en Mensajes y ya no se contestan desde VICINO.
-  En el teléfono puede seguir conectado: se quita en la app WhatsApp Business, en Ajustes > Cuenta >
-  Plataforma de negocio > Desconectar.
+- **El enlace para conectarlo** dura 15 minutos desde que se toca «Conectar», y en la ventana de Meta
+  se van hasta cinco. La página cuenta lo que le queda y, con menos de seis, pide empezar de nuevo antes
+  de abrirla.
+- **Al desconectarlo**, sus conversaciones se quedan en Mensajes y ya no se contestan desde VICINO. Lo
+  que llegue después no se guarda. En el teléfono puede seguir conectado: se quita en la app WhatsApp
+  Business, en Ajustes > Cuenta > Plataforma de negocio > Desconectar.
+- **Si lo quita desde su teléfono**, o Meta corta la conexión porque dejó de abrir la app, Meta lo avisa
+  por el campo `account_update` (paso 18). Se tira su llave: en Mensajes la tienda lee que su WhatsApp dejó
+  de funcionar, y en «Mis redes», qué hacer. Un aviso repetido o atrasado no toca lo que se conectó
+  después, y a los números que conectó el equipo no les hace nada.
 - **Para conectar otro**, primero hay que quitar el que desconectó, y ahí sí se borran sus
-  conversaciones. Si la tienda lo pide, el equipo lo quita en `/admin/whatsapp`.
+  conversaciones. Si la tienda lo pide, el equipo lo quita en `/admin/whatsapp`, después de
+  vaciar sus avisos: el paso está abajo, en «Si alguien pide en Meta que se borre lo suyo».
 - **Su llave** se comprueba cada día (`/api/cron/redes-revision`). Si Meta ya no la acepta, la tienda
-  lee que hay que volver a conectarlo.
-- **Si Meta dice que el número no está conectado con ella**, no se cambia nada, porque al cambiar de
-  teléfono puede volver solo. La tienda lee que espere unos minutos, y a Sentry llega el código
-  `fuera_de_la_nube`.
+  lee que hay que volver a conectarlo. Si rechaza muchas el mismo día no se tira ninguna: cuántas son
+  muchas está en `docs/BANDEJA-INSTAGRAM-MESSENGER-2026-12-22.md`, en «Las cuentas que conecta cada tienda».
+- **Si Meta dice que el número no está conectado con ella**, su llave se queda, porque al cambiar de
+  teléfono puede volver solo. A Sentry llega el código `fuera_de_la_nube`, y la base guarda la primera y la
+  última vez que lo dijo (`canales_whatsapp.fuera_de_la_nube_desde` y `fuera_de_la_nube_hasta`). Cuando lo
+  repite otro día, la tienda lee que ya no está conectado y puede volver a conectarlo. Si vuelve solo, se
+  quita en la siguiente revisión, o al tocar «Comprobar de nuevo».
+- **Migración `20261231000600_redes_whatsapp_al_dia.sql`:** va después de `20261227000800` y de
+  `20261228000000`. Con esta puesta, esas dos ya no se pueden repetir: se detienen solas y no cambian nada.
+  La segunda ya se detenía desde `20261229000300`, y dice que «alguna tabla quedo sin RLS» aunque todas la
+  tienen: es que hay más tablas de las que espera. Con la web da igual el orden. Para regresar, primero
+  esta (`docs/rollback/`). Prueba: `scripts/test-redes-whatsapp-al-dia-sql.ts`.
 
 ### Si alguien pide en Meta que se borre lo suyo
 
@@ -197,12 +217,27 @@ SELECT DISTINCT c.id, c.numero_mostrado, c.conexion, l.retirada_por
 ```
 
 - Solo sale como `reemplazada`: ya lo tenía otra persona, y se queda.
-- `conexion` dice `desconectada`: se quita en `/admin/whatsapp`, y con él sus conversaciones y sus
-  mensajes.
-- Alguien lo volvió a conectar: se borra nada más lo que se guardó hasta `cortada_at`.
+- `conexion` dice `desconectada`: primero se vacían sus avisos, con el paso de abajo. Después se quita en
+  `/admin/whatsapp`, y con él sus conversaciones y sus mensajes.
+- Alguien lo volvió a conectar: se borra nada más lo que se guardó hasta `cortada_at`, también en sus avisos.
+
+**Vaciar sus avisos**, con el `id` del número en `canales_whatsapp`. Cada aviso de Meta se guarda 7 días con el
+nombre, el número y el texto de quien escribió, y no se va al quitar el número. Va antes, porque después ya no se
+sabe cuáles eran:
+
+```sql
+UPDATE public.eventos_webhook_whatsapp e SET cuerpo = public.whatsapp_aviso_recortado(e.cuerpo)
+  FROM public.canales_whatsapp c
+ WHERE c.id = '<id>' AND NOT e.cuerpo ? 'redactado' AND strpos(e.cuerpo::text, c.phone_number_id) > 0;
+```
+
+Si alguien lo volvió a conectar, se le agrega `AND e.recibido_at <= '<cortada_at>'` antes del punto y coma.
 
 Todo va antes de terminar la solicitud, porque al terminarla se pierde de quién eran. Sus cuentas de
 Instagram y Messenger se buscan igual en `canales_meta`, por `canal_meta_id`.
+
+Lo de quien solo le escribió a una tienda se borra aparte: los pasos, para las tres redes, están en
+`docs/BANDEJA-INSTAGRAM-MESSENGER-2026-12-22.md`.
 
 ## Lista de clics de Pedro (todo esto es humano: cuentas, terminos, documentos, tarjeta)
 
@@ -293,7 +328,8 @@ El token de "Generate access token" de API Setup caduca en horas; no sirve para 
     **Verify and save**. Si Meta dice que no pudo verificar, revisar el paso 16.
 18. En **Webhook fields**, suscribir **`messages`** (es el que trae mensajes entrantes y
     estados). El boton **Test** manda un aviso con un numero ficticio: en VICINO cuenta
-    como `sin_canal` y responde 200. Es lo esperado.
+    como `sin_canal` y responde 200. Es lo esperado. Para los numeros que conecta cada tienda
+    hacen falta tambien **`smb_message_echoes`** y **`account_update`**.
 19. Comprobar que la app esta suscrita a la cuenta de WhatsApp (el boton Test no lo prueba):
     en el Graph API Explorer o con `curl`,
     `GET https://graph.facebook.com/v27.0/<WABA_ID>/subscribed_apps` con el token del paso
@@ -330,10 +366,13 @@ siguen entrando (el webhook no usa el token), pero el cliente no ve las palomita
 mas probable es que **responder tambien falle**, porque usa el mismo token y el mismo
 endpoint. En `detalle` viene lo que contesto Meta.
 
+Si el aviso es «WhatsApp rechazo un envio (codigo)» puede ser cualquier otro numero: estan todos en
+`docs/BANDEJA-INSTAGRAM-MESSENGER-2026-12-22.md`, en «Qué quiere decir el número de un error de Meta».
+
 | Codigo | Que significa segun Meta | Que hacer |
 | --- | --- | --- |
-| 3, 10, 200 a 299, 131005 | el token no tiene el permiso, o se lo quitaron | abrir el token en el [depurador de Meta](https://developers.facebook.com/tools/debug/accesstoken): tiene que listar `whatsapp_business_messaging`. Si falta, repetir el paso 8 con ese permiso marcado |
-| 0, 190 | el token caduco o se invalido | repetir el paso 8 con caducidad **Never** (el token de «API Setup» dura horas) |
+| 3, 10, 200 a 299 (menos 230), 131005 | el token no tiene el permiso, o se lo quitaron | abrir el token en el [depurador de Meta](https://developers.facebook.com/tools/debug/accesstoken): tiene que listar `whatsapp_business_messaging`. Si falta, repetir el paso 8 con ese permiso marcado |
+| 0, 102, 190 | el token caduco o se invalido | repetir el paso 8 con caducidad **Never** (el token de «API Setup» dura horas) |
 
 Si ya no tienes el token a la mano no lo busques, porque Meta no lo vuelve a mostrar: genera
 otro con el paso 8. Va solo al depurador de Meta y a Vercel, nunca a un chat ni al repo.
@@ -403,11 +442,11 @@ base (va a Sentry y Meta reintenta).
 
 `scripts/db-probe.mjs` no acepta PL/pgSQL (rechaza la palabra END) y el `--dry-run` de
 `apply-migration.mjs` solo imprime. Por eso existe `scripts/sql/arnes-bandeja-whatsapp/`:
-ejecuta la migracion completa en un **PostgreSQL embebido** (PGlite,
+ejecuta la migracion completa, y las que la cambian despues, en un **PostgreSQL embebido** (PGlite,
 `@electric-sql/pglite` con pgcrypto, devDependency de la raiz; hasta el 16-dic-2026 era
 `embedded-postgres`) imitando lo minimo de Supabase (roles
 anon/authenticated, `auth.uid()`, `vault.decrypted_secrets`, `has_role`, `profiles`,
-`user_roles`, publicacion realtime) y ejercita los RPC bajo roles reales. Hoy (23-dic-2026) son 168
+`user_roles`, `audit_log`, `cron.job`, publicacion realtime) y ejercita los RPC bajo roles reales. Hoy (27-dic-2026) son 177
 comprobaciones en verde, y CI las corre en el job de pruebas unitarias: privilegios y RLS, firma valida/invalida/mal formada (P0401),
 cuerpo no JSON, con U+0000 y con medio emoji, duplicados por cuerpo y por wamid, contactos que no son array,
 timestamps del futuro, avisos fuera de orden, numero no conectado (evento recortado),

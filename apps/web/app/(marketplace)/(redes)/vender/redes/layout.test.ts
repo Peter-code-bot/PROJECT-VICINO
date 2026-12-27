@@ -1,6 +1,6 @@
 /**
- * La puerta de «Mis redes»: apagada, su dirección contesta 404, como si no existiera, a quien
- * no conectó ninguna por su cuenta.
+ * La puerta de «Mis redes»: su dirección contesta 404, como si no existiera, a quien no puede
+ * conectar ni conectó ninguna por su cuenta. Apagada, conectar no puede nadie.
  *
  * La página también lo comprueba, pero su notFound() llega con la respuesta ya empezada
  * y sale con estado 200. El de la puerta solo sale como 404 si no hay ningún
@@ -25,11 +25,14 @@ afterEach(() => {
 const suya = (datos: Fila = {}): Fila => ({ id: "c1", negocio_id: ANA, plataforma: "messenger", origen: "vendedor", conexion: "bien", ...datos });
 
 /** Llega a la puerta, con sesión salvo que se diga otra cosa. */
-async function llegar({ bandera, conSesion = true, canales = [], fallo }: { bandera?: string; conSesion?: boolean; canales?: Fila[]; fallo?: RespuestaFalsa }) {
+async function llegar({ bandera, conSesion = true, puede = true, canales = [], fallo }: {
+  bandera?: string; conSesion?: boolean; /** Si el equipo la habilitó, o cómo falla la pregunta. */ puede?: boolean | RespuestaFalsa; canales?: Fila[]; fallo?: RespuestaFalsa;
+}) {
   if (bandera === undefined) delete process.env[BANDERA];
   else process.env[BANDERA] = bandera;
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: conSesion ? { id: ANA } : null, tablas: { canales_meta: canales }, errores: fallo && { canales_meta: fallo },
+    rpc: { puedo_conectar_redes: () => (typeof puede === "boolean" ? { status: 200, body: puede } : puede) },
   });
   const { default: Puerta } = await cargarReal<{ default: (props: { children: unknown }) => Promise<unknown> }>("app/(marketplace)/(redes)/vender/redes/layout.tsx", {
     stubs: {
@@ -56,16 +59,27 @@ for (const bandera of [undefined, "0", "true"]) {
   });
 }
 
+const falla = (status: number, code: string): RespuestaFalsa => ({ status, body: { code, message: "", details: null, hint: null } });
+
 test("apagada, en una base sin esa tabla no pasa nadie; si no se pudo leer, falla y se puede reintentar", async () => {
-  const falla = (status: number, code: string): RespuestaFalsa => ({ status, body: { code, message: "", details: null, hint: null } });
   await assert.rejects((await llegar({ fallo: falla(404, "PGRST205") })).pasar(), NO_PASA);
   await assert.rejects((await llegar({ fallo: falla(503, "PGRST000") })).pasar(), { code: "PGRST000" });
 });
 
-test("encendida, deja pasar sin consultar nada: lo demás lo mira la página", async () => {
+test("encendida, a quien no ha entrado lo deja pasar sin consultar nada: la página lo manda a entrar", async () => {
   const { pasar, peticiones } = await llegar({ bandera: "1", conSesion: false });
   assert.equal(await pasar(), "la página");
   assert.deepEqual(peticiones, []);
+});
+
+test("encendida, pasa quien el equipo habilitó; los demás, solo si ya conectaron alguna por su cuenta", async () => {
+  const habilitada = await llegar({ bandera: "1" });
+  assert.equal(await habilitada.pasar(), "la página");
+  assert.deepEqual(habilitada.peticiones.map(({ recurso }) => recurso), ["rpc/puedo_conectar_redes"]);
+  for (const puede of [false, falla(503, "PGRST000"), falla(404, "PGRST202")]) {
+    for (const canales of [[], [suya({ origen: "equipo" })]]) await assert.rejects((await llegar({ bandera: "1", puede, canales })).pasar(), NO_PASA);
+    assert.equal(await (await llegar({ bandera: "1", puede, canales: [suya()] })).pasar(), "la página");
+  }
 });
 
 test("ningún loading.tsx queda por encima de la puerta", () => {

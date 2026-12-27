@@ -1,4 +1,4 @@
-// La página REAL «Mis redes» y su entrada en Configuración, en Chrome: los ocho
+// La página REAL «Mis redes» y su entrada en Configuración, en Chrome: todos los
 // estados de las tres redes y la pregunta con la que se confirma una cuenta, a 375 y
 // a 1280, en claro y en oscuro. Sesión, rutas y lo que contesta el servidor son de
 // mentira.
@@ -43,6 +43,7 @@ const dobles = {
     export const createClient=async()=>({
       auth:{getUser:async()=>({data:{user:{id:'ana',email:'ana@correo-de-prueba.example'}}})},
       from:()=>({select:()=>({eq:()=>({maybeSingle:leer,throwOnError:sinCuentas})})}),
+      rpc:async()=>({data:true,error:null}),
     });`,
   'server-only': `export {};`,
   './actions': `
@@ -261,7 +262,7 @@ const casos = {
     await boton(pagina, 'Confirmar').press('Enter');
     await boton(pagina, 'Confirmando…').waitFor();
     await seVeBien(pagina, 'confirmando', POR_CONFIRMAR);
-    await contestar(pagina, { error: 'Ya tienes otra cuenta conectada. Quita esa primero.' });
+    await contestar(pagina, { error: 'Tu tienda ya tiene otra cuenta de esa red en VICINO. Para cambiarla, escríbenos a admin@vicinomarket.com.' });
     await pagina.locator(POR_CONFIRMAR).getByRole('alert').waitFor();
     await conFoco(pagina, 'Confirmar', 'tras el fallo');
     await seVeBien(pagina, 'sin confirmar', POR_CONFIRMAR);
@@ -296,7 +297,7 @@ const casos = {
     assert.equal((await pagina.evaluate(() => window.pedidos)).length, 1, 'decir que no conecta nada');
     await foto('no-conectar');
   },
-  async 'los ocho estados, en las tres redes, se pueda conectar o ya no'({ pagina, foto }) {
+  async 'todos los estados, en las tres redes, se pueda conectar o ya no'({ pagina, foto }) {
     const estados = await pagina.evaluate(() => window.estados);
     for (const [estado, sePuede] of estados.flatMap((uno) => [[uno, true], [uno, false]])) {
       const caso = `${estado}${sePuede ? '' : ' sin poder conectar'}`;

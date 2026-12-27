@@ -1,9 +1,10 @@
 /**
  * Quién entra a «Mis redes» (vender/redes/page.tsx) y qué ve.
  *
- * Encendida, quien vende. Apagada, igual que «Cobros con tarjeta», no existe para nadie más
- * que para quien ya conectó alguna por su cuenta, que la sigue pudiendo ver, comprobar y
- * soltar. Cada red sale como la tiene la base: aquí no hay estados inventados.
+ * Encendida, las tiendas que habilitó el equipo: vender no basta. Para los demás, y para todos
+ * si está apagada, no existe, igual que «Cobros con tarjeta»; menos para quien ya conectó
+ * alguna por su cuenta, que la sigue pudiendo ver, comprobar y soltar. Cada red sale como la
+ * tiene la base: aquí no hay estados inventados.
  */
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
@@ -20,6 +21,8 @@ interface Escena {
   bandera?: string;
   usuario?: { id: string } | null;
   perfil?: Fila[];
+  /** Si está entre las tiendas habilitadas, o cómo falla la pregunta. */
+  puede?: boolean | RespuestaFalsa;
   canales?: Fila[];
   /** Su WhatsApp, que vive en otra tabla. */
   numeros?: Fila[];
@@ -46,10 +49,13 @@ const numero = (datos: Fila = {}): Fila => ({
   estado: "activo", origen: "vendedor", conexion: "bien", ...datos,
 });
 
-async function cargar({ bandera, usuario = { id: ANA }, perfil = [{ es_vendedor: true }], canales = [], numeros = [], fallos }: Escena) {
+async function cargar({ bandera, usuario = { id: ANA }, perfil = [{ es_vendedor: true }], puede = true, canales = [], numeros = [], fallos }: Escena) {
   if (bandera === undefined) delete process.env[BANDERA];
   else process.env[BANDERA] = bandera;
-  const { cliente, peticiones } = crearSupabaseFalso({ usuario, tablas: { profiles: perfil, canales_meta: canales, canales_whatsapp: numeros }, errores: fallos });
+  const { cliente, peticiones } = crearSupabaseFalso({
+    usuario, tablas: { profiles: perfil, canales_meta: canales, canales_whatsapp: numeros }, errores: fallos,
+    rpc: { puedo_conectar_redes: () => (typeof puede === "boolean" ? { status: 200, body: puede } : puede) },
+  });
   const MisRedes = () => null;
   const { default: Pagina, metadata, maxDuration } = await cargarReal<{ default: () => Promise<unknown>; metadata: unknown; maxDuration?: number }>("app/(marketplace)/(redes)/vender/redes/page.tsx", {
     stubs: {
@@ -93,10 +99,12 @@ test("apagada, quien ya conectó alguna por su cuenta entra y ve solo las que ti
   assert.doesNotMatch(arbol, /Recibe y contesta/);
 });
 
-test("encendida, quien dejó de vender sigue entrando si conectó alguna, y ya no puede conectar", async () => {
-  const perfil = [{ es_vendedor: false }];
-  assert.deepEqual(await (await cargar({ bandera: "1", perfil, canales: [canal()] })).lista(), { sePuedeConectar: false, redes: [["messenger", "conectado", "Panadería Ana"]] });
-  await assert.rejects((await cargar({ bandera: "1", perfil, canales: [DEL_EQUIPO] })).Pagina(), NO_EXISTE);
+test("encendida, quien ya no está en la lista sigue entrando si conectó alguna, y ya no puede conectar", async () => {
+  // Tampoco si no se pudo saber si está: lo suyo lo ve, y conectar no se le ofrece.
+  for (const puede of [false, SIN_BASE]) {
+    assert.deepEqual(await (await cargar({ bandera: "1", puede, canales: [canal()] })).lista(), { sePuedeConectar: false, redes: [["messenger", "conectado", "Panadería Ana"]] });
+    await assert.rejects((await cargar({ bandera: "1", puede, canales: [DEL_EQUIPO] })).Pagina(), NO_EXISTE);
+  }
 });
 
 test("lo que se pide desde aquí tiene un minuto: soltar una cuenta habla varias veces con Meta", async () => {
@@ -114,13 +122,13 @@ test("sin sesión manda a entrar y de vuelta aquí", async () => {
   assert.deepEqual(peticiones, []);
 });
 
-for (const [caso, perfil] of [
-  ["no vende", [{ es_vendedor: false }]],
-  ["no se sabe si vende", [{ es_vendedor: null }]],
-  ["no tiene perfil", []],
-] as const) {
+for (const [caso, escena] of [
+  ["vende pero el equipo no la habilitó", { puede: false }],
+  ["no se pudo saber si está habilitada", { puede: SIN_BASE }],
+  ["no tiene perfil", { perfil: [] }],
+] satisfies Array<[string, Escena]>) {
   test(`si ${caso}, no existe`, async () => {
-    const { Pagina } = await cargar({ bandera: "1", perfil: [...perfil] });
+    const { Pagina } = await cargar({ bandera: "1", ...escena });
     await assert.rejects(Pagina(), NO_EXISTE);
   });
 }
@@ -139,7 +147,7 @@ test("si no se pueden leer sus cuentas, falla en vez de decir que no tiene ningu
   }
 });
 
-test("quien vende ve sus tres redes sin conectar, y cómo volver a Configuración", async () => {
+test("quien puede conectar ve sus tres redes sin conectar, y cómo volver a Configuración", async () => {
   const perfil = [{ es_vendedor: true, nombre: "Ana Pérez", seller_type: "business", nombre_negocio: "Panadería Ana" }];
   const { Pagina, MisRedes, lista: laLista, peticiones } = await cargar({ bandera: "1", perfil });
   assert.equal((await laLista()).sePuedeConectar, true);
@@ -157,7 +165,8 @@ test("quien vende ve sus tres redes sin conectar, y cómo volver a Configuració
 
   assert.equal(textoDe(buscarElementos(arbol, "h1")), "Mis redes");
   assert.equal(buscarPorProp(arbol, "href", "/configuracion").length, 1);
-  assert.equal(new URL(peticiones[0]!.url).searchParams.get("id"), `eq.${ANA}`);
+  const suPerfil = peticiones.find(({ recurso }) => recurso === "profiles")!;
+  assert.equal(new URL(suPerfil.url).searchParams.get("id"), `eq.${ANA}`);
 });
 
 test("con una cuenta conectada la enseña en su red, y solo pide las de esa tienda", async () => {

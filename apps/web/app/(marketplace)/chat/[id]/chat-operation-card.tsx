@@ -10,6 +10,7 @@ import { RESPUESTA_GUARDADA } from "@/lib/chat/intento-de-respuesta";
 import { operacionCerrada, type ChatOperation, type OperationAction, type OperationProposal } from "@/lib/chat/operations";
 import { diaYHora } from "@/lib/citas/dia-y-hora";
 import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
+import type { Reembolso } from "@/lib/pagos/reembolsos";
 import { cn } from "@/lib/utils";
 import { BotonVolverAPedir } from "./venta-vencida";
 
@@ -23,6 +24,8 @@ export interface ChatOperationCardProps {
   accionesDeVentaOcultas?: boolean;
   /** Si quien compra puede pagarla con tarjeta al recibir. null: todavia no se sabe. */
   ofrecePago?: boolean | null;
+  /** Lo que se devolvio de su pago. La venta sigue «completed» en la base. */
+  reembolso?: Reembolso | null;
   /** Abre el formulario con los datos de una venta vencida. Sin esto, la tarjeta no lo ofrece. */
   onVolverAPedir?: () => Promise<string | null>;
   /** El chat se cerró (un bloqueo, una cuenta oculta): la venta solo se puede cancelar, y a la otra persona no se le avisa. */
@@ -70,7 +73,7 @@ function preguntaDeCierre(op: ChatOperation, currentUserId: string, sinConversac
   };
 }
 
-export function ChatOperationCard({ operation: op, currentUserId, expanded, onToggle, busy, disabled, error, onAction, onBeforeProduct, pago, accionesDeVentaOcultas = false, ofrecePago = false, onVolverAPedir, sinConversacion = false }: ChatOperationCardProps) {
+export function ChatOperationCard({ operation: op, currentUserId, expanded, onToggle, busy, disabled, error, onAction, onBeforeProduct, pago, accionesDeVentaOcultas = false, ofrecePago = false, reembolso, onVolverAPedir, sinConversacion = false }: ChatOperationCardProps) {
   const detailId = useId();
   const [proposing, setProposing] = useState(false);
   const [price, setPrice] = useState(op.price?.toString() ?? "");
@@ -87,6 +90,8 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
   const canConfirm = op.canConfirm && !accionesDeVentaOcultas;
   const canReject = op.canReject && !accionesDeVentaOcultas;
   const cerradaPorSuPago = op.cancelReason === CERRADA_POR_SU_PAGO;
+  const reembolsada = op.status === "completed" && reembolso?.queda === 0;
+  const completada = op.status === "completed" && !reembolsada;
   const guardada = error === RESPUESTA_GUARDADA;
   const detailTitle = op.kind === "service" ? "Servicio" : "Producto";
   const confirmLabel = isBuyer ? (op.kind === "service" ? "Confirmar servicio recibido" : "Confirmar recepción") : "Confirmar venta";
@@ -103,9 +108,9 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
     <section aria-label={`Operación: ${op.title}`} className="min-w-0 space-y-2 rounded-2xl border border-border bg-card p-3 text-fg font-sans">
       <div className="flex flex-wrap items-start gap-2">
         <h3 className="min-w-0 flex-1 line-clamp-2 break-words font-display text-base font-semibold leading-snug">{op.title}</h3>
-        <span className={cn("inline-flex max-w-full items-center gap-1 rounded-full bg-card-2 px-2 py-1 text-xs font-medium", op.status === "completed" && "bg-brand-tint text-brand-texto")}>
-          {op.status === "completed" ? <Check size={14} aria-hidden /> : terminal ? <X size={14} aria-hidden /> : <Clock size={14} aria-hidden />}
-          {labels[cerradaPorSuPago && op.status === "rejected" ? "cancelled" : op.status]}
+        <span className={cn("inline-flex max-w-full items-center gap-1 rounded-full bg-card-2 px-2 py-1 text-xs font-medium", completada && "bg-brand-tint text-brand-texto")}>
+          {completada ? <Check size={14} aria-hidden /> : terminal ? <X size={14} aria-hidden /> : <Clock size={14} aria-hidden />}
+          {reembolsada ? "Venta reembolsada" : labels[cerradaPorSuPago && op.status === "rejected" ? "cancelled" : op.status]}
         </span>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
@@ -113,6 +118,8 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
         <span>{op.quantity} {op.quantity === 1 ? "unidad" : "unidades"}</span>
       </div>
       {op.status === "legacy" && <p className="text-sm text-fg-muted">Solicitud anterior sin condiciones verificables.</p>}
+      {/* En la conversacion ya lo dice la tarjeta de su pago. */}
+      {completada && reembolso && !pago && <p className="text-sm text-fg-muted">Se reembolsaron {formatPrice(reembolso.devuelto / 100)}.</p>}
       {!terminal && !accionesDeVentaOcultas && <p className="text-sm text-fg-muted">
         {sinConversacion ? "Por ahora no se puede confirmar."
           : op.canRespond ? "Acepta la compra; el comprador confirmará la recepción."

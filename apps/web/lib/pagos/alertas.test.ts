@@ -95,6 +95,44 @@ test("la orden que no pudo vencer no se cuenta como una diferencia con el proces
   assert.notEqual(textoDeAlerta("inconsistencia", { motivo: "vencimiento_fallido" }).titulo, textoDeAlerta("inconsistencia", {}).titulo);
 });
 
+/** Las funciones de la base que comparan cada día los pagos con el procesador. */
+const comparacion = (nombre: string): string =>
+  leer("migrations", ".sql").flatMap((sql) => [...sql.matchAll(new RegExp(`FUNCTION public\\.${nombre}\\([^]*?\\$\\$;`, "g"))]).at(-1)?.[0] ?? "";
+
+test("los pagos sin comparar tienen su propio texto, y sus plazos son los de la base", () => {
+  const { titulo, paso, hacer } = textoDeAlerta("inconsistencia", { motivo: "sin_comparar", ordenes: "12" });
+  for (const otra of [textoDeAlerta("inconsistencia", {}), textoDeAlerta("inconsistencia", { motivo: "vencimiento_fallido" })]) {
+    assert.notEqual(titulo, otra.titulo);
+    assert.notEqual(hacer, otra.hacer);
+  }
+  assert.match(paso, /una vez al día/);
+  assert.match(comparacion("pagos_por_comparar"), /desde < now\(\) - interval '1 day'/);
+  assert.match(paso, /más de dos días sin compararse/);
+  assert.match(comparacion("pagos_revisar_latido"), /< now\(\) - interval '2 days'/);
+  assert.match(hacer, /si siguen faltando, sale otra al día siguiente/);
+  assert.match(comparacion("pagos_revisar_latido"), /atendida_at > now\(\) - interval '24 hours'/);
+});
+
+test("si ya no falta ninguno por comparar, la alerta que sigue abierta no dice que faltan", () => {
+  // La base le pone el número de ahora: `ordenes` puede bajar a cero sin que nadie la atienda.
+  assert.match(comparacion("pagos_revisar_latido"), /UPDATE public\.pagos_alertas a SET detalle = a\.detalle \|\| jsonb_build_object\('ordenes', v_faltan::text\)/);
+  const faltan = textoDeAlerta("inconsistencia", { motivo: "sin_comparar", ordenes: "1" });
+  const { titulo, paso, hacer } = textoDeAlerta("inconsistencia", { motivo: "sin_comparar", ordenes: "0" });
+  assert.match(faltan.titulo, /^Faltan pagos/);
+  assert.match(titulo, /^Ya no hay pagos atrasados/);
+  assert.match(paso, /pasó más de dos días sin compararse/);
+  assert.doesNotMatch([titulo, paso, hacer].join(" "), /[Ff]altan|lleva más/);
+});
+
+test("cada diferencia que encuentra la comparación se lee en español", () => {
+  const cuerpos = comparacion("pagos_anotar_comparacion") + comparacion("pagos_revisar_latido");
+  const motivos = [...cuerpos.matchAll(/(?:\bTHEN|'motivo',)\s*'(\w+)'/g)].map(([, motivo]) => motivo!).sort();
+  assert.deepEqual(motivos, ["otra_disputa", "otro_cobrado", "otro_devuelto", "sigue_apartado", "sin_comparar"]);
+  const textos = motivos.map((motivo) => datosDeAlerta({ motivo }).join());
+  for (const [i, texto] of textos.entries()) assert.doesNotMatch(texto, /_/, motivos[i]);
+  assert.equal(new Set(textos).size, motivos.length, "dos motivos dicen lo mismo");
+});
+
 test("que hacer nombra cada lugar y cada estado en que puede estar la orden", () => {
   const { hacer: cobro } = textoDeAlerta("captura_fallida", {});
   // Con un reclamo abierto, la orden sale de «Cobros fallidos» y la alerta sigue abierta.
@@ -119,6 +157,9 @@ test("los datos del detalle se leen en español, y lo que no se conoce no sale",
     [{ operacion: "anular", estado_pago: "requiere_captura" }, ["Movimiento: liberar el monto", "En el procesador, el pago estaba: apartado, sin cobrar"]],
     [{ estado: "perdido" }, ["Cuando salió esta alerta: el banco le dio la razón al comprador"]],
     [{ motivo: "codigos_fallidos" }, ["Motivo: demasiados códigos de entrega incorrectos"]],
+    [{ motivo: "otro_devuelto", estado_pago: "capturado", capturado: 15_000, reembolsado: 0 },
+      ["En el procesador, el pago estaba: cobrado", "Motivo: el monto devuelto es distinto"]],
+    [{ motivo: "sin_comparar", ordenes: "12" }, ["Motivo: más de dos días sin compararse", "Pagos sin comparar: 12"]],
     [{ evento_id: NUMERO }, [`Número del aviso: ${NUMERO}`]],
     [{ ultimo_at: "2026-01-15T18:30:00+00:00" }, ["Última señal: 15/01/26, 12:30 p.m."]],
     [{ ultimo_at: null }, ["Última señal: nunca"]],
@@ -176,6 +217,17 @@ test("la pagina explica cada alerta y ensena sus datos, no su nombre interno", a
   assert.match(vendedores, new RegExp(`Cuenta ${CUENTA}`));
   assert.match(vendedores, /motivo: demasiados códigos de entrega incorrectos/);
   assert.doesNotMatch(vendedores, /codigos_fallidos/);
+});
+
+test("la alerta de los pagos sin comparar no es de una orden: la pagina la explica y dice cuantos son", async () => {
+  for (const ordenes of ["12", "0"]) {
+    const detalle = { motivo: "sin_comparar", ordenes };
+    const html = await pintar([alerta(1, { tipo: "inconsistencia", orden_id: null, detalle })]);
+    const alertas = html.slice(html.indexOf("Alertas abiertas"), html.indexOf("Reclamos abiertos</h2>"));
+    const { titulo, paso, hacer } = textoDeAlerta("inconsistencia", detalle);
+    for (const texto of [titulo, paso, hacer, `Pagos sin comparar: ${ordenes}`]) assert.ok(alertas.includes(texto), texto);
+    assert.doesNotMatch(alertas, /sin_comparar|inconsistencia|Orden /);
+  }
 });
 
 /** Una orden en revision y, si hay, la disputa que abrio un banco. Sin pedir solo las abiertas, la base tambien da las cerradas. */

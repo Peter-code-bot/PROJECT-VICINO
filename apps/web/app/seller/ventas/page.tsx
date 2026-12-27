@@ -2,7 +2,10 @@ import { publicProfileName } from "@vicino/shared";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { tituloAcordado } from "@/lib/historial/titulo-acordado";
+import { leerReembolsos } from "@/lib/pagos/leer-reembolsos";
+import { faltaSaber } from "@/lib/pagos/reembolsos";
 import { formatPrice, formatDate } from "@vicino/shared";
 
 export const metadata = { title: "Mis ventas" };
@@ -19,6 +22,8 @@ function loQueFalta(venta: { modo_cobro: string; seller_confirmed: boolean | nul
   }
   return venta.seller_confirmed ? "Falta que confirme tu comprador." : "Falta que la confirmes: hazlo en el chat.";
 }
+
+const SIN_REEMBOLSOS = "No pudimos comprobar si hubo reembolsos. Recarga la página en un momento.";
 
 export default async function VentasPage() {
   const supabase = await createClient();
@@ -50,12 +55,15 @@ export default async function VentasPage() {
   const pagos = new Map(ordenes?.map((orden) => [orden.sale_confirmation_id, orden.estado]));
 
   // Check which sales have seller reviews
-  const { data: myReviews } = await supabase
-    .from("reviews")
-    .select("sale_confirmation_id")
-    .throwOnError()
-    .eq("reviewer_id", user.id)
-    .eq("review_type", "seller_to_buyer");
+  const [{ data: myReviews }, reembolsos] = await Promise.all([
+    supabase
+      .from("reviews")
+      .select("sale_confirmation_id")
+      .throwOnError()
+      .eq("reviewer_id", user.id)
+      .eq("review_type", "seller_to_buyer"),
+    leerReembolsos(supabase, "seller_id", user.id),
+  ]);
 
   const reviewedIds = new Set(myReviews?.map((r) => r.sale_confirmation_id) ?? []);
 
@@ -69,6 +77,11 @@ export default async function VentasPage() {
       label: "Completada",
       color:
         "bg-[color:var(--fg)] text-[color:var(--bg)] rounded-[var(--r-pill)] text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 font-medium",
+    },
+    reembolsada: {
+      label: "Reembolsada",
+      color:
+        "bg-[color:var(--bg-elev-2)] text-[color:var(--fg)] border border-[color:var(--border)] rounded-[var(--r-pill)] text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 font-medium",
     },
     cancelled: {
       label: "Cancelada",
@@ -86,12 +99,21 @@ export default async function VentasPage() {
     <div className="space-y-6 min-w-0">
       <h1 className="text-xl font-bold truncate">Mis ventas</h1>
 
+      {faltaSaber(sales ?? [], reembolsos) && (
+        <div className="space-y-2">
+          <p role="status" className="text-sm text-[color:var(--fg)]">{SIN_REEMBOLSOS}</p>
+          <BotonActualizar mensaje={SIN_REEMBOLSOS} />
+        </div>
+      )}
+
       {sales && sales.length > 0 ? (
         <div className="space-y-3">
           {sales.map((s) => {
             const product = Array.isArray(s.products_services) ? s.products_services[0] : s.products_services;
             const buyer = Array.isArray(s.buyer) ? s.buyer[0] : s.buyer;
-            const status = statusConfig[s.status] ?? { label: s.status, color: "" };
+            // Una venta devuelta sigue «completed» en la base: el reembolso está en su pago.
+            const reembolso = s.status === "completed" ? reembolsos?.[s.id] : undefined;
+            const status = statusConfig[reembolso?.queda === 0 ? "reembolsada" : s.status] ?? { label: s.status, color: "" };
             const canReview = s.status === "completed" && !reviewedIds.has(s.id);
 
             return (
@@ -109,19 +131,21 @@ export default async function VentasPage() {
                       <span className="shrink-0">{new Date(s.created_at).toLocaleDateString('es-MX', {day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'America/Mexico_City'})}</span>
                     )}
                     <span className="truncate max-w-[120px] sm:max-w-[200px]">{tituloAcordado(s.terms_snapshot) ?? product?.titulo ?? "Producto"}</span>
+                    {/* Cada enlace se toca en 44 px de alto: uno crece hacia arriba y el otro hacia abajo, donde no hay
+                        nada que tocar. Asi no se enciman, tampoco cuando el renglon se parte en dos. */}
                     {canReview && (
                       <Link
                         // product_id sale de la venta y no del embed: antes el select no
                         // traia products_services.id, el enlace salia con product= vacio
                         // y /historial/review redirigia a /historial (S08 H1).
                         href={`/historial/review?sale=${s.id}&type=seller_to_buyer&product=${s.product_id}`}
-                        className="text-[color:var(--fg)] hover:opacity-80 underline shrink-0 py-1 font-medium"
+                        className="relative text-[color:var(--fg)] hover:opacity-80 underline shrink-0 py-1 font-medium after:absolute after:-inset-x-1 after:-top-4 after:-bottom-1 after:content-['']"
                       >
                         Evaluar
                       </Link>
                     )}
                     {s.chat_id && (
-                      <Link href={`/chat/${s.chat_id}`} className="text-[color:var(--fg)] hover:opacity-80 underline shrink-0 py-1 font-medium">
+                      <Link href={`/chat/${s.chat_id}`} className="relative text-[color:var(--fg)] hover:opacity-80 underline shrink-0 py-1 font-medium after:absolute after:-inset-x-1 after:-top-1 after:-bottom-4 after:content-['']">
                         Abrir chat
                       </Link>
                     )}
@@ -129,6 +153,11 @@ export default async function VentasPage() {
                   {s.status === "pending_confirmation" && (
                     <p className="text-xs font-medium text-[color:var(--fg)]">
                       {loQueFalta(s, pagos.get(s.id))}
+                    </p>
+                  )}
+                  {reembolso && reembolso.queda > 0 && (
+                    <p className="text-xs font-medium text-[color:var(--fg)]">
+                      Se reembolsaron {formatPrice(reembolso.devuelto / 100)}.
                     </p>
                   )}
                 </div>

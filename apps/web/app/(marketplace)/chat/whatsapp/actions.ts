@@ -26,6 +26,7 @@ import { revalidatePath } from "next/cache";
 
 import { createClient } from "@/lib/supabase/server";
 import { enforce, readHeavyRateLimit, whatsappEnvioRateLimit } from "@/lib/rate-limit";
+import { esDeLaLlave, motivoDeMeta, type MotivoDeMeta } from "@/lib/redes/clasificar";
 import { llaveDeCanal } from "@/lib/redes/llave-de-canal";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 import { configuracionWhatsApp } from "@/lib/whatsapp/config";
@@ -36,6 +37,7 @@ import {
   CODIGO_RESPUESTA_INESPERADA,
   CODIGO_SIN_CONFIGURAR,
   TEXTO_MAXIMO_WHATSAPP,
+  YA_NO_ESTA_CONECTADO,
   mensajeParaUsuario,
 } from "@/lib/whatsapp/presentacion";
 
@@ -69,8 +71,8 @@ const MENSAJE_GENERICO = "No se pudo enviar el mensaje. Intenta de nuevo en un m
 /** Codigos cuyos mensajes escribimos nosotros en SQL, pensados para la persona. */
 const CODIGOS_CON_MENSAJE_PROPIO = new Set(["22023", "55000", "P0002"]);
 
-/** Los del dia a dia (ventana, destinatario, ritmo) y el que arregla el vendedor (volver a conectar): no son incidentes. */
-const CODIGOS_ESPERADOS_DE_META = new Set([131047, 131030, 131026, 131056, 131021, 131048, 131049, CODIGO_HAY_QUE_RECONECTAR]);
+/** Del dia a dia: la ventana, el destinatario y que se escribe muy seguido o con mala calidad. No son incidentes. */
+const SIN_AVISO = new Set<MotivoDeMeta>(["ventana", "fuera_de_la_prueba", "sin_whatsapp", "su_propio_numero", "muy_seguido", "calidad"]);
 
 /** La llave es de la cuenta por la que se pregunto. Si al preparar el envio ya es otra, con esa no se manda. */
 const LA_CUENTA_CAMBIO: ResultadoEnvioWhatsApp = {
@@ -80,15 +82,6 @@ const LA_CUENTA_CAMBIO: ResultadoEnvioWhatsApp = {
   mensajeUsuario: mensajeParaUsuario(CODIGO_LLAVE_EN_DUDA),
   sinConfirmar: false,
 };
-
-/**
- * El token o sus permisos: los «Authorization errors» de la tabla de Meta (0, 3,
- * 10, 190 y 200-299) y 131005, que significa lo mismo. Los arregla el equipo en
- * Meta, y con el mismo token tampoco saldria una respuesta: por eso se avisan.
- */
-function esRechazoDelToken(codigo: number): boolean {
-  return [0, 3, 10, 190, 131005].includes(codigo) || (codigo >= 200 && codigo <= 299);
-}
 
 function mensajeDeErrorRpc(error: { code?: string; message?: string }, paso: string): string {
   if (error.code === "42501") return "Necesitas iniciar sesión.";
@@ -159,6 +152,7 @@ export async function responderWhatsApp(input: unknown): Promise<ResultadoRespon
   const { data: cuenta, error: errorCuenta } = await leerCuenta(supabase, user.id);
   if (errorCuenta) return { ok: false, error: mensajeDeErrorRpc(errorCuenta, "cuenta") };
   if (!cuenta) return { ok: false, error: "No se encontró la conversación." };
+  if (cuenta.conexion === "desconectada") return { ok: false, error: YA_NO_ESTA_CONECTADO };
   const llave = await llaveDeCanal(cuenta, "whatsapp", user.id);
   if (!llave.ok) return { ok: false, error: llave.codigo === null ? MENSAJE_GENERICO : mensajeParaUsuario(llave.codigo) };
 
@@ -237,7 +231,8 @@ export async function responderWhatsApp(input: unknown): Promise<ResultadoRespon
   revalidarBandeja(parsed.data.conversacionId);
 
   if (!envio.ok) {
-    if (envio.codigo === null || !CODIGOS_ESPERADOS_DE_META.has(envio.codigo)) {
+    // Volver a conectar le toca al vendedor, que ya lo leyo.
+    if (envio.codigo !== CODIGO_HAY_QUE_RECONECTAR && !SIN_AVISO.has(motivoDeMeta(envio.codigo))) {
       Sentry.captureMessage(`WhatsApp rechazo un envio (${envio.codigo ?? "sin codigo"})`, {
         level: "warning",
         tags: { action: "responderWhatsApp", codigo: String(envio.codigo ?? "sin-codigo") },
@@ -290,7 +285,8 @@ export async function marcarLeidaWhatsApp(input: unknown): Promise<{ ok: boolean
     const config = llave?.ok ? (llave.cliente ?? configuracionWhatsApp()) : null;
     if (cuenta && config) {
       const lectura = await marcarLeidoWhatsApp(config, { phoneNumberId: cuenta.phone_number_id, wamid });
-      if (!lectura.ok && lectura.codigo !== null && esRechazoDelToken(lectura.codigo)) {
+      // El token o sus permisos los arregla el equipo en Meta, y asi tampoco saldria una respuesta: se avisa.
+      if (!lectura.ok && esDeLaLlave(lectura.codigo)) {
         Sentry.captureMessage(`WhatsApp rechazo la confirmacion de lectura (${lectura.codigo})`, {
           level: "warning",
           tags: { action: "marcarLeidaWhatsApp", codigo: String(lectura.codigo) },

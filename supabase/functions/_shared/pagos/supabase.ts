@@ -16,10 +16,25 @@ function entorno(nombre: string): string {
 
 const SIN_SESION = { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } as const;
 
+const conLlaveDeServicio = () => createClient(entorno("SUPABASE_URL"), entorno("SB_SECRET_KEY"), { auth: SIN_SESION });
+
 /** Cliente con la llave de servicio: solo para los RPC de servicio. */
 export function clienteServicio(): ClienteRpc {
-  const cliente = createClient(entorno("SUPABASE_URL"), entorno("SB_SECRET_KEY"), { auth: SIN_SESION });
+  const cliente = conLlaveDeServicio();
   return clienteRpcDe((funcion, args) => cliente.rpc(funcion, args));
+}
+
+/**
+ * Si a quien vende la detuvo la pausa general. El motivo de una cuenta detenida no lo ve su dueño: de aqui sale solo si
+ * es ese. Sin poder leerlo, contesta que no.
+ */
+export async function enPausaGeneral(vendedorId: string): Promise<boolean> {
+  const { data } = await conLlaveDeServicio()
+    .from("pagos_cuentas_vendedor")
+    .select("suspendida_motivo")
+    .eq("user_id", vendedorId)
+    .maybeSingle();
+  return data?.suspendida_motivo === "pausa_general";
 }
 
 /**

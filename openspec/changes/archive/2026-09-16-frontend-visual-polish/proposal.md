@@ -2,7 +2,7 @@
 
 ## Metadata
 - **Date:** 2026-09-16
-- **Status:** Approved / Implementing
+- **Status:** Archivado el 27-dic-2026. Terminado con `267006a6` (16-sep-2026), que está en `master`. No traía deltas.
 - **Scope:** Frontend UI/UX refinements across vendor profiles, rankings, request cards, moderation popover, and toggle switches.
 - **Excluded (Deferred to next session):** Item 6 (Solicitud Detalle) and Item 8 (Sistema de Filtros Unificado).
 

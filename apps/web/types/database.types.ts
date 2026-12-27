@@ -341,6 +341,8 @@ export type Database = {
           convive_con_telefono: boolean
           created_at: string
           estado: string
+          fuera_de_la_nube_desde: string | null
+          fuera_de_la_nube_hasta: string | null
           id: string
           negocio_id: string
           numero_mostrado: string | null
@@ -357,6 +359,8 @@ export type Database = {
           convive_con_telefono?: boolean
           created_at?: string
           estado?: string
+          fuera_de_la_nube_desde?: string | null
+          fuera_de_la_nube_hasta?: string | null
           id?: string
           negocio_id: string
           numero_mostrado?: string | null
@@ -372,6 +376,8 @@ export type Database = {
           convive_con_telefono?: boolean
           created_at?: string
           estado?: string
+          fuera_de_la_nube_desde?: string | null
+          fuera_de_la_nube_hasta?: string | null
           id?: string
           negocio_id?: string
           numero_mostrado?: string | null
@@ -2768,6 +2774,8 @@ export type Database = {
           clase_plazo: string
           cobrada_at: string | null
           comision_vicino: number
+          comparacion_tomada_at: string | null
+          comparada_at: string | null
           creada_at: string
           cuenta_externa_id: string
           entregar_antes_de: string | null
@@ -2800,6 +2808,8 @@ export type Database = {
           clase_plazo: string
           cobrada_at?: string | null
           comision_vicino?: number
+          comparacion_tomada_at?: string | null
+          comparada_at?: string | null
           creada_at?: string
           cuenta_externa_id: string
           entregar_antes_de?: string | null
@@ -2831,6 +2841,8 @@ export type Database = {
           clase_plazo?: string
           cobrada_at?: string | null
           comision_vicino?: number
+          comparacion_tomada_at?: string | null
+          comparada_at?: string | null
           creada_at?: string
           cuenta_externa_id?: string
           entregar_antes_de?: string | null
@@ -4921,6 +4933,10 @@ export type Database = {
         }
         Returns: string
       }
+      abrir_redes_a_todos: {
+        Args: { p_abierto: boolean; p_actor_id: string }
+        Returns: undefined
+      }
       acepta_notificacion: {
         Args: { p_tipo: string; p_user_id: string }
         Returns: boolean
@@ -5155,6 +5171,10 @@ export type Database = {
       }
       anotar_conexion_de_red: {
         Args: { p_conexion: string; p_llave_id: string }
+        Returns: boolean
+      }
+      anotar_numero_en_la_nube: {
+        Args: { p_llave_id: string; p_sigue: boolean }
         Returns: boolean
       }
       anotar_usuario_de_llave: {
@@ -6299,10 +6319,19 @@ export type Database = {
         Args: { p_preferencias: Json }
         Returns: Json
       }
-      habilitar_redes_de_vendedor: {
-        Args: { p_habilitado: boolean; p_negocio_id: string }
-        Returns: undefined
-      }
+      habilitar_redes_de_vendedor:
+        | {
+            Args: {
+              p_actor_id: string
+              p_habilitado: boolean
+              p_negocio_id: string
+            }
+            Returns: undefined
+          }
+        | {
+            Args: { p_habilitado: boolean; p_negocio_id: string }
+            Returns: undefined
+          }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -6855,6 +6884,10 @@ export type Database = {
         Returns: boolean
       }
       pagos_anonimizar_usuario: { Args: { p_user_id: string }; Returns: number }
+      pagos_anotar_comparacion: {
+        Args: { p_contracargos?: Json; p_orden_id: string; p_pago: Json }
+        Returns: string
+      }
       pagos_atender_alerta: {
         Args: { p_actor_id: string; p_alerta_id: string; p_nota: string }
         Returns: undefined
@@ -6871,6 +6904,8 @@ export type Database = {
           clase_plazo: string
           cobrada_at: string | null
           comision_vicino: number
+          comparacion_tomada_at: string | null
+          comparada_at: string | null
           creada_at: string
           cuenta_externa_id: string
           entregar_antes_de: string | null
@@ -6927,6 +6962,8 @@ export type Database = {
           clase_plazo: string
           cobrada_at: string | null
           comision_vicino: number
+          comparacion_tomada_at: string | null
+          comparada_at: string | null
           creada_at: string
           cuenta_externa_id: string
           entregar_antes_de: string | null
@@ -6974,6 +7011,8 @@ export type Database = {
           clase_plazo: string
           cobrada_at: string | null
           comision_vicino: number
+          comparacion_tomada_at: string | null
+          comparada_at: string | null
           creada_at: string
           cuenta_externa_id: string
           entregar_antes_de: string | null
@@ -7063,6 +7102,13 @@ export type Database = {
         Args: { p_actor_id: string; p_nota: string }
         Returns: Json
       }
+      pagos_por_comparar: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          desde: string
+          orden_id: string
+        }[]
+      }
       pagos_por_vencer: { Args: { p_limite?: number }; Returns: Json }
       pagos_puede_ofrecer: { Args: { p_sale_id: string }; Returns: boolean }
       pagos_purgar_eventos: {
@@ -7134,6 +7180,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      pagos_tomar_comparaciones: { Args: { p_limite?: number }; Returns: Json }
       pagos_tomar_eventos: { Args: { p_limite?: number }; Returns: Json }
       pagos_tomar_operaciones: { Args: { p_limite?: number }; Returns: Json }
       pagos_transicion_valida: {
@@ -7389,6 +7436,10 @@ export type Database = {
       recordar_eventos_de_comunidad: {
         Args: Record<PropertyKey, never>
         Returns: number
+      }
+      redes_abiertas_a_todos: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
       }
       registrar_aceptacion_legal: {
         Args: { p_ip?: string; p_modo?: string; p_user_agent?: string }
@@ -8193,6 +8244,10 @@ export type Database = {
         }
         Returns: string
       }
+      tiendas_habilitadas_para_redes: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
       tiene_confirmacion_visibilidad_vendedor: { Args: never; Returns: boolean }
       tiene_consentimiento_biometrico: {
         Args: { p_user_id: string }
@@ -8387,6 +8442,10 @@ export type Database = {
           p_negocio_id: string
           p_wa_id: string
         }
+        Returns: string
+      }
+      whatsapp_ingerir_cuenta: {
+        Args: { p_hora: string; p_valor: Json }
         Returns: string
       }
       whatsapp_ingerir_estado: {

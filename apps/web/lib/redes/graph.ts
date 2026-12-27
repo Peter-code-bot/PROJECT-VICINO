@@ -20,11 +20,13 @@
  * subscribed_apps, 23-dic-2026). A su Instagram se le habla directo, con esa llave y el id de la
  * cuenta donde iria el de la pagina (documentation/instagram-platform/
  * instagram-api-with-unified-login/{authentication,migration}, 23-dic-2026):
- *   - avisos: POST /{cuenta}/subscribed_apps, y ahi si se eligen los de Instagram
+ *   - avisos: POST y DELETE /{cuenta}/subscribed_apps, y ahi si se eligen los de Instagram
  *     (documentation/instagram-platform/webhooks/setup y webhooks/fields).
- *   - enviar, el visto, el nombre de quien escribe, saber si deja leer los mensajes y
- *     quitar los avisos: SIN COMPROBAR. La documentacion no da esas direcciones con esta
- *     llave; se deducen de las de siempre.
+ *   - enviar y las conversaciones: /{cuenta}/messages y /{cuenta}/conversations. Estas dos y quitar
+ *     los avisos, en documentation/instagram-platform/instagram-api-with-instagram-login/
+ *     migration-guide, donde dice Unified Login (26-dic-2026).
+ *   - el visto y el nombre de quien escribe: SIN DOCUMENTAR con esta llave; se deducen de los de
+ *     siempre. Ni esto ni lo de arriba se ha probado con una cuenta real.
  *
  * Del WhatsApp de una tienda aqui van solo sus avisos, tambien con su llave: enviar esta en
  * lib/whatsapp/graph.ts. Son de su cuenta de WhatsApp entera, no de un numero, y cuales llegan
@@ -38,8 +40,9 @@ import "server-only";
 
 import { leerError, pedirAGraph, type ClienteDeTienda, type ClienteGraph, type PeticionGraph } from "@/lib/whatsapp/graph";
 import { CODIGO_LLAVE_EN_DUDA, MENSAJE_SIN_CONFIRMAR } from "@/lib/whatsapp/presentacion";
+import { SIN_PERMISO, motivoDeMeta, numeroQueExplica } from "./clasificar";
 import { Llave } from "./cofre";
-import { codigoPorElTexto, mensajeParaUsuarioDeRed, motivoDeMeta, type Red } from "./presentacion";
+import { codigoPorElTexto, mensajeParaUsuarioDeRed, type Red } from "./presentacion";
 
 export interface FalloDeMeta {
   ok: false;
@@ -93,11 +96,11 @@ async function pedir(cliente: ClienteGraph, peticion: PeticionGraph, { red, cont
   if (r.red !== undefined) return { ok: false, status: 0, codigo: null, detalle: r.red };
   if (r.status >= 200 && r.status < 300) return { ok: true, json: (r.json ?? {}) as Record<string, unknown> };
   const { codigo, subcodigo, detalle } = leerError(r.json, cliente.token);
-  const propio = r.conexion ?? (cliente.tienda && red ? codigoPorElTexto(red, detalle) : null);
+  const propio = r.conexion ?? (cliente.tienda && red ? codigoPorElTexto(red, detalle, subcodigo) : null);
   return {
     ok: false,
     status: r.status,
-    codigo: propio ?? (subcodigo !== null && motivoDeMeta(subcodigo) !== "otro" ? subcodigo : codigo),
+    codigo: propio ?? numeroQueExplica(codigo, subcodigo),
     detalle: `HTTP ${r.status}: ${contactoId ? detalle.replaceAll(contactoId, "[persona]") : detalle}`,
   };
 }
@@ -115,7 +118,7 @@ export async function clienteDePagina(cliente: ClienteGraph, paginaId: string): 
   const r = await pedir(cliente, { metodo: "GET", ruta: `${paginaId}?fields=access_token` });
   if (!r.ok) return r;
   const token = texto(r.json.access_token);
-  if (!token) return { ok: false, codigo: 10, detalle: "Meta no dio el token de la pagina: falta asignarla al usuario del sistema" };
+  if (!token) return { ok: false, codigo: SIN_PERMISO, detalle: "Meta no dio el token de la pagina: falta asignarla al usuario del sistema" };
   return { ok: true, cliente: comoPagina(cliente, token) };
 }
 
@@ -126,8 +129,8 @@ export const clienteDeCuenta = async (
 ): ReturnType<typeof clienteDePagina> => (cliente.tienda && red === "instagram" ? { ok: true, cliente } : clienteDePagina(cliente, paginaId));
 
 /**
- * Para lo que Meta no dice que admita con la llave de una tienda: que ahi la rechace no basta para
- * darla por perdida. Si ya no vale, se sabe al contestar.
+ * Para lo que Meta no dice que admita con la llave de una tienda, o falta ver con una cuenta real: que
+ * ahi la rechace no basta para darla por perdida. Si ya no vale, se sabe al contestar.
  */
 const sinPerderla = (cliente: ClienteDeTienda): ClienteDeTienda => ({
   ...cliente,
@@ -137,10 +140,7 @@ const sinPerderla = (cliente: ClienteDeTienda): ClienteDeTienda => ({
 /** El visto y el nombre de quien escribe. En un Instagram sin pagina, la documentacion no los da con esa llave. */
 const alMargen = (cliente: ClienteGraph, red: Red): ClienteGraph => (cliente.tienda && red === "instagram" ? sinPerderla(cliente) : cliente);
 
-/**
- * Por donde salen los mensajes y el visto. En un Instagram sin pagina, SIN COMPROBAR: Meta dice que
- * ahi va el id de la cuenta, y esta direccion en concreto no la da escrita.
- */
+/** Por donde salen los mensajes y el visto. En un Instagram sin pagina va ahi el id de la cuenta; del visto, Meta no lo dice. */
 const rutaDeMensajes = (paginaId: string): string => `${paginaId}/messages`;
 
 export async function enviarTextoDeRed(
@@ -202,7 +202,7 @@ export async function leerPagina(
   const r = await pedir(cliente, { metodo: "GET", ruta: `${paginaId}?fields=name,access_token,instagram_business_account` });
   if (!r.ok) return r;
   const token = texto(r.json.access_token);
-  if (!token) return { ok: false, codigo: 10, detalle: "Meta no dio el token de la pagina: falta asignarla al usuario del sistema" };
+  if (!token) return { ok: false, codigo: SIN_PERMISO, detalle: "Meta no dio el token de la pagina: falta asignarla al usuario del sistema" };
 
   const suCliente = comoPagina(cliente, token);
   const nombre = texto(r.json.name);
@@ -238,7 +238,7 @@ export const quitarSuscripcion = (pagina: ClienteGraph, paginaId: string): Promi
 export const suscribirInstagram = (cliente: ClienteDeTienda, cuentaId: string): Promise<{ ok: true } | FalloDeMeta> =>
   cambiarSuscripcion(cliente, cuentaId, { metodo: "POST", cuerpo: { subscribed_fields: AVISOS_DE_INSTAGRAM } }, "instagram");
 
-/** Quitarlos. SIN COMPROBAR: Meta dice como se prenden ahi y no como se quitan; se pide igual que en una pagina. */
+/** Quitarlos, en la misma direccion. Su tienda la esta soltando: ya no hay llave que dar por perdida. */
 export const quitarAvisosDeInstagram = (cliente: ClienteDeTienda, cuentaId: string): Promise<{ ok: true } | FalloDeMeta> =>
   cambiarSuscripcion(sinPerderla(cliente), cuentaId, { metodo: "DELETE" }, "instagram");
 
@@ -252,9 +252,9 @@ export const quitarAvisosDeWhatsApp = (cliente: ClienteDeTienda, cuentaId: strin
 
 /**
  * Si ese Instagram deja leer sus mensajes: se le pide una conversacion, y lo que conteste se tira.
- * Solo cuenta como si que venga la lista, aunque este vacia.
- * SIN COMPROBAR con esta llave: Meta solo da esta lista con el token de una pagina
- * (docs/messenger-platform/instagram/features/conversation).
+ * Solo cuenta como si que venga la lista, aunque este vacia. La direccion es la que Meta da para
+ * esta llave; `platform` es de la lista que se pide con el token de una pagina
+ * (docs/messenger-platform/instagram/features/conversation) y aqui esta SIN DOCUMENTAR.
  */
 export async function dejaLeerSusMensajes(cliente: ClienteDeTienda, cuentaId: string): Promise<{ ok: true } | FalloDeMeta> {
   if (!RE_ID.test(cuentaId)) return invalido("id de cuenta");

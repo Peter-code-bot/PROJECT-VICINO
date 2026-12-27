@@ -119,7 +119,24 @@ test("la lista trae los chats de VICINO y, aparte, las conversaciones de WhatsAp
   assert.equal(lista?.userId, NEGOCIO);
   assert.deepEqual(lista?.value.visibleChats.map((chat) => chat.id), ["c-1"]);
   // La base de antes de 20261227000700 no trae el nombre de usuario: va en null.
-  assert.deepEqual(lista?.value.whatsapp, { conversaciones: [{ ...CONVERSACION, usuario_perfil: null }], error: false });
+  assert.deepEqual(lista?.value.whatsapp, { conversaciones: [{ ...CONVERSACION, usuario_perfil: null }], error: false, porReconectar: [] });
+});
+
+test("dice si hay que volver a conectar el número", async () => {
+  const dosDias = { fuera_de_la_nube_desde: "2026-01-01T00:00:00Z", fuera_de_la_nube_hasta: "2026-01-02T00:00:00Z" };
+  for (const [numero, porReconectar] of [
+    [{ conexion: "reconectar" }, ["whatsapp"]],
+    [{ conexion: "bien" }, []],
+    [{ conexion: "desconectada" }, []],
+    // La base de antes de 20261228000000 no trae la columna.
+    [{}, []],
+    // Meta ya no lo tiene en su nube: en «Mis redes» también se arregla con «Volver a conectar».
+    [{ conexion: "bien", ...dosDias }, ["whatsapp"]],
+    [{ conexion: "desconectada", ...dosDias }, []],
+  ] as const) {
+    const { modulo } = await cargarLista({ ...TODO_BIEN, canales_whatsapp: () => ok({ id: "canal-1", estado: "activo", ...numero }) });
+    assert.deepEqual((await modulo.getChatList())?.value.whatsapp?.porReconectar, porReconectar, JSON.stringify(numero));
+  }
 });
 
 test("la lista no lleva el identificador del cliente ni la conversación que se juntó con otra", async () => {

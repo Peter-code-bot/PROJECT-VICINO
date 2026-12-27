@@ -95,7 +95,7 @@ async function abrirChat(iniciales: Mensaje[] = [], ventas: { error: string | nu
       // La primera reconciliacion se queda en camino: aqui solo interesa lo que llega en vivo.
       "@/lib/realtime/reconciliar-chat": { reconciliarChat: () => new Promise(nada), recuperarVentasChat: async () => [], fusionarMensajes: (previos: unknown) => previos, ultimoConfirmado: () => null },
     },
-    aislarEntrada: { reales: ["@/lib/auth/aviso-de-cierre", "@/lib/pagos/oferta", "@/lib/pagos/flag", "@/components/pagos/aviso-de-pago", "@/lib/chat/envio-sin-confirmar", "@/lib/perfil/confianza", "@/lib/utils", "@/hooks/use-seguir-lo-ultimo", "@/lib/chat/operations", "@/lib/chat/venta-vencida"] },
+    aislarEntrada: { reales: ["@/lib/auth/aviso-de-cierre", "@/lib/pagos/oferta", "@/lib/pagos/flag", "@/lib/pagos/reembolsos", "@/components/pagos/aviso-de-pago", "@/lib/chat/envio-sin-confirmar", "@/lib/perfil/confianza", "@/lib/utils", "@/hooks/use-seguir-lo-ultimo", "@/lib/chat/operations", "@/lib/chat/venta-vencida"] },
   });
   const pintar = () => {
     turno = 0;
@@ -197,6 +197,17 @@ test("la tarjeta del pago recibe si la revision la abrio el banco", async () => 
     const { pago } = tarjeta?.props as unknown as { pago: { props: { orden: object; disputaDelBanco: boolean } } };
     assert.deepEqual([pago.props.orden, pago.props.disputaDelBanco], [orden, disputaDelBanco]);
   }
+});
+
+test("la tarjeta y el historial saben cuánto se devolvió de una venta", async () => {
+  const op = { id: "v1", intentMessageId: "m1", saleId: "v1", status: "completed", kind: "product", buyerId: "u1", sellerId: "u2" };
+  const orden = { buyer_id: "u1", monto_capturado: 20_000, monto_reembolsado: 5_000 };
+  const chat = await abrirChat([mensaje("purchase_intent", "Quiere comprar")], { error: null, operations: [op] }, new Map([["v1", { orden }]]));
+  const arbol = chat.pintar();
+  const [tarjeta] = buscarElementos(arbol, Tarjeta);
+  const { reembolso } = buscarElementos(arbol, Historial)[0]?.props as unknown as { reembolso: (op: { saleId: string | null }) => object | null };
+  const devuelto = { devuelto: 5_000, queda: 15_000 };
+  assert.deepEqual([tarjeta?.props?.reembolso, reembolso(op), reembolso({ saleId: null })], [devuelto, devuelto, null]);
 });
 
 test("el historial sabe que ventas llevan un pago: en esas no se confirma ni se rechaza por el camino de siempre", async () => {

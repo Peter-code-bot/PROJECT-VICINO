@@ -15,6 +15,15 @@ BEGIN;
 
 SET LOCAL lock_timeout = '5s';
 
+-- La de 20261231000600 cambio ingerir_webhook_whatsapp: se regresa antes, o se perderia lo suyo.
+DO $antes$
+BEGIN
+  IF to_regprocedure('public.whatsapp_ingerir_cuenta(jsonb,text)') IS NOT NULL THEN
+    RAISE EXCEPTION 'Antes va la reversion de 20261231000600_redes_whatsapp_al_dia.';
+  END IF;
+END
+$antes$;
+
 CREATE OR REPLACE FUNCTION public.ingerir_webhook_whatsapp(
   p_firma  TEXT,
   p_cuerpo TEXT

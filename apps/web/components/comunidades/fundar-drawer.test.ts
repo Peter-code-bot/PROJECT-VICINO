@@ -43,8 +43,9 @@ async function abrirCajon(respuestas: Array<() => Promise<unknown>>, opciones: P
       "react-dom": { createPortal: (nodo: unknown) => nodo },
       "next/navigation": { useRouter: () => ({ push: (ruta: string) => void rutas.push(ruta) }) },
       sonner: { toast: { success: avisar("bien"), warning: avisar("ojo"), error: avisar("mal") } },
+      // Lo que falta para poder fundar otra.
+      "@/lib/net/segundo-plano": { enSegundoPlano: () => async () => cuota },
       "@/app/(marketplace)/comunidades/actions": {
-        estadoCuotaFundacion: async () => cuota,
         editarIdentidad: async () => ({ data: {} }),
         fundarComunidad: async (datos: Datos) => {
           enviados.push(datos);

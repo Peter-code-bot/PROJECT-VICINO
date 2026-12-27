@@ -1,24 +1,27 @@
-/** Las ventas de un chat, por su ruta: se leen y se contestan con las mismas acciones, y solo desde nuestra página. */
+/** Las ventas de un chat, por su ruta: se leen, se proponen y se contestan con las mismas acciones, y solo desde nuestra página. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { NextRequest } from "next/server";
 import { cargarReal } from "../../../../lib/pruebas/cargar-real";
 
 const SITIO = "https://vicinomarket.test";
 const PEDIDO = { chatId: "c1", limit: 20 };
 const RESPUESTA = { items: [], nextCursor: null, error: "Tu sesión se cerró.", sinAcceso: true };
 
-async function pedir({ metodo = "POST" as "POST" | "PATCH", origin = SITIO, body = JSON.stringify(PEDIDO) } = {}) {
+async function pedir({ metodo = "POST" as "POST" | "PATCH" | "PUT", origin = SITIO, body = JSON.stringify(PEDIDO) } = {}) {
   const pedidos: unknown[] = [];
   const anotar = (cual?: string) => async (...datos: unknown[]) => { pedidos.push(cual ? [cual, ...datos] : datos[0]); return RESPUESTA; };
   const ruta = await cargarReal<typeof import("./route")>("app/api/chat/operaciones/route.ts", {
     stubs: {
+      "@/lib/net/anotar-sin-proxy": { anotarSinProxy: async () => {} },
       "@/app/(marketplace)/chat/sales-actions": { getChatOperations: anotar() },
       "@/app/(marketplace)/chat/actions": {
         confirmSale: anotar("confirmSale"), cancelSale: anotar("cancelSale"), respondPurchaseIntent: anotar("respondPurchaseIntent"),
+        createSaleConfirmation: anotar("createSaleConfirmation"),
       },
     },
   });
-  const respuesta = await ruta[metodo](new Request(`${SITIO}/api/chat/operaciones`, { method: metodo, headers: { origin }, body }));
+  const respuesta = await ruta[metodo](new NextRequest(`${SITIO}/api/chat/operaciones`, { method: metodo, headers: { origin }, body }));
   return { pedidos, estado: respuesta.status, guardar: respuesta.headers.get("cache-control"), dice: await respuesta.json() as unknown };
 }
 
@@ -27,11 +30,21 @@ test("contesta lo mismo que la acción, y la respuesta no se guarda", async () =
 });
 
 test("a otro sitio, o a un pedido que no se entiende, no le lee ni le guarda nada", async () => {
-  for (const metodo of ["POST", "PATCH"] as const) {
+  for (const metodo of ["POST", "PATCH", "PUT"] as const) {
     for (const [caso, estado] of [[{ origin: "https://otro.test" }, 403], [{ body: "{" }, 400]] as const) {
       const visto = await pedir({ metodo, ...caso });
       assert.deepEqual([visto.estado, visto.pedidos, visto.guardar], [estado, [], "no-store"], metodo);
     }
+  }
+});
+
+test("una venta que se propone llega tal cual, con su clave, y vuelve lo que dice la acción", async () => {
+  const propuesta = { productId: "p1", chatId: "c1", expectedRevision: 4, idempotencyKey: "k1", precioAcordado: 90, cantidad: 1, notas: "Con caja" };
+  // Ella revisa los datos: también le llega lo que no se entiende.
+  for (const pedido of [propuesta, {}, null]) {
+    assert.deepEqual(await pedir({ metodo: "PUT", body: JSON.stringify(pedido) }), {
+      pedidos: [["createSaleConfirmation", pedido]], estado: 200, guardar: "no-store", dice: RESPUESTA,
+    });
   }
 });
 

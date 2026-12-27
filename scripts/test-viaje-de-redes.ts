@@ -8,7 +8,9 @@ import assert from "node:assert/strict";
 import { after, before, mock, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { aplicar } from "./lib/pglite-moderacion";
-import { MIGRACION, SOLTAR, TEXTOS, cargarCofre, crearBaseDeRedes, nuevaTienda, pagina, telefono, usuarioDe, type Cofre, type Cuenta, type Fila } from "./lib/pglite-redes";
+import {
+  MIGRACION, SOLTAR, TEXTOS, cargarCofre, crearBaseDeRedes, lasQueSiguen, nuevaTienda, pagina, telefono, usuarioDe, type Cofre, type Cuenta, type Fila,
+} from "./lib/pglite-redes";
 import {
   CONECTAR, CONFIGURADO, Navegador, VICINO, boletoDe, codigoDeMeta, comprobanteDe, encender, regresoDe, textoDe, type OpcionesDelServidor, type Servidor,
 } from "./lib/viaje-de-redes";
@@ -19,7 +21,7 @@ let s: Servidor;
 
 before(async () => {
   db = await crearBaseDeRedes();
-  for (const migracion of [MIGRACION, SOLTAR]) await aplicar(db, migracion);
+  for (const migracion of lasQueSiguen()) await aplicar(db, migracion);
   cofre = await cargarCofre();
   s = await encender(db, cofre);
 });
@@ -437,15 +439,17 @@ test("cada final malo se guarda con su motivo, se explica y no deja llave", asyn
   }
 });
 
-test("a una red le falta algo del servidor: enseña la tienda sin a dónde ir, y lo que regrese dice que Meta no contestó", async () => {
-  const CASOS: Array<[red: "messenger" | "whatsapp", falta: OpcionesDelServidor, sinIr: Fila]> = [
+test("si a una red se le quita algo del servidor a medio viaje: enseña la tienda sin a dónde ir, y lo que regrese dice que Meta no contestó", async () => {
+  const CASOS: Array<[red: "instagram" | "messenger" | "whatsapp", falta: OpcionesDelServidor, sinIr: Fila]> = [
     ["messenger", { env: { META_LOGIN_CONFIG_MESSENGER: undefined } }, { destino: null }],
+    ["messenger", { bandejaDeMeta: "" }, { destino: null }], ["instagram", { bandejaDeMeta: "" }, { destino: null }],
     ["whatsapp", { env: { WHATSAPP_APP_SECRET: undefined } }, { ventana: null }], ["whatsapp", { bandejaDeWhatsApp: "" }, { ventana: null }],
   ];
   for (const [red, falta, sinIr] of CASOS) {
     const servidor = await encender(db, cofre, { ...falta, meta: { fetch: () => assert.fail("no hay nada que preguntarle a Meta") } });
     const ana = await tiendaEnSuNavegador();
-    const { boleto, estado } = await empezar(ana, red, servidor);
+    // Empezo cuando todavia estaba todo: sin eso, «Conectar» ya no abre nada.
+    const { boleto, estado } = await empezar(ana, red);
     const cambio = await (await cambiarBoleto(ana.navegador, boleto, servidor)).json() as Fila;
     assert.deepEqual(cambio, { red, tienda: "Panadería Ana", usuario: usuarioDe(ana.tienda), desde: "1 de marzo de 2026", ...sinIr });
     if (red === "whatsapp") await mandarCodigo(ana.navegador, estado, "cualquiera", { servidor });
@@ -461,10 +465,10 @@ test("WhatsApp: el boleto dice con qué abrir la ventana, el código va a su rut
   const ana = await tiendaEnSuNavegador();
   const { irA, boleto, estado } = await empezar(ana, "whatsapp");
   assert.match(irA, /^https:\/\/conectar\.vicinomarket\.com\/conectar\/whatsapp#boleto=/);
-  assert.deepEqual(await (await cambiarBoleto(ana.navegador, boleto)).json(), {
-    red: "whatsapp", tienda: "Panadería Ana", usuario: usuarioDe(ana.tienda), desde: "1 de marzo de 2026",
-    ventana: { app: CONFIGURADO.META_APP_ID, version: "v27.0", configuracion: CONFIGURADO.META_LOGIN_CONFIG_WHATSAPP, estado },
-  });
+  const { ventana: { segundos, ...ventana }, ...quien } = (await (await cambiarBoleto(ana.navegador, boleto)).json()) as { ventana: Fila };
+  assert.deepEqual(quien, { red: "whatsapp", tienda: "Panadería Ana", usuario: usuarioDe(ana.tienda), desde: "1 de marzo de 2026" });
+  assert.deepEqual(ventana, { app: CONFIGURADO.META_APP_ID, version: "v27.0", configuracion: CONFIGURADO.META_LOGIN_CONFIG_WHATSAPP, estado });
+  assert.ok(Number(segundos) > 840 && Number(segundos) <= 900, `lo que le queda al viaje: ${segundos}`);
 
   const numero = telefono();
   const codigo = codigoDeMeta([{ ...numero, convive: true }]);
@@ -648,7 +652,9 @@ test("al confirmar se dice por qué no: de otra tienda, ya tiene una, ya se usó
   assert.deepEqual(await confirmar(beto, deBeto.comprobante, cuenta.cuenta_id), { error: `${TEXTOS.deOtraTienda} Si es tuya, escríbenos.` });
 
   const otra = await hastaListo(ana);
-  assert.deepEqual(await confirmar(ana, otra.comprobante, otra.cuentas[0]!.cuenta_id), { error: TEXTOS.yaTienesCuenta });
+  assert.deepEqual(await confirmar(ana, otra.comprobante, otra.cuentas[0]!.cuenta_id), {
+    error: "Tu tienda ya tiene otra cuenta de esa red en VICINO. Para cambiarla, escríbenos a admin@vicinomarket.com.",
+  });
 
   const [numero, segundo] = [telefono(), telefono()];
   const deCaro = await hastaListo(caro, { red: "whatsapp", cuentas: [numero] });
@@ -836,4 +842,22 @@ test("nada de esto se guarda en ninguna caché, y un cuerpo que no es un boleto 
     await mandarCodigo(ana.navegador, estado, "x", { desde: null }),
   ];
   for (const [i, respuesta] of respuestas.entries()) assert.match(respuesta.headers.get("cache-control") ?? "", /no-store/, String(i));
+});
+
+test("sobre la base de antes de 20261231000600 y 20261231000700 el viaje tambien termina", async () => {
+  const deHoy = { db, s };
+  db = await crearBaseDeRedes();
+  try {
+    for (const migracion of [MIGRACION, SOLTAR]) await aplicar(db, migracion);
+    s = await encender(db, cofre);
+    for (const red of ["instagram", "messenger", "whatsapp"]) {
+      const ana = await tiendaEnSuNavegador();
+      const { comprobante, cuentas } = await hastaListo(ana, { red, cuentas: [red === "whatsapp" ? telefono() : pagina()] });
+      const terminado = await s.enMisRedes(ana.navegador, (a) => a.confirmarConexion(comprobante, cuentas[0]!.cuenta_id));
+      assert.ok("conexion" in terminado, `${red}: ${JSON.stringify(terminado)}`);
+    }
+  } finally {
+    await db.close();
+    ({ db, s } = deHoy);
+  }
 });

@@ -18,6 +18,8 @@ const numero = (id: string, horas: number | null) => ({
 });
 /** Uno que su tienda desconecto desde «Mis redes»: sigue «activo», pero ya no recibe. */
 const suelto = (id: string, horas: number | null) => ({ ...numero(id, horas), conexion: "desconectada" });
+/** Lo que la base cuenta de cada aviso, con todas sus cuentas. */
+const CEROS = { duplicado: false, nuevos: 0, ecos: 0, editados: 0, eliminados: 0, estados: 0, estados_sin_mensaje: 0, sin_canal: 0, ignorados: 0, fallidos: 0 };
 
 interface Opciones {
   bandera?: string;
@@ -26,6 +28,8 @@ interface Opciones {
   canales?: unknown[];
   /** Cuando llego lo ultimo de Meta; null si no hay nada guardado. */
   ultimoAviso?: string | null;
+  /** Lo que la base conto de ese aviso: un mensaje de un numero conectado, si no se dice otra cosa. */
+  traia?: object | null;
   /** Tabla cuya consulta falla. */
   falla?: string;
 }
@@ -38,7 +42,7 @@ async function cargar(o: Opciones = {}) {
   const ultimoAviso = o.ultimoAviso === undefined ? hace(1) : o.ultimoAviso;
   const filas: Record<string, unknown[]> = {
     canales_whatsapp: o.canales ?? [],
-    eventos_webhook_whatsapp: ultimoAviso ? [{ recibido_at: ultimoAviso }] : [],
+    eventos_webhook_whatsapp: ultimoAviso ? [{ recibido_at: ultimoAviso, resultado: o.traia === null ? null : { ...CEROS, ...(o.traia ?? { nuevos: 1 }) } }] : [],
   };
   const pasos: unknown[][] = [];
   const sentry = sentryEspia();
@@ -152,6 +156,27 @@ test("aunque una tienda haya desconectado el suyo, si se callan los demas se avi
   }
 });
 
+test("si lo ultimo que mando Meta era de uno que ya no recibe, no es una caida: los demas se miran uno por uno", async () => {
+  // Desde 20261231000600 lo que le llega a un desconectado ya no mueve su conversacion: aqui, la de hace diez dias.
+  for (const [traia, elOtro, activos] of [
+    [{ sin_canal: 1 }, suelto(A, 240), 1],
+    // Su tienda lo quito desde su telefono.
+    [{ desconectados: 1 }, { ...numero(A, 240), conexion: "reconectar" }, 2],
+  ] as const) {
+    for (const [horas, avisos] of [[30, [["warning", { canal: B }]]], [96, []]] as const) {
+      const f = await cargar({ canales: [elOtro, numero(B, horas)], ultimoAviso: hace(26), traia });
+      assert.deepEqual(await f.llamar(), { status: 200, cuerpo: { ok: true, activos, callados: avisos.length, sinAvisos: false } }, JSON.stringify([traia, horas]));
+      assert.deepEqual(f.avisos().map(({ nivel, extra }) => [nivel, extra]), avisos);
+    }
+  }
+  // Si era de uno conectado, o no se sabe, si es una caida.
+  for (const traia of [{ nuevos: 1 }, { estados: 1 }, null]) {
+    const f = await cargar({ canales: [suelto(A, 240), numero(B, 30)], ultimoAviso: hace(26), traia });
+    await f.llamar();
+    assert.deepEqual(f.avisos().map(({ nivel }) => nivel), ["error"], JSON.stringify(traia));
+  }
+});
+
 test("si todos recibieron algo, o no hay ninguno activo, no avisa", async () => {
   for (const opciones of [{ canales: [numero(A, 1)] }, { canales: [], ultimoAviso: hace(30) }]) {
     const f = await cargar(opciones);
@@ -176,6 +201,7 @@ test("mira los activos con mas de un dia conectados, lo ultimo que recibio cada 
   const referencedTable = "conversaciones_whatsapp";
   assert.deepEqual(paso("canales_whatsapp", "order"), [["ultimo_entrante_at", { referencedTable, ascending: false, nullsFirst: false }]]);
   assert.deepEqual(paso("canales_whatsapp", "limit"), [[1, { referencedTable }]]);
+  assert.deepEqual(paso("eventos_webhook_whatsapp", "select"), [["recibido_at, resultado"]]);
   assert.deepEqual(paso("eventos_webhook_whatsapp", "order"), [["recibido_at", { ascending: false }]]);
   assert.deepEqual(paso("eventos_webhook_whatsapp", "limit"), [[1]]);
 });

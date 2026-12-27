@@ -243,6 +243,7 @@ export const COLUMNAS_REDACTADAS = {
   // que la integracion no adjunta. Quedan la red, la cuenta y lo que se anoto.
   leer_llave_de_red: ["p_negocio_id"],
   anotar_conexion_de_red: ["p_llave_id"],
+  anotar_numero_en_la_nube: ["p_llave_id"],
   recifrar_llave_de_red: ["p_llave_id", "p_anterior", "p_nueva"],
   // Los avisos de Meta sobre una persona: su numero para esta app es un dato personal.
   // El codigo es con el que ve como va su solicitud. Queda cuando lo firmo Meta.

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ChatItemCard } from "./chat-item-card";
 import { WhatsAppEnVivo } from "./whatsapp/whatsapp-en-vivo";
+import { AvisoDeReconexion } from "@/components/chat/aviso-de-reconexion";
 import { AvisoDeCuenta, BandejaUnificada, useVencidas } from "@/components/chat/bandeja-unificada";
 import { VerMasChats } from "@/components/chat/ver-mas-chats";
 import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
@@ -110,6 +111,7 @@ export function ChatList({ seed }: ChatListProps) {
         <WhatsAppEnVivo negocioId={userId} tabla="conversaciones_meta" faltanNombres={redes.conversaciones.some((c) => !c.perfil_consultado_at)} />
       ) : null}
       <DataRetry error={error} retry={retry} />
+      <AvisoDeReconexion caidas={[...(redes?.porReconectar ?? []), ...(whatsapp?.porReconectar ?? [])]} />
       {showSelfChatBanner && (
         <div className="mb-4 rounded-xl border border-[color:var(--warning)]/30 bg-[color:var(--warning)]/10 px-4 py-3 text-sm text-[color:var(--fg)]">
           No puedes iniciar un chat contigo mismo. Estabas en modo vista visitante de tu propio producto.

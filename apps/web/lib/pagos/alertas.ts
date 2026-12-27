@@ -100,12 +100,29 @@ const VENCIMIENTO_FALLIDO: TextoDeAlerta = {
   hacer: "Busca la orden. Si ya dice «Cancelado» o «Vencido», marca la alerta como atendida. Si no, avisa a quien lleva el sistema.",
 };
 
+/** Y otro: la comparación de cada día no ha podido con algún pago (pagos_revisar_latido). */
+const SIN_COMPARAR: TextoDeAlerta = {
+  titulo: "Faltan pagos por comparar con el procesador",
+  paso: "VICINO compara una vez al día, con el procesador, los pagos que todavía pueden cambiar, por si se perdió un aviso. Al menos uno lleva más de dos días sin compararse.",
+  hacer:
+    "Avisa a quien lleva el sistema. Mientras tanto, una devolución hecha por fuera o una disputa podrían no verse aquí. Márcala como atendida cuando lo revisen: si siguen faltando, sale otra al día siguiente.",
+};
+
+/** La misma, sin atrasos: la base le mantiene el número al día mientras siga abierta, y puede bajar a cero. */
+const SIN_ATRASOS: TextoDeAlerta = {
+  titulo: "Ya no hay pagos atrasados por comparar",
+  paso: "Esta alerta salió porque al menos uno pasó más de dos días sin compararse con el procesador. Ya no queda ninguno así.",
+  hacer: "Márcala como atendida, para que pueda salir otra si vuelve a pasar.",
+};
+
 function comoObjeto(detalle: unknown): Record<string, unknown> {
   return detalle && typeof detalle === "object" && !Array.isArray(detalle) ? (detalle as Record<string, unknown>) : {};
 }
 
 export function textoDeAlerta(tipo: string, detalle?: unknown): TextoDeAlerta {
-  if (tipo === "inconsistencia" && comoObjeto(detalle).motivo === "vencimiento_fallido") return VENCIMIENTO_FALLIDO;
+  const { motivo, ordenes } = comoObjeto(detalle);
+  if (tipo === "inconsistencia" && motivo === "vencimiento_fallido") return VENCIMIENTO_FALLIDO;
+  if (tipo === "inconsistencia" && motivo === "sin_comparar") return ordenes === "0" ? SIN_ATRASOS : SIN_COMPARAR;
   if (Object.hasOwn(TEXTOS_DE_ALERTA, tipo)) return TEXTOS_DE_ALERTA[tipo]!;
   return {
     titulo: `Alerta de pagos sin explicación: ${tipo}`,
@@ -174,8 +191,17 @@ const DATOS: ReadonlyArray<{ clave: string; nombre: string; valores?: Record<str
   {
     clave: "motivo",
     nombre: "Motivo",
-    valores: { codigos_fallidos: "demasiados códigos de entrega incorrectos", vencimiento_fallido: "no se pudo cancelar al vencer" },
+    valores: {
+      codigos_fallidos: "demasiados códigos de entrega incorrectos",
+      vencimiento_fallido: "no se pudo cancelar al vencer",
+      sin_comparar: "más de dos días sin compararse",
+      otro_cobrado: "el monto cobrado es distinto",
+      otro_devuelto: "el monto devuelto es distinto",
+      sigue_apartado: "el monto sigue apartado aunque la orden ya se cerró",
+      otra_disputa: "el resultado de una disputa es distinto",
+    },
   },
+  { clave: "ordenes", nombre: "Pagos sin comparar" },
   {
     clave: "aviso",
     nombre: "Aviso que faltó",

@@ -108,7 +108,8 @@ Cada una ya esta resuelta aqui y, cuando cambia el design, tambien en `design.md
 - **B17. c1: reembolso tras cobrar** (decidido por recomendacion). Un reembolso o un contracargo
   perdido despues de `cobrada` no cambia la venta: sigue `completed` con puntos, contadores y
   resenas; la orden registra `reembolsada` o el parcial; revertir reputacion es Fase 2. Se quita
-  "reembolsada -> cancelled". design sec. 4, spec; T-02, T-04.
+  "reembolsada -> cancelled". Las sumas y las listas de ventas si descuentan lo devuelto; el
+  "N ventas" publico, no (26-dic). design sec. 4, spec; T-02, T-04.
 - **B18. c2: baja de cuenta** (decidido por recomendacion). Se rechaza con una orden viva o
   terminada hace menos de 120 dias; despues la baja sigue y la orden queda anonima:
   `sale_confirmation_id` nula con `ON DELETE SET NULL`; `buyer_id`, `seller_id` y `chat_id` son
@@ -174,7 +175,8 @@ Cada una ya esta resuelta aqui y, cuando cambia el design, tambien en `design.md
   `least(autorizacion + 96 h, capture_before - 6 h)`; `reclamo_hasta` y `responder_hasta` = + 24 h
   (`general`) o + 2 h (`comida`); captura pendiente con mas de 10 min = alerta; baja bloqueada
   hasta 120 dias despues de `cerrada_at`; eventos procesados se purgan a los 90 dias; latido
-  revisado cada 5 min.
+  revisado cada 5 min; cada pago se compara con el proveedor una vez al dia, y a los 2 dias sin
+  compararse hay alerta (los plazos, en `pagos_por_comparar`).
 - Codigo: 6 digitos, 60 min, HMAC-SHA256 con la llave de Vault `pagos_codigo_llave`; 5 fallos ->
   15 min de bloqueo; 10 -> congelado hasta otra revelacion; 20 en 30 dias sobre las ordenes del
   vendedor -> cuenta `suspendida`; maximo 10 revelaciones por orden.
@@ -319,7 +321,7 @@ RLS activo en todas; sin INSERT, UPDATE ni DELETE para `anon` ni `authenticated`
 |---|---|---|
 | `pagos_categorias` | `slug` PK, `permitida`, `clase_plazo` (`general`, `comida`), `actualizada_at` | nada |
 | `pagos_cuentas_vendedor` | `id`, `user_id` (unico, FK `profiles` `ON DELETE SET NULL`), `proveedor` (`stripe`, `falso`), `cuenta_externa_id` (nula), `estado` (`pendiente`, `activa`, `restringida`, `suspendida`, `desconectada`), `puede_cobrar`, `habilitado_piloto`, `ventas_protegidas_ok`, `vinculaciones`, `suspendida_motivo`, `codigos_contados_desde` (21-dic), `creada_at`, `actualizada_at`; `UNIQUE (proveedor, cuenta_externa_id)` | su fila: `id`, `user_id`, `estado`, `puede_cobrar`, `habilitado_piloto`, `ventas_protegidas_ok`, `creada_at`, `actualizada_at` |
-| `ordenes_pago` | `id`, `sale_confirmation_id` (unica, nula, FK `ON DELETE SET NULL`), `buyer_id`, `seller_id`, `chat_id` (sin FK), `proveedor`, `cuenta_externa_id` NOT NULL, `pago_externo_id`, `estado`, `clase_plazo`, `tipo_entrega` (`pickup`), `monto_producto` (>0), `monto_envio` (0), `comision_vicino` (0), `monto_autorizado` (= producto + envio), `monto_capturado` (0..autorizado), `monto_reembolsado` (0..capturado), `pagar_antes_de`, `autorizada_at`, `entregar_antes_de`, `vence_autorizacion_at`, `capture_before`, `cobrada_at`, `cerrada_at`, `reclamo_hasta`, `intentos_pago_fallidos`, `terminos_version` (`'piloto-2026-12'`), `creada_at`, `actualizada_at`; `UNIQUE (proveedor, pago_externo_id)` | si `auth.uid()` es comprador o vendedor: todas menos `proveedor`, `cuenta_externa_id`, `pago_externo_id`, `capture_before` |
+| `ordenes_pago` | `id`, `sale_confirmation_id` (unica, nula, FK `ON DELETE SET NULL`), `buyer_id`, `seller_id`, `chat_id` (sin FK), `proveedor`, `cuenta_externa_id` NOT NULL, `pago_externo_id`, `estado`, `clase_plazo`, `tipo_entrega` (`pickup`), `monto_producto` (>0), `monto_envio` (0), `comision_vicino` (0), `monto_autorizado` (= producto + envio), `monto_capturado` (0..autorizado), `monto_reembolsado` (0..capturado), `pagar_antes_de`, `autorizada_at`, `entregar_antes_de`, `vence_autorizacion_at`, `capture_before`, `cobrada_at`, `cerrada_at`, `reclamo_hasta`, `intentos_pago_fallidos`, `terminos_version` (`'piloto-2026-12'`), `creada_at`, `actualizada_at`, `comparada_at` y `comparacion_tomada_at` (desde `20261231000900`); `UNIQUE (proveedor, pago_externo_id)` | si `auth.uid()` es comprador o vendedor: todas menos `proveedor`, `cuenta_externa_id`, `pago_externo_id`, `capture_before`, `comparada_at`, `comparacion_tomada_at` |
 | `ordenes_codigo_entrega` | `orden_id` PK, `codigo_hmac`, `vence_at`, `intentos_fallidos`, `bloqueado_hasta`, `congelado`, `revelaciones` (0..10), `verificado_at` | nada |
 | `ordenes_historial` | `id` identity, `orden_id`, `de`, `a`, `evento`, `actor_id` (sin FK), `datos` jsonb, `creado_at` | partes: `id`, `orden_id`, `de`, `a`, `evento`, `creado_at` |
 | `pagos_operaciones` | `id` (= clave de idempotencia), `orden_id`, `tipo` (`reservar`, `capturar`, `anular`, `reembolsar`), `monto`, `estado` (`pendiente`, `ok`, `fallo`), `intentos`, `siguiente_intento_at`, `ultimo_intento_at`, `respuesta` jsonb (solo hint y estado del pago), `actor_id`, `creada_at`, `resuelta_at`; unicos parciales: `(orden_id, tipo) WHERE estado='pendiente'`, `(orden_id) WHERE tipo='capturar' AND estado='ok'`, `(orden_id) WHERE tipo='reservar' AND estado='ok'` | nada |
@@ -335,7 +337,8 @@ RLS activo en todas; sin INSERT, UPDATE ni DELETE para `anon` ni `authenticated`
 Tipos de alerta: `fuera_de_banda`, `captura_fallida`, `captura_atascada`, `operacion_atascada`,
 `anulacion_fallida`, `reembolso_fallido`, `autorizacion_vencida`, `autorizacion_por_vencer`,
 `vendedor_suspendido`, `contracargo`, `reclamo_abierto`, `evento_atascado`,
-`trabajador_sin_latido`, `inconsistencia` y, desde `20261222140000`, `aviso_fallido`.
+`trabajador_sin_latido`, `inconsistencia` y, desde `20261222140000`, `aviso_fallido`. La
+`inconsistencia` cuenta cosas distintas: `detalle.motivo` dice cual.
 
 Codigo: `lpad(((('x' || encode(extensions.gen_random_bytes(4), 'hex'))::bit(32)::bigint) %
 1000000)::text, 6, '0')`. HMAC: `encode(extensions.hmac(orden_id::text || ':' || codigo, llave,
@@ -471,6 +474,20 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   `vencimiento_fallido` se repite a las 24 horas de atendida.
 - `pagos_registrar_latido(p_detalle jsonb DEFAULT '{}') RETURNS void`.
 - `pagos_purgar_eventos() RETURNS integer`: borra procesados de mas de 90 dias.
+- `pagos_tomar_comparaciones(p_limite integer DEFAULT 20) RETURNS jsonb` (anadida el 26-dic,
+  `20261231000900`) -> arreglo de `{orden_id, proveedor, cuenta_externa_id, pago_externo_id}`: las de
+  `pagos_por_comparar`, primero la que lleva mas tiempo; 100 a lo mas; `FOR UPDATE SKIP LOCKED`,
+  arriendo de 6 horas (`comparacion_tomada_at`).
+- `pagos_anotar_comparacion(p_orden_id uuid, p_pago jsonb, p_contracargos jsonb DEFAULT '[]') RETURNS
+  text` (anadida el 26-dic, `20261231000900`): pone `comparada_at` con lo que se acaba de leer y
+  aplicar, un `PagoNormalizado` y un arreglo de `ContracargoNormalizado`. No toca `actualizada_at`. Si
+  no cuadra abre `inconsistencia` con `detalle` = `{motivo, estado_pago, capturado, reembolsado,
+  estado?}` y contesta `'inconsistencia'`; si la ultima que abrio para esa orden dice lo mismo, abierta
+  o atendida, contesta NULL. Si cuadra, les pone `ya_cuadro` en `detalle` a las que haya abierto: la
+  misma diferencia, si regresa, vuelve a avisar. `motivo`: `otro_cobrado`, `otro_devuelto`,
+  `sigue_apartado`, `otra_disputa`. No juzga la orden que se movio en los ultimos 10 min, ni la que
+  tiene una operacion pendiente o resuelta en ese rato.
+  `PT422 evento_invalido`, `PT404 orden_no_disponible`.
 
 ### RPC de admin (T-05; `GRANT EXECUTE ... TO service_role`)
 
@@ -571,7 +588,16 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
   DEFAULT NULL) RETURNS jsonb` (T-04).
 - `pagos_bloquea_baja(p_user_id uuid) RETURNS boolean` y `pagos_anonimizar_usuario(p_user_id uuid)
   RETURNS integer` (T-06).
-- `pagos_revisar_latido() RETURNS void` y `pagos_llamar_trabajador() RETURNS bigint` (T-07).
+- `pagos_revisar_latido() RETURNS void` y `pagos_llamar_trabajador() RETURNS bigint` (T-07). Desde
+  `20261231000900` la primera abre tambien una sola `inconsistencia` sin orden (`detalle`: `motivo =
+  'sin_comparar'` y `ordenes`) si alguna lleva mas de 2 dias sin compararse, con o sin vendedores en el
+  piloto; atendida, otra a las 24 horas. Los 2 dias cuentan desde lo mas reciente entre `desde`,
+  `actualizada_at` y su ultimo contracargo. Mientras siga abierta, pone al dia `ordenes`, tambien a 0.
+- `pagos_por_comparar() RETURNS TABLE (orden_id uuid, desde timestamptz)` (anadida el 26-dic,
+  `20261231000900`; `STABLE`): las ordenes a las que ya les toca compararse, y desde cuando. Es el
+  unico lugar con los plazos: 1 dia entre una comparacion y otra, 120 dias desde el cobro, 80 desde el
+  cierre si algo se devolvio, 7 desde la cancelacion o el vencimiento, y sin tope en revision o con un
+  contracargo `abierto`.
 - Disparadores: `pagos_historial_inmutable` (T-01), `pagos_guardia_venta_protegida` (T-02),
   `pagos_guardia_borrado_venta` y `zz_pagos_codigo_en_chat` (T-06).
 
@@ -643,10 +669,16 @@ persona: se muestran con el generico.
 - `PT409` -> 409: `venta_no_pendiente` "La venta ya no esta pendiente."; `venta_no_elegible` "Esta
   venta no puede usar Pago al recibir."; `vendedor_no_habilitado` "Este vendedor aun no recibe
   Pago al recibir."; `cobro_suspendido` "Los cobros con tarjeta de este vendedor estan
-  pausados."; `entrega_no_permitida` "Pago al recibir solo funciona con entrega en persona.";
+  pausados." (a quien vende y teclea un codigo, `mensajeParaQuienVende`, 27-dic: "Tus cobros con
+  tarjeta estan pausados. El monto sigue apartado, pero no se cobra mientras sigan asi. Si el plazo
+  vence antes, el banco lo libera.", y con la bandera encendida "Si en Configuracion te sale Cobros con
+  tarjeta, ahi dice que hacer.": puede ser un dato que le pide Stripe. Con la pausa general, "Los cobros
+  con tarjeta estan en pausa en todo VICINO. El monto sigue apartado, pero no se cobra mientras dure la
+  pausa. Si el plazo vence antes, el banco lo libera."); `entrega_no_permitida` "Pago al recibir solo
+  funciona con entrega en persona.";
   `categoria_no_permitida` "Esta categoria no acepta Pago al recibir."; `estado_no_permite` "Esta
-  accion ya no esta disponible para este pago."; `orden_no_autorizada` "El banco aun no aparta el
-  monto."; `sin_codigo` "Pide al comprador que toque Ya estoy con el vendedor.";
+  accion ya no esta disponible para este pago."; `orden_no_autorizada` "Este pago ya cambio. Espera
+  a que se actualice."; `sin_codigo` "Pide al comprador que toque Ya estoy con el vendedor.";
   `codigo_bloqueado` "Demasiados intentos. Espera 15 minutos."; `codigo_congelado` "El codigo se
   bloqueo. El comprador debe generar uno nuevo."; `codigo_vencido` "El codigo vencio. El
   comprador debe generar uno nuevo."; `limite_revelaciones` "Ya no se pueden generar mas codigos
@@ -723,6 +755,7 @@ export interface ProveedorPagos {
   reembolsar(i: { pagoId: string; cuentaId: string; monto: number; clave: string }): Promise<ResultadoOperacion>;
   consultarPago(i: { pagoId: string; cuentaId: string }): Promise<PagoNormalizado>;
   consultarContracargo(i: { contracargoId: string; cuentaId: string }): Promise<ContracargoNormalizado>;
+  listarContracargos(i: { pagoId: string; cuentaId: string }): Promise<ContracargoNormalizado[]>; // 26-dic; del mas viejo al mas nuevo
   verificarWebhook(cuerpo: string, firma: string | null): Promise<unknown>; // lanza ErrorPagos firma_invalida
 }
 export interface ClienteRpc { llamar<T>(funcion: string, args?: Record<string, unknown>): Promise<T> } // lanza ErrorPagos
@@ -744,14 +777,14 @@ del hint. Las cuatro primeras van con `verify_jwt = true` y las cabeceras CORS d
 | Funcion | Cuerpo | `datos` | Apagado |
 |---|---|---|---|
 | `pagos-alta-vendedor` | `{accion: 'iniciar'}` | `{url}` | 503 |
-| | `{accion: 'estado'}` | `{estado, puedeCobrar, habilitado}` | 503 |
+| | `{accion: 'estado'}` | `{estado, puedeCobrar, habilitado}`, y `pausaGeneral: true` solo si la detuvo la pausa de todos (27-dic) | 503 |
 | `pagos-reserva` | `{accion: 'crear', saleId}` | `{ordenId, estado, repetida}` | 503 |
 | | `{accion: 'pagar', ordenId}` | `{clientSecret, llavePublicable, cuentaConectada, monto}` | 503 |
 | | `{accion: 'sincronizar', ordenId}` | `{estado}` | sigue |
-| `pagos-entrega` | `{ordenId, codigo}` | `{estado}` (`cobrada`, `captura_pendiente`, `captura_fallida` o, con un contracargo ya abierto, `en_disputa`); fallo `codigo_incorrecto` 409 con `datos: {intentosRestantes, bloqueadoHasta, congelado}` | sigue |
+| `pagos-entrega` | `{ordenId, codigo}` | `{estado}` (`cobrada`, `captura_pendiente`, `captura_fallida` o, con un contracargo ya abierto, `en_disputa`); fallo `codigo_incorrecto` 409 con `datos: {intentosRestantes, bloqueadoHasta, congelado}`; `cobro_suspendido` 409, con `datos: {pausaGeneral: true}` solo si la pausa es la de todos (27-dic) | sigue |
 | `pagos-cancelar` | `{ordenId, motivo?}` | `{estado: 'cancelada'}` | sigue |
 | `pagos-webhook` | cuerpo crudo de Stripe y `Stripe-Signature` | `{}` | sigue |
-| `pagos-trabajador` | `{}` y `Authorization: Bearer <PAGOS_TRABAJADOR_SECRET>` | `{eventos, operaciones, vencidas}` | sigue |
+| `pagos-trabajador` | `{}` y `Authorization: Bearer <PAGOS_TRABAJADOR_SECRET>` | `{eventos, operaciones, vencidas, comparadas}` | sigue |
 
 Secretos de las funciones: `PAGOS_HABILITADO`, `PAGOS_PROVEEDOR` (`stripe` | `falso`),
 `PAGOS_MODO` (`prueba` | `produccion`), `PAGOS_SITIO_URL`, `STRIPE_SECRET_KEY`,
@@ -1603,7 +1636,10 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   `pagos_tomar_operaciones`, `pagos_purgar_eventos`, `pagos_registrar_latido`; `sincronizarPago` de
   `_shared/pagos/sincronizar-pago.ts`, la misma que usa `pagos-reserva`. Deja:
   `crearManejadorWebhook`, `crearManejadorTrabajador(deps &
-  {ahora: () => number; presupuestoMs: number})` (presupuesto 20000 ms).
+  {ahora: () => number; presupuestoMs: number; presupuestoCompararMs: number})` (presupuesto 20000 ms,
+  y 8000 ms aparte para la comparacion de cada dia). Desde el 26-dic, `compararPagos` de
+  `_shared/pagos/comparar-pagos.ts`, despues del latido: usa `pagos_tomar_comparaciones` y
+  `pagos_anotar_comparacion`. Prueba en la base: `scripts/test-pagos-comparacion-diaria-sql.ts`.
   1. Pruebas:
      ```ts
      Deno.test("webhook: firma mala -> 400 firma_invalida y nada registrado", async () => { });
@@ -1615,6 +1651,12 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
      Deno.test("trabajador: eventos, relectura, vencer, operaciones, purga y latido en ese orden", async () => { });
      Deno.test("trabajador: antes de vencer pregunta como va el pago de las que ya tienen uno", async () => { });
      Deno.test("trabajador: deja de tomar trabajo al pasar el presupuesto", async () => { });
+     Deno.test("comparar: relee el pago y sus disputas, los aplica como avisos sin fila del buzon y anota lo leido", async () => { });
+     Deno.test("comparar: la que falla no detiene a las demas, no queda anotada y no tumba la pasada", async () => { });
+     Deno.test("comparar: cada orden que falla deja una linea con su id y el codigo, y nada del pago", async () => { });
+     Deno.test("comparar: a lo mas 20 por pasada, de 4 en 4", async () => { });
+     Deno.test("comparar: tiene su propio tope de tiempo y nunca le quita el suyo a lo demas", async () => { });
+     Deno.test("comparar: con la base de antes no compara, y todo lo demas sale igual", async () => { });
      ```
   2. Correr. Esperado: falla al importar.
   3. Escribir ambas funciones. En `config.toml`, junto a las de :43-76:
@@ -1696,7 +1738,7 @@ revision visual como pendiente en el PR; se hace antes de encender la bandera (T
      test("acciones: tabla de comprador y vendedor", () => { /* una asercion por fila de la tabla */ });
      test("cliente: traduce errores de funciones y de rpc", async () => {
        // FunctionsHttpError con cuerpo {ok:false,error:'pagos_apagados'} -> {ok:false,error:'pagos_apagados'};
-       // PostgrestError con hint 'tope_semanal_vendedor' -> ese hint; error de red -> 'error_interno';
+       // PostgrestError con hint 'tope_semanal_vendedor' -> ese hint; error de red -> 'sin_conexion' o, si cambiaba algo, 'sin_conexion_en_duda';
        // codigo_incorrecto conserva datos.intentosRestantes
      });
      test("oferta: venta candidata solo para el comprador de una venta de producto pendiente", () => { });
@@ -1731,7 +1773,8 @@ revision visual como pendiente en el PR; se hace antes de encender la bandera (T
      `apps/web/lib/auth/native-oauth.ts`); con `?volver=1` o al cerrar el navegador -> `estadoAlta`;
      texto de la tarifa. En configuracion, enlace "Cobros con tarjeta" a `/vender/pagos` solo con
      la bandera y la fila habilitada. En `route.ts`, no mandar a Sentry cuando `fnData.code ===
-     'cuenta_con_ordenes'`.
+     'cuenta_con_ordenes'`. Desde el 27-dic, en la pausa de todos la pantalla dice que la pausa es de
+     todo VICINO y no le pide que escriba.
   4. Correr. Esperado: `# fail 0`; `pnpm type-check` y `pnpm lint` limpios.
   5. `git commit -m "feat(pagos): alta del vendedor y mensaje de baja con pagos"`.
 
@@ -1761,7 +1804,9 @@ revision visual como pendiente en el PR; se hace antes de encender la bandera (T
      enviarlo. `teclear-codigo.tsx`: 6 digitos, "No entregues hasta ver Cobrado", "Cobrado" solo con
      `estado === 'cobrada'` de la respuesta. `reclamo-orden.tsx`: motivo, descripcion y hasta 3
      fotos; respuesta del vendedor. `chat-window.tsx`: `esAvisoDePago` se pinta con
-     `<AvisoDePago>` centrado, sin responder.
+     `<AvisoDePago>` centrado, sin responder. Desde el 27-dic, `hooks/use-volver-a-leer.ts` vuelve a
+     leer lo que ningun aviso anuncia, `lib/pagos/llego-tarde.ts` dice que paso a quien llego tarde o no
+     pudo cancelar, y el reclamo a medio escribir espera mientras se cobra (`reclamoEnPausa`).
   3. `pnpm type-check` y `pnpm lint` limpios. El recorrido de comprador y vendedor a 375x812 y
      1280x800 queda para T-44 (nota de la FASE 3).
   4. `git commit -m "feat(pagos): Pago al recibir en el chat"`.
@@ -1902,8 +1947,14 @@ staging con el Stripe de prueba y en computadora.
       codigo, cobro, reclamo, devolucion en partes y total, cancelacion, tarjeta rechazada, 3D Secure
       aprobado y fallido, y disputa del banco. Falta: 3D Secure en Android e iOS, `/admin/pagos` en
       pantalla, `delete-account` en staging y un pago que venza solo. Desde entonces cambiaron
-      `_shared/pagos/eventos.ts` y la respuesta a un reclamo (`20261227000900`): staging se pone al
-      dia con las dos antes de repetir el recorrido.
+      `_shared/pagos/eventos.ts`, la respuesta a un reclamo (`20261227000900`) y lo que contestan
+      `pagos-entrega` y `pagos-alta-vendedor` con los cobros en pausa: staging se pone al dia con las tres
+      antes de repetir el recorrido. Falta tambien la comparacion de cada dia
+      (`20261231000900` y `pagos-trabajador`): apagar un rato el destino del webhook, devolver una parte
+      desde el panel del vendedor y ver que al dia siguiente la orden queda en revision. Y devolver una
+      compra hecha con la tarjeta de prueba cuya devolucion falla despues (docs.stripe.com/testing,
+      seccion de reembolsos): al dia siguiente tiene que salir `otro_devuelto`. Stripe no documenta que
+      `amount_refunded` baje cuando falla, y de eso depende.
 - [ ] T-45 **Pedro**: Terminos, aviso de privacidad y asesoria legal y fiscal; visto bueno de
       Alejandro al flujo y a los textos.
 - [x] T-46 **Pedro**: `confirm_sale` y `cancel_sale` retiradas en produccion (PR

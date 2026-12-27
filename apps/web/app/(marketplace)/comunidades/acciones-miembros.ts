@@ -34,6 +34,7 @@ import {
 import { leerBooleano } from "@/lib/comunidades/tipos";
 import type { NumerosDeComunidad, VetadoDeComunidad } from "@/lib/comunidades/tipos";
 import { argumentosDeCursor, siguienteCursorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
+import { porQueNoHayUsuario } from "@/lib/comunidades/sin-usuario";
 
 /** Sin mando (42501), persona que ya no esta (P0002), a si mismo (22023): el sistema funcionando. */
 const CODIGOS_ESPERADOS = new Set([
@@ -77,8 +78,9 @@ async function sesionYFrenoDeLectura(): Promise<{ ok: true; supabase: Cliente } 
   const supabase = await createClient();
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "Inicia sesión para continuar." };
+  if (!user) return { ok: false, error: porQueNoHayUsuario(authError) };
   const freno = await enforce(readHeavyRateLimit, `read:${getClientIp(await headers())}`);
   if (!freno.ok) return { ok: false, error: freno.error };
   return { ok: true, supabase };

@@ -2,25 +2,77 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Package, Send, X } from "lucide-react";
-import { createSaleConfirmation } from "../actions";
 import { useCobroConTarjeta } from "@/hooks/use-cobro-con-tarjeta";
+import { avisarTarde } from "@/lib/chat/avisar-tarde";
 import type { ProductoChat } from "@/lib/chat/producto-activo";
 import { importeVenta, precioFijo, totalPrecioFijo } from "@/lib/chat/precio-confirmacion";
+import { proponerVenta } from "@/lib/chat/proponer-venta";
 import type { VentaAnterior } from "@/lib/chat/venta-vencida";
 import { posterUrl } from "@/lib/video-thumbnail";
 import styles from "./sale-confirmation-form.module.css";
 
 type Quote = { fixed: boolean; unitPrice: number | null };
-const drafts = new Map<string, { price: string; quantity: string; notes: string; quote: Quote; uncertain: boolean; stale: boolean; operation: { key: string; signature: string } | null }>();
+/** `cerrar` quita del chat el formulario de ese borrador, aunque en ese momento no se vea. */
+const drafts = new Map<string, { price: string; quantity: string; notes: string; quote: Quote; uncertain: boolean; stale: boolean; operation: { key: string; signature: string } | null; cerrar: () => void }>();
+/** La clave de lo que se mandó desde cada borrador y todavía no contestan. */
+const enCamino = new Map<string, string>();
+
+const SIN_RESULTADO = "No pudimos comprobar el resultado. Reintenta con los mismos datos; no se creará otra confirmación.";
+const YA_ESTABA = "Esta venta ya se había registrado; está en el historial del chat. Si es una nueva, toca «Confirmar venta» otra vez.";
+const HAY_OTRA = "Este chat ya tiene otra venta por confirmar. Confírmenla o cancélenla antes de volver a mandar la tuya.";
+
+/** Ya se sabe en qué quedó. Su formulario se cierra aunque el chat no lo esté enseñando: si no, volvería a salir en blanco y con otra clave. */
+function olvidarVenta(draftKey: string): void {
+  const cerrar = drafts.get(draftKey)?.cerrar;
+  drafts.delete(draftKey);
+  enCamino.delete(draftKey);
+  cerrar?.();
+}
+
+/**
+ * Con una venta por confirmar en el chat, la que quedó en duda se aclaró: o es esa, o no está por confirmar. Si es otra (`esOtra`),
+ * lo escrito se queda y ya se puede cambiar, con su clave: si había quedado y ya se cerró, mandar lo mismo no crea otra.
+ */
+export function olvidarVentasEnDuda(currentUserId: string, chatId: string, esOtra = false): void {
+  for (const [clave, borrador] of drafts) {
+    if (!borrador.uncertain || !clave.startsWith(`${currentUserId}:${chatId}:`)) continue;
+    if (!esOtra) { olvidarVenta(clave); continue; }
+    // De la que va en camino lo dirá su respuesta; la que lleva el precio viejo ya dice por qué no sale.
+    if (enCamino.has(clave) || borrador.stale) continue;
+    drafts.set(clave, { ...borrador, uncertain: false });
+    abiertos.get(clave)?.(HAY_OTRA, { uncertain: false, stale: false });
+  }
+}
+
+/** Cómo queda el formulario: si no se sabe si la venta se registró, si el precio ya es otro, y si lo que se mande ahora es otra venta. */
+interface ComoQueda { uncertain: boolean; stale: boolean; otra?: boolean }
+/** El formulario abierto de cada borrador. Puede no ser el que la mandó: se cerró y se volvió a abrir mientras contestaban. */
+const abiertos = new Map<string, (motivo: string, queda: ComoQueda) => void>();
+
+/** Dice por qué no salió: en el formulario si está abierto, y si no, aparte. */
+function decirQueNoSalio(draftKey: string, motivo: string, queda: ComoQueda): void {
+  const abierto = abiertos.get(draftKey);
+  if (abierto) return abierto(motivo, queda);
+  const guardado = drafts.get(draftKey);
+  if (guardado) drafts.set(draftKey, { ...guardado, ...queda });
+  avisarTarde(queda.uncertain ? "No sabemos si la venta se registró. Si quedó, la verás en el chat." : `La venta no se registró. ${motivo}`);
+}
 
 interface SaleConfirmationFormProps {
   chatId: string;
   currentUserId: string;
   product: ProductoChat | null;
   productRevision: number;
+  /** Quita este formulario, se vea o no. El que se haya abierto para otra venta se queda. */
   onClose: () => void;
   onCreated?: () => void;
+  /** Se cortó: no se sabe si quedó. */
+  onSinRespuesta?: () => void;
   onProductRefresh?: () => void;
+  /** Ya hay una en el chat: la tarjeta de esta, o la de otra que no deja abrirla. */
+  hayVentaPorConfirmar?: boolean;
+  /** Es la de otra: el formulario no se cierra, y lo escrito se queda. */
+  esOtraVenta?: boolean;
   /** La venta vencida que se vuelve a pedir: el formulario empieza con sus datos. */
   anterior?: VentaAnterior;
 }
@@ -32,7 +84,10 @@ export function SaleConfirmationForm({
   productRevision,
   onClose,
   onCreated,
+  onSinRespuesta,
   onProductRefresh,
+  hayVentaPorConfirmar = false,
+  esOtraVenta = false,
   anterior,
 }: SaleConfirmationFormProps) {
   const [precio, setPrecio] = useState((anterior?.total ?? product?.precio)?.toString() ?? "");
@@ -46,15 +101,6 @@ export function SaleConfirmationForm({
   // Catalog refreshes must never silently change the submitted amount.
   const [quote, setQuote] = useState<Quote>({ fixed: precioFijo(product), unitPrice: product?.precio ?? null });
   const [imageFailed, setImageFailed] = useState(false);
-  const submitting = useRef(false);
-  const mounted = useRef(true);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
 
   // Se abre arriba de la conversacion, lejos del boton que se toco.
   const titulo = useRef<HTMLHeadingElement>(null);
@@ -71,25 +117,43 @@ export function SaleConfirmationForm({
         if (!active) return;
         setPrecio(saved.price); setCantidad(saved.quantity); setNotas(saved.notes); setQuote(saved.quote);
         setUncertain(saved.uncertain); setStale(saved.stale); operation.current = saved.operation;
+        setLoading(enCamino.has(draftKey));
       });
     }
     return () => { active = false; };
   }, [draftKey]);
   useEffect(() => {
-    drafts.set(draftKey, { price: precio, quantity: cantidad, notes: notas, quote, uncertain, stale, operation: operation.current });
+    // Mientras no contesten tampoco se sabe: si se cierra, al volver es la misma venta y con la misma clave.
+    drafts.set(draftKey, { price: precio, quantity: cantidad, notes: notas, quote, uncertain: uncertain || loading, stale, operation: operation.current, cerrar: onClose });
     if (drafts.size > 20) drafts.delete(drafts.keys().next().value!);
-  }, [draftKey, precio, cantidad, notas, quote, uncertain, stale, loading]);
+  }, [draftKey, precio, cantidad, notas, quote, uncertain, stale, loading, onClose]);
+  useEffect(() => {
+    const contestaron = (motivo: string, queda: ComoQueda) => {
+      setLoading(false);
+      setError(motivo);
+      setUncertain(queda.uncertain);
+      setStale(queda.stale);
+      if (queda.otra) operation.current = null;
+    };
+    abiertos.set(draftKey, contestaron);
+    return () => { if (abiertos.get(draftKey) === contestaron) abiertos.delete(draftKey); };
+  }, [draftKey]);
+  // Al volver la señal aparece su tarjeta, y el formulario en duda ya no hace falta.
+  useEffect(() => {
+    if (!hayVentaPorConfirmar || !uncertain || loading) return;
+    olvidarVentasEnDuda(currentUserId, chatId, esOtraVenta);
+  }, [hayVentaPorConfirmar, esOtraVenta, uncertain, loading, currentUserId, chatId]);
   const eligible = !!product && product.estatus === "disponible" && !product.is_hidden;
   const fixedTotal = totalPrecioFijo(quote.unitPrice, cantidad);
   const invalidTotal = quote.fixed && fixedTotal === null;
   const vende = product?.creador_id === currentUserId;
   const cobraConTarjeta = useCobroConTarjeta(vende ? currentUserId : null);
+  const aviso = error || (uncertain && !loading ? SIN_RESULTADO : "");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const agreedTotal = quote.fixed ? fixedTotal : Number(precio);
-    if (!product || !eligible || stale || agreedTotal === null || submitting.current) return;
-    submitting.current = true;
+    if (!product || !eligible || stale || agreedTotal === null || enCamino.has(draftKey)) return;
     setError("");
     setLoading(true);
 
@@ -105,31 +169,35 @@ export function SaleConfirmationForm({
     if (!operation.current || operation.current.signature !== signature) {
       operation.current = { key: crypto.randomUUID(), signature };
     }
+    const { key } = operation.current;
+    enCamino.set(draftKey, key);
 
-    try {
-      const result = await createSaleConfirmation({
-        ...payload,
-        idempotencyKey: operation.current.key,
-      });
-      if (!mounted.current) return;
-      if ("error" in result && result.error) {
-        setError(result.error);
-        if (result.code === "PRICE_CHANGED") setStale(true);
-        setUncertain(previous => result.code === "INVALID_INPUT" ? false : previous || !result.code || result.code === "UNAVAILABLE");
-        return;
-      }
+    // null: se cortó.
+    const result = await proponerVenta({ ...payload, idempotencyKey: key }).catch(() => null);
+    setLoading(false);
+    // Su tarjeta salió antes de que contestaran: ya no hay duda, y lo que esté abierto es para otra venta.
+    const yaSeSabia = enCamino.get(draftKey) !== key;
+    if (!yaSeSabia) enCamino.delete(draftKey);
+
+    if (result && !("error" in result)) {
       onCreated?.();
-      drafts.delete(draftKey);
-      onClose();
-    } catch {
-      if (mounted.current) {
-        setUncertain(true);
-        setError("No pudimos comprobar el resultado. Reintenta con los mismos datos; no se creará otra confirmación.");
+      if (yaSeSabia) return;
+      const abierto = abiertos.get(draftKey);
+      // Quedó desde la vez que se cortó, y ya se cerró: la siguiente es otra venta y lleva otra clave.
+      if (abierto && result.repeated && result.confirmation.status !== "pending_confirmation") {
+        return abierto(YA_ESTABA, { uncertain: false, stale: false, otra: true });
       }
-    } finally {
-      submitting.current = false;
-      if (mounted.current) setLoading(false);
+      olvidarVenta(draftKey);
+      return;
     }
+
+    const sinRespuesta = !result || result.code === "UNAVAILABLE";
+    if (sinRespuesta) onSinRespuesta?.();
+    if (sinRespuesta && yaSeSabia) return;
+    decirQueNoSalio(draftKey, result?.error ?? SIN_RESULTADO, {
+      uncertain: sinRespuesta || (result.code !== "INVALID_INPUT" && (uncertain || !result.code)),
+      stale: result?.code === "PRICE_CHANGED",
+    });
   }
 
   return (
@@ -139,7 +207,6 @@ export function SaleConfirmationForm({
         <button
           type="button"
           aria-label="Cerrar confirmación"
-          disabled={loading}
           onClick={onClose}
           className={styles.close}
         >
@@ -147,8 +214,8 @@ export function SaleConfirmationForm({
         </button>
       </div>
 
-      {error && (
-        <p role="alert" className={styles.error}>{error}</p>
+      {aviso && (
+        <p role="alert" className={styles.error}>{aviso}</p>
       )}
       {stale && (
         <button type="button" className={styles.refresh} onClick={() => {

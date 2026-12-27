@@ -14,6 +14,7 @@ export const ESTADOS_DE_CONEXION = [
   "falta_permiso",
   "mensajes_apagados",
   "reconectar",
+  "sin_meta",
   "desconectado",
   "en_pausa",
 ] as const;
@@ -122,6 +123,7 @@ const SIN_PODER_CONECTAR: Partial<Record<EstadoDeConexion, (nombre: string) => s
   no_conectado: (nombre) => `Por ahora no se puede conectar. Contesta a tus clientes en la app de ${nombre}.`,
   falta_permiso: () => "Falta el permiso para leer y contestar mensajes, y por ahora no se puede volver a conectar.",
   reconectar: () => "No puedes contestar desde VICINO, y por ahora no se puede volver a conectar. Tus conversaciones siguen en Mensajes.",
+  sin_meta: () => "Meta dice que tu número ya no está conectado, y por ahora no se puede volver a conectar. Tus conversaciones siguen en Mensajes.",
   desconectado: (nombre) => `VICINO ya no recibe tus mensajes de ${nombre}, y por ahora no se puede volver a conectar. Tus conversaciones siguen en Mensajes.`,
 };
 
@@ -192,6 +194,16 @@ function vistaPudiendoConectar(red: RedConectable, estado: EstadoDeConexion): Vi
         principal: volverAConectar,
         conOpciones: true,
       };
+    // Solo de un WhatsApp, cuando Meta lo dice por segundo día. Su llave sirve: si vuelve solo, basta con comprobarlo.
+    case "sin_meta":
+      return {
+        etiqueta: "Ya no está conectado con Meta",
+        tono: "atencion",
+        explicacion: `Meta dice que tu número ya no está conectado: no recibes ni contestas ${nombre} en VICINO. Tus conversaciones siguen en Mensajes.`,
+        pasos: [],
+        principal: volverAConectar,
+        conOpciones: true,
+      };
     case "desconectado":
       return {
         etiqueta: "Desconectado",
@@ -220,8 +232,9 @@ function vistaPudiendoConectar(red: RedConectable, estado: EstadoDeConexion): Vi
 export function whatsappSinMeta(estado: EstadoDeConexion, sePuedeConectar = true): string {
   const { principal } = vistaDeConexion("whatsapp", estado);
   const boton = principal.hace === "comprobar" ? principal.texto : "Comprobar de nuevo";
+  const volver = principal.hace === "conectar" ? `toca «${principal.texto}»` : "desconéctalo y vuelve a conectarlo";
   return "Tu WhatsApp no está conectado con Meta en este momento. Si acabas de cambiar de teléfono, " +
-    `espera unos minutos y toca «${boton}». Si sigue igual, ${sePuedeConectar ? "desconéctalo y vuelve a conectarlo" : "escríbenos"}.`;
+    `espera unos minutos y toca «${boton}». Si sigue igual, ${sePuedeConectar ? volver : "escríbenos"}.`;
 }
 
 /** Todos los permisos que hacen falta, y cuáles dio. */

@@ -23,6 +23,9 @@ WHILE `NEXT_PUBLIC_VICINO_BANDEJA_META` no es `"1"`, the system SHALL responder 
 `/api/webhooks/meta`, `/chat/redes/<id>` y `/admin/redes`, no mostrar su entrada en el menú, y no
 consultar las tablas nuevas desde la lista ni desde el contador.
 
+Con «Mis redes» y la bandeja de WhatsApp encendidas, `/admin/redes` y su entrada en el menú existen, y
+enseñan solo la lista de las tiendas que pueden conectar sus redes.
+
 #### Scenario: La migración todavía no está aplicada
 - GIVEN la bandera apagada y una base sin las tablas nuevas
 - WHEN alguien abre `/chat`

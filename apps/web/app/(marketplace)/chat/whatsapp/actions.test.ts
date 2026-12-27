@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cargarReal, espia, sentryEspia } from "../../../../lib/pruebas/cargar-real";
-import { CODIGO_RESPUESTA_INESPERADA, CODIGO_SIN_CONFIGURAR, MENSAJE_SIN_CONFIRMAR } from "../../../../lib/whatsapp/presentacion";
+import {
+  CODIGO_HAY_QUE_RECONECTAR,
+  CODIGO_LLAVE_EN_DUDA,
+  CODIGO_RESPUESTA_INESPERADA,
+  CODIGO_SIN_CONFIGURAR,
+  MENSAJE_SIN_CONFIRMAR,
+} from "../../../../lib/whatsapp/presentacion";
 
 type Acciones = typeof import("./actions");
 
@@ -200,6 +206,17 @@ test("si Meta rechaza, el mensaje queda 'fallido' con el codigo y se le dice a l
   assert.equal(token.sentry.captureMessage.llamadas.length, 1);
 });
 
+test("de lo que Meta rechaza al contestar no se avisa lo del dia a dia ni lo que arregla el vendedor; lo demas, si", async () => {
+  const avisos = async (codigo: number | null) => {
+    const f = await cargar({ rpc: preparadoOk, envio: { ok: false, codigo, detalle: "HTTP 400: sintetico", mensajeUsuario: "No salió.", sinConfirmar: false } });
+    await f.acciones.responderWhatsApp({ conversacionId: CONV, texto: "Hola" });
+    return f.sentry.captureMessage.llamadas.length;
+  };
+  for (const codigo of [131047, 131030, 131026, 131021, 131056, 131048, 131049, CODIGO_HAY_QUE_RECONECTAR]) assert.equal(await avisos(codigo), 0, String(codigo));
+  for (const codigo of [null, 0, 3, 10, 190, 200, 131005, 230, 1, 131000, 4, 80007, 130429, 131062, 131031, 131042, 368, 100, CODIGO_LLAVE_EN_DUDA, 999999])
+    assert.equal(await avisos(codigo), 1, String(codigo));
+});
+
 test("un envio SIN CONFIRMAR (red, tiempo agotado, fallo interno de Meta, 2xx sin id) NO se cierra: queda pendiente, se avisa y no se invita a reenviar", async () => {
   for (const [codigo, detalle] of [[null, "tiempo de espera agotado"], [131016, "HTTP 500: (#131016) sintetico | fbtrace SINTETICO"]] as const) {
     const envio: Envio = { ok: false, codigo, detalle, mensajeUsuario: MENSAJE_SIN_CONFIRMAR, sinConfirmar: true };
@@ -278,7 +295,7 @@ const LEIDA_CON_ENTRANTE = { marcar_leida_conversacion_whatsapp: { data: "wamid.
 
 test("marcar leida: si Meta la rechaza por el token o sus permisos, el aviso dice por que", async () => {
   // Tabla «Authorization errors» de Meta y 131005, que significa lo mismo.
-  for (const codigo of [0, 3, 10, 190, 200, 230, 299, 131005]) {
+  for (const codigo of [0, 3, 10, 190, 200, 299, 131005]) {
     const detalle = `HTTP 400: (#${codigo}) rechazo sintetico | fbtrace SINTETICO`;
     const f = await cargar({ rpc: LEIDA_CON_ENTRANTE, lectura: { ok: false, codigo, detalle } });
     // La conversacion queda leida igual: las palomitas son lo unico que falta.
@@ -292,8 +309,8 @@ test("marcar leida: si Meta la rechaza por el token o sus permisos, el aviso dic
   }
 });
 
-test("marcar leida: lo que no es del token (red, ritmo, mensaje viejo) no avisa", async () => {
-  for (const codigo of [null, 4, 100, 300, 131009, 131056]) {
+test("marcar leida: lo que no es del token (red, ritmo, la persona, mensaje viejo) no avisa", async () => {
+  for (const codigo of [null, 4, 100, 230, 300, 131009, 131056]) {
     const f = await cargar({ rpc: LEIDA_CON_ENTRANTE, lectura: { ok: false, codigo, detalle: "sintetico" } });
     assert.deepEqual(await f.acciones.marcarLeidaWhatsApp({ conversacionId: CONV }), { ok: true });
     assert.equal(f.sentry.captureMessage.llamadas.length, 0, `codigo ${codigo}`);

@@ -3,6 +3,8 @@
  *   tiene mensaje en MENSAJES_PAGOS (web); cada hint de Edge tiene mensaje.
  * - TRANSICIONES de TS coincide en los 81 pares con pagos_transicion_valida,
  *   cargada sola en un PGlite.
+ * - Cada RPC que llaman las Edge Functions existe en las migraciones y recibe
+ *   esos argumentos.
  * - Ninguna pantalla de pagos ni aviso de las migraciones usa una palabra
  *   prohibida.
  * Corre con `pnpm exec tsx scripts/test-pagos-contrato.ts`. */
@@ -107,6 +109,33 @@ async function main() {
     } finally {
       await db.close();
     }
+  });
+
+  await prueba("cada RPC que llama Edge existe en las migraciones, con esos argumentos", () => {
+    // La ultima definicion de cada una: sus argumentos, y cuales se pueden omitir.
+    const firmas = new Map<string, Array<{ nombre: string; opcional: boolean }>>();
+    for (const f of archivosPagos) {
+      const sql = readFileSync(join(MIGRACIONES, f), "utf8");
+      for (const [, funcion = "", args = ""] of sql.matchAll(/CREATE (?:OR REPLACE )?FUNCTION public\.(\w+)\(([\s\S]*?)\)\s*RETURNS/g)) {
+        firmas.set(funcion, args.split(",").map((a) => a.trim()).filter(Boolean)
+          .map((a) => ({ nombre: a.replace(/\s[\s\S]*/, ""), opcional: /\bDEFAULT\b/i.test(a) })));
+      }
+    }
+    const carpetas = readdirSync(join(RAIZ, "supabase/functions")).filter((d) => d.startsWith("pagos-"));
+    const archivos = [...carpetas, "_shared/pagos"].flatMap((d) => archivosDe(`supabase/functions/${d}`));
+    const llamadas = archivos.flatMap((archivo) =>
+      [...readFileSync(join(RAIZ, archivo), "utf8")
+        .matchAll(/\.llamar(?:<[\s\S]*?>)?\(\s*"(\w+)"(?:,\s*\{([^}]*)\})?/g)]
+        .map(([, funcion = "", args = ""]) => ({ archivo, funcion, args: args.match(/\bp_\w+\b/g) ?? [] })));
+    for (const funcion of ["aplicar_evento_pago", "pagos_tomar_comparaciones", "pagos_anotar_comparacion"]) {
+      assert.ok(llamadas.some((l) => l.funcion === funcion), `no se leyo la llamada a ${funcion}`);
+    }
+    const malas = llamadas.filter(({ funcion, args }) => {
+      const firma = firmas.get(funcion);
+      return !firma || args.some((a) => !firma.some((p) => p.nombre === a))
+        || firma.some((p) => !p.opcional && !args.some((a) => a === p.nombre));
+    });
+    assert.deepEqual(malas, []);
   });
 
   await prueba("sin palabras prohibidas en pantallas ni avisos", () => {

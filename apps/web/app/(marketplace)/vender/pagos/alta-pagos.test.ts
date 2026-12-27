@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { DatosEstadoAlta } from "../../../../lib/pagos/tipos";
+import { datosEstadoAltaSchema, type DatosEstadoAlta } from "../../../../lib/pagos/tipos";
 import { buscarElementos, cargarReal } from "../../../../lib/pruebas/cargar-real";
 
 type Modulo = typeof import("./alta-pagos");
@@ -54,7 +54,7 @@ async function abrirPantalla(enlaceVencido: boolean, enlace: Enlace = { ok: true
       "@/lib/supabase/client": { createClient: () => ({}) },
       "@/lib/pagos/cliente": {
         crearClientePagos: () => ({
-          estadoAlta: async () => ({ ok: true, datos: alta }),
+          estadoAlta: async () => ({ ok: true, datos: datosEstadoAltaSchema.parse(alta) }),
           iniciarAlta: async () => enlace,
         }),
       },
@@ -134,6 +134,17 @@ test("a quien ya no tiene nada que llenar no se le pide nada", async () => {
   ] as const) {
     const texto = (await abrirPantalla(false, undefined, alta)).texto();
     assert.doesNotMatch(texto, /Ten esto a la mano|RFC|Activar Pago al recibir|Continuar con el alta/, String(alta.estado));
+  }
+});
+
+test("en la pausa de todos no se le habla de sus cobros ni se le pide que escriba; si solo es la suya, como siempre", async () => {
+  const detenida: DatosEstadoAlta = { habilitado: true, estado: "suspendida", puedeCobrar: false };
+  const deTodos = (await abrirPantalla(false, undefined, { ...detenida, pausaGeneral: true })).texto();
+  assert.match(deTodos, /Los cobros con tarjeta están en pausa en todo VICINO\. Por ahora no tienes que hacer nada\./);
+  assert.doesNotMatch(deTodos, /tus cobros|escríbenos/i);
+  // Sin ese dato no se sabe por qué está detenida.
+  for (const alta of [detenida, { ...detenida, pausaGeneral: false }]) {
+    assert.match((await abrirPantalla(false, undefined, alta)).texto(), /Tus cobros con tarjeta están pausados\. Si no sabes por qué, escríbenos\./);
   }
 });
 

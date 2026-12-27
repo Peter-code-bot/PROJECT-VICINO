@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Check, Clock, Lock, LogOut, UserPlus, X } from "lucide-react";
 import { avisarError } from "@/lib/avisar-error";
+import { cambiando } from "@/lib/comunidades/al-dia";
 import { cortarTexto } from "@/lib/cortar-texto";
 import { cn } from "@/lib/utils";
 import { hapticMedium } from "@/lib/haptics";
@@ -123,7 +124,7 @@ export function JoinButton({
     onEstado?.(siguiente);
   }
 
-  const alternar = useOptimisticMutation((entra: boolean) => alternarMembresia(communityId, entra), {
+  const alternar = useOptimisticMutation((entra: boolean) => cambiando(alternarMembresia(communityId, entra)), {
     onMutate: (entra) => {
       const previo = local;
       aplicar({
@@ -161,7 +162,7 @@ export function JoinButton({
   });
 
   const solicitar = useOptimisticMutation(
-    (texto: string) => solicitarUnion({ community_id: communityId, mensaje: texto }),
+    (texto: string) => cambiando(solicitarUnion({ community_id: communityId, mensaje: texto })),
     {
       onMutate: () => {
         const previo = local;
@@ -188,7 +189,7 @@ export function JoinButton({
     },
   );
 
-  const cancelar = useOptimisticMutation(() => cancelarSolicitudPropia(communityId), {
+  const cancelar = useOptimisticMutation(() => cambiando(cancelarSolicitudPropia(communityId)), {
     onMutate: () => {
       const previo = local;
       aplicar({ ...previo, solicitud_pendiente: false });

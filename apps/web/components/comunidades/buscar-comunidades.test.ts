@@ -37,8 +37,8 @@ async function abrir(lat: number | null = 19.04, lng: number | null = -98.2) {
     },
     stubs: {
       react,
-      "@/app/(marketplace)/comunidades/acciones-buscar": {
-        buscarComunidades: ({ texto, ...donde }: { texto: string }) => {
+      "@/lib/net/segundo-plano": {
+        enSegundoPlano: () => ({ texto, ...donde }: { texto: string }) => {
           ubicaciones.push(donde);
           return new Promise((resolver, rechazar) => {
             const luego = (seguir: (valor: unknown) => void) => async (valor: unknown) => {
@@ -156,6 +156,15 @@ test("sin conexión lo dice y deja reintentar lo mismo", async () => {
   assert.deepEqual(p.pedidos.map((x) => x.texto), ["vecinos", "vecinos"]);
   await p.pedidos[1]!.contestar({ data: [comunidad(1)] });
   assert.match(p.html(), /Vecinos 1/);
+});
+
+test("si se cortó por tardar no dice que falta la conexión: el lento puede ser el servidor", async () => {
+  const p = await abrir();
+  p.escribir("vecinos");
+  p.pausa();
+  await p.pedidos[0]!.cortar(new DOMException("signal is aborted without reason", "AbortError"));
+  assert.match(p.html(), /role="alert"[^>]*>Está tardando más de lo normal\. Inténtalo de nuevo\./);
+  assert.match(p.html(), />Reintentar</);
 });
 
 test("un fallo se olvida al tocar lo escrito: si se escribe lo mismo, lo intenta otra vez", async () => {

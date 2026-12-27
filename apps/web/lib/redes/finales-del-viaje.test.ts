@@ -21,6 +21,12 @@ test("cada motivo tiene su título y dice qué hacer, en las tres redes", () => 
   }
 });
 
+test("con un Instagram personal, quien ya no puede conectar lee que nos escriba, y no que vuelva a intentarlo", () => {
+  const cambiarlo = "Cámbialo a cuenta profesional en la app de Instagram y";
+  assert.equal(finalSinConectar("cuenta_personal", "instagram").texto, `${cambiarlo} vuelve a intentarlo.`);
+  assert.equal(finalSinConectar("cuenta_personal", "instagram", false).texto, `${cambiarlo} escríbenos.`);
+});
+
 test("donde no quedó nada conectado y puede dudarse, se dice", () => {
   for (const motivo of ["cancelada", "vencida", "codigo_vencido", "meta_no_responde"] as const) {
     const { titulo, texto } = finalSinConectar(motivo, "instagram");

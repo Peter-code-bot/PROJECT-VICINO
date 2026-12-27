@@ -10,11 +10,12 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 
 import type { ContextoChat } from "@/lib/chat/contexto";
+import { esDeLaLlave, sePasaSolo } from "./clasificar";
 import { esDelEquipo } from "./conexiones";
 import { configuracionMeta } from "./config";
 import { clienteDeCuenta, leerPerfilDeRed } from "./graph";
 import { llaveDeCanal } from "./llave-de-canal";
-import { motivoDeMeta, redDe } from "./presentacion";
+import { redDe } from "./presentacion";
 
 /** Los que se piden cada vez. Al guardarse, la lista se vuelve a pedir y siguen los demas. */
 const POR_VISITA = 10;
@@ -68,11 +69,10 @@ export async function completarNombres({ supabase, userId }: ContextoChat): Prom
         ? await leerPerfilDeRed(pagina.cliente, { red: redDe(plataforma), paginaId: cuenta.pagina_id, contactoId: contacto_id })
         : pagina;
       if (!perfil.ok) {
-        const motivo = motivoDeMeta(perfil.codigo);
         // Pasajero, o la llave de la tienda no sirvio (los codigos propios son negativos):
         // no se apunta, y la siguiente visita lo vuelve a pedir.
-        if (perfil.codigo === null || perfil.codigo < 0 || motivo === "ritmo" || motivo === "temporal") return;
-        if (motivo === "permiso" && !avisados.has(perfil.codigo)) {
+        if (perfil.codigo === null || perfil.codigo < 0 || sePasaSolo(perfil.codigo)) return;
+        if (esDeLaLlave(perfil.codigo) && !avisados.has(perfil.codigo)) {
           avisados.add(perfil.codigo);
           Sentry.captureMessage(`Meta no deja leer los nombres (${perfil.codigo})`, {
             level: "warning",

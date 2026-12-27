@@ -3,15 +3,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, CreditCard, ExternalLink, Loader2 } from "lucide-react";
+import { useVolverALeer } from "@/hooks/use-volver-a-leer";
 import { createClient } from "@/lib/supabase/client";
-import { PANEL_DE_STRIPE, accionesDeOrden, etiquetaDeEstado, rutaDePago } from "@/lib/pagos/acciones";
+import { PANEL_DE_STRIPE, accionesDeOrden, etiquetaDeEstado, reclamoEnPausa, rutaDePago } from "@/lib/pagos/acciones";
 import { crearClientePagos } from "@/lib/pagos/cliente";
 import { ENTREGA_COMPRADOR, ENTREGA_VENDEDOR } from "@/lib/pagos/entrega";
 import { mensajePagos } from "@/lib/pagos/errores";
 import { fechaAlFinal } from "@/lib/pagos/fechas";
 import { pagosHabilitado } from "@/lib/pagos/flag";
+import { avisoDeTarde, llegoTarde, trasLeer, type Intento, type LlegoTarde } from "@/lib/pagos/llego-tarde";
 import { formatearCentavos } from "@/lib/pagos/montos";
 import { MOTIVOS_CANCELACION, type EstadoOrden, type MotivoCancelacion, type OrdenPagoVista, type ReclamoVista } from "@/lib/pagos/tipos";
+import { traerALaVista } from "@/lib/traer-a-la-vista";
 import { cn } from "@/lib/utils";
 import { CodigoEntrega } from "./codigo-entrega";
 import { ReclamoOrden } from "./reclamo-orden";
@@ -20,9 +23,6 @@ import { TeclearCodigo } from "./teclear-codigo";
 const control =
   "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold " +
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50";
-
-/** Cada cuanto se vuelve a leer una orden que espera al proveedor (no hay aviso si la captura falla). */
-const SONDEO_CAPTURA_MS = 15_000;
 
 const MOTIVOS_CANCELAR: Readonly<Record<MotivoCancelacion, string>> = {
   cambio_de_planes: "Cambio de planes",
@@ -129,7 +129,7 @@ function Explicacion({ orden, rol, disputaDelBanco }: { orden: OrdenPagoVista; r
   }
 }
 
-function CancelarOrden({ ordenId, estado, onCambio }: { ordenId: string; estado: OrdenPagoVista["estado"]; onCambio: () => void }) {
+function CancelarOrden({ ordenId, estado, onCambio }: { ordenId: string; estado: OrdenPagoVista["estado"]; onCambio: (rechazo?: string) => void }) {
   const cliente = useMemo(() => crearClientePagos(createClient()), []);
   const [abierto, setAbierto] = useState(false);
   const [motivo, setMotivo] = useState<MotivoCancelacion | "">("");
@@ -145,7 +145,7 @@ function CancelarOrden({ ordenId, estado, onCambio }: { ordenId: string; estado:
     const resultado = await cliente.cancelar(ordenId, motivo === "" ? undefined : motivo);
     enCurso.current = false;
     setEnviando(false);
-    onCambio();
+    onCambio(resultado.ok ? undefined : resultado.error);
     if (!resultado.ok) setError(mensajePagos(resultado.error));
     else setAbierto(false);
   }
@@ -209,6 +209,12 @@ export function OrdenPagoCard(i: {
   // la trae todavia autorizada, y a ese estado nunca se regresa: cualquier otro que se lea es mas nuevo.
   const [cobro, setCobro] = useState<EstadoOrden | null>(null);
   const orden = cobro && i.orden.estado === "autorizada" ? { ...i.orden, estado: cobro } : i.orden;
+  // Hasta cuando le pueden cobrar con el codigo que pidio aqui, aunque ya lo haya ocultado.
+  const [codigoHasta, setCodigoHasta] = useState(0);
+  const [tardeAntes, setTarde] = useState<LlegoTarde | null>(null);
+  const tarde = tardeAntes && trasLeer(tardeAntes, orden.estado);
+  if (tarde !== tardeAntes) setTarde(tarde);
+  const aviso = tarde && avisoDeTarde(tarde);
 
   // Los plazos (reclamar, responder) cambian lo que se ofrece sin que cambie la orden.
   useEffect(() => {
@@ -216,12 +222,24 @@ export function OrdenPagoCard(i: {
     return () => clearInterval(intervalo);
   }, []);
 
-  // Si la captura falla no llega ningun aviso al chat: se vuelve a leer mientras espera.
-  useEffect(() => {
-    if (orden.estado !== "captura_pendiente") return;
-    const intervalo = setInterval(onCambio, SONDEO_CAPTURA_MS);
-    return () => clearInterval(intervalo);
-  }, [orden.estado, onCambio]);
+  // Al chat solo le llega el aviso de un cobro que sale bien: ni el de que empezo ni el de que fallo. Por eso se vuelve
+  // a leer mientras se cobra y, a quien compra, desde que pide su codigo: antes nadie le puede cobrar.
+  const leEsperaUnCobro = orden.estado === "autorizada" && codigoHasta > ahora;
+  useVolverALeer(orden.estado === "captura_pendiente" ? "cobro" : leEsperaUnCobro ? `codigo:${codigoHasta}` : null, i.orden, onCambio);
+
+  /**
+   * Despues de cada accion se vuelve a leer. Un rechazo porque la otra parte llego antes se recuerda; con cualquier otra
+   * respuesta se quita el aviso que hubiera.
+   */
+  const alTerminar = (intento?: Intento) => (rechazo?: string) => {
+    setTarde(intento && rechazo ? llegoTarde(intento, orden.estado, rechazo) : null);
+    onCambio();
+  };
+  /** Con su codigo en la mano ya no quiere cancelar: que despues le cobren no es noticia. */
+  const alPedirCodigo = (hasta: number) => {
+    setCodigoHasta(hasta);
+    setTarde(null);
+  };
 
   // "Pagar" lleva a /pagar, que es una entrada: con la bandera apagada o el chat
   // cerrado no se ofrece (la tarjeta se sigue viendo para terminar lo que ya esta
@@ -230,6 +248,7 @@ export function OrdenPagoCard(i: {
     (accion) => accion !== "pagar" || (pagosHabilitado() && !i.chatCerrado),
   );
   const tiene = (accion: (typeof acciones)[number]) => acciones.includes(accion);
+  const enPausa = reclamoEnPausa({ orden, rol, reclamo });
 
   return (
     <section aria-label="Pago al recibir" className="space-y-2 rounded-xl border border-border bg-card p-3">
@@ -246,25 +265,27 @@ export function OrdenPagoCard(i: {
       <div aria-live="polite" className="space-y-2">
         <Explicacion orden={orden} rol={rol} disputaDelBanco={i.disputaDelBanco} />
       </div>
+      {aviso && <p ref={traerALaVista} role="alert" className="text-sm text-danger">{aviso}</p>}
       {tiene("pagar") && (
         <Link href={rutaDePago(orden.id)} className={cn(control, "w-full bg-brand text-white")}>
           Pagar ahora
         </Link>
       )}
-      {tiene("revelar_codigo") && <CodigoEntrega ordenId={orden.id} onCambio={onCambio} />}
-      {tiene("teclear_codigo") && <TeclearCodigo ordenId={orden.id} alContestar={setCobro} onCambio={onCambio} />}
-      {(reclamo || tiene("abrir_reclamo") || tiene("responder_reclamo")) && (
+      {tiene("revelar_codigo") && <CodigoEntrega ordenId={orden.id} alPedirlo={alPedirCodigo} onCambio={alTerminar()} />}
+      {tiene("teclear_codigo") && <TeclearCodigo ordenId={orden.id} alContestar={setCobro} onCambio={alTerminar("cobrar")} />}
+      {(reclamo || tiene("abrir_reclamo") || tiene("responder_reclamo") || enPausa) && (
         <ReclamoOrden
           ordenId={orden.id}
           reclamo={reclamo}
           chatId={i.chatId}
           userId={i.userId}
           puedeAbrir={tiene("abrir_reclamo")}
+          enPausa={enPausa}
           puedeResponder={tiene("responder_reclamo")}
-          onCambio={onCambio}
+          onCambio={alTerminar("reclamar")}
         />
       )}
-      {tiene("cancelar") && <CancelarOrden ordenId={orden.id} estado={orden.estado} onCambio={onCambio} />}
+      {tiene("cancelar") && <CancelarOrden ordenId={orden.id} estado={orden.estado} onCambio={alTerminar("cancelar")} />}
     </section>
   );
 }

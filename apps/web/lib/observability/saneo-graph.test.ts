@@ -78,7 +78,10 @@ test("la prueba que acompaña a la llave de una tienda sale tapada, y la llave n
 
 test("de conectar una cuenta no sale el App Secret, ni el codigo, ni la llave, ni el estado de la ventana", async () => {
   const { direccionEnMeta, canjearEnMeta } = await cargarReal<typeof import("../redes/meta-login")>("lib/redes/meta-login.ts", {
-    stubs: { "@sentry/nextjs": sentryEspia(), "@/lib/supabase/admin": { createAdminClient: () => ({ rpc: async () => ({ data: null, error: null }) }) } },
+    stubs: {
+      "@sentry/nextjs": sentryEspia(), "@/lib/supabase/admin": { createAdminClient: () => ({ rpc: async () => ({ data: null, error: null }) }) },
+      "@/lib/redes/bandera": { BANDEJA_META_ACTIVA: true },
+    },
   });
   const [secreto, estado] = [randomBytes(16).toString("hex"), randomBytes(32).toString("hex")];
   const env = {

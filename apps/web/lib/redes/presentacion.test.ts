@@ -6,7 +6,6 @@ import {
   etiquetaUltimoMensajeDeRed,
   etiquetaVentanaDeRed,
   mensajeParaUsuarioDeRed,
-  motivoDeMeta,
   nombreDeContacto,
   textoDeMensajeDeRed,
 } from "./presentacion";
@@ -59,20 +58,13 @@ test("la ventana dice cuanto queda y de que red", () => {
   assert.match(etiquetaVentanaDeRed("messenger", { abierta: false, restanteMs: 0 }), /cerró\. Messenger solo permite/);
 });
 
-test("los codigos de Meta se agrupan por lo que hay que hacer", () => {
-  for (const [codigo, motivo] of [
-    [2534022, "ventana"], [2018278, "ventana"], [551, "persona"], [2018108, "persona"], [230, "persona"], [2018300, "otra_app"],
-    [190, "permiso"], [10, "permiso"], [200, "permiso"], [299, "permiso"], [613, "ritmo"], [4, "ritmo"],
-    [341, "ritmo"], [80001, "ritmo"], [80002, "ritmo"], [80006, "ritmo"], [80007, "ritmo"], [80004, "otro"],
-    [2, "temporal"], [1200, "temporal"], [368, "sancion"], [100, "otro"], [null, "otro"],
-  ] as const) assert.equal(motivoDeMeta(codigo), motivo, String(codigo));
-});
-
 test("los mensajes apagados y la cuenta personal se distinguen de un permiso que falta por lo que dice Meta", () => {
   const APAGADOS = "The account owner has disabled access to Instagram Direct Messaging Outside of Instagram App.";
+  const TAMBIEN_APAGADOS = "The account owner has disabled access to instagram direct messages.";
   const PERSONAL = "Access is denied because the instagram account type is not business or creator.";
   for (const [texto, codigo] of [
     [`(#200) ${APAGADOS}`, CODIGO_MENSAJES_APAGADOS], [`HTTP 403: (#200) ${APAGADOS.toUpperCase()} | fbtrace AbC`, CODIGO_MENSAJES_APAGADOS],
+    [`HTTP 403: (#200) ${TAMBIEN_APAGADOS} | fbtrace AbC`, CODIGO_MENSAJES_APAGADOS],
     [`(#10) ${PERSONAL}`, CODIGO_CUENTA_PERSONAL], [`HTTP 403: ${PERSONAL.toLowerCase()}`, CODIGO_CUENTA_PERSONAL],
     ["(#10) App is missing the instagram_manage_messages permission to access Instagram user information.", null],
     ["(#200) Requires pages_messaging permission", null], ["", null],
@@ -80,8 +72,10 @@ test("los mensajes apagados y la cuenta personal se distinguen de un permiso que
     assert.equal(codigoPorElTexto("instagram", texto), codigo, texto);
     for (const red of ["messenger", "whatsapp"] as const) assert.equal(codigoPorElTexto(red, texto), null, "solo lo dice de un Instagram");
   }
-  // Son propios: ninguna tabla de Meta los explica.
-  for (const codigo of [CODIGO_MENSAJES_APAGADOS, CODIGO_CUENTA_PERSONAL]) assert.equal(motivoDeMeta(codigo), "otro");
+  // Con su subcodigo no hacen falta las palabras, que Meta puede cambiar.
+  const conSubcodigo = (red: "instagram" | "messenger" | "whatsapp", subcodigo: number) => codigoPorElTexto(red, "(#200) otras palabras", subcodigo);
+  assert.deepEqual([conSubcodigo("instagram", 2534041), conSubcodigo("instagram", 2018028)], [CODIGO_MENSAJES_APAGADOS, null]);
+  assert.deepEqual([conSubcodigo("messenger", 2534041), conSubcodigo("whatsapp", 2534041)], [null, null]);
 });
 
 test("la persona lee que paso y que hacer, sin nombres de variables ni ingles", () => {
@@ -90,10 +84,10 @@ test("la persona lee que paso y que hacer, sin nombres de variables ni ingles", 
   assert.match(mensajeParaUsuarioDeRed("instagram", 190), /Avisa al equipo de VICINO/);
   assert.match(mensajeParaUsuarioDeRed("instagram", CODIGO_SIN_CONFIGURAR), /no está configurado/);
   assert.match(mensajeParaUsuarioDeRed("instagram", CODIGO_RESPUESTA_INESPERADA), /error interno/);
-  assert.equal(mensajeParaUsuarioDeRed("instagram", CODIGO_HAY_QUE_RECONECTAR), "Hay que volver a conectar tu Instagram. Hazlo en Mis redes.");
+  assert.equal(mensajeParaUsuarioDeRed("instagram", CODIGO_HAY_QUE_RECONECTAR), "Tu Instagram dejó de funcionar en VICINO. En Mis redes te decimos qué hacer.");
   assert.equal(mensajeParaUsuarioDeRed("messenger", CODIGO_LLAVE_EN_DUDA), "Messenger no reconoció tu conexión esta vez. Intenta de nuevo en un momento.");
   assert.equal(mensajeParaUsuarioDeRed("instagram", CODIGO_MENSAJES_APAGADOS), "Instagram tiene apagado el acceso a mensajes de tu cuenta. En Mis redes te decimos cómo prenderlo.");
-  assert.equal(mensajeParaUsuarioDeRed("instagram", CODIGO_CUENTA_PERSONAL), "Tu Instagram es personal. Cámbialo a cuenta profesional en su app y vuelve a conectarlo en Mis redes.");
+  assert.equal(mensajeParaUsuarioDeRed("instagram", CODIGO_CUENTA_PERSONAL), "Tu Instagram es personal. Cámbialo a cuenta profesional en su app y luego entra a Mis redes.");
   assert.match(mensajeParaUsuarioDeRed("messenger", 987654), /código 987654/);
   assert.match(mensajeParaUsuarioDeRed("messenger", null), /Intenta de nuevo/);
   for (const codigo of [2534022, 551, 2018300, 190, 613, 2, 368, 100, null, -1, -2, -3, -4, -5, -6])

@@ -32,6 +32,7 @@ import { ReportModal } from "@/components/moderation/report-modal";
 import { alternarLike, eliminarPublicacion } from "@/app/(marketplace)/comunidades/actions";
 import { fijarPublicacion, establecerPublicacionGuardada } from "@/app/(marketplace)/comunidades/acciones-muro";
 import { createClient } from "@/lib/supabase/client";
+import { cambiando } from "@/lib/comunidades/al-dia";
 import {
   FIRMA_TTL_SEGUNDOS,
   firmarImagenesComunidad,
@@ -296,7 +297,11 @@ export function PostCard({
     onCambio?.(local.id, cambios);
   }
 
-  const like = useOptimisticMutation((quiere: boolean) => alternarLike(local.id, quiere), {
+  // De las listas que esperan a lo que va en camino (lib/comunidades/al-dia.ts), solo la de guardadas pinta este corazon.
+  const like = useOptimisticMutation((quiere: boolean) => {
+    const cambio = alternarLike(local.id, quiere);
+    return local.guardada ? cambiando(cambio) : cambio;
+  }, {
     onMutate: (quiere) => {
       const previo = { le_di_like: local.le_di_like, likes_count: local.likes_count };
       aplicar({
@@ -343,7 +348,7 @@ export function PostCard({
       ),
   });
 
-  const guardar = useOptimisticMutation((guardada: boolean) => establecerPublicacionGuardada(local.id, guardada), {
+  const guardar = useOptimisticMutation((guardada: boolean) => cambiando(establecerPublicacionGuardada(local.id, guardada)), {
     onSuccess: (r) => {
       if ("data" in r) {
         aplicar({ guardada: r.data.guardada });

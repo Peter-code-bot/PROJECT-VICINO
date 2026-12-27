@@ -56,6 +56,18 @@ export function accionesDeOrden(i: {
   return acciones;
 }
 
+/**
+ * Mientras se cobra, la base no recibe reclamos. Dura poco y despues, se cobre o no, los vuelve a recibir: lo que ya
+ * se estaba escribiendo espera ahi mismo.
+ */
+export function reclamoEnPausa(i: {
+  orden: OrdenPagoVista;
+  rol: "comprador" | "vendedor";
+  reclamo: ReclamoVista | null;
+}): boolean {
+  return i.rol === "comprador" && i.orden.estado === "captura_pendiente" && i.reclamo?.estado !== "abierto";
+}
+
 const ETIQUETAS: Readonly<Record<EstadoOrden, string>> = {
   pendiente_pago: "Falta pagar",
   autorizada: "Monto apartado",

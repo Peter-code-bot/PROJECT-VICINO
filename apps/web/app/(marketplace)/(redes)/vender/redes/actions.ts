@@ -15,13 +15,14 @@ import { enforce, writeRateLimit } from "@/lib/rate-limit";
 import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
 import { huellaDePase } from "@/lib/redes/cofre";
 import { prepararApagado } from "@/lib/redes/apagar-avisos";
-import { codigoDeLaBase, conexionDe, esDelEquipo, leerCanales, type CanalDeMeta } from "@/lib/redes/conexiones";
+import { codigoDeLaBase, conexionDe, esDelEquipo, leerCanales, puedeConectar, type CanalDeMeta } from "@/lib/redes/conexiones";
 import { configuracionDeLaVentana } from "@/lib/redes/config";
 import { origenDelViaje } from "@/lib/redes/dominio-del-viaje";
 import { finalSinConectar } from "@/lib/redes/finales-del-viaje";
 import { NOMBRE_DE_RED, REDES_CONECTABLES, todaviaNoSePuede, whatsappSinMeta, type ConexionDeRed, type RedConectable } from "@/lib/redes/estados-de-conexion";
 import { RE_PASE, cookieDeInicio } from "@/lib/redes/pases-del-viaje";
 import { prenderAvisos } from "@/lib/redes/prender-avisos";
+import { SIN_VINCULAR } from "@/lib/redes/presentacion";
 import {
   NO_LA_ENCONTRAMOS, empezarViaje, reportarPaso, soltarCuenta, terminarViaje, verConexionPorConfirmar, type ConexionPorConfirmar, type Superficie,
 } from "@/lib/redes/viaje";
@@ -62,8 +63,8 @@ export async function empezarConexion(red: unknown): Promise<{ irA: string } | C
   if ("error" in quien) return quien;
   const pedida = redSchema.safeParse(red);
   if (!pedida.success) return { error: "Esa red no se puede conectar." };
-  // Se enciende aparte de las otras dos: con su configuración de Meta.
-  if (pedida.data === "whatsapp" && !configuracionDeLaVentana(pedida.data)) return { error: todaviaNoSePuede(pedida.data) };
+  // Cada red se enciende aparte. Se mira antes de abrir un intento: solo se puede empezar unas cuantas veces por hora.
+  if (!configuracionDeLaVentana(pedida.data)) return { error: todaviaNoSePuede(pedida.data) };
 
   const cabeceras = await headers();
   const host = cabeceras.get("host");
@@ -121,12 +122,14 @@ async function ponerAlDia(quien: Quien, red: RedConectable): Promise<{ conexion:
   const quedo = await prenderAvisos(suya, red, quien.user.id);
   if (quedo === "fallo") return NO_SE_PUDO;
   if (quedo === "sin_respuesta") return { error: "Meta no contestó. Inténtalo de nuevo en un momento." };
-  if (quedo === "fuera_de_la_nube") return { error: whatsappSinMeta(conexionDe(suya).estado, CONECTAR_REDES_ACTIVO) };
+  if (quedo === "sin_vincular") return { error: SIN_VINCULAR };
+  if (quedo === "fuera_de_la_nube") return { error: whatsappSinMeta(conexionDe(suya).estado, await puedeConectar(quien.supabase)) };
   if (quedo === "cuenta_personal") {
-    const { titulo, texto } = finalSinConectar(quedo, red);
+    const { titulo, texto } = finalSinConectar(quedo, red, await puedeConectar(quien.supabase));
     return { conexion: { ...conexionDe({ ...suya, conexion: "reconectar" }), aviso: `${titulo}. ${texto}` } };
   }
-  return { conexion: conexionDe({ ...suya, conexion: quedo }) };
+  // Se acaba de comprobar: si su número había salido de la nube de Meta, ya volvió.
+  return { conexion: conexionDe({ ...suya, conexion: quedo, fuera_de_la_nube_desde: null }) };
 }
 
 /** Conecta esa cuenta a la tienda de la sesión, y pide sus mensajes. */

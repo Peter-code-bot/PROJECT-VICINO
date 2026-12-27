@@ -4,7 +4,7 @@
  * no salir. Los datos de cada una se leen después, con los permisos de quien busca.
  *
  * Corre la página real con supabase-js de verdad. Qué ids da la base lo prueba
- * scripts/test-buscar-por-paginas-sql.ts, y la base que no tiene la función, las demás pruebas de aquí.
+ * scripts/test-buscar-por-paginas-sql.ts.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -139,12 +139,23 @@ test("lo que no vale en la dirección no viaja ni rompe la búsqueda", async () 
   assert.equal(((await buscar({ q: "pin\u0303ata" })).pedido[0] as { p_texto: string }).p_texto, "piñata");
 });
 
-test("si la base falla se dice, y no se intenta por el camino de antes", async () => {
-  const caida = { status: 500, body: { code: "XX000", message: "caída", details: null, hint: null } };
-  const alBuscar = await buscar({ q: "pan" }, { resultados: caida });
-  assert.deepEqual([alBuscar.fallos, alBuscar.avisos, alBuscar.recursos.includes("products_services")], [1, 1, false]);
-  const alLeer = await buscar({}, { resultados: { total: 1, ids: ["pan"] }, errores: { products_services: caida } });
-  assert.deepEqual([alLeer.fallos, alLeer.avisos], [1, 1]);
+const CAIDA = { status: 500, body: { code: "XX000", message: "caída", details: null, hint: null } };
+/** Lo que contesta PostgREST cuando la base no tiene la función. */
+const SIN_LA_FUNCION = { status: 404, body: { code: "PGRST202", message: "Could not find the function public.buscar_publicaciones in the schema cache", details: null, hint: null } };
+
+for (const [que, resultados] of [["falla", CAIDA], ["no tiene la función", SIN_LA_FUNCION]] as const) {
+  test(`si la base ${que}, se dice, y no se busca de otra manera`, async () => {
+    for (const ubicacion of [undefined, "19.0437,-98.1987"]) {
+      const { fallos, avisos, recursos } = await buscar({ q: "pan", category: "comida" }, { resultados, ubicacion, tablas: COMIDA });
+      assert.deepEqual([fallos, avisos], [1, 1]);
+      assert.deepEqual(recursos.toSorted(), ["categories", "profiles", "rpc/buscar_publicaciones"]);
+    }
+  });
+}
+
+test("si no se pueden leer los datos de las que salieron, también se dice", async () => {
+  const { fallos, avisos } = await buscar({}, { resultados: { total: 1, ids: ["pan"] }, errores: { products_services: CAIDA } });
+  assert.deepEqual([fallos, avisos], [1, 1]);
 });
 
 test("si la base no contesta, la búsqueda se corta como las demás lecturas", async () => {

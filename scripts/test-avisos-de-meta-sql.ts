@@ -11,7 +11,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { aplicar, leerDelRepo, revertir } from "./lib/pglite-moderacion";
 import {
   ADMIN, AVISOS, MIGRACION, REVERSION, REVERSION_DE_AVISOS, REVERSION_DE_SOLTAR, SOLTAR, TEXTOS, avisoDeMeta, cargarCofre, como,
-  crearBaseDeRedes, foto, idDeMeta, llamar, nuevaLlave, nuevaTienda, pagina, pasosEn, rechaza, telefono,
+  crearBaseDeRedes, foto, idDeMeta, lasQueSiguen, llamar, nuevaLlave, nuevaTienda, pagina, pasosEn, rechaza, telefono,
   type Cofre, type Cuenta, type Fila, type Papel, type Red, type Viaje,
 } from "./lib/pglite-redes";
 
@@ -33,7 +33,8 @@ async function crear(...migraciones: string[]): Promise<PGlite> {
 
 before(async () => {
   cofre = await cargarCofre();
-  db = await crear(MIGRACION, SOLTAR, AVISOS);
+  // Con las que siguieron: lo que se prueba son las funciones de hoy.
+  db = await crear(MIGRACION, SOLTAR, AVISOS, ...lasQueSiguen(AVISOS));
   r = pasosEn(db, cofre);
 });
 after(() => db?.close());
@@ -490,12 +491,19 @@ test("el texto no lleva ninguna orden de borrar, ni su propia transaccion", asyn
 });
 
 test("se puede aplicar otra vez, ya con llaves anotadas y solicitudes abiertas", async () => {
-  await conectarCon(nuevaPersona(), await nuevaTienda(db));
-  await pideElBorrado(nuevaPersona());
-  const todo = async () => ({ ...(await foto(db)), guardado: await loGuardado([...TABLAS, "redes_privadas.solicitudes_de_borrado"]) });
-  const primera = await todo();
-  await aplicar(db, AVISOS);
-  assert.deepEqual(await todo(), primera);
+  const base = await crear(MIGRACION, SOLTAR, AVISOS);
+  try {
+    const pasos = pasosEn(base, cofre);
+    const { llave } = await pasos.conectar(await nuevaTienda(base), "messenger", pagina());
+    assert.equal(await anotar(llave.id, nuevaPersona(), pasos), true);
+    await pasos.servidor("pedir_borrado_de_meta", { p_usuario_meta_id: nuevaPersona(), p_firmada_at: hora(Date.now()) });
+    const todo = async () => ({ ...(await foto(base)), guardado: await loGuardado([...TABLAS, "redes_privadas.solicitudes_de_borrado"], base) });
+    const primera = await todo();
+    await aplicar(base, AVISOS);
+    assert.deepEqual(await todo(), primera);
+  } finally {
+    await base.close();
+  }
 });
 
 test("sin las dos migraciones de las que parte no se aplica nada", async () => {

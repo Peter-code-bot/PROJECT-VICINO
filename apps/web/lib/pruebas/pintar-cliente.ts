@@ -138,3 +138,53 @@ export function conEfectos(react: Record<string, unknown>) {
     },
   };
 }
+
+/**
+ * El mismo pintor con todo lo que hay adentro: cada componente corre con sus propios ganchos (los de `conEfectos`) y,
+ * como en React, los conserva mientras siga en su sitio. Si una pintada ya no lo trae, se quita, y lo que guardaba se
+ * pierde. Es para lo que tiene que sobrevivir a un cambio de quien lo pinta.
+ */
+export function pintorConHijos(): PintorDeCliente & { correr(): void; salir(): void } {
+  type Componente = (props: unknown) => unknown;
+  type Nodo = { type: unknown; key?: string | null; props?: { children?: unknown } };
+  type Puesto = { tipo: Componente; pintor: PintorDeCliente } & ReturnType<typeof conEfectos>;
+  let puestos = new Map<string, Puesto>();
+  let enTurno: Puesto | undefined;
+
+  const poner = (tipo: Componente): Puesto => {
+    const pintor = pintorDeCliente();
+    return { tipo, pintor, ...conEfectos(pintor.react) };
+  };
+  const gancho = (nombre: string) => (...args: unknown[]) => {
+    const suyos = enTurno?.react as Record<string, (...a: unknown[]) => unknown>;
+    return suyos[nombre]!(...args);
+  };
+  const react = Object.fromEntries(["useState", "useRef", "useEffect", "useCallback", "useTransition"].map((nombre) => [nombre, gancho(nombre)]));
+
+  const esNodo = (nodo: unknown): nodo is Nodo => typeof nodo === "object" && nodo !== null && "$$typeof" in nodo && "type" in nodo;
+  const pintar = (nodo: unknown, sitio: string, vistos: Map<string, Puesto>): unknown => {
+    if (Array.isArray(nodo)) return nodo.map((hijo, i) => pintar(hijo, `${sitio}.${(esNodo(hijo) && hijo.key) || i}`, vistos));
+    if (!esNodo(nodo)) return nodo;
+    if (typeof nodo.type !== "function") return { ...nodo, props: { ...nodo.props, children: pintar(nodo.props?.children, `${sitio}/`, vistos) } };
+    const tipo = nodo.type as Componente;
+    const previo = puestos.get(sitio);
+    const puesto = previo?.tipo === tipo ? previo : poner(tipo);
+    vistos.set(sitio, puesto);
+    enTurno = puesto;
+    return pintar(puesto.pintor.montar(tipo, nodo.props).arbol(), `${sitio}>`, vistos);
+  };
+
+  return {
+    react: { ...react, useMemo: (crear: () => unknown, mira?: readonly unknown[]) => gancho("useCallback")(crear(), mira) },
+    correr: () => puestos.forEach((puesto) => puesto.correr()),
+    salir: () => puestos.forEach((puesto) => puesto.salir()),
+    montar: (componente, props) =>
+      pintorDeCliente().montar(() => {
+        const vistos = new Map<string, Puesto>();
+        const arbol = pintar({ $$typeof: Symbol.for("react.transitional.element"), type: componente, props: { ...(props as object) } }, "", vistos);
+        for (const [sitio, puesto] of puestos) if (vistos.get(sitio) !== puesto) puesto.salir();
+        puestos = vistos;
+        return arbol;
+      }, props),
+  };
+}
