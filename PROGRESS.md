@@ -31,7 +31,15 @@
 
 ## 22-dic-2026 — PERF-EDIT-20261130 · Integración del editor de perfil
 
-### Corte vigente del 26-dic-2026
+### Corte vigente del 27-dic-2026
+
+- Integración local en `003274ee` tras rebase de 18 commits sobre `4d689b65` (PR #526), respaldo `backup/perf-edit-integracion-9c9c71ea`. Dashboard integrado de vicino-staging / main confirmado. El registro de migraciones contiene `20261230006000` y aún no incluye `20261231000100` de solicitudes. No se modificó el SQL de perfil. Conciliar el orden por entorno antes de cualquier publicación.
+- La clave pública configurada permitió el acceso mediante la web local de VICINO. En Chrome con la cuenta sintética, dos pestañas abiertas desde la misma instantánea guardaron nombre y biografía por separado. Hubo un POST durante cada guardado, incluido el doble clic en Guardar biografía. Ambas conservaron los dos valores tras recargar. Un intento previo de doble clic en nombre dio un aviso de guardado no confirmado con huella intacta. El tiempo de espera venció durante la restauración automática de la prueba exitosa. Se restauraron los dos campos en el Dashboard y se confirmó que los once campos comparados coincidían con los originales.
+- En el corte de red provocado, la web mostró «Conservamos tus cambios». La prueba se detuvo antes de verificar el texto del borrador y el reintento. Hubo tiempos de espera y conexiones interrumpidas en el servidor de desarrollo. Quedan abiertos el reintento y la sesión vencida con cuenta real. La comparación final del Dashboard devolvió `coincide = true`.
+- Se desactivó el registro de argumentos de funciones del servidor en desarrollo en `cf57fe84`. La consola local de Next había mostrado la contraseña sintética durante el diagnóstico. No copiar valores ni trazas a la documentación. La rotación de esa cuenta está preparada y pendiente de aplicar y validar en el Dashboard integrado. El navegador no permitió abrir el archivo local.
+- Siguen pendientes Android e iPhone instalados con una compilación de QA, la validación de Facebook desde un servidor alojado y los casos de vendedor que requieren otras cuentas. Sin cambios en producción ni push. La migración de producción debe aplicarse y verificarse antes de publicar en master, con autorización expresa.
+
+### Corte anterior del 26-dic-2026
 
 - Rebase local sin conflictos de 16 commits sobre `origin/master 8a7959a4` (PR #525), respaldo `backup/perf-edit-integracion-65372d12`. Commit de pruebas `1612d788`. La migración `20261230006000` sigue sin colisión y sin cambios. Se mantiene la verificación previa de staging y la decisión de conservar la tienda al pasar a Casual sin aviso de borrado.
 - Playwright aislado `30 passed (1.3m)` en Chromium escritorio y móvil y WebKit móvil. Nuevo caso con sesión simulada vencida, aviso y botón Entrar, borrador intacto, ausencia de escritura y un único envío al reintentar con doble clic tras recuperar la sesión en la simulación. Perfil 162/162, PGlite de edición, ESLint focalizado y tipos web exit 0. Windows resolvió el enlace real de Facebook al perfil esperado con HEAD 302. Los formatos p, v, r y g devolvieron la guía sin peticiones adicionales.
