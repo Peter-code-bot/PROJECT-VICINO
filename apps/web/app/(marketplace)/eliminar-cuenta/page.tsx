@@ -5,6 +5,7 @@ import { faltaElPerfil } from "@/lib/sesion-sin-perfil";
 import { createClient } from "@/lib/supabase/server";
 import { DeleteAccountSection } from "../configuracion/delete-account-section";
 import { LogoutSection } from "../configuracion/logout-section";
+import { MensajesDeOtrasRedes } from "./mensajes-de-otras-redes";
 
 export const metadata: Metadata = {
   title: "Eliminar cuenta | Delete account",
@@ -135,6 +136,8 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
           solicitud en un máximo de <strong>30 días</strong>.
         </p>
 
+        <MensajesDeOtrasRedes idioma="es" />
+
         <h3 className="mt-6 text-lg font-semibold">Datos que se eliminan</h3>
         <ul className="mt-2 list-disc space-y-1 pl-6 text-gray-700">
           <li>Perfil público (nombre, foto, biografía, ubicación)</li>
@@ -255,6 +258,8 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
           the subject <strong>&quot;Delete account&quot;</strong>. We will
           process your request within <strong>30 days</strong>.
         </p>
+
+        <MensajesDeOtrasRedes idioma="en" />
 
         <h3 className="mt-6 text-lg font-semibold">Data that is deleted</h3>
         <ul className="mt-2 list-disc space-y-1 pl-6 text-gray-700">

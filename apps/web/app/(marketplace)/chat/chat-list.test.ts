@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { CHATS_POR_PAGINA, rutaDeChats } from "../../../lib/chat/lista-core";
 import { cargarReal } from "../../../lib/pruebas/cargar-real";
 import type { RedChatItem } from "../../../lib/chat-list-data";
 
@@ -34,13 +35,14 @@ const FICHAS = new Map([["ana", { etiquetas: ["Mayoreo"], recordarEl: null, reco
 async function pintar(cambios: Partial<Record<"redes" | "whatsapp" | "visibleChats", object | null>> = {}) {
   const enVivo: unknown[] = [];
   const pideFichas: boolean[] = [];
+  const lee: string[] = [];
   const { ChatList } = await cargarReal<{ ChatList: (props: object) => ReturnType<typeof createElement> }>("app/(marketplace)/chat/chat-list.tsx", {
     stubs: {
       "next/navigation": { useRouter: () => ({}), useSearchParams: () => new URLSearchParams(), usePathname: () => "/chat" },
       "@/components/layout/session-data-provider": {
         SessionScroll: () => null,
         DataRetry: () => null,
-        useSessionData: () => ({ data: { ...DATOS, ...cambios }, userId: "yo", updatedAt: 1 }),
+        useSessionData: (clave: string) => (lee.push(clave), { data: { ...DATOS, ...cambios }, userId: "yo", updatedAt: 1 }),
       },
       "@/lib/cuentas/use-cuentas": { useCuentas: () => [] },
       "@/hooks/use-fichas-de-clientes": { useFichasDeClientes: (_quien: string, vende: boolean) => (pideFichas.push(vende), vende ? FICHAS : new Map()) },
@@ -50,7 +52,7 @@ async function pintar(cambios: Partial<Record<"redes" | "whatsapp" | "visibleCha
     },
   });
   const html = renderToStaticMarkup(createElement(ChatList, {}));
-  return { html, enVivo, pideFichas, hilos: [...html.matchAll(/href="(\/chat\/[^"]+)"/g)].map((enlace) => enlace[1]) };
+  return { html, enVivo, pideFichas, lee, hilos: [...html.matchAll(/href="(\/chat\/[^"]+)"/g)].map((enlace) => enlace[1]) };
 }
 
 test("las de cada red salen entre los chats, la mas reciente arriba, y cada una abre su hilo", async () => {
@@ -68,6 +70,18 @@ test("si no se pudieron leer se dice, y lo demas sigue", async () => {
   const { html, hilos } = await pintar({ redes: { conversaciones: [], error: true } });
   assert.match(html, /No se pudieron cargar tus conversaciones de Instagram y Messenger/);
   assert.deepEqual(hilos, ["/chat/v1", "/chat/whatsapp/w1"]);
+});
+
+test("la red que se cayo la dice arriba, con lo que ya trae: la lista se lee una sola vez", async () => {
+  const con = (de: { conversaciones: object[] }, porReconectar?: string[]) => ({ conversaciones: de.conversaciones, error: false, porReconectar });
+  const { html, lee, hilos } = await pintar({ redes: con(DATOS.redes, ["instagram"]), whatsapp: con(DATOS.whatsapp, ["whatsapp"]) });
+  const [arriba = "", abajo = ""] = html.split("<h1");
+  assert.ok(arriba.includes("Tu Instagram y tu WhatsApp dejaron de funcionar en VICINO."), arriba);
+  assert.ok(arriba.includes('href="/vender/redes"') && !abajo.includes("/vender/redes"));
+  assert.deepEqual(lee, [rutaDeChats(CHATS_POR_PAGINA)]);
+  assert.equal(hilos.length, 4, "lo demas sigue");
+  // Ninguna se cayo, no hay ninguna conectada, o la copia en memoria es de antes y no lo dice.
+  for (const redes of [con(DATOS.redes, []), null, con(DATOS.redes)]) assert.doesNotMatch((await pintar({ redes })).html, /vender\/redes/);
 });
 
 test("sin una cuenta conectada no se escucha nada de esas redes", async () => {

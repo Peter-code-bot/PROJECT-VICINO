@@ -341,6 +341,8 @@ export type Database = {
           convive_con_telefono: boolean
           created_at: string
           estado: string
+          fuera_de_la_nube_desde: string | null
+          fuera_de_la_nube_hasta: string | null
           id: string
           negocio_id: string
           numero_mostrado: string | null
@@ -357,6 +359,8 @@ export type Database = {
           convive_con_telefono?: boolean
           created_at?: string
           estado?: string
+          fuera_de_la_nube_desde?: string | null
+          fuera_de_la_nube_hasta?: string | null
           id?: string
           negocio_id: string
           numero_mostrado?: string | null
@@ -372,6 +376,8 @@ export type Database = {
           convive_con_telefono?: boolean
           created_at?: string
           estado?: string
+          fuera_de_la_nube_desde?: string | null
+          fuera_de_la_nube_hasta?: string | null
           id?: string
           negocio_id?: string
           numero_mostrado?: string | null
@@ -4905,6 +4911,10 @@ export type Database = {
         }
         Returns: string
       }
+      abrir_redes_a_todos: {
+        Args: { p_abierto: boolean; p_actor_id: string }
+        Returns: undefined
+      }
       acepta_notificacion: {
         Args: { p_tipo: string; p_user_id: string }
         Returns: boolean
@@ -5139,6 +5149,10 @@ export type Database = {
       }
       anotar_conexion_de_red: {
         Args: { p_conexion: string; p_llave_id: string }
+        Returns: boolean
+      }
+      anotar_numero_en_la_nube: {
+        Args: { p_llave_id: string; p_sigue: boolean }
         Returns: boolean
       }
       anotar_usuario_de_llave: {
@@ -7354,6 +7368,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      redes_abiertas_a_todos: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       registrar_aceptacion_legal: {
         Args: { p_ip?: string; p_modo?: string; p_user_agent?: string }
         Returns: {
@@ -8350,6 +8368,10 @@ export type Database = {
           p_negocio_id: string
           p_wa_id: string
         }
+        Returns: string
+      }
+      whatsapp_ingerir_cuenta: {
+        Args: { p_hora: string; p_valor: Json }
         Returns: string
       }
       whatsapp_ingerir_estado: {

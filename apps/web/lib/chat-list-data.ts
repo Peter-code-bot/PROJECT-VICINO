@@ -7,6 +7,8 @@ import type { ContextoChat } from "@/lib/chat/contexto";
 import { LIMITE_POR_RED } from "@/lib/chat/fila-externa";
 import { listaDeChats, type PaginaDeChats } from "@/lib/chat/lista-core";
 import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
+import { comoLasOtras, conexionDe, type CanalDeMeta } from "@/lib/redes/conexiones";
+import type { EstadoDeConexion, RedConectable } from "@/lib/redes/estados-de-conexion";
 import { completarNombres } from "@/lib/redes/nombres";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 
@@ -72,8 +74,18 @@ export interface RedChatItem {
  * conectada: la lista se pinta igual que siempre y no abre la suscripcion de
  * esa red. Un fallo al leer NO tumba la lista de chats (seria perder los
  * chats de VICINO por culpa de otra red): se reporta y se marca `error`.
+ *
+ * `porReconectar` son las redes que se cayeron y su tienda tiene que volver a conectar.
+ * Una lista que quedo en la memoria del navegador desde antes no lo trae.
  */
-export type EnLista<T> = { conversaciones: T[]; error: boolean } | null;
+export type EnLista<T> = { conversaciones: T[]; error: boolean; porReconectar?: RedConectable[] } | null;
+
+const SE_VUELVEN_A_CONECTAR: ReadonlySet<EstadoDeConexion> = new Set<EstadoDeConexion>(["reconectar", "falta_permiso", "sin_meta"]);
+
+/** Las que en «Mis redes» se arreglan con «Volver a conectar»: lo que se avisa aqui es lo que se ve alla. */
+function porReconectar(canales: readonly CanalDeMeta[]): RedConectable[] {
+  return canales.map(conexionDe).filter(({ estado }) => SE_VUELVEN_A_CONECTAR.has(estado)).map(({ red }) => red);
+}
 
 async function getWhatsAppChats({ supabase, userId }: ContextoChat): Promise<EnLista<WhatsAppChatItem>> {
   if (!BANDEJA_WHATSAPP_ACTIVA) return null;
@@ -89,7 +101,8 @@ async function getWhatsAppChats({ supabase, userId }: ContextoChat): Promise<EnL
         .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
         .limit(LIMITE_POR_RED);
     const [canal, conversaciones] = await Promise.all([
-      supabase.from("canales_whatsapp").select("id").eq("negocio_id", userId).maybeSingle(),
+      // «*» por lo mismo: `conexion` llega con la migracion 20261228000000.
+      supabase.from("canales_whatsapp").select("*").eq("negocio_id", userId).maybeSingle(),
       recientes(),
     ]);
     if (canal.error || conversaciones.error) throw canal.error ?? conversaciones.error;
@@ -110,6 +123,7 @@ async function getWhatsAppChats({ supabase, userId }: ContextoChat): Promise<EnL
           no_leidos: c.no_leidos,
         })),
       error: false,
+      porReconectar: porReconectar([comoLasOtras(canal.data)]),
     };
   } catch (error) {
     Sentry.captureException(error, { tags: { surface: "chat", query: "chat_list_whatsapp" } });
@@ -130,13 +144,13 @@ async function getRedesChats({ supabase, userId }: ContextoChat): Promise<EnList
         .limit(LIMITE_POR_RED)
         .throwOnError();
     const [canales, conversaciones] = await Promise.all([
-      supabase.from("canales_meta").select("id").eq("negocio_id", userId).throwOnError(),
+      supabase.from("canales_meta").select("*").eq("negocio_id", userId).throwOnError(),
       recientes(),
     ]);
     if (canales.data.length === 0) return null;
     const vistas = await aLaVista(conversaciones.data, () => recientes().gt("no_leidos", 0));
     if (vistas.some((c) => !c.perfil_consultado_at)) after(() => completarNombres({ supabase, userId }));
-    return { conversaciones: vistas, error: false };
+    return { conversaciones: vistas, error: false, porReconectar: porReconectar(canales.data) };
   } catch (error) {
     Sentry.captureException(error, { tags: { surface: "chat", query: "chat_list_redes" } });
     return { conversaciones: [], error: true };

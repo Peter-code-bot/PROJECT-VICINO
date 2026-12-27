@@ -18,9 +18,13 @@
   const ESPERA_DEL_AVISO_MS = 1500;
   // Un poco más de lo que dura la ruta. El código vive cinco minutos: alcanza para otra.
   const ESPERA_DEL_SERVIDOR_MS = 65000;
-  // El viaje dura 15 minutos y en la ventana se van varios. Abrirla después de esto es hacer todo
+  // En la ventana se van varios minutos. Abrirla cuando al viaje le queda menos que esto es hacer todo
   // el trámite, con sus cambios en el teléfono, para que ya no conecte nada.
-  const PLAZO_PARA_ABRIRLA_MS = 10 * 60000;
+  const LO_QUE_TARDA_MS = 5 * 60000;
+  // Lo que dura un viaje. Solo cuenta si el servidor no dijo cuánto le queda.
+  const VIAJE_MS = 15 * 60000;
+  // Con menos de esto para abrirla ni se empieza: se le vencería mientras lee.
+  const MUY_POCO_MS = 60000;
   // El dominio completo: comparar solo cómo termina deja pasar «otrofacebook.com».
   const DE_FACEBOOK = /^https:\/\/(?:[a-z0-9][a-z0-9-]*\.)*facebook\.com$/;
 
@@ -46,11 +50,13 @@
 
   function empezar({ ventana, mostrar, escribir, mandar }) {
     const desde = Date.now();
+    // Hasta cuándo se puede abrir la ventana. El viaje empezó en VICINO, antes que esta página.
+    const plazo = (typeof ventana.segundos === "number" ? ventana.segundos * 1000 : VIAJE_MS) - LO_QUE_TARDA_MS;
     let listo = false;
     let reloj;
     // «Reintentar» se esconde con el foco puesto: después va al botón que salga.
     let devolverFoco = false;
-    let vencio = false;
+    let vencio = plazo < MUY_POCO_MS;
     let codigo = null;
     // De la última ventana: si sigue abierta, si ya contestó que no hay código, y lo que avisó.
     let abierta = false;
@@ -60,7 +66,7 @@
 
     // También mira la hora: con la página en segundo plano, el reloj de abajo se atrasa.
     function seVencio() {
-      vencio = vencio || Date.now() - desde >= PLAZO_PARA_ABRIRLA_MS;
+      vencio = vencio || Date.now() - desde >= plazo;
       if (!vencio || codigo) return false;
       mostrar("vencida");
       return true;
@@ -134,6 +140,10 @@
       decir(porQueNo);
     }
 
+    // Ya queda muy poco: se dice aquí, antes de que empiece nada. Todavía no se vence, pero ya no alcanza.
+    if (vencio) escribir("fin", "Ya no alcanza el tiempo");
+    if (seVencio()) return;
+
     // Su script deja un FB de relleno y llama a esto cuando ya sirve.
     window.fbAsyncInit = function () {
       if (listo) return;
@@ -173,7 +183,7 @@
       vencio = true;
       // Con la ventana abierta no se le quita: todavía puede terminar.
       if (!abierta) seVencio();
-    }, PLAZO_PARA_ABRIRLA_MS);
+    }, plazo);
     cargar();
   }
 

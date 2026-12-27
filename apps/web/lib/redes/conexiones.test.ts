@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { cargarReal } from "../pruebas/cargar-real";
-import { crearSupabaseFalso, type Fila } from "../pruebas/supabase-falso";
+import test, { afterEach } from "node:test";
+import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
+import { crearSupabaseFalso, type Fila, type RespuestaFalsa } from "../pruebas/supabase-falso";
 import type { CanalDeMeta } from "./conexiones";
 
 type Modulo = typeof import("./conexiones");
-const cargar = () => cargarReal<Modulo>("lib/redes/conexiones.ts");
+const cargar = (stubs: Record<string, object> = {}) => cargarReal<Modulo>("lib/redes/conexiones.ts", { stubs });
+const BANDERA = "NEXT_PUBLIC_VICINO_CONECTAR_REDES";
+const antes = process.env[BANDERA];
+const poner = (valor: string | undefined) => {
+  if (valor === undefined) delete process.env[BANDERA];
+  else process.env[BANDERA] = valor;
+};
+afterEach(() => poner(antes));
 const ANA = "30000000-0000-4000-8000-000000000001";
 
 const canal = (cambios: Partial<CanalDeMeta> = {}): CanalDeMeta => ({
@@ -62,6 +69,7 @@ test("el número de WhatsApp sale en su red, con los mismos estados que las otra
     [{ estado: "pausado" }, "en_pausa", "+52 1 222 555 0101"],
     [{ conexion: "desconectada" }, "desconectado", "+52 1 222 555 0101"],
     [{ origen: "equipo" }, "conectado", "+52 1 222 555 0101"],
+    [{ fuera_de_la_nube_desde: "2026-01-01T00:00:00Z", fuera_de_la_nube_hasta: "2026-01-02T00:00:00Z" }, "sin_meta", "+52 1 222 555 0101"],
   ] as const) {
     const { cliente } = crearSupabaseFalso({ usuario: { id: ANA }, tablas: { canales_whatsapp: [numero(cambios)] } });
     const redes = conexionesDe(await leerCanales(cliente as never, ANA));
@@ -69,6 +77,30 @@ test("el número de WhatsApp sale en su red, con los mismos estados que las otra
       ["instagram", "no_conectado", null], ["messenger", "no_conectado", null], ["whatsapp", estado, cuenta],
     ]);
   }
+});
+
+test("un número que salió de la nube de Meta se dice cuando Meta lo repite otro día, y solo si lo demás está bien", async () => {
+  const { conexionDe } = await cargar();
+  const PRIMERA = "2026-01-01T11:15:30.5+00:00";
+  const hasta = (ultima: string | null) => ({ fuera_de_la_nube_desde: PRIMERA, fuera_de_la_nube_hasta: ultima });
+  const dosDias = hasta("2026-01-02T11:15:02.1+00:00");
+  for (const [caso, cambios, estado] of [
+    ["lo dijo una vez, aunque sea hace mucho: ya pudo volver", hasta(PRIMERA), "conectado"],
+    ["lo repitió el mismo día: puede estar cambiando de teléfono", hasta("2026-01-01T23:00:00+00:00"), "conectado"],
+    ["lo repitió al otro día, aunque la revisión saliera un poco antes", dosDias, "sin_meta"],
+    ["sigue ahí", { fuera_de_la_nube_desde: null, fuera_de_la_nube_hasta: null }, "conectado"],
+    ["la base de antes no lo dice", {}, "conectado"],
+    // Lo que se sabe de su llave manda, y ya dice qué hacer.
+    ["sin un permiso", { ...dosDias, conexion: "falta_permiso" }, "falta_permiso"],
+    ["se está conectando otra vez", { ...dosDias, conexion: "conectando" }, "conectando"],
+    ["su llave ya no sirve", { ...dosDias, conexion: "reconectar" }, "reconectar"],
+    ["ya lo soltó su tienda", { ...dosDias, conexion: "desconectada" }, "desconectado"],
+    ["lo pausó el equipo", { ...dosDias, estado: "pausado" }, "en_pausa"],
+  ] as const) {
+    assert.equal(conexionDe(canal({ plataforma: "whatsapp", ...cambios })).estado, estado, caso);
+  }
+  // Su llave sirve: los permisos que dio son los mismos.
+  assert.deepEqual(conexionDe(canal({ plataforma: "whatsapp", ...dosDias })).permisos, ["ver_cuenta", "mensajes"]);
 });
 
 test("una cuenta que conectó el equipo, en una base sin esas columnas, sale conectada", async () => {
@@ -115,11 +147,66 @@ test("en una base que todavía no tiene esa tabla nadie ha conectado nada; otro 
   }
 });
 
+/** Quien pregunta con su sesión, y lo que la base le contesta a si puede conectar. */
+async function preguntando(bandera: string | undefined, contesta: () => RespuestaFalsa, canales: Fila[] = [], errores?: Record<string, RespuestaFalsa>) {
+  poner(bandera);
+  const sentry = sentryEspia();
+  const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: ANA }, tablas: { canales_meta: canales }, errores, rpc: { puedo_conectar_redes: contesta } });
+  const { puedeConectar, veMisRedes } = await cargar({ "@sentry/nextjs": sentry });
+  return {
+    puede: () => puedeConectar(cliente as never), ve: () => veMisRedes(cliente as never, ANA),
+    pedidas: () => peticiones.map(({ recurso }) => recurso).sort(), avisos: () => sentry.captureException.llamadas.map(([, contexto]) => contexto?.tags),
+  };
+}
+const dice = (body: unknown) => (): RespuestaFalsa => ({ status: 200, body });
+const NO_CONTESTA: ReadonlyArray<[string, () => RespuestaFalsa]> = [
+  ["sin base", () => ({ status: 503, body: { code: "PGRST000", message: "", details: null, hint: null } })],
+  ["sin esa función", () => ({ status: 404, body: { code: "PGRST202", message: "", details: null, hint: null } })],
+  ["se cortó", () => { throw new TypeError("fetch failed"); }],
+];
+
+test("puede conectar quien dice la base, y nadie más; apagada ni se pregunta", async () => {
+  for (const [contesta, puede] of [[true, true], [false, false], [null, false], ["true", false]] as const) {
+    const ana = await preguntando("1", dice(contesta));
+    assert.equal(await ana.puede(), puede, String(contesta));
+    assert.deepEqual([ana.pedidas(), ana.avisos()], [["rpc/puedo_conectar_redes"], []]);
+  }
+  for (const bandera of [undefined, "0", "true"]) {
+    const ana = await preguntando(bandera, dice(true));
+    assert.deepEqual([await ana.puede(), ana.pedidas()], [false, []], String(bandera));
+  }
+});
+
+test("si la base no contesta si puede conectar es que no, y el equipo se entera", async () => {
+  for (const [caso, contesta] of NO_CONTESTA) {
+    const ana = await preguntando("1", contesta);
+    assert.deepEqual([await ana.puede(), ana.avisos()], [false, [{ action: "puedeConectar" }]], caso);
+  }
+});
+
+test("la entrada a «Mis redes» la ve quien puede conectar y quien ya conectó alguna; lo que no se pudo leer la esconde y se reporta", async () => {
+  const SUYA = canal() as unknown as Fila;
+  const LAS_DOS_TABLAS = ["canales_meta", "canales_whatsapp"];
+  for (const [caso, contesta, canales, ve] of [
+    ["puede", dice(true), [], true], ["no puede", dice(false), [], false], ["no puede, pero ya tiene una", dice(false), [SUYA], true],
+  ] as const) {
+    const ana = await preguntando("1", contesta, [...canales]);
+    assert.deepEqual([await ana.ve(), ana.avisos()], [ve, []], caso);
+    assert.deepEqual(ana.pedidas(), [...(caso === "puede" ? [] : LAS_DOS_TABLAS), "rpc/puedo_conectar_redes"], caso);
+  }
+  const SIN_BASE = NO_CONTESTA[0]![1];
+  const conUna = await preguntando("1", SIN_BASE, [SUYA]);
+  assert.deepEqual([await conUna.ve(), conUna.avisos()], [true, [{ action: "puedeConectar" }]]);
+  const sinNada = await preguntando("1", SIN_BASE, [SUYA], { canales_meta: SIN_BASE() });
+  assert.deepEqual([await sinNada.ve(), sinNada.avisos()], [false, [{ action: "puedeConectar" }, { action: "veMisRedes" }]]);
+});
+
 test("se leen solo las de esa tienda, y un fallo no se ve como «sin conectar»", async () => {
   const { leerCanales } = await cargar();
-  const bien = crearSupabaseFalso({ usuario: { id: ANA }, tablas: { canales_meta: [canal() as unknown as Fila], canales_whatsapp: [numero()] } });
+  const marca = { fuera_de_la_nube_desde: "2026-12-20T09:20:00+00:00", fuera_de_la_nube_hasta: "2026-12-21T09:20:00+00:00" };
+  const bien = crearSupabaseFalso({ usuario: { id: ANA }, tablas: { canales_meta: [canal() as unknown as Fila], canales_whatsapp: [numero(marca)] } });
   // Del número, con los mismos nombres que las otras: por su cuenta de WhatsApp llegan los avisos, como por la página de un Messenger.
-  const suNumero = canal({ id: "numero", plataforma: "whatsapp", cuenta_id: "400000000000004", pagina_id: "600000000000006", nombre_mostrado: "+52 1 222 555 0101" });
+  const suNumero = canal({ id: "numero", plataforma: "whatsapp", cuenta_id: "400000000000004", pagina_id: "600000000000006", nombre_mostrado: "+52 1 222 555 0101", ...marca });
   assert.deepEqual(await leerCanales(bien.cliente as never, ANA), [canal(), suNumero]);
   assert.deepEqual(bien.peticiones.map(({ recurso, url }) => `${recurso} ${new URL(url).searchParams.get("negocio_id")}`).sort(), [`canales_meta eq.${ANA}`, `canales_whatsapp eq.${ANA}`]);
 

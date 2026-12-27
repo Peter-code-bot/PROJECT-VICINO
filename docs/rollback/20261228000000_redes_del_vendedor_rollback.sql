@@ -2,6 +2,7 @@
 --
 -- Antes hay que publicar una web que no conecte redes ni use la llave de cada tienda, y revertir 20261228001000 si está
 -- aplicada: lo que recibe los avisos de Meta lee columnas que aquí se quitan. Si falta, esto se detiene sin quitar nada.
+-- También se detiene con 20261231000600 o 20261231000700 puestas: van antes.
 --
 -- Recién aplicada no se pierde nada: las tres tablas nacen vacías. Con tiendas ya conectadas se pierden, y no se recuperan:
 --   - la llave de cada una. Hay que volver a conectarla, y el permiso que dio en Meta sigue vivo hasta que lo quite allá;
@@ -21,6 +22,13 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc p
               WHERE p.oid = to_regprocedure('public.meta_ingerir_evento(text,text,jsonb)') AND p.prosrc LIKE '%conectada_at%') THEN
     RAISE EXCEPTION 'Antes va la reversión de 20261228001000_redes_soltar_una_cuenta.';
+  END IF;
+  -- Con ella, lo que recibe los avisos de WhatsApp también lee lo que aquí se quita.
+  IF to_regprocedure('public.whatsapp_ingerir_cuenta(jsonb,text)') IS NOT NULL THEN
+    RAISE EXCEPTION 'Antes va la reversión de 20261231000600_redes_whatsapp_al_dia.';
+  END IF;
+  IF to_regclass('redes_privadas.ajustes') IS NOT NULL THEN
+    RAISE EXCEPTION 'Antes va la reversión de 20261231000700_redes_abrir_a_todos.';
   END IF;
 END
 $antes$;
