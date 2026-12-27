@@ -1,5 +1,9 @@
 # Proposal — Solicitudes (Marketplace Inverso)
 
+> **Archivado el 27-dic-2026.** Empezó con `a51c4838` (10-jul-2026) y se terminó con `9f25df80`
+> (11-jul) y `c00b5060` (14-jul), que están en `master`; las casillas se completaron en
+> `28fd4e6e` (16-jul). No traía deltas, así que no hubo nada que fusionar en `openspec/specs/`.
+
 ## Why
 
 VICINO es un marketplace de proximidad, pero actualmente solo funciona en una dirección: los vendedores publican productos y servicios, y los compradores los buscan. 

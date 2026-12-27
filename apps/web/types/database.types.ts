@@ -6318,10 +6318,19 @@ export type Database = {
         Args: { p_preferencias: Json }
         Returns: Json
       }
-      habilitar_redes_de_vendedor: {
-        Args: { p_habilitado: boolean; p_negocio_id: string }
-        Returns: undefined
-      }
+      habilitar_redes_de_vendedor:
+        | {
+            Args: {
+              p_actor_id: string
+              p_habilitado: boolean
+              p_negocio_id: string
+            }
+            Returns: undefined
+          }
+        | {
+            Args: { p_habilitado: boolean; p_negocio_id: string }
+            Returns: undefined
+          }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -8233,6 +8242,10 @@ export type Database = {
           p_negocio_id: string
         }
         Returns: string
+      }
+      tiendas_habilitadas_para_redes: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
       }
       tiene_consentimiento_biometrico: {
         Args: { p_user_id: string }

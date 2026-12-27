@@ -13,11 +13,11 @@ import { PGlite } from "@electric-sql/pglite";
 import { aplicar, revertir } from "./lib/pglite-moderacion";
 import {
   ADMIN, MIGRACION, REVERSION, TEXTOS, avisoDeInstagram, cargarCofre, como, crearBaseDeRedes, entorno, foto, idDeMeta, lasQueSiguen,
-  llamar, nuevaLlave, nuevaTienda, pagina, pasosEn, rechaza, telefono, usuarioDe,
+  llamar, nuevaLlave, nuevaTienda, pagina, pasosEn, ponerEnLaLista, rechaza, telefono, usuarioDe,
   type Cofre, type Fila, type Papel, type Red, type Viaje,
 } from "./lib/pglite-redes";
 
-/** Las funciones nuevas y el unico papel que ejecuta cada una. */
+/** Las funciones nuevas y el unico papel que ejecuta cada una. Desde 20261231001300, a la de habilitar no llega ninguno: la suya recibe quien lo pide. */
 const FUNCIONES: Record<string, Papel> = {
   "public.abrir_conexion_de_red(text,text,text)": "service_role",
   "public.anotar_conexion_de_red(uuid,text)": "service_role",
@@ -187,7 +187,7 @@ test("al piloto mete y saca solo el equipo, y queda en la bitacora", async () =>
   const tienda = await nuevaTienda(db, { piloto: false });
   const puede = () => r.persona<boolean>(tienda, "puedo_conectar_redes");
   const pilotear = (quien: string, p_negocio_id: string | null, p_habilitado: boolean | null) =>
-    r.persona(quien, "habilitar_redes_de_vendedor", { p_negocio_id, p_habilitado });
+    r.servidor("habilitar_redes_de_vendedor", { p_actor_id: quien, p_negocio_id, p_habilitado });
   assert.equal(await puede(), false);
   await rechaza(r.empezar(tienda, "messenger"), "42501", TEXTOS.noDisponible);
   await rechaza(pilotear(tienda, tienda, true), "42501", "Solo un administrador puede habilitar esto.");
@@ -220,7 +220,7 @@ test("suspendida o fuera del piloto no empieza ni termina, aunque ya fuera a la 
   await rechaza(r.empezar(tienda, "messenger"), "55000", TEXTOS.suspendida);
   await rechaza(r.terminar(viaje, cuenta.cuenta_id), "55000", TEXTOS.suspendida);
   await suspender(tienda, false);
-  await delAdmin("habilitar_redes_de_vendedor", { p_negocio_id: tienda, p_habilitado: false });
+  await ponerEnLaLista(db, tienda, false);
   await rechaza(r.terminar(viaje, cuenta.cuenta_id), "42501", TEXTOS.noDisponible);
   await rechaza(r.empezar(null as unknown as string, "messenger"), "42501", TEXTOS.noDisponible);
   assert.deepEqual(await canalesDe(tienda), []);
@@ -735,7 +735,7 @@ test("con la cuenta se van su lugar en el piloto, sus viajes, sus llaves y sus c
   // Y la de quien la metio al piloto se puede ir sin sacarla.
   const [del, otraTienda] = [await nuevaTienda(db), await nuevaTienda(db, { piloto: false })];
   await filas("insert into public.user_roles values ($1, 'admin')", [del]);
-  await r.persona(del, "habilitar_redes_de_vendedor", { p_negocio_id: otraTienda, p_habilitado: true });
+  await r.servidor("habilitar_redes_de_vendedor", { p_actor_id: del, p_negocio_id: otraTienda, p_habilitado: true });
   await filas("delete from public.profiles where id = $1", [del]);
   assert.equal(await r.persona(otraTienda, "puedo_conectar_redes"), true);
 });

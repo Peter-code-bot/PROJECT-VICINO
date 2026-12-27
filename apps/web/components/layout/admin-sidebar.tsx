@@ -7,7 +7,7 @@ import type { ComponentProps } from "react";
 import { LayoutDashboard, ChartNoAxesColumnIncreasing, Users, ShieldCheck, AlertTriangle, Flag, Settings, ChevronRight, CreditCard, MessageCircle, MessagesSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { pagosHabilitado } from "@/lib/pagos/flag";
-import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
+import { PANEL_DE_REDES_ACTIVO } from "@/lib/redes/bandera-lista";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 
 const NAV_ITEMS_BASE = [
@@ -21,7 +21,7 @@ const NAV_ITEMS_BASE = [
   // Conectar a un negocio sus cuentas de otras redes (piloto de la bandeja). Una
   // sola entrada, porque en la barra del telefono no caben mas: las dos paginas se
   // enlazan entre si (app/admin/whatsapp/pestanas-de-redes.tsx).
-  ...(BANDEJA_META_ACTIVA
+  ...(PANEL_DE_REDES_ACTIVO
     ? [{ href: "/admin/redes", label: "Otras redes", corto: "Redes", icon: MessagesSquare, tambien: "/admin/whatsapp" }]
     : BANDEJA_WHATSAPP_ACTIVA
       ? [{ href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle }]

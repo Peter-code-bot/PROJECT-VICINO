@@ -3,7 +3,7 @@ import { cleanDisplayName, formatDate, publicProfileName } from "@vicino/shared"
 
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
-import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
+import { LISTA_DE_TIENDAS_ACTIVA, PANEL_DE_REDES_ACTIVO } from "@/lib/redes/bandera-lista";
 import { conexionDe, esDelEquipo } from "@/lib/redes/conexiones";
 import { vistaDeConexion } from "@/lib/redes/estados-de-conexion";
 import { NOMBRE_DE_RED, redDe } from "@/lib/redes/presentacion";
@@ -16,28 +16,45 @@ import { ConectarPaginaForm } from "./conectar-form";
 import { QuienPuedeConectar } from "./quien-puede-conectar";
 import { tiendasHabilitadas } from "./tiendas-habilitadas";
 
-export const metadata = { title: "Instagram y Messenger" };
+/** Sin la bandeja de Instagram y Messenger aqui solo queda la lista de quien puede conectar sus redes. */
+const TITULO = BANDEJA_META_ACTIVA ? "Instagram y Messenger" : "Mis redes";
+
+export const metadata = { title: TITULO };
 
 export default async function AdminRedesPage() {
-  if (!BANDEJA_META_ACTIVA) notFound();
+  if (!PANEL_DE_REDES_ACTIVO) notFound();
   const { supabase } = await requireAdminPage();
 
-  const [{ data: canales, error }, habilitadas, aTodas] = await Promise.all([
+  const [cuentas, habilitadas, aTodas] = await Promise.all([
     // La RLS deja al admin ver las cuentas (no las conversaciones ni los mensajes). Con «*»:
     // `origen` y `conexion` llegan con la migracion 20261228000000.
-    supabase
-      .from("canales_meta")
-      .select("*, negocio:profiles!canales_meta_negocio_id_fkey(nombre, nombre_negocio, username, es_vendedor, seller_type)")
-      .order("created_at", { ascending: false }),
+    BANDEJA_META_ACTIVA
+      ? supabase
+          .from("canales_meta")
+          .select("*, negocio:profiles!canales_meta_negocio_id_fkey(nombre, nombre_negocio, username, es_vendedor, seller_type)")
+          .order("created_at", { ascending: false })
+      : null,
     // Sin esta lista, las cuentas se ven igual.
-    CONECTAR_REDES_ACTIVO ? tiendasHabilitadas(supabase).catch(() => null) : null,
-    CONECTAR_REDES_ACTIVO ? abiertoATodas() : null,
+    LISTA_DE_TIENDAS_ACTIVA ? tiendasHabilitadas(supabase).catch(() => null) : null,
+    LISTA_DE_TIENDAS_ACTIVA ? abiertoATodas() : null,
   ]);
 
+  const quienPuede = LISTA_DE_TIENDAS_ACTIVA ? <QuienPuedeConectar tiendas={habilitadas} aTodas={aTodas} /> : null;
+  if (!cuentas) {
+    return (
+      <div className="space-y-4 flex flex-col flex-1 h-full">
+        <PestanasDeRedes activa="/admin/redes" />
+        <h1 className="text-xl font-bold">{TITULO}</h1>
+        {quienPuede}
+      </div>
+    );
+  }
+
+  const { data: canales, error } = cuentas;
   return (
     <div className="space-y-4 flex flex-col flex-1 h-full">
       <PestanasDeRedes activa="/admin/redes" />
-      <h1 className="text-xl font-bold">Instagram y Messenger</h1>
+      <h1 className="text-xl font-bold">{TITULO}</h1>
       <p className="text-sm text-[color:var(--fg-muted)]">
         Qué página de Facebook y qué Instagram profesional están conectados a qué negocio. Los mensajes solo los
         ve el negocio dueño de la cuenta; aquí no se leen. Pausar impide responder (lo que llegue se sigue
@@ -48,7 +65,7 @@ export default async function AdminRedesPage() {
 
       <ConectarPaginaForm />
 
-      {CONECTAR_REDES_ACTIVO ? <QuienPuedeConectar tiendas={habilitadas} aTodas={aTodas} /> : null}
+      {quienPuede}
 
       {error ? <p className="text-sm text-[color:var(--danger)]">No se pudieron cargar las cuentas.</p> : null}
 

@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buscarElementos, cargarReal, espia, sentryEspia } from "../../../lib/pruebas/cargar-real";
-import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
+import { buscarElementos, buscarPorProp, cargarReal, espia, sentryEspia } from "../../../lib/pruebas/cargar-real";
+import { pintorConHijos, pintorDeCliente, textoDe, type ComponentePintado } from "../../../lib/pruebas/pintar-cliente";
 import { crearSupabaseFalso, type Fila, type RespuestaFalsa } from "../../../lib/pruebas/supabase-falso";
 import type { AbiertoATodas } from "./abierto-a-todas";
 import type { TiendaHabilitada } from "./tiendas-habilitadas";
@@ -13,34 +13,35 @@ import type { TiendaHabilitada } from "./tiendas-habilitadas";
 const [ANA, BETO, CARO, DANI] = [1, 2, 3, 4].map((n) => `30000000-0000-4000-8000-00000000000${n}`) as [string, string, string, string];
 const perfil = (id: string, usuario: string, mas: Fila = {}): Fila =>
   ({ id, nombre: usuario, nombre_negocio: `Tienda de ${usuario}`, username: usuario, es_vendedor: true, seller_type: "business", ...mas });
-const cambio = (tienda: string | null, habilitado: unknown): Fila => ({ target_id: tienda, metadata: { habilitado } });
 
-async function leer(tablas: Record<string, Fila[]>, errores?: Record<string, RespuestaFalsa>) {
-  const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: ANA }, tablas, errores });
-  const { tiendasHabilitadas } = await cargarReal<typeof import("./tiendas-habilitadas")>("app/admin/redes/tiendas-habilitadas.ts");
-  return { tiendas: tiendasHabilitadas(cliente as never), peticiones };
+const las = (...tiendas: string[]): RespuestaFalsa => ({ status: 200, body: tiendas });
+
+/** `dentro`: lo que la base le contesta al servidor, o null si no conoce la función. Los perfiles se piden con la sesión de quien administra. */
+async function leer(dentro: RespuestaFalsa | null, perfiles: Fila[] = [], errores?: Record<string, RespuestaFalsa>) {
+  const servidor = crearSupabaseFalso({ usuario: null, rpc: dentro ? { tiendas_habilitadas_para_redes: () => dentro } : {} });
+  const sesion = crearSupabaseFalso({ usuario: { id: ANA }, tablas: { profiles: perfiles }, errores });
+  const { tiendasHabilitadas } = await cargarReal<typeof import("./tiendas-habilitadas")>("app/admin/redes/tiendas-habilitadas.ts", {
+    stubs: { "@/lib/supabase/admin": { createAdminClient: () => servidor.cliente } },
+  });
+  return { tiendas: tiendasHabilitadas(sesion.cliente as never), conLaSesion: sesion.peticiones };
 }
 
-test("lo último que se hizo con cada tienda dice si puede; la que borró su cuenta ya no sale", async () => {
-  const { tiendas, peticiones } = await leer({
-    // De la mas nueva a la mas vieja, como se piden.
-    audit_log: [cambio(BETO, true), cambio(ANA, false), cambio(CARO, true), cambio(DANI, true), cambio(ANA, true), cambio(BETO, false), cambio(null, true), cambio(ANA, "true")],
-    profiles: [perfil(CARO, "caro", { es_vendedor: false }), perfil(BETO, "beto")],
-  });
+test("quién está lo dice la base, en su orden, y con la sesión solo se piden los perfiles; la que borró su cuenta ya no sale", async () => {
+  const { tiendas, conLaSesion } = await leer(las(BETO, CARO, DANI), [perfil(CARO, "caro", { es_vendedor: false }), perfil(BETO, "beto")]);
   assert.deepEqual(await tiendas, [
     { id: BETO, nombre: "Tienda de beto", usuario: "beto", vende: true },
     { id: CARO, nombre: "caro", usuario: "caro", vende: false },
   ]);
-  const [bitacora, perfiles] = peticiones.map(({ recurso, url }) => [recurso, new URL(url).searchParams] as const);
-  assert.deepEqual([bitacora![0], bitacora![1].get("action"), bitacora![1].get("order")], ["audit_log", "eq.redes.habilitar", "created_at.desc"]);
-  assert.deepEqual([perfiles![0], perfiles![1].get("id")], ["profiles", `in.(${BETO},${CARO},${DANI})`]);
+  assert.deepEqual(conLaSesion.map(({ recurso, url }) => [recurso, new URL(url).searchParams.get("id")]), [["profiles", `in.(${BETO},${CARO},${DANI})`]]);
 });
 
 test("sin ninguna no se busca a nadie, y un fallo no se confunde con una lista vacía", async () => {
-  const vacia = await leer({ audit_log: [cambio(ANA, false)] });
-  assert.deepEqual([await vacia.tiendas, vacia.peticiones.length], [[], 1]);
+  const vacia = await leer(las());
+  assert.deepEqual([await vacia.tiendas, vacia.conLaSesion], [[], []]);
   const roto: RespuestaFalsa = { status: 503, body: { code: "PGRST000", message: "sin base", details: null, hint: null } };
-  for (const tabla of ["audit_log", "profiles"]) await assert.rejects((await leer({ audit_log: [cambio(ANA, true)] }, { [tabla]: roto })).tiendas);
+  // Con null, la base sin 20261231001300.
+  for (const dentro of [roto, null]) await assert.rejects((await leer(dentro)).tiendas);
+  await assert.rejects((await leer(las(ANA), [], { profiles: roto })).tiendas);
 });
 
 test("si está abierto a todas lo dice la base; la de antes no lo sabe y no se ofrece cambiarlo, y un fallo no es un no", async () => {
@@ -69,24 +70,46 @@ const LISTA: TiendaHabilitada[] = [
 ];
 
 async function cargarPantalla() {
-  const pintor = pintorDeCliente();
-  const ConfirmarDialog = () => null;
+  const pintor = pintorConHijos();
   const AbrirATodas = () => null;
-  const [quitadas, avisos] = [espia<[string]>(), espia<[string, string]>()];
+  const [mandadas, avisos] = [espia<[string, string, string]>(), espia<[string]>()];
   const contesta = { ok: true, mensaje: "Hecho." };
+  const manda = (accion: string) => async (cual: string, clave: string) => (mandadas(accion, cual, clave), { ...contesta });
   const pantalla = await cargarReal<typeof import("./quien-puede-conectar")>("app/admin/redes/quien-puede-conectar.tsx", {
-    aislarEntrada: { reales: ["@/hooks/use-formulario-que-conserva"] },
     stubs: {
       react: pintor.react,
       "@/components/ui/button": { Button: "button" },
-      "@/components/comunidades/confirmar-dialog": { ConfirmarDialog },
-      "../whatsapp/conectar-form": { CAMPO: "campo", INICIAL: { ok: false, mensaje: null }, sinCorte: (accion: Promise<unknown>) => accion },
+      "@/components/ui/dialog": {
+        Dialog: "dialog", DialogContent: "div", DialogDescription: "p", DialogHeader: "header", DialogTitle: "h2", DialogTrigger: "span",
+      },
+      "../whatsapp/conectar-form": { CAMPO: "campo", sinCorte: (accion: Promise<unknown>) => accion },
       "./abrir-a-todas": { AbrirATodas },
-      "./actions": { habilitarTienda: async () => contesta, deshabilitarTienda: async (id: string) => (quitadas(id), contesta) },
-      sonner: { toast: { success: (texto: string) => avisos("bien", texto), error: (texto: string) => avisos("mal", texto) } },
+      "./actions": { habilitarTienda: manda("agregar"), deshabilitarTienda: manda("quitar") },
+      sonner: { toast: { success: avisos } },
     },
   });
-  return { ...pantalla, pintor, ConfirmarDialog, AbrirATodas, quitadas, avisos, contesta };
+  return { ...pantalla, pintor, AbrirATodas, mandadas, avisos, contesta };
+}
+
+/** La pregunta que abre ese botón, el único de la pantalla con la suya. */
+function preguntaDe(pantalla: ComponentePintado) {
+  type Campo = { type: string; value: string; onChange: (evento: unknown) => void };
+  const uno = <T>(tipo: string): T => buscarElementos(pantalla.arbol(), tipo)[0]!.props as T;
+  const campos = () => buscarElementos(pantalla.arbol(), "input").map(({ props }) => props as unknown as Campo);
+  const dialogo = () => uno<{ open: boolean; onOpenChange: (abierto: boolean) => void }>("dialog");
+  return {
+    abierta: () => dialogo().open,
+    abrir: () => dialogo().onOpenChange(true),
+    dice: () => ["header", "form"].map((parte) => textoDe(buscarElementos(pantalla.arbol(), parte))),
+    /** Lo escrito en cada campo, con su tipo. */
+    escrito: () => campos().map(({ type, value }) => [type, value]),
+    escribir: (...valores: string[]) => { for (const [i, value] of valores.entries()) campos()[i]!.onChange({ target: { value } }); },
+    alerta: () => buscarPorProp(pantalla.arbol(), "role", "alert").map(({ children }) => textoDe(children)),
+    enviar: async () => {
+      uno<{ onSubmit: (evento: unknown) => void }>("form").onSubmit({ preventDefault: () => {} });
+      await new Promise((listo) => setImmediate(listo));
+    },
+  };
 }
 
 /** Solo las de la lista, que es como nace. */
@@ -122,29 +145,52 @@ test("dice si pueden todas o solo las de la lista, y el botón para cambiarlo sa
   }
 });
 
-test("quitar pregunta antes, y si no se pudo se dice", async () => {
-  const { QuitarTienda, pintor, ConfirmarDialog, quitadas, avisos, contesta } = await cargarPantalla();
+test("quitar pregunta antes y pide la clave; si no era, lo dice ahí mismo", async () => {
+  const { QuitarTienda, pintor, mandadas, avisos, contesta } = await cargarPantalla();
   const boton = pintor.montar(QuitarTienda, { tienda: LISTA[0]!, aTodas: false });
-  const dialogo = () => buscarElementos(boton.arbol(), ConfirmarDialog)[0]!.props as {
-    open: boolean; titulo: string; cuerpo: string; peligroso: boolean; onConfirmar: () => void; onOpenChange: (abierto: boolean) => void;
-  };
-  assert.deepEqual([boton.botones(), dialogo().open], [["Quitar a Panadería Ana"], false]);
-  await boton.tocar("Quitar a Panadería Ana");
-  assert.deepEqual([dialogo().open, dialogo().peligroso, quitadas.llamadas], [true, true, []]);
-  assert.match(`${dialogo().titulo} ${dialogo().cuerpo}`, /Panadería Ana.*Ya no podrá conectar.*siguen igual/);
-  // Con todas abiertas, quitarla de la lista no le quita nada todavía.
-  const { ConfirmarDialog: conTodas, QuitarTienda: Quitar } = await cargarPantalla();
-  const [abierto] = buscarElementos(pintorDeCliente().montar(Quitar, { tienda: LISTA[0]!, aTodas: true }).arbol(), conTodas);
-  assert.equal((abierto!.props as { cuerpo: string }).cuerpo, "Mientras esté abierto a todas las tiendas podrá seguir conectando sus redes. Si lo cierras, ya no.");
-  dialogo().onOpenChange(false);
-  assert.equal(dialogo().open, false);
+  const pregunta = preguntaDe(boton);
+  assert.deepEqual([boton.botones()[0], pregunta.abierta()], ["Quitar a Panadería Ana", false]);
+  pregunta.abrir();
+  assert.deepEqual([pregunta.abierta(), pregunta.escrito(), mandadas.llamadas], [true, [["password", ""]], []]);
+  assert.match(pregunta.dice().join(" "), /^¿Quitar a Panadería Ana\?Ya no podrá conectar.*siguen igual.*Clave de seguridad del panel.*Quitar$/);
 
-  for (const ok of [true, false]) {
-    contesta.ok = ok;
-    await boton.tocar("Quitar a Panadería Ana");
-    dialogo().onConfirmar();
-    await new Promise((listo) => setImmediate(listo));
-    assert.equal(dialogo().open, false);
-  }
-  assert.deepEqual([quitadas.llamadas, avisos.llamadas], [[[ANA], [ANA]], [["bien", "Hecho."], ["mal", "Hecho."]]]);
+  Object.assign(contesta, { ok: false, mensaje: "Clave de seguridad incorrecta." });
+  pregunta.escribir("mala");
+  await pregunta.enviar();
+  assert.deepEqual([pregunta.abierta(), pregunta.alerta(), pregunta.escrito(), avisos.llamadas], [true, ["Clave de seguridad incorrecta."], [["password", "mala"]], []]);
+
+  Object.assign(contesta, { ok: true, mensaje: "Hecho." });
+  pregunta.escribir("buena");
+  await pregunta.enviar();
+  assert.deepEqual([pregunta.abierta(), avisos.llamadas], [false, [["Hecho."]]]);
+  assert.deepEqual(mandadas.llamadas, [["quitar", ANA, "mala"], ["quitar", ANA, "buena"]]);
+
+  // Con todas abiertas, quitarla de la lista no le quita nada todavía.
+  const conTodas = await cargarPantalla();
+  assert.match(preguntaDe(conTodas.pintor.montar(conTodas.QuitarTienda, { tienda: LISTA[0]!, aTodas: true })).dice()[0]!,
+    /Mientras esté abierto a todas las tiendas podrá seguir conectando sus redes\. Si lo cierras, ya no\.$/);
+});
+
+test("agregar pide el usuario y la clave; si algo no era, lo escrito se queda para corregirlo", async () => {
+  const { QuienPuedeConectar, pintor, mandadas, avisos, contesta } = await cargarPantalla();
+  const pantalla = pintor.montar(QuienPuedeConectar, { tiendas: [], aTodas: SOLO_LA_LISTA });
+  const pregunta = preguntaDe(pantalla);
+  assert.deepEqual([pantalla.botones()[0], pregunta.abierta()], ["Agregar una tienda", false]);
+  pregunta.abrir();
+  assert.deepEqual([pregunta.abierta(), pregunta.escrito()], [true, [["text", ""], ["password", ""]]]);
+  assert.match(pregunta.dice().join(" "), /Usuario de la tienda en VICINO.*Clave de seguridad del panel/);
+
+  Object.assign(contesta, { ok: false, mensaje: "No hay ningún perfil con el usuario @anna." });
+  pregunta.escribir("@anna", "la clave");
+  await pregunta.enviar();
+  assert.deepEqual([pregunta.abierta(), pregunta.alerta(), pregunta.escrito()],
+    [true, ["No hay ningún perfil con el usuario @anna."], [["text", "@anna"], ["password", "la clave"]]]);
+
+  Object.assign(contesta, { ok: true, mensaje: "Panadería Ana ya puede conectar sus redes." });
+  pregunta.escribir("@ana");
+  await pregunta.enviar();
+  assert.deepEqual([pregunta.abierta(), avisos.llamadas], [false, [["Panadería Ana ya puede conectar sus redes."]]]);
+  assert.deepEqual(mandadas.llamadas, [["agregar", "@anna", "la clave"], ["agregar", "@ana", "la clave"]]);
+  pregunta.abrir();
+  assert.deepEqual(pregunta.escrito(), [["text", ""], ["password", ""]], "la siguiente empieza en blanco");
 });

@@ -27,6 +27,7 @@ Esto significa que el job de producción **no lo creó este archivo**. No sabemo
 | `send-appointment-reminders` | `*/30 * * * *` — cada 30 min | `POST` a la edge function `send-appointment-reminders` | **ninguna** — el archivo declara otro nombre (ver arriba) |
 | `expire-purchase-requests` | `*/15 * * * *` — cada 15 min | `UPDATE purchase_requests SET status='expired'` | [`20260710000001:306-315`](./migrations/20260710000001_purchase_requests.sql) |
 | `purge-verification-documents-hourly` | por confirmar | purga de documentos de verificación | **ninguna** en el repo |
+| `vicino-guardar-respuestas-que-fallaron` | `13 * * * *` — cada hora | copia a `vigilancia_privada.respuestas_por_hora` lo que falló en `net._http_response` | [`20261231001200`](./migrations/20261231001200_respuestas_que_fallaron.sql) |
 
 Notas:
 
@@ -73,7 +74,7 @@ Cambia el vault y las Edge Functions **en la misma ventana**, en cualquier orden
 
 ## Diagnosticar
 
-`pg_net` registra cada respuesta HTTP en `net._http_response`. Es la única traza de lo que hacen los jobs.
+`pg_net` registra cada respuesta HTTP en `net._http_response` y la borra a las 6 horas. Es la única traza de lo que hacen los jobs, así que cada hora se copia lo que falló a `vigilancia_privada.respuestas_por_hora`, donde dura una semana. La alarma `.github/workflows/fallos-silenciosos.yml` lee las dos.
 
 **Nunca incluyas la columna `command` de `cron.job` en una salida que vayas a compartir.** Puede acarrear el valor del secreto.
 
@@ -83,6 +84,18 @@ SELECT id, created, status_code, error_msg
 FROM net._http_response
 ORDER BY created DESC
 LIMIT 20;
+```
+
+```sql
+-- que horas de la ultima semana tuvieron fallas, cuales no se pudieron mirar y en cuales no contesto nadie
+-- si desde es mas tarde que anterior, lo de en medio no se guardo y ya se perdio
+SELECT desde, hasta, respuestas, fallas, tropiezo, anterior
+FROM (
+  SELECT *, lag(hasta) OVER (ORDER BY hasta) AS anterior
+  FROM vigilancia_privada.respuestas_por_hora
+) h
+WHERE fallas <> '[]' OR tropiezo IS NOT NULL OR respuestas = 0 OR desde > anterior
+ORDER BY hasta DESC;
 ```
 
 ```sql

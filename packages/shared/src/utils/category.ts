@@ -7,9 +7,9 @@ import type { ProductCardCategory } from "../types/category";
 // Por que existe:
 //   1. PostgREST embed orderings sobre joined tables tienen quirks
 //      documentados (mismo motivo por el que 5c-3 D6 firmo 2 queries +
-//      merge cliente en /buscar). Sortear primary-first client-side
-//      garantiza el orden visual en cada caller sin depender de la
-//      ruta postgres.
+//      merge cliente en /buscar, que desde 20261229000100 hace la base).
+//      Sortear primary-first client-side garantiza el orden visual en
+//      cada caller sin depender de la ruta postgres.
 //   2. supabase-js infiere el nested embed como
 //        { categories: T | T[] | null }
 //      (cardinality detection es heuristica). El helper acepta unknown

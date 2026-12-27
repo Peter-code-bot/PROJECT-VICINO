@@ -1,11 +1,12 @@
 /**
- * «Abrir a todas las tiendas», en /admin/redes: qué pregunta, qué manda, y qué pasa si la clave no era.
+ * «Abrir a todas las tiendas», en /admin/redes: qué pregunta, qué manda, y qué pasa si la clave no era. La pregunta es la
+ * misma de agregar y quitar una tienda (quien-puede-conectar.test.ts).
  * La acción de verdad va en actions.test.ts, y con la base en scripts/test-panel-de-redes.ts.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../lib/pruebas/cargar-real";
-import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
+import { pintorConHijos, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 const reposo = () => new Promise((listo) => setImmediate(listo));
 
@@ -13,7 +14,7 @@ interface Dialogo { open: boolean; onOpenChange: (abierto: boolean) => void }
 interface Campo { value: string; type: string; onChange: (evento: unknown) => void }
 
 async function pintar(abierto: boolean) {
-  const pintor = pintorDeCliente();
+  const pintor = pintorConHijos();
   const [mandadas, avisos] = [espia<[boolean, string]>(), espia<[string]>()];
   const contesta = { ok: true, mensaje: "Hecho." };
   const { AbrirATodas } = await cargarReal<typeof import("./abrir-a-todas")>("app/admin/redes/abrir-a-todas.tsx", {

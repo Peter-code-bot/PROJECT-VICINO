@@ -2,7 +2,7 @@
 --
 -- Antes hay que publicar una web que no conecte redes ni use la llave de cada tienda, y revertir 20261228001000 si está
 -- aplicada: lo que recibe los avisos de Meta lee columnas que aquí se quitan. Si falta, esto se detiene sin quitar nada.
--- También se detiene con 20261231000600 o 20261231000700 puestas: van antes.
+-- También se detiene con 20261231000600, 20261231000700 o 20261231001300 puestas: van antes.
 --
 -- Recién aplicada no se pierde nada: las tres tablas nacen vacías. Con tiendas ya conectadas se pierden, y no se recuperan:
 --   - la llave de cada una. Hay que volver a conectarla, y el permiso que dio en Meta sigue vivo hasta que lo quite allá;
@@ -29,6 +29,9 @@ BEGIN
   END IF;
   IF to_regclass('redes_privadas.ajustes') IS NOT NULL THEN
     RAISE EXCEPTION 'Antes va la reversión de 20261231000700_redes_abrir_a_todos.';
+  END IF;
+  IF to_regprocedure('public.habilitar_redes_de_vendedor(uuid,uuid,boolean)') IS NOT NULL THEN
+    RAISE EXCEPTION 'Antes va la reversión de 20261231001300_lista_de_tiendas_con_clave.';
   END IF;
 END
 $antes$;

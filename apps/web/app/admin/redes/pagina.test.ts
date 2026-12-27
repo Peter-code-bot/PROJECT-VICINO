@@ -14,21 +14,29 @@ const ABIERTO = { abierto: true, sePuedeCambiar: true };
 
 interface Escena {
   activa?: boolean;
+  /** La bandeja de WhatsApp. */
+  whatsapp?: boolean;
   /** «Mis redes» deja conectar. */
   conectar?: boolean;
   respuesta?: { data: unknown; error: unknown };
   habilitadas?: unknown[] | Error;
+  sinRol?: true;
+  /** Lo que se fue leyendo: para verlo también si la página no sale. */
+  tablas?: string[];
 }
 
-async function abrir({ activa = true, conectar = false, respuesta = { data: [], error: null }, habilitadas = [] }: Escena) {
+async function abrir({ activa = true, whatsapp = false, conectar = false, respuesta = { data: [], error: null }, habilitadas = [], sinRol, tablas = [] }: Escena) {
   const AccionesCanal = () => null;
+  const ConectarPaginaForm = () => null;
   const QuienPuedeConectar = () => null;
   const acciones = { cambiarEstadoCanalMeta: async () => {}, eliminarCanalMeta: async () => {} };
-  const tablas: string[] = [];
-  const { default: Pagina } = await cargarReal<{ default: () => Promise<unknown> }>("app/admin/redes/page.tsx", {
-    aislarEntrada: { reales: ["@/lib/redes/presentacion", "@/lib/redes/conexiones", "@/lib/redes/estados-de-conexion", "../whatsapp/color-de-tono"] },
+  const { default: Pagina, metadata } = await cargarReal<{ default: () => Promise<unknown>; metadata: { title: string } }>("app/admin/redes/page.tsx", {
+    aislarEntrada: {
+      reales: ["@/lib/redes/presentacion", "@/lib/redes/conexiones", "@/lib/redes/estados-de-conexion", "@/lib/redes/bandera-lista", "../whatsapp/color-de-tono"],
+    },
     stubs: {
       "@/lib/redes/bandera": { BANDEJA_META_ACTIVA: activa },
+      "@/lib/whatsapp/bandera": { BANDEJA_WHATSAPP_ACTIVA: whatsapp },
       "@/lib/redes/bandera-conectar": { CONECTAR_REDES_ACTIVO: conectar },
       "./tiendas-habilitadas": {
         tiendasHabilitadas: async () => {
@@ -45,20 +53,44 @@ async function abrir({ activa = true, conectar = false, respuesta = { data: [], 
         },
       },
       "@/lib/auth/require-admin-page": {
-        requireAdminPage: async () => ({
-          supabase: { from: (tabla: string) => (tablas.push(tabla), { select: () => ({ order: async () => respuesta }) }) },
-        }),
+        requireAdminPage: async () => {
+          if (sinRol) throw new Error("NEXT_NOT_FOUND");
+          return { supabase: { from: (tabla: string) => (tablas.push(tabla), { select: () => ({ order: async () => respuesta }) }) } };
+        },
       },
       "@vicino/shared": { cleanDisplayName: (t: string) => t, publicProfileName: (p: typeof ANA) => p.nombre_negocio, formatDate: (fecha: string) => fecha.slice(0, 10) },
       "../whatsapp/conectar-form": { AccionesCanal },
+      "./conectar-form": { ConectarPaginaForm },
       "./actions": acciones,
     },
   });
-  return { arbol: await Pagina(), AccionesCanal, QuienPuedeConectar, acciones, tablas };
+  return { arbol: await Pagina(), titulo: metadata.title, AccionesCanal, ConectarPaginaForm, QuienPuedeConectar, acciones, tablas };
 }
 
-test("con la bandeja apagada la página no existe, tampoco para un admin", async () => {
-  await assert.rejects(abrir({ activa: false, conectar: true }), /NEXT_NOT_FOUND/);
+test("con la bandeja apagada la página no existe, tampoco para un admin; ni con «Mis redes» o la de WhatsApp solas", async () => {
+  for (const encendida of [{}, { conectar: true }, { whatsapp: true }]) await assert.rejects(abrir({ activa: false, ...encendida }), /NEXT_NOT_FOUND/);
+});
+
+test("sin el rol la página no existe, y no se leyó nada: quién puede conectar lo lee el servidor, sin las reglas de la sesión", async () => {
+  for (const encendida of [{ conectar: true }, { activa: false, whatsapp: true, conectar: true }]) {
+    const tablas: string[] = [];
+    await assert.rejects(abrir({ ...encendida, sinRol: true, tablas }), /NEXT_NOT_FOUND/);
+    assert.deepEqual(tablas, []);
+  }
+});
+
+test("con WhatsApp y «Mis redes», sin esa bandeja, queda solo quién puede conectar: lo de Instagram y Messenger ni se pide", async () => {
+  const p = await abrir({ activa: false, whatsapp: true, conectar: true, habilitadas: [ANA], respuesta: { data: [CANAL], error: null } });
+  assert.deepEqual([p.titulo, textoDe(p.arbol), p.tablas], ["Mis redes", "Mis redes", ["habilitadas", "abierto a todas"]]);
+  assert.deepEqual(buscarElementos(p.arbol, p.QuienPuedeConectar).map(({ props }) => props), [{ tiendas: [ANA], aTodas: ABIERTO }]);
+  assert.deepEqual(buscarElementos(p.arbol, p.ConectarPaginaForm), []);
+
+  // Con esa bandeja es la página de siempre, esté o no la de WhatsApp.
+  for (const whatsapp of [false, true]) {
+    const conTodo = await abrir({ whatsapp, conectar: true, respuesta: { data: [CANAL], error: null } });
+    assert.deepEqual([conTodo.titulo, buscarElementos(conTodo.arbol, "h1").map(textoDe)], ["Instagram y Messenger", ["Instagram y Messenger"]]);
+    for (const que of [conTodo.QuienPuedeConectar, conTodo.ConectarPaginaForm, conTodo.AccionesCanal]) assert.equal(buscarElementos(conTodo.arbol, que).length, 1);
+  }
 });
 
 test("cada cuenta dice de qué red es y de quién, y sus botones son los de su red", async () => {
@@ -115,23 +147,26 @@ test("si no se pudo leer la lista se dice, y no se confunde con una lista vacía
   assert.match(textoDe((await abrir({ respuesta: { data: [], error: null } })).arbol), /Todavía no hay/);
 });
 
-test("con las dos bandejas encendidas cada página lleva a la otra; con una sola no hay a dónde ir", async () => {
-  const pestanas = async (whatsapp: boolean, meta: boolean) => {
+test("cuando existen las dos páginas, cada una lleva a la otra; con una sola no hay a dónde ir", async () => {
+  const pestanas = async (whatsapp: boolean, meta: boolean, conectar = false) => {
     const { PestanasDeRedes } = await cargarReal<{ PestanasDeRedes: (props: { activa: string }) => unknown }>("app/admin/whatsapp/pestanas-de-redes.tsx", {
       stubs: {
         "next/link": { default: "a" },
         "@/lib/whatsapp/bandera": { BANDEJA_WHATSAPP_ACTIVA: whatsapp },
         "@/lib/redes/bandera": { BANDEJA_META_ACTIVA: meta },
+        "@/lib/redes/bandera-conectar": { CONECTAR_REDES_ACTIVO: conectar },
       },
     });
-    return buscarElementos(PestanasDeRedes({ activa: "/admin/redes" }), "a").map((a) => [a.props?.href, a.props?.["aria-current"]]);
+    return buscarElementos(PestanasDeRedes({ activa: "/admin/redes" }), "a").map((a) => [a.props?.href, textoDe(a), a.props?.["aria-current"]]);
   };
-  assert.deepEqual(await pestanas(true, true), [
-    ["/admin/whatsapp", undefined],
-    ["/admin/redes", "page"],
-  ]);
+  const DE_WHATSAPP = ["/admin/whatsapp", "WhatsApp", undefined];
+  for (const conectar of [false, true]) {
+    assert.deepEqual(await pestanas(true, true, conectar), [DE_WHATSAPP, ["/admin/redes", "Instagram y Messenger", "page"]]);
+    assert.deepEqual(await pestanas(false, true, conectar), []);
+  }
+  // Sin la de Instagram y Messenger, la otra página es la lista de quién puede conectar.
+  assert.deepEqual(await pestanas(true, false, true), [DE_WHATSAPP, ["/admin/redes", "Mis redes", "page"]]);
   assert.deepEqual(await pestanas(true, false), []);
-  assert.deepEqual(await pestanas(false, true), []);
 });
 
 test("los botones de una cuenta llaman a las acciones que recibe y preguntan por la cuenta, no por un número", async () => {

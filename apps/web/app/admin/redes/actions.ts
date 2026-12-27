@@ -5,8 +5,8 @@
  * profesional que tenga vinculado, pausar una de esas cuentas y desconectarla. Del
  * formulario salen solo el negocio y el identificador de la pagina; lo demas lo dice
  * Meta. Y decir que tiendas pueden conectar las suyas ellas mismas, las de una lista o
- * todas: esas cuentas aqui solo se pausan, porque son de quien las conecto. La que su
- * tienda ya solto se quita cuando ella lo pide.
+ * todas, con la clave de seguridad del panel: esas cuentas aqui solo se pausan, porque
+ * son de quien las conecto. La que su tienda ya solto se quita cuando ella lo pide.
  */
 import { revalidatePath } from "next/cache";
 import * as Sentry from "@sentry/nextjs";
@@ -14,7 +14,7 @@ import { z } from "zod";
 
 import { quitarAvisos } from "@/lib/redes/avisos";
 import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
-import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
+import { LISTA_DE_TIENDAS_ACTIVA } from "@/lib/redes/bandera-lista";
 import { esDelEquipo } from "@/lib/redes/conexiones";
 import { configuracionMeta } from "@/lib/redes/config";
 import {
@@ -40,8 +40,8 @@ const YA_LA_SOLTO =
   "Para conectarla aquí, primero quítala de la lista: se borran sus conversaciones.";
 
 /** Apagada, su pantalla no existe; sus acciones tampoco. */
-const sesionDeBandeja = async (conClave?: ConClave): ReturnType<typeof sesionDeAdmin> =>
-  BANDEJA_META_ACTIVA ? sesionDeAdmin(conClave) : { ok: false, mensaje: "La bandeja de Instagram y Messenger no está disponible." };
+const sesionDeBandeja = async (): ReturnType<typeof sesionDeAdmin> =>
+  BANDEJA_META_ACTIVA ? sesionDeAdmin() : { ok: false, mensaje: "La bandeja de Instagram y Messenger no está disponible." };
 
 type Supabase = Extract<Awaited<ReturnType<typeof sesionDeAdmin>>, { ok: true }>["supabase"];
 
@@ -171,32 +171,39 @@ export async function eliminarCanalMeta(canalId: string): Promise<EstadoConexion
   return { ok: true, mensaje: `${hecho} Meta no quitó los avisos de su página: seguirán llegando, pero no se guardan.` };
 }
 
-/** Mientras nadie pueda conectar, la lista de quien puede no se enseña ni se cambia. */
-const sesionDeQuienHabilita = async (conClave?: ConClave): ReturnType<typeof sesionDeAdmin> =>
-  CONECTAR_REDES_ACTIVO ? sesionDeBandeja(conClave) : { ok: false, mensaje: "Conectar redes no está disponible." };
+/**
+ * Quien puede conectar sus redes, de una en una o todas. Pide la clave del panel, y mientras nadie pueda conectar no se
+ * enseña ni se cambia.
+ *
+ * Lo cambia el servidor. Con la sesion no se puede, aunque sea de un administrador: la base no sabe si se comprobo la
+ * clave. Quien es si lo vuelve a mirar ella, y no viene del navegador.
+ */
+const sesionDeQuienHabilita = async (conClave: ConClave): ReturnType<typeof sesionDeAdmin> =>
+  LISTA_DE_TIENDAS_ACTIVA ? sesionDeAdmin(conClave) : { ok: false, mensaje: "Conectar redes no está disponible." };
 
-export async function habilitarTienda(_anterior: EstadoConexion, formData: FormData): Promise<EstadoConexion> {
-  const sesion = await sesionDeQuienHabilita();
-  if (!sesion.ok) return sesion;
-  const username = usuarioDeNegocio.safeParse(formData.get("username") ?? "");
+export async function habilitarTienda(usuario: string, clave: string): Promise<EstadoConexion> {
+  // Antes que la clave: cada vez que se comprueba cuenta para su tope, aunque sea la buena.
+  const username = usuarioDeNegocio.safeParse(typeof usuario === "string" ? usuario : "");
   if (!username.success) return { ok: false, mensaje: username.error.issues[0]?.message ?? "Datos inválidos." };
+  const sesion = await sesionDeQuienHabilita({ clave, accion: "habilitar_redes_de_vendedor" });
+  if (!sesion.ok) return sesion;
 
   const negocio = await buscarNegocio(sesion.supabase, username.data, "habilitarTienda");
   if (!negocio.ok) return negocio;
-  const { error } = await sesion.supabase.rpc("habilitar_redes_de_vendedor", { p_negocio_id: negocio.id, p_habilitado: true });
+  const { error } = await createAdminClient().rpc("habilitar_redes_de_vendedor", { p_actor_id: sesion.quien, p_negocio_id: negocio.id, p_habilitado: true });
   if (error) return { ok: false, mensaje: traducirError(error, "habilitarTienda") };
 
   revalidatePath("/admin/redes");
   return { ok: true, mensaje: `${negocio.nombre} ya puede conectar sus redes.` };
 }
 
-export async function deshabilitarTienda(negocioId: string): Promise<EstadoConexion> {
-  const sesion = await sesionDeQuienHabilita();
+export async function deshabilitarTienda(negocioId: string, clave: string): Promise<EstadoConexion> {
+  const sesion = await sesionDeQuienHabilita({ clave, accion: "habilitar_redes_de_vendedor" });
   if (!sesion.ok) return sesion;
   const id = z.uuid().safeParse(negocioId);
   if (!id.success) return { ok: false, mensaje: "Datos inválidos." };
 
-  const { error } = await sesion.supabase.rpc("habilitar_redes_de_vendedor", { p_negocio_id: id.data, p_habilitado: false });
+  const { error } = await createAdminClient().rpc("habilitar_redes_de_vendedor", { p_actor_id: sesion.quien, p_negocio_id: id.data, p_habilitado: false });
   if (error) return { ok: false, mensaje: traducirError(error, "deshabilitarTienda") };
 
   revalidatePath("/admin/redes");
@@ -204,17 +211,12 @@ export async function deshabilitarTienda(negocioId: string): Promise<EstadoConex
   return { ok: true, mensaje: "Esa tienda ya no está en la lista. Las redes que ya tenía conectadas siguen igual." };
 }
 
-/**
- * Deja conectar a cualquier tienda que cumpla las reglas de siempre, o vuelve a dejar solo a las de
- * la lista, sin desconectar a nadie. Pide la clave del panel: cambia lo que ven todas las tiendas a la vez.
- */
+/** Deja conectar a cualquier tienda que cumpla las reglas de siempre, o vuelve a dejar solo a las de la lista, sin desconectar a nadie. */
 export async function abrirATodas(abierto: boolean, clave: string): Promise<EstadoConexion> {
   const sesion = await sesionDeQuienHabilita({ clave, accion: "abrir_redes_a_todos" });
   if (!sesion.ok) return sesion;
   if (typeof abierto !== "boolean") return { ok: false, mensaje: "Datos inválidos." };
 
-  // Con la sesion no se puede, aunque sea de un administrador: la base no sabe si se comprobo la clave. Quien es si lo
-  // vuelve a mirar ella, y no viene del navegador.
   const { error } = await createAdminClient().rpc("abrir_redes_a_todos", { p_actor_id: sesion.quien, p_abierto: abierto });
   if (error) return { ok: false, mensaje: traducirError(error, "abrirATodas") };
 

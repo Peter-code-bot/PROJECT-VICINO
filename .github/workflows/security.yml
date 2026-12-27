@@ -607,6 +607,13 @@ jobs:
       - name: La alarma no repite la misma falla
         run: node --test scripts/test-avisar-de-lo-nuevo.mjs
 
+      # Lo que esa alarma lee (20261231001200): la base guarda cada hora lo que
+      # fallo, sin saltarse horas, sin crecer y sin la autorizacion, y solo entra
+      # el dueno. La alarma lo junta con lo de ahora sin contarlo dos veces, y no
+      # aprueba si algo se quedo sin mirar, ni si ya nadie contesta.
+      - name: Las respuestas que fallaron se guardan cada hora
+        run: pnpm exec tsx scripts/test-respuestas-que-fallaron-sql.ts
+
       # Largo y ritmo de mensajes (20261214004500): un INSERT directo no mete
       # mas de 2000 caracteres ni pasa de 30 mensajes por minuto o 300 por
       # hora; los RPC SECURITY DEFINER y service_role no pasan por el limite.
@@ -833,6 +840,11 @@ jobs:
       # administrador, queda en la bitacora, y apagarlo no desconecta a nadie.
       - name: Abrir Mis redes a todas las tiendas
         run: pnpm exec tsx scripts/test-redes-abrir-a-todos-sql.ts
+
+      # La lista de quien puede conectar (20261231001300): la cambia solo el servidor, que antes pide la clave del panel, a
+      # nombre de un administrador. Con la pura sesion de uno ya no se puede. La bitacora dice quien fue; quien esta, la lista.
+      - name: La lista de tiendas de Mis redes, con la clave del panel
+        run: pnpm exec tsx scripts/test-lista-de-tiendas-con-clave-sql.ts
 
       # Lo que Meta avisa (20261229000300): quien conecto una cuenta quita el permiso o pide que se borre lo suyo. Se tiran
       # sus llaves y las de nadie mas, ni la que dio despues, y con el codigo de su solicitud no se sabe de quien es.
