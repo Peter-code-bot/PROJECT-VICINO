@@ -931,6 +931,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     setError("");
     sinFotoRespondidaRef.current = false;
     for (const ref of [pendingThumbsRef, uploadPathsRef, uploadedRef, subidasTardiasRef, newPathsRef, uncertainSavePathsRef]) ref.current.clear();
+    tituloRef.current = "";
     respaldo.empezarDeNuevo();
   }
 

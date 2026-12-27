@@ -278,3 +278,37 @@ test("SEARCH-06: con título vacío o ambiguo conserva el orden habitual", async
     assert.ok(serv.opciones()[0]?.startsWith("Servicios del Hogar"), `${titulo} -> ${serv.opciones()[0]}`);
   }
 });
+
+test("SEARCH-06: escribir el título antes de cambiar a Servicio local reordena correctamente sin etiquetas ni auto-selección", async () => {
+  for (const [titulo, esperado] of [
+    ["Clases de matemáticas", "Educación y Clases"],
+    ["Aplicación de uñas", "Belleza y Cuidado Personal"],
+  ] as const) {
+    const pantalla = await abrir();
+    pantalla.escribirTitulo(titulo);
+    pantalla.cambiarTipo("servicio");
+    await pantalla.abrirSelector();
+    const opciones = pantalla.opciones();
+    assert.ok(opciones[0]?.startsWith(esperado), `${titulo} -> ${opciones[0]}`);
+    assert.equal(opciones.length, 27);
+    assert.deepEqual(pantalla.elegidas(), []);
+    assert.doesNotMatch(pantalla.texto(), /Recomendad[oa]s?/i);
+  }
+});
+
+test("SEARCH-06: desambigua marcas transversales y calificativos en Producto físico", async () => {
+  for (const [titulo, esperado] of [
+    ["Refrigerador Samsung duplex", "Electrodomésticos"],
+    ["Teclado mecánico Logitech", "Tecnología"],
+    ["Guitarra eléctrica Fender", "Instrumentos Musicales"],
+  ] as const) {
+    const pantalla = await abrir();
+    pantalla.escribirTitulo(titulo);
+    await pantalla.abrirSelector();
+    const opciones = pantalla.opciones();
+    assert.ok(opciones[0]?.startsWith(esperado), `${titulo} -> ${opciones[0]}`);
+    assert.equal(opciones.length, 34);
+    assert.deepEqual(pantalla.elegidas(), []);
+    assert.doesNotMatch(pantalla.texto(), /Recomendad[oa]s?/i);
+  }
+});

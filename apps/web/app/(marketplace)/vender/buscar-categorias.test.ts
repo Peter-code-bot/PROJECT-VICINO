@@ -233,7 +233,9 @@ test("SEARCH-06: reconoce marcas, modelos, títulos con ruido y errores acotados
 
   const galaxy = ordenarPorTitulo("Samsung Galaxy S23 Ultra 128GB seminuevo");
   assert.equal(galaxy[0], "tecnologia");
-  assert.deepEqual(galaxy.slice(1), base.filter((s) => s !== "tecnologia"));
+  // Samsung también fabrica línea blanca; debe seguir detrás de Tecnología (Samsung + Galaxy).
+  assert.equal(galaxy[1], "electrodomesticos");
+  assert.deepEqual(galaxy.slice(2), base.filter((s) => s !== "tecnologia" && s !== "electrodomesticos"));
 
   const tenis = ordenarPorTitulo("Tenis Nike Jordan talla 27 rojos");
   assert.equal(tenis[0], "calzado");
@@ -272,4 +274,66 @@ test("SEARCH-06: conserva invariantes del catálogo, orden habitual en títulos 
   // Comodines no se promueven aunque el título contenga «otros productos» o «otros servicios».
   assert.deepEqual(ordenarPorTitulo("Otros productos diversos"), base);
   assert.deepEqual(ordenarPorTitulo("Otros servicios diversos"), base);
+});
+
+test("SEARCH-06: reconoce marcas y modelos sin sustantivo genérico", () => {
+  const casos: Array<[string, string]> = [
+    ["Apple Watch Series 9", "tecnologia"],
+    ["Sony WH-1000XM5", "tecnologia"],
+    ["JBL Charge 5 original", "tecnologia"],
+    ["Canon EOS Rebel T7", "tecnologia"],
+    ["Epson EcoTank L3250", "tecnologia"],
+    ["HP Pavilion 15", "tecnologia"],
+    ["Drone DJI Mini 3", "tecnologia"],
+    ["New Balance 550 talla 26", "calzado"],
+    ["Dr Martens 1460", "calzado"],
+    ["Ray-Ban Aviator originales", "ropa"],
+    ["Casio G-Shock negro", "joyeria"],
+    ["Versa 2020 estándar", "vehiculos"],
+    ["Jetta 2019 automático", "vehiculos"],
+    ["Aveo 2021 único dueño", "vehiculos"],
+    ["Michelin 205/55 R16", "autopartes-accesorios"],
+    ["Ninja Creami", "electrodomesticos"],
+    ["DeWalt 20V Max", "herramientas"],
+    ["Esmeriladora Bosch", "herramientas"],
+    ["Fender Stratocaster mexicana", "instrumentos-musicales"],
+    ["Huggies etapa 3", "bebes"],
+    ["Barbie Dreamhouse", "juguetes"],
+  ];
+  for (const [titulo, esperado] of casos) {
+    const orden = ordenarPorTitulo(titulo);
+    assert.equal(orden[0], esperado, `${titulo} -> ${orden.slice(0, 5).join(", ")}`);
+  }
+});
+
+test("SEARCH-06: desambigua títulos multi-palabra, preserva «uñas» y evita secuestros por ruido", () => {
+  const base = CATEGORIES.filter((c) => !c.hidden_in_form).map((c) => c.slug as string);
+
+  assert.equal(ordenarPorTitulo("Teclado mecánico Logitech")[0], "tecnologia");
+  assert.equal(ordenarPorTitulo("Teclado Yamaha PSR")[0], "instrumentos-musicales");
+  assert.equal(ordenarPorTitulo("Guitarra eléctrica Fender Stratocaster")[0], "instrumentos-musicales");
+  assert.equal(ordenarPorTitulo("Refrigerador Samsung duplex")[0], "electrodomesticos");
+  assert.equal(ordenarPorTitulo("Lavadora LG 18 kg")[0], "electrodomesticos");
+  assert.equal(ordenarPorTitulo("Formateo e instalación de Windows")[0], "reparacion-tecnologia");
+  assert.equal(ordenarPorTitulo("Mantenimiento de PC gamer")[0], "reparacion-tecnologia");
+  assert.equal(ordenarPorTitulo("Cerrajero 24 horas")[0], "servicios-hogar");
+  assert.equal(ordenarPorTitulo("Consulta nutricional y plan alimenticio")[0], "salud-terapias");
+  assert.equal(ordenarPorTitulo("Caja de 24 colores Prismacolor")[0], "papeleria");
+
+  // «uñas» no colisiona con SIN_PISTA («una»), y «una»/«unas» siguen siendo ruido.
+  const unasTop2 = ordenarPorTitulo("Aplicación de uñas de gelish").slice(0, 2);
+  assert.ok(unasTop2.includes("belleza") && unasTop2.includes("servicios-belleza"), unasTop2.join(", "));
+  const unasServicio = ordenarCategoriasPorTitulo("Aplicación de uñas de gelish").filter((c) => c.type === "servicio");
+  assert.equal(unasServicio[0]?.slug, "servicios-belleza");
+  assert.deepEqual(ordenarPorTitulo("Vendo una prueba"), base);
+  assert.deepEqual(ordenarPorTitulo("Unas pruebas"), base);
+
+  // «edición» y «especial» no desvían «Hot Wheels edición especial».
+  const hotWheelsTop2 = ordenarPorTitulo("Hot Wheels edición especial").slice(0, 2);
+  assert.ok(hotWheelsTop2.includes("juguetes") && hotWheelsTop2.includes("coleccionables"), hotWheelsTop2.join(", "));
+
+  // «color» singular no promueve papelería, mientras «colores» plural sí lo hace.
+  const vestido = ordenarPorTitulo("Vestido color negro");
+  assert.equal(vestido[0], "ropa");
+  assert.deepEqual(vestido.slice(1), base.filter((s) => s !== "ropa"));
 });
