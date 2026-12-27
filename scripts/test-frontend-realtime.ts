@@ -11,7 +11,7 @@ function fixture(native = false) {
   const client = {
     getChannels: () => channels,
     removeChannel: async (c: RealtimeChannel) => { if (close) await close(); channels.splice(channels.indexOf(c), 1); return 'ok'; },
-    realtime: { disconnect: () => { assert.equal(channels.length, 0); disconnected++; } },
+    realtime: { accessTokenValue: 'synthetic', disconnect: () => { assert.equal(channels.length, 0); disconnected++; } },
   };
   const controller = new CanalesGestionados(client as unknown as ConstructorParameters<typeof CanalesGestionados>[0], native);
   const callbacks: Array<() => boolean> = [];
@@ -114,7 +114,7 @@ test('una factory que falla retira el canal sin bucle y recupera en otro foregro
       channels.splice(channels.indexOf(channel), 1);
       return 'ok';
     },
-    realtime: { disconnect: () => {} },
+    realtime: { accessTokenValue: 'synthetic', disconnect: () => {} },
   };
   const controller = new CanalesGestionados(client as unknown as ConstructorParameters<typeof CanalesGestionados>[0]);
   let attempts = 0;

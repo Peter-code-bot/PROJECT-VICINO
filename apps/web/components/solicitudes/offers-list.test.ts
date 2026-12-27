@@ -40,7 +40,7 @@ async function abrir(codigo?: string, responses: Oferta[] = [], getUser?: () => 
     stubs: {
       react: pintor.react,
       sonner: { toast: { success: (texto: string) => avisos.push(texto), info: (texto: string) => avisos.push(texto), error: (texto: string) => avisos.push(texto) } },
-      "next/navigation": { useRouter: () => ({ refresh: () => avisos.push("se actualiza la página") }) },
+      "next/navigation": { useRouter: () => ({ refresh: () => avisos.push("se actualiza la página"), replace: (ruta: string) => avisos.push(`se va a ${ruta}`) }) },
       "@/components/comunidades/confirmar-dialog": { ConfirmarDialog },
       "@/lib/supabase/client": { createClient: () => (getUser ? { ...cliente, auth: { getUser } } : cliente) },
     },
@@ -48,7 +48,7 @@ async function abrir(codigo?: string, responses: Oferta[] = [], getUser?: () => 
   });
   // Al actualizar la página cambian las props y el componente conserva su estado.
   const pintado = pintor.montar(() => OffersList({
-    requestId: "s1", requestTitle: "Busco una bici", responses: enServidor, total: enServidor.length, isOwner: false, isOpen: abierta, userId: "v1",
+    requestId: "s1", requestTitle: "Busco una bici", responses: enServidor, total: enServidor.length, isOwner: false, isOpen: abierta, userId: "v1", volverA: "/?feed=solicitudes",
     userHasOffer: enServidor.some(({ seller_id }) => seller_id === "v1"),
   }), null);
   // Con una oferta propia en la lista no se puede agregar otra.
@@ -70,7 +70,7 @@ async function abrir(codigo?: string, responses: Oferta[] = [], getUser?: () => 
     alerta: () => buscarPorProp(pintado.arbol(), "role", "alert").map(({ children }) => textoDe(children)).join(),
     /** La pregunta de «Quitar», si está en pantalla. */
     pregunta: () => buscarElementos(pintado.arbol(), ConfirmarDialog)
-      .map(({ props }) => props as unknown as { open: boolean; titulo: string; confirmar: string; pendiente: boolean; onOpenChange: (abierto: boolean) => void; onConfirmar: () => Promise<void> })
+      .map(({ props }) => props as unknown as { open: boolean; titulo: string; cuerpo: string; confirmar: string; pendiente: boolean; onOpenChange: (abierto: boolean) => void; onConfirmar: () => Promise<void> })
       .find(({ open }) => open),
     /** Las filas con que contesta la base a lo que se escribe. */
     contesta: (filas: Oferta[]) => { guardadas = filas; },
@@ -357,6 +357,26 @@ test("«Quitar» pregunta antes, y al confirmar la quita y deja ofertar otra vez
   assert.deepEqual(solicitud.lista(), ["Va"]);
   assert.deepEqual(solicitud.avisos, ["Oferta quitada", "se actualiza la página"]);
   assert.deepEqual(solicitud.botones(), ["Agregar mi Oferta"]);
+});
+
+test("en una ya cerrada, quitar la oferta es dejar de verla: lo dice antes y vuelve a la lista", async () => {
+  const cerrada = await abrir(undefined, [MIA], undefined, false);
+  await cerrada.tocar("Quitar");
+  assert.equal(cerrada.pregunta()?.cuerpo, "Quien publicó la solicitud ya no la verá, y tú ya no podrás abrir esta solicitud.");
+  await cerrada.pregunta()?.onConfirmar();
+  // Actualizarla ahí diría que la solicitud no existe.
+  assert.deepEqual(cerrada.avisos, ["Oferta quitada", "se va a /?feed=solicitudes"]);
+  const abierta = await abrir(undefined, [MIA]);
+  await abierta.tocar("Quitar");
+  assert.equal(abierta.pregunta()?.cuerpo, "Quien publicó la solicitud ya no la verá.");
+});
+
+test("en una ya cerrada, si la oferta ya no estaba, también se vuelve a la lista", async () => {
+  const solicitud = await abrir(undefined, [MIA], undefined, false);
+  solicitud.contesta([]);
+  await solicitud.tocar("Quitar");
+  await solicitud.pregunta()?.onConfirmar();
+  assert.deepEqual(solicitud.avisos, ["No encontramos tu oferta.", "se va a /?feed=solicitudes"]);
 });
 
 test("cerrar la pregunta de «Quitar» no quita nada", async () => {

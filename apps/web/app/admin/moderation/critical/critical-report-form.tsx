@@ -30,6 +30,8 @@ export function CriticalReportForm({ criticalReportId }: CriticalReportFormProps
       if (res.error) {
         setError(res.error);
         toast.error(res.error);
+        // Otra persona del equipo la registró: al refrescar sale de las pendientes.
+        if ("yaResuelto" in res) router.refresh();
       } else {
         setClave("");
         toast.success("Marcado como denunciado");

@@ -31,7 +31,10 @@ function fixture(options: any = {}) {
     } },
     from: (table: string) => {
       calls.push(["from", table]);
-      const response = table === "chats"
+      const response = table === "sale_confirmations"
+        ? { data: options.sale === undefined ? { buyer_id: A, seller_id: B } : options.sale, error: options.saleError ?? null }
+        : table === "user_blocks" ? { count: options.blocked ? 1 : 0, error: options.blockError ?? null }
+        : table === "chats"
         ? { data: options.chat ?? { comprador_id: A, vendedor_id: B }, error: options.chatError ?? null }
         : table === "profiles" ? { data: [{ id: B, nombre: "Vendedor sintético", foto: null }], error: null }
         : { data: options.products ?? [product], error: options.productsError ?? null };
@@ -63,6 +66,7 @@ async function load(state: ReturnType<typeof fixture>) {
       const mocks: Record<string, string> = {
         "server-only": "export {};",
         "@/lib/supabase/server": "export const createClient=async()=>globalThis.state.client;",
+        "@/lib/supabase/admin": "export const createAdminClient=()=>({from:table=>{globalThis.state.calls.push(['service']);return globalThis.state.client.from(table);}});",
         "@/lib/revalidate-session": "export const revalidatePath=async(path)=>globalThis.state.invalidated.push(path);",
         "next/navigation": "export const redirect=()=>{throw new Error('unexpected redirect');};",
         "next/server": "export const after=callback=>globalThis.state.calls.push(['after',typeof callback]);",
@@ -188,7 +192,17 @@ test("confirmation is a single authenticated RPC and revalidates its server chat
   assert.deepEqual(plain(await actions.confirmSale(saleId)), { success: true, alreadyConfirmed: false });
   assert.deepEqual(plain(f.calls.find(c => c[0] === "rpc")), ["rpc", "confirmar_venta", { p_confirmacion_id: saleId }]);
   assert.deepEqual(f.invalidated, [`/chat/${chatId}`]);
-  assert.equal(f.calls.filter(c => c[0] === "from").length, 0);
+  // Antes solo mira de quienes es y si se bloquearon; lo segundo, con el cliente de servicio.
+  assert.deepEqual(plain(f.calls.filter(c => ["from", "service", "rpc"].includes(c[0])).map(c => c.slice(0, 2))),
+    [["from", "sale_confirmations"], ["service"], ["from", "user_blocks"], ["rpc", "confirmar_venta"]]);
+});
+test("a block, or not knowing if there is one, stops the confirmation before its RPC", async () => {
+  for (const [options, code] of [[{ blocked: true }, "NOT_AVAILABLE"], [{ blockError: { code: "XX000" } }, "UNAVAILABLE"], [{ saleError: { code: "XX000" } }, "UNAVAILABLE"]] as const) {
+    const f = fixture(options), actions = await load(f);
+    assert.equal((await actions.confirmSale(saleId)).code, code);
+    assert.equal(f.calls.filter(c => c[0] === "rpc").length, 0);
+    assert.equal(f.invalidated.length, 0);
+  }
 });
 
 test("operation reads reject malformed input before Auth and require a session", async () => {
@@ -203,7 +217,7 @@ test("operation reads validate the complete RPC response and sanitize transport/
   const f=fixture({rpcData:{items:[],nextCursor:null}}),actions=await load(f);
   assert.deepEqual(plain(await actions.getChatOperations({chatId,ids:[saleId],limit:100})),{items:[],nextCursor:null});
   assert.deepEqual(plain(f.calls.find(c=>c[0]==="rpc")),["rpc","get_chat_operations",{p_chat_id:chatId,p_limit:100,p_ids:[saleId]}]);
-  for(const options of [{rpcData:{items:[{id:saleId}],nextCursor:null}},{rpcThrows:true},{rpcError:{code:"PT404",message:"private database detail"}}]){
+  for(const options of [{rpcData:{items:[{id:saleId}],nextCursor:null}},{rpcThrows:true},{rpcError:{code:"PT404",message:"private database detail"},sale:null},{rpcError:{code:"PT404",message:"private database detail"},saleError:{message:"private database detail"}}]){
     const other=fixture(options);const result=await(await load(other)).getChatOperations({chatId});
     assert.ok(result.error);assert.doesNotMatch(result.error,/private database detail/);assert.deepEqual(plain(result.items),[]);
   }

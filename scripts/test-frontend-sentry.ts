@@ -5,6 +5,9 @@ import { createRequire } from 'node:module';
 import { crearInicializadorSentry, crearObservadorRutas, categoriaRuta } from '../apps/web/lib/observability/sentry-nativo';
 type Modules = Awaited<ReturnType<Parameters<typeof crearInicializadorSentry>[0]>>;
 
+// Solo arranca dentro de la app: plataformaNativa() lee window.Capacitor, que en Node no existe.
+Object.defineProperty(globalThis, 'window', { configurable: true, value: { Capacitor: { getPlatform: () => 'android' } } });
+
 function fixture(failInit = false) {
   let calls = 0;
   let client: object | undefined;
@@ -81,10 +84,10 @@ test('10 route commits; cancelacion, timeout, query no medida; sin rutas sensibl
   assert.ok(!JSON.stringify(spans).includes('secret'));
   assert.equal(observer.start('/buscar?q=never-log', '/buscar'), 'unmeasured_query');
   observer.start('/perfil', '/'); observer.start('/seller', '/');
-  assert.equal(spans[10].attrs.result, 'cancelled');
+  assert.equal(spans[10]?.attrs.result, 'cancelled');
   t.mock.timers.tick(30_000);
-  assert.equal(spans[11].attrs.result, 'timeout');
-  assert.equal(spans[11].attrs['native.route_commit_ms'], undefined);
+  assert.equal(spans[11]?.attrs.result, 'timeout');
+  assert.equal(spans[11]?.attrs['native.route_commit_ms'], undefined);
   observer.dispose();
   assert.ok(spans.every((s) => s.ends === 1));
   assert.equal(categoriaRuta('/chat/123'), 'chat_detail');
@@ -96,7 +99,7 @@ test('SDK React 10.43 real: un error y diez transacciones mediante transporte de
   const envelopes: Array<unknown> = [];
   const transport = () => ({ send: async (envelope: unknown) => { envelopes.push(envelope); return { statusCode: 200 }; }, flush: async () => true });
   const native = { init: (options: Parameters<Modules[0]['init']>[0], callback: NonNullable<Parameters<Modules[0]['init']>[1]>) => callback({
-    ...options, dsn: 'https://synthetic@synthetic.invalid/7', release: 'synthetic-release', dist: 'synthetic-dist', transport,
+    ...options, dsn: 'https://synthetic@synthetic.invalid/7', release: 'synthetic-release', dist: 'synthetic-dist', transport, defaultIntegrations: false,
   }) } as unknown as Modules[0];
   const bootstrap = crearInicializadorSentry(async () => [native, react]);
   assert.equal((await bootstrap.init()).state, 'ready');

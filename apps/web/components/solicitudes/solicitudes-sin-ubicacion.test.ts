@@ -13,7 +13,7 @@ test("sin ubicación se puede activar ahí mismo, y dice para qué", async () =>
       "@/components/layout/session-data-provider": { useSessionUI: (_: string, inicial: unknown) => [inicial, () => {}] },
       "@/components/shared/filtro-categorias-drawer": { FiltroCategoriasDrawer: () => null },
       "@/hooks/use-request-return-scroll": { useRequestReturnScroll: () => () => {} },
-      glisse: { Button: () => null },
+      glisse: { Button: () => null, SegmentedControl: () => null },
       "./create-request-drawer": { CreateRequestDrawer: () => null },
     },
   });

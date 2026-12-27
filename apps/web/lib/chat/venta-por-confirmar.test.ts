@@ -1,6 +1,6 @@
 /**
  * La tarjeta de una venta que falta confirmar, en los archivos reales: antes de cerrarla pregunta y dice lo que
- * cuesta, y mientras tanto dice hasta cuándo hay para confirmarla.
+ * cuesta, y mientras tanto dice hasta cuándo hay para confirmarla. Si el chat se cerró, se puede cancelar.
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -14,7 +14,7 @@ import { SESION_CERRADA } from "../auth/aviso-de-cierre";
 import { buscarPorProp, cargarReal, sentryEspia, WEB } from "../pruebas/cargar-real";
 import { pintorDeCliente } from "../pruebas/pintar-cliente";
 import { crearSupabaseFalso, type Fila, type RespuestaFalsa } from "../pruebas/supabase-falso";
-import type { ChatOperation } from "./operations";
+import { CHAT_CERRADO, type ChatOperation } from "./operations";
 import { HORAS_PARA_CONFIRMAR } from "./plazo-de-confirmacion";
 
 const COMPRA = "00000000-0000-4000-8000-00000000000a";
@@ -37,23 +37,26 @@ function operacion(extra: Partial<ChatOperation> = {}): ChatOperation {
   };
 }
 
+type Lleva = Parameters<Tarjeta["ChatOperationCard"]>[0];
+
 /** Toca `boton` en la tarjeta que ve `quien`, y da la pregunta que sale. */
-async function tocarCerrar(quien: string, boton: string, op: ChatOperation) {
+async function tocarCerrar(quien: string, boton: string, op: ChatOperation, mas: Partial<Lleva> = {}) {
   const pintor = pintorDeCliente();
   const { ChatOperationCard } = await cargarReal<Tarjeta>("app/(marketplace)/chat/[id]/chat-operation-card.tsx", {
     stubs: { react: { ...pintor.react, useId: () => "detalle" }, "@/components/cuentas/confirmacion-cuenta": { ConfirmacionCuenta: () => null } },
   });
   const hechas: string[] = [];
-  const tarjeta = pintor.montar(ChatOperationCard, {
+  const lleva: Lleva = {
     operation: op, currentUserId: quien, expanded: false, onToggle: nada, busy: false,
-    onAction: async (accion) => { hechas.push(accion); return true; },
-  });
+    onAction: async (accion) => { hechas.push(accion); return true; }, ...mas,
+  };
+  const tarjeta = pintor.montar(ChatOperationCard, lleva);
   const pregunta = () => buscarPorProp(tarjeta.arbol(), "open", true)[0] as undefined | {
     titulo: string; descripcion: string; confirmar: string; onConfirmar: () => void; onClose: () => void;
   };
   assert.equal(pregunta(), undefined, "sin tocar nada no pregunta");
   await tarjeta.tocar(boton);
-  return { hechas, pregunta };
+  return { hechas, pregunta, botones: tarjeta.botones, tocar: tarjeta.tocar, cambia: (con: Partial<Lleva>) => { Object.assign(lleva, con); tarjeta.arbol(); } };
 }
 
 test("rechazar o cancelar una venta pregunta antes, y dice qué pasa y cuántos puntos resta", async () => {
@@ -90,6 +93,32 @@ test("rechazar una solicitud de compra no habla de puntos: no los quita", async 
   assert.doesNotMatch(pregunta()?.descripcion ?? "", /puntos/);
 });
 
+test("si la pregunta estaba abierta cuando empezó un pago, no vuelve a salir sola al cancelarse el pago", async () => {
+  for (const [boton, titulo] of [["Rechazar venta", /Rechazar/], ["Confirmar recepción", /recibiste/]] as const) {
+    const { hechas, pregunta, cambia, tocar } = await tocarCerrar(COMPRA, boton, operacion({ canConfirm: true }), { ofrecePago: true });
+    assert.match(pregunta()?.titulo ?? "", titulo);
+    cambia({ accionesDeVentaOcultas: true });
+    assert.equal(pregunta(), undefined, boton);
+    cambia({ accionesDeVentaOcultas: false });
+    assert.equal(pregunta(), undefined, boton);
+    await tocar(boton);
+    assert.match(pregunta()?.titulo ?? "", titulo, "si la piden, sale");
+    assert.deepEqual(hechas, []);
+  }
+});
+
+test("con el chat cerrado la venta solo se puede cancelar, y la pregunta no dice que se le avisa a alguien", async () => {
+  for (const [quien, puntos] of [[VENDE, 5], [COMPRA, 3]] as const) {
+    const { hechas, pregunta, botones } = await tocarCerrar(quien, "Cancelar venta", operacion(), { sinConversacion: true });
+    assert.deepEqual(botones(), ["Ver detalles", "Cancelar venta"]);
+    assert.deepEqual([pregunta()?.titulo, pregunta()?.descripcion, pregunta()?.confirmar], [
+      "¿Cancelar la venta?", `Se cierra y no se puede deshacer. Cancelar resta ${puntos} puntos de confianza.`, "Sí, cancelar",
+    ]);
+    pregunta()?.onConfirmar();
+    assert.deepEqual(hechas, ["reject"]);
+  }
+});
+
 /** El cuerpo de la función tal como lo deja la última migración que la define. */
 function vigente(funcion: string): string {
   const carpeta = path.resolve(WEB, "../../supabase/migrations");
@@ -111,12 +140,12 @@ test("el plazo que dice la tarjeta es con el que la base cierra la venta, y el q
   assert.match(vigente("avisar_ventas_por_confirmar"), new RegExp(`created_at \\+ interval '${HORAS_PARA_CONFIRMAR} hours'`));
 });
 
-const texto = async (op: ChatOperation, quien: string, ahora: string) => {
+const texto = async (op: ChatOperation, quien: string, ahora: string, mas: Partial<Lleva> = {}) => {
   const { ChatOperationCard } = await cargarReal<Tarjeta>("app/(marketplace)/chat/[id]/chat-operation-card.tsx", {
     globales: { Date: class extends Date { static now() { return Date.parse(ahora); } } },
   });
   const html = renderToStaticMarkup(createElement(ChatOperationCard, {
-    operation: op, currentUserId: quien, expanded: false, onToggle: nada, busy: false, onAction: async () => true,
+    operation: op, currentUserId: quien, expanded: false, onToggle: nada, busy: false, onAction: async () => true, ...mas,
   }));
   return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 };
@@ -134,6 +163,16 @@ test("la tarjeta dice hasta cuándo hay para confirmar, en hora de Puebla", asyn
   }
   // Una venta con Pago al recibir no vence así.
   assert.doesNotMatch(await texto(operacion(), VENDE, antes), /hasta el|plazo/);
+
+  // Con el chat cerrado nadie la va a confirmar: no espera a nadie, y el producto no viene porque no se pudo leer.
+  for (const [ahora, dice] of [
+    [antes, /Por ahora no se puede confirmar\. Puedes cancelarla o dejar que venza: su plazo termina el 25\/12 a las 8:30 PM\./],
+    ["2026-12-26T02:30:00.000Z", /Por ahora no se puede confirmar\. Su plazo terminó el 25\/12 a las 8:30 PM: puedes cancelarla o esperar a que se cierre sola\./],
+  ] as const) {
+    const cerrado = await texto(op, VENDE, ahora, { sinConversacion: true });
+    assert.match(cerrado, dice);
+    assert.doesNotMatch(cerrado, /Esperando|Tiene hasta|no disponible/);
+  }
 });
 
 test("el plazo corre desde que se propuso la venta, no desde que se pidió la compra", async () => {
@@ -167,22 +206,57 @@ test("el plazo corre desde que se propuso la venta, no desde que se pidió la co
   assert.equal(sinPlazo.sentry.captureException.llamadas.length, 1);
 });
 
-test("si la base ya no deja leer las ventas de un chat, se dice aparte de un fallo cualquiera", async () => {
-  const leer = async (respuesta: RespuestaFalsa) => {
-    const base = crearSupabaseFalso({ usuario: { id: VENDE }, rpc: { get_chat_operations: () => respuesta } });
+test("si el chat se cerró se dice aparte de un fallo cualquiera, y viene la última venta para poder cancelarla", async () => {
+  const CERRADO: RespuestaFalsa = { status: 404, body: { code: "PT404", message: "Chat no disponible" } };
+  const SIN_CONSULTAR = { items: [], nextCursor: null, error: "No se pudieron consultar las operaciones. Reintenta." };
+  const leer = async (respuesta: RespuestaFalsa, ventas: Fila[] | RespuestaFalsa = []) => {
+    const base = crearSupabaseFalso({
+      usuario: { id: VENDE },
+      rpc: { get_chat_operations: () => respuesta },
+      ...(Array.isArray(ventas) ? { tablas: { sale_confirmations: ventas } } : { errores: { sale_confirmations: ventas } }),
+    });
+    const sentry = sentryEspia();
     const { getChatOperations } = await cargarReal<typeof import("../../app/(marketplace)/chat/sales-actions")>("app/(marketplace)/chat/sales-actions.ts", {
       stubs: {
-        "@sentry/nextjs": sentryEspia(),
+        "@sentry/nextjs": sentry,
         "@/lib/supabase/server": { createClient: async () => base.cliente },
         "@/lib/rate-limit": { enforce: async () => ({ ok: true }), chatReadRateLimit: {} },
       },
     });
-    const { error, sinAcceso } = await getChatOperations({ chatId: CHAT });
-    assert.equal(error, "No se pudieron consultar las operaciones. Reintenta.");
-    return sinAcceso;
+    return {
+      pagina: await getChatOperations({ chatId: CHAT }),
+      reportes: sentry.captureException.llamadas.length,
+      pedida: base.peticiones.find(({ recurso }) => recurso === "sale_confirmations")?.url,
+    };
   };
-  assert.equal(await leer({ status: 404, body: { code: "PT404", message: "Chat no disponible" } }), true);
-  assert.equal(await leer(FALLO), undefined, "un fallo cualquiera se vuelve a intentar");
+  const cerrado = (porCancelar: ChatOperation | null) => ({ items: [], nextCursor: null, error: CHAT_CERRADO, sinAcceso: true, porCancelar });
+  const fila: Fila = {
+    id: VENTA, purchase_intent_message_id: SOLICITUD, product_id: null, buyer_id: COMPRA, seller_id: VENDE, initiated_by: VENDE,
+    status: "pending_confirmation", precio_acordado: 100, cantidad: 1, notas: null, buyer_confirmed: false, seller_confirmed: true,
+    terms_snapshot: { title: "Taza", kind: "product", price: 100, quantity: 1, notes: null },
+    created_at: "2026-12-23T02:30:00.123456+00:00", completed_at: null, cancelled_at: null, cancel_reason: null,
+  };
+  const fechas = { createdAt: "2026-12-23T02:30:00.123456+00:00", confirmBy: "2026-12-26T02:30:00.123Z" };
+
+  const pendiente = await leer(CERRADO, [fila]);
+  assert.deepEqual(pendiente.pagina, cerrado(operacion(fechas)));
+  const filtros = new URL(pendiente.pedida ?? "").searchParams;
+  assert.deepEqual(["chat_id", "modo_cobro", "order", "limit"].map((clave) => filtros.get(clave)), [`eq.${CHAT}`, "eq.directo", "created_at.desc", "1"]);
+
+  // Una de antes, registrada sin solicitud y sin guardar lo acordado.
+  const deAntes = await leer(CERRADO, [{ ...fila, purchase_intent_message_id: null, terms_snapshot: null, precio_acordado: 80, cantidad: 2, notas: "Azul" }]);
+  assert.deepEqual(deAntes.pagina, cerrado(operacion({
+    ...fechas, intentMessageId: null, status: "pending_confirmation", source: "manual", title: "Producto de la operación", price: 80, quantity: 2, notes: "Azul",
+  })));
+  const cancelada = await leer(CERRADO, [{ ...fila, status: "cancelled", cancelled_at: "2026-12-23T03:00:00+00:00", cancel_reason: "x" }]);
+  assert.deepEqual([cancelada.pagina.porCancelar?.status, cancelada.pagina.porCancelar?.canReject], ["cancelled", false]);
+  assert.deepEqual((await leer(CERRADO)).pagina, cerrado(null), "sin ninguna venta");
+
+  // Sin saber si queda una por cancelar no se da por cerrado, y se vuelve a intentar como cualquier otro fallo.
+  const sinSaber = await leer(CERRADO, FALLO);
+  assert.deepEqual([sinSaber.pagina, sinSaber.reportes], [SIN_CONSULTAR, 1]);
+  const fallo = await leer(FALLO, [fila]);
+  assert.deepEqual([fallo.pagina, fallo.pedida], [SIN_CONSULTAR, undefined]);
 });
 
 test("si la sesión se cerró, las ventas lo dicen y no se vuelven a pedir; si Auth no contestó, sí", async () => {

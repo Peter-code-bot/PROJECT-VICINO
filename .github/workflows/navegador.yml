@@ -211,7 +211,8 @@ jobs:
         run: pnpm exec playwright test -c "${{ matrix.configuracion }}" --forbid-only --workers=3 --reporter=list,github
 
   # La app compilada, sin base ni cuentas: cuanto baja la primera visita, que la
-  # pagina sin conexion abra y que otra publicacion no obligue a bajar lo mismo.
+  # pagina sin conexion abra, que otra publicacion no obligue a bajar lo mismo y
+  # las direcciones que abre cualquiera sin cuenta.
   primera-visita:
     name: Primera visita en Chrome
     runs-on: ubuntu-latest

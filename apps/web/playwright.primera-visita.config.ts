@@ -4,7 +4,7 @@ import { defineConfig } from "@playwright/test";
 // Antes hay que compilar con NEXT_DEPLOYMENT_ID=dpl_uno, que pone el ?dpl= que pone Vercel.
 export default defineConfig({
   testDir: "./tests",
-  testMatch: ["primera-visita.spec.ts"],
+  testMatch: ["primera-visita.spec.ts", "direcciones.spec.ts"],
   workers: 1,
   retries: 0,
   reporter: "list",

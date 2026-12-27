@@ -10,6 +10,16 @@ export const metadata = { title: "Mis ventas" };
 /** Las que caben en la lista. Se pide una más para saber si quedaron fuera. */
 const TOPE = 50;
 
+/** Qué falta para cerrar una venta pendiente. Con pago con tarjeta nadie la confirma: se cierra al cobrarse. */
+function loQueFalta(venta: { modo_cobro: string; seller_confirmed: boolean | null }, pago: string | undefined): string {
+  if (venta.modo_cobro === "protegido") {
+    if (pago === "pendiente_pago") return "Falta que tu comprador pague con tarjeta.";
+    if (pago === "autorizada") return "El banco ya apartó el monto. Falta el código de tu comprador.";
+    return "Se paga con tarjeta: sigue el pago en el chat.";
+  }
+  return venta.seller_confirmed ? "Falta que confirme tu comprador." : "Falta que la confirmes: hazlo en el chat.";
+}
+
 export default async function VentasPage() {
   const supabase = await createClient();
   const {
@@ -21,7 +31,7 @@ export default async function VentasPage() {
     .from("sale_confirmations")
     .select(
       `
-      id, product_id, chat_id, precio_acordado, cantidad, status, seller_confirmed, created_at, completed_at, terms_snapshot,
+      id, product_id, chat_id, precio_acordado, cantidad, status, seller_confirmed, modo_cobro, created_at, completed_at, terms_snapshot,
       products_services(titulo),
       buyer:profiles!buyer_id(nombre, es_vendedor, seller_type, nombre_negocio)
     `
@@ -31,6 +41,13 @@ export default async function VentasPage() {
     .order("created_at", { ascending: false })
     .limit(TOPE + 1);
   const sales = encontradas?.slice(0, TOPE);
+
+  // De una vez por todas, y solo si alguna se paga con tarjeta. Si no se puede leer, el renglón manda al chat.
+  const conTarjeta = sales?.filter((s) => s.status === "pending_confirmation" && s.modo_cobro === "protegido").map((s) => s.id) ?? [];
+  const { data: ordenes } = conTarjeta.length > 0
+    ? await supabase.from("ordenes_pago").select("sale_confirmation_id, estado").in("sale_confirmation_id", conTarjeta)
+    : { data: [] };
+  const pagos = new Map(ordenes?.map((orden) => [orden.sale_confirmation_id, orden.estado]));
 
   // Check which sales have seller reviews
   const { data: myReviews } = await supabase
@@ -111,7 +128,7 @@ export default async function VentasPage() {
                   </div>
                   {s.status === "pending_confirmation" && (
                     <p className="text-xs font-medium text-[color:var(--fg)]">
-                      {s.seller_confirmed ? "Falta que confirme tu comprador." : "Falta que la confirmes: hazlo en el chat."}
+                      {loQueFalta(s, pagos.get(s.id))}
                     </p>
                   )}
                 </div>

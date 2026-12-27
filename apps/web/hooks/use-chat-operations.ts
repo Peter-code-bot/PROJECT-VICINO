@@ -1,36 +1,55 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cancelSale, confirmSale, respondPurchaseIntent } from "@/app/(marketplace)/chat/actions";
-import { esAccionDeOtraVersion } from "@/lib/accion-de-otra-version";
 import { recordarCierrePorFuera, SESION_CERRADA } from "@/lib/auth/aviso-de-cierre";
 import { avisoDelIntento, trasLeer, type Intento, type Intentos } from "@/lib/chat/intento-de-respuesta";
 import { leerOperaciones } from "@/lib/chat/leer-operaciones";
 import {
-  mergeOperations, terminoAlReves,
+  CHAT_CERRADO, mergeOperations, terminoAlReves,
   type ChatOperation, type OperationAction, type OperationCursor, type OperationProposal,
 } from "@/lib/chat/operations";
+import { responderOperacion } from "@/lib/chat/responder-operacion";
 import { traducirError } from "@/lib/errores/traducir";
 import { reintentoSolo, type ReintentoSolo } from "@/lib/net/reintento-solo";
-import { MENSAJE_OTRA_VERSION } from "@/lib/sin-lanzar";
 
 type Restoration = { ids: string[]; cursor: OperationCursor | null } | null;
 const keyFor = (op: ChatOperation) => op.intentMessageId ?? op.saleId ?? op.id;
 
-export function useChatOperations(chatId: string, messageIds: string[], restoration: Restoration = null, enabled = true) {
+/** `alSalir`: contestó algo y ya salió del chat; la pantalla a la que llegó todavía enseña lo de antes. */
+export function useChatOperations(
+  chatId: string, messageIds: string[], restoration: Restoration = null, enabled = true, alSalir?: () => void,
+) {
   const [operations, setOperations] = useState<ChatOperation[]>([]);
   const [historyIds, setHistoryIds] = useState<string[]>([]);
   const [nextCursor, setNextCursor] = useState<OperationCursor | null>(null);
   const paginationCursor = useRef<OperationCursor | null>(null);
   const updateCursor = useCallback((value: OperationCursor | null) => { paginationCursor.current = value; setNextCursor(value); }, []);
   const [ready, setReady] = useState(false);
+  /** `ready`, para quien lo pregunta después de una espera. */
+  const alDia = useRef(false);
+  const marcarAlDia = useCallback((valor: boolean) => { alDia.current = valor; setReady(valor); }, []);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [intentos, setIntentos] = useState<Intentos>({});
   const ids = useRef(messageIds);
   const known = useRef<ChatOperation[]>([]);
+  /** Con el chat cerrado, la venta que quedó por confirmar: todavía se puede cancelar. */
+  const [porCancelar, setPorCancelar] = useState<ChatOperation | null>(null);
+  const cerrada = useRef<ChatOperation | null>(null);
+  const cambiarCerrada = useCallback((op: ChatOperation | null) => { cerrada.current = op; setPorCancelar(op); }, []);
+  const conocida = useCallback((key: string) => [cerrada.current, ...known.current].find(op => op && keyFor(op) === key), []);
   const mounted = useRef(false);
+  /** Contestó algo, y las demás pantallas no lo saben. */
+  const respondio = useRef(false);
+  /** Lo último que pidió no llegó. */
+  const sinSenal = useRef(false);
+  const avisarAlSalir = useRef(alSalir);
+  useEffect(() => { avisarAlSalir.current = alSalir; }, [alSalir]);
+  /** Pedir una página sin señal la recarga entera, y colgada no deja ir a otra: con el chat abierto no se hace. */
+  const avisarSiSalio = useCallback(() => {
+    if (!mounted.current && respondio.current && !sinSenal.current) avisarAlSalir.current?.();
+  }, []);
   const allowed = useRef(enabled);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const refreshing = useRef<Promise<boolean> | null>(null);
@@ -57,6 +76,15 @@ export function useChatOperations(chatId: string, messageIds: string[], restorat
     return pagina;
   }, [chatId]);
 
+  /** El chat ya no se puede leer. Queda la venta que se puede cancelar; si aquí seguía viva y ya no, se ve en qué acabó. */
+  const cerrar = useCallback((venta: ChatOperation | null) => {
+    const antes = venta && conocida(keyFor(venta));
+    const queda = venta?.canReject || antes?.canReject || (antes && antes === cerrada.current) ? venta : null;
+    cambiarCerrada(queda);
+    setIntentos(previous => trasLeer(previous, key => queda && keyFor(queda) === key ? queda : undefined));
+    setError(CHAT_CERRADO); marcarAlDia(false);
+  }, [cambiarCerrada, conocida, marcarAlDia]);
+
   const refresh = useCallback((): Promise<boolean> => {
     again.current = true;
     if (refreshing.current) return refreshing.current;
@@ -71,6 +99,12 @@ export function useChatOperations(chatId: string, messageIds: string[], restorat
           const version = revision.current;
           const first = await leer({ limit: 20 });
           if (!mounted.current || !allowed.current) return false;
+          if (first.error === CHAT_CERRADO) {
+            if (version !== revision.current) { again.current = true; continue; }
+            cerrar(first.porCancelar ?? null); succeeded = true;
+            reintento.current?.exito();
+            continue;
+          }
           if (first.error) { sinAcceso = first.sinAcceso === true; throw new Error(first.error); }
           const wanted = [...new Set([...ids.current, ...(restore.current?.ids ?? []), ...known.current.map(op => op.saleId ?? op.intentMessageId ?? op.id)])];
           let received = first.items;
@@ -95,17 +129,20 @@ export function useChatOperations(chatId: string, messageIds: string[], restorat
             updateCursor(first.nextCursor);
           }
           initialized.current = true;
+          cambiarCerrada(null);
           setIntentos(previous => trasLeer(previous, key => received.find(op => keyFor(op) === key)));
-          setError(null); setReady(true); succeeded = true;
+          setError(null); marcarAlDia(true); succeeded = true;
           reintento.current?.exito();
         } while (again.current && mounted.current && allowed.current);
       } catch (cause) {
         if (mounted.current && allowed.current) {
-          setError(traducirError(cause, "No se pudo comprobar el estado. Reintenta.")); setReady(false);
+          setError(traducirError(cause, "No se pudo comprobar el estado. Reintenta.")); marcarAlDia(false);
           if (sinAcceso) setIntentos(previous => trasLeer(previous, () => undefined));
           else reintento.current?.fallo();
+          sinSenal.current = true;
         }
       }
+      if (succeeded) sinSenal.current = false;
       return succeeded;
     };
     // Pagination and reconciliation share one queue: no late page can overwrite a newer refresh.
@@ -113,7 +150,7 @@ export function useChatOperations(chatId: string, messageIds: string[], restorat
     queue.current = promise.catch(() => false);
     refreshing.current = promise.finally(() => { refreshing.current = null; if (again.current && mounted.current && allowed.current) recuperar.current(); });
     return refreshing.current;
-  }, [leer, updateCursor]);
+  }, [leer, cerrar, updateCursor, marcarAlDia, cambiarCerrada]);
   /** La persona no espera a una lectura que se quedo colgada: se corta, y en ese momento sale otra. */
   const actualizar = useCallback(() => { enCamino.current?.abort(); void refresh(); }, [refresh]);
 
@@ -124,20 +161,20 @@ export function useChatOperations(chatId: string, messageIds: string[], restorat
     const solo = reintentoSolo(recover);
     reintento.current = solo; recuperar.current = recover;
     window.addEventListener("online", recover); window.addEventListener("focus", recover);
-    return () => { mounted.current = false; revision.current++; enCamino.current?.abort(); solo.parar(); window.removeEventListener("online", recover); window.removeEventListener("focus", recover); };
-  }, [refresh]);
+    return () => { mounted.current = false; revision.current++; enCamino.current?.abort(); solo.parar(); window.removeEventListener("online", recover); window.removeEventListener("focus", recover); avisarSiSalio(); };
+  }, [refresh, avisarSiSalio]);
   useEffect(() => {
     allowed.current = enabled;
     revision.current++;
     if (!enabled) {
       reintento.current?.parar();
       known.current = []; initialized.current = false;
-      queueMicrotask(() => { if (mounted.current && !allowed.current) { setOperations([]); setHistoryIds([]); setReady(false); updateCursor(null); } });
+      queueMicrotask(() => { if (mounted.current && !allowed.current) { setOperations([]); setHistoryIds([]); marcarAlDia(false); cambiarCerrada(null); updateCursor(null); } });
       return;
     }
     ids.current = messageKey ? messageKey.split(",") : [];
     void refresh();
-  }, [messageKey, restorationKey, enabled, refresh, updateCursor]);
+  }, [messageKey, restorationKey, enabled, refresh, updateCursor, marcarAlDia, cambiarCerrada]);
 
   const loadMore = useCallback(async () => {
     if (!paginationCursor.current || paging.current || !allowed.current) return;
@@ -150,12 +187,16 @@ export function useChatOperations(chatId: string, messageIds: string[], restorat
       try {
         const page = await leer({ cursor, limit: 20 });
         if (!mounted.current || !allowed.current) return;
+        // Si ya no se puede leer el chat, lo cuenta la lectura de siempre.
+        if (page.sinAcceso) { void refresh(); return; }
         if (page.error) throw new Error(page.error);
         if (version !== revision.current) { void refresh(); return; }
         known.current = mergeOperations(known.current, page.items);
         setOperations(known.current);
         setHistoryIds(previous => [...new Set([...previous, ...page.items.map(keyFor)])]);
-        updateCursor(page.nextCursor); setError(null);
+        updateCursor(page.nextCursor);
+        // Las de esta página ya se leyeron, pero no en qué están las de antes: el aviso sigue hasta comprobarlo.
+        if (alDia.current) setError(null); else void refresh();
       } catch (cause) { if (mounted.current && allowed.current) setError(traducirError(cause, "No se pudo cargar la siguiente página.")); }
     };
     const promise = queue.current.then(run, run);
@@ -173,19 +214,16 @@ export function useChatOperations(chatId: string, messageIds: string[], restorat
       revision.current++;
       anotar(texto === null ? { paso: "sin_respuesta", accion: action } : { paso: "negado", texto });
       await refresh();
-      const quedo = known.current.find(actual => keyFor(actual) === key);
+      const quedo = conocida(key);
       if (texto !== null && quedo && terminoAlReves(action, quedo.status)) anotar({ paso: "negado", texto, explicaElCierre: true });
       return false;
     };
     mutationLocks.current.add(key); revision.current++;
     setPending(new Set(mutationLocks.current)); anotar();
     try {
-      const result: { success?: boolean; error?: string; code?: string } = action === "accept" && op.intentMessageId
-        ? await respondPurchaseIntent({ messageId: op.intentMessageId, action: "aceptar", ...proposal })
-        : action === "reject" && !op.saleId && op.intentMessageId ? await respondPurchaseIntent({ messageId: op.intentMessageId, action: "rechazar" })
-          : action === "confirm" && op.saleId ? await confirmSale(op.saleId)
-            : action === "reject" && op.saleId ? await cancelSale(op.saleId, "Operación cerrada desde el chat")
-              : { error: "Esta acción ya no está disponible." };
+      const result = await responderOperacion(op, action, proposal);
+      respondio.current = true; sinSenal.current = false;
+      avisarSiSalio();
       if (!result.error) {
         const checked = await refresh();
         if (!checked) anotar({ paso: "guardado" });
@@ -193,14 +231,19 @@ export function useChatOperations(chatId: string, messageIds: string[], restorat
       }
       // UNAVAILABLE: el servidor tampoco supo si se guardo.
       return await noSalio(result.code === "UNAVAILABLE" ? null : traducirError(result.error, "No se pudo guardar tu respuesta. Vuelve a intentarlo."));
-    } catch (cause) {
-      return await noSalio(esAccionDeOtraVersion(cause) ? MENSAJE_OTRA_VERSION : null);
+    } catch {
+      respondio.current = true; sinSenal.current = true;
+      return await noSalio(null);
     } finally { mutationLocks.current.delete(key); if (mounted.current) setPending(new Set(mutationLocks.current)); }
-  }, [refresh]);
+  }, [refresh, conocida, avisarSiSalio]);
 
-  const errorFor = (op: ChatOperation): string | undefined => avisoDelIntento(intentos[keyFor(op)], op, ready);
+  const chatCerrado = enabled && error === CHAT_CERRADO;
+  const errorFor = (op: ChatOperation): string | undefined => avisoDelIntento(intentos[keyFor(op)], op, op === porCancelar ? chatCerrado : ready);
+  const history = historyIds.flatMap(id => operations.find(op => keyFor(op) === id) ?? []);
 
-  return { operations: enabled ? operations : [], history: enabled ? historyIds.flatMap(id => operations.find(op => keyFor(op) === id) ?? []) : [],
+  return { operations: enabled ? operations : [],
+    history: !enabled ? [] : porCancelar ? [porCancelar, ...history.filter(op => keyFor(op) !== keyFor(porCancelar))] : history,
+    porCancelar: enabled ? porCancelar : null, chatCerrado,
     ready: enabled && ready, error, nextCursor: enabled ? nextCursor : null, loadingMore, refresh, actualizar, loadMore, mutate,
     reveal: (op: ChatOperation) => setHistoryIds(previous => [...new Set([...previous, keyFor(op)])]),
     isPending: (op: ChatOperation) => pending.has(keyFor(op)), errorFor };

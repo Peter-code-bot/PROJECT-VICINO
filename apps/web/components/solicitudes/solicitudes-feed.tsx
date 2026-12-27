@@ -5,11 +5,13 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useSessionUI } from "@/components/layout/session-data-provider";
 import { ActivateLocationCard } from "@/components/rankings/activate-location-card";
 import { useRequestReturnScroll } from "@/hooks/use-request-return-scroll";
-import { readRequestCollection, requestCollectionURL } from "@/lib/solicitudes/request-navigation";
+import { leerVista, readRequestCollection, requestCollectionURL, vistaURL, type VistaDeSolicitudes } from "@/lib/solicitudes/request-navigation";
 import { createClient } from "@/lib/supabase/client";
 import { RequestCard, type RequestCardData } from "./request-card";
 import { RequestCarousel } from "./request-rows";
 import { CreateRequestDrawer, type BorradorDeSolicitud } from "./create-request-drawer";
+import { MisSolicitudes } from "./mis-solicitudes";
+import { SelectorDeSolicitudes } from "./selector-de-solicitudes";
 import { FiltroCategoriasDrawer } from "@/components/shared/filtro-categorias-drawer";
 import { useOportunidades } from "@/hooks/use-oportunidades";
 import { OPORTUNIDADES_MAX } from "@/lib/solicitudes/oportunidades";
@@ -112,8 +114,8 @@ function Oportunidades({ zone, userId, esVendedor, onNavigate }: { zone: Request
     </div>
   </section>;
 }
-function RequestOverview({ zone, userId, esVendedor, onViewMore }: { zone: RequestZone; userId: string; esVendedor?: boolean; onViewMore: (category: Category | null) => void }) {
-  const saveY = useRequestReturnScroll(`${zone.cacheScope}:overview`);
+function RequestOverview({ zone, userId, esVendedor, onViewMore, fresh }: { zone: RequestZone; userId: string; esVendedor?: boolean; onViewMore: (category: Category | null) => void; fresh: boolean }) {
+  const saveY = useRequestReturnScroll(`${zone.cacheScope}:overview`, fresh);
   const [cachedCategories, saveCategories] = useSessionUI<Category[] | null>(`request-catalog:${zone.cacheScope}`, null);
   const saveCatalog = useRef(saveCategories);
   const [categories, setCategories] = useState<Category[]>(cachedCategories ?? []);
@@ -163,8 +165,25 @@ export function SolicitudesFeed({ userLat, userLng, radiusMeters, userId, esVend
   const search = useSearchParams();
   const collection = readRequestCollection(new URLSearchParams(search.toString()));
   const [freshCollection, setFreshCollection] = useState(false);
-  const openCollection = (category: Category | null) => { setFreshCollection(true); router.push(requestCollectionURL(pathname, new URLSearchParams(search.toString()), category?.slug ?? null), { scroll: false }); };
+  // Lo recién elegido empieza arriba. Abrir una categoría lo termina: al cerrarla se vuelve a donde se iba.
+  const [recienElegida, setRecienElegida] = useState(false);
+  const openCollection = (category: Category | null) => { setFreshCollection(true); setRecienElegida(false); router.push(requestCollectionURL(pathname, new URLSearchParams(search.toString()), category?.slug ?? null), { scroll: false }); };
   const closeCollection = () => router.push(requestCollectionURL(pathname, new URLSearchParams(search.toString()), null, true), { scroll: false });
+  // Cambia en el acto, sin esperar a que Next se entere de la dirección nueva. Si la dirección cambia por otro lado, manda ella.
+  const enLaDireccion = leerVista(new URLSearchParams(search.toString()));
+  const [vista, setVista] = useState(enLaDireccion);
+  const [leida, setLeida] = useState(enLaDireccion);
+  if (leida !== enLaDireccion) {
+    setLeida(enLaDireccion);
+    // Con «Atrás» no se acaba de elegir nada: se vuelve a donde se iba.
+    if (vista !== enLaDireccion) { setVista(enLaDireccion); setRecienElegida(false); }
+  }
+  const cambiarVista = (siguiente: VistaDeSolicitudes) => {
+    setVista(siguiente);
+    setRecienElegida(true);
+    window.history.replaceState(null, "", vistaURL(pathname, new URLSearchParams(search.toString()), siguiente));
+  };
+  const mias = vista === "mias";
   const [drawerOpen, setDrawerOpen] = useState(false);
   // Llega del buscador cuando no hubo resultados: abre la hoja con eso ya escrito. Al cerrarla, Next tarda
   // un momento en enterarse de la dirección nueva; `atendido` la quita en el acto.
@@ -189,16 +208,18 @@ export function SolicitudesFeed({ userLat, userLng, radiusMeters, userId, esVend
   const hasLocation = userLat !== null && userLng !== null;
   const zoneKey = `${userId}:${userLat}:${userLng}:${radiusMeters}:${revision}`;
   return <div className="w-full">
-    <p className="px-4 pb-3 text-sm leading-relaxed text-fg-muted">Publica lo que necesitas y recibe ofertas de personas cercanas.</p>
-    <div className="flex items-center px-4 pb-3"><FiltroCategoriasDrawer seleccionadas={collection?.category ? [collection.category.slug] : []} modo="una" onAplicar={slugs => {
+    {userId && <div className="max-w-lg pb-4"><SelectorDeSolicitudes vista={vista} onCambiar={cambiarVista} /></div>}
+    {!mias && <p className="px-4 pb-3 text-sm leading-relaxed text-fg-muted">Publica lo que necesitas y recibe ofertas de personas cercanas.</p>}
+    {!mias && <div className="flex items-center px-4 pb-3"><FiltroCategoriasDrawer seleccionadas={collection?.category ? [collection.category.slug] : []} modo="una" onAplicar={slugs => {
       const slug = slugs.at(0);
       if (slug) openCollection({ slug, nombre: CATEGORIES.find(category => category.slug === slug)?.name ?? slug }); else closeCollection();
-    }} /></div>
+    }} /></div>}
     <div className="space-y-6 px-4 pb-28">
       {!userId ? <p className="py-16 text-center text-sm text-fg-muted">Inicia sesión para ver las solicitudes de tu zona.</p>
+        : mias ? <MisSolicitudes key={userId} userId={userId} revision={revision} fresh={recienElegida} onPedir={() => setDrawerOpen(true)} onPublicada={() => setRevision(revision+1)} />
         : !hasLocation ? <ActivateLocationCard para="ver lo que piden cerca de ti" />
         : collection ? <RequestCollection key={`${zoneKey}:${collection.category?.slug ?? "all"}`} zone={{ lat: userLat, lng: userLng, radius: radiusMeters, cacheScope: zoneKey }} category={collection.category} onBack={closeCollection} fresh={freshCollection} />
-        : <RequestOverview key={zoneKey} userId={userId} esVendedor={esVendedor} zone={{ lat: userLat, lng: userLng, radius: radiusMeters, cacheScope: zoneKey }} onViewMore={openCollection} />}
+        : <RequestOverview key={zoneKey} userId={userId} esVendedor={esVendedor} zone={{ lat: userLat, lng: userLng, radius: radiusMeters, cacheScope: zoneKey }} onViewMore={openCollection} fresh={recienElegida} />}
     </div>
     {/* FAB de vidrio de glisse: 56 px en el mismo sitio de siempre (globals.css, .boton-flotante-vidrio). */}
     {userId && <Button onClick={() => setDrawerOpen(true)} icon={<Plus aria-hidden="true" strokeWidth={2.5} />} aria-label="Crear solicitud" data-interaccion-control="abrir_crear_solicitud" className="boton-flotante-vidrio" />}

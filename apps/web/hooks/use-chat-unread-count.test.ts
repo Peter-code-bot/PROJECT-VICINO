@@ -24,7 +24,7 @@ async function montar(bandera: string, redes = "0") {
   const supabase = {
     getChannels: () => [],
     removeChannel: async () => "ok",
-    realtime: { disconnect: () => {} },
+    realtime: { accessTokenValue: "pase", disconnect: () => {} },
     channel: (nombre: string) => {
       const datos: Canal = { escucha: {}, cambio: () => {}, estado: () => {} };
       canales.set(nombre, datos);

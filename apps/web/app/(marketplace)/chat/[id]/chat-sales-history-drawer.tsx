@@ -46,14 +46,18 @@ export function ChatSalesHistoryDrawer({ open, onClose, currentUserId, model, st
       <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto">
         {model.error && <div role="alert" className="text-sm"><p>{model.error}</p>{model.error === SESION_CERRADA
           ? <button type="button" onClick={irAEntrar} className="min-h-12 min-w-12 text-brand-texto font-semibold">Entrar</button>
-          : <button type="button" onClick={model.actualizar} className="min-h-12 text-brand-texto font-semibold">Reintentar</button>}</div>}
+          : !model.chatCerrado && <button type="button" onClick={model.actualizar} className="min-h-12 text-brand-texto font-semibold">Reintentar</button>}</div>}
         {!model.ready && !model.error && <p role="status">Cargando operaciones…</p>}
         {model.ready && filtered.length === 0 && <p className="text-sm text-fg-muted">{model.nextCursor ? "No hay coincidencias en las páginas cargadas. Puedes cargar más operaciones." : "No hay operaciones para este filtro."}</p>}
-        {filtered.map(op => <ChatOperationCard key={op.id} operation={op} currentUserId={currentUserId}
-          expanded={expanded.has(op.intentMessageId ?? op.id)} onToggle={() => onToggle(op.intentMessageId ?? op.id)}
-          busy={model.isPending(op)} disabled={!model.ready} error={model.errorFor(op)} onBeforeProduct={() => { remember(); onBeforeProduct(); }}
-          onAction={(action, proposal) => model.mutate(op, action, proposal)} accionesDeVentaOcultas={tienePago?.(op) ?? false}
-          ofrecePago={ofrecePago ? ofrecePago(op) : false} onVolverAPedir={alVolverAPedir?.(op)} />)}
+        {filtered.map(op => {
+          const sinConversacion = op === model.porCancelar;
+          return <ChatOperationCard key={op.id} operation={op} currentUserId={currentUserId}
+            expanded={expanded.has(op.intentMessageId ?? op.id)} onToggle={() => onToggle(op.intentMessageId ?? op.id)}
+            busy={model.isPending(op)} disabled={sinConversacion ? !model.chatCerrado : !model.ready} error={model.errorFor(op)} onBeforeProduct={() => { remember(); onBeforeProduct(); }}
+            onAction={(action, proposal) => model.mutate(op, action, proposal)} accionesDeVentaOcultas={tienePago?.(op) ?? false}
+            ofrecePago={!sinConversacion && ofrecePago ? ofrecePago(op) : false} onVolverAPedir={sinConversacion ? undefined : alVolverAPedir?.(op)}
+            sinConversacion={sinConversacion} />;
+        })}
         {model.nextCursor && <button type="button" onClick={() => void model.loadMore()} disabled={model.loadingMore} className="min-h-12 w-full rounded-xl border border-border text-sm font-semibold text-brand-texto">{model.loadingMore ? "Cargando…" : "Cargar más operaciones"}</button>}
       </div>
     </DialogContent>

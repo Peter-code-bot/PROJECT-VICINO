@@ -82,7 +82,6 @@ test("las operaciones del chat: sin red se dice en español", async () => {
     stubs: {
       react,
       "@/lib/chat/leer-operaciones": { leerOperaciones: () => Promise.reject(SIN_RED) },
-      "@/app/(marketplace)/chat/actions": {},
     },
     // El siguiente intento, a los 4 s, no es de esta prueba: hooks/use-chat-operations.test.ts.
     globales: { window: { addEventListener: () => undefined, removeEventListener: () => undefined }, setTimeout: () => 0 },

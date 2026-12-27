@@ -462,7 +462,7 @@ const nextConfig: NextConfig = {
   // - El `has` es lo que impide que el apex se redirija a si mismo (bucle 308 y
   //   sitio caido). Un has: [] tambien compila.
   // - Solo esos dos archivos, exactos (el $ va dentro del lookahead): el resto
-  //   de /.well-known/ no es estatico, lo atiende [categoria]/[slug], y en www
+  //   de /.well-known/ (security.txt, y lo que atiende [categoria]/[slug]) en www
   //   se redirige como cualquier otra ruta. Un archivo de asociacion nuevo que
   //   haya que servir en www (por ejemplo el de Apple Pay) se agrega a la
   //   excepcion, aqui, en el matcher de proxy.ts y en las dos pruebas.

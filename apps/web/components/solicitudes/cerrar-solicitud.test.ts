@@ -67,10 +67,11 @@ test("tocar «Cerrar solicitud» pregunta, y echarse para atrás no cierra nada"
   assert.deepEqual(pedidas, []);
 });
 
-test("la pregunta dice qué pasa con las ofertas y que no se deshace", async () => {
+test("la pregunta dice qué pasa con las ofertas, a quién se avisa y que no se deshace", async () => {
   const { descripcion } = (await preguntar()).texto;
   assert.match(descripcion, /Dejará de recibir ofertas y de salir en Inicio/);
   assert.match(descripcion, /Las que ya recibiste se quedan/);
+  assert.match(descripcion, /Les avisaremos a quienes te hicieron una oferta\./);
   assert.match(descripcion, /No podrás volver a abrirla/);
 });
 
