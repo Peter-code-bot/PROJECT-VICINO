@@ -425,6 +425,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Los argumentos de las Server Actions pueden incluir contraseñas de acceso.
+  logging: { serverFunctions: false },
   turbopack: {},
   // Vercel conserva la cache de webpack entre despliegues. Next la tira si cambia
   // este archivo, pero no si cambia «browserslist» (package.json) ni si una
