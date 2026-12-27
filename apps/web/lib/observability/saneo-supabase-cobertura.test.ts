@@ -178,6 +178,8 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "productos_de_comercios",
   // El id de una solicitud. Contesta un numero.
   "contar_ofertas",
+  // El de una propia. Contesta su punto, y la integracion no adjunta la respuesta.
+  "zona_de_mi_solicitud",
   // El id de una tienda. Contesta dos numeros.
   "contar_seguidores",
   "registrar_clic_enlace_negocio",

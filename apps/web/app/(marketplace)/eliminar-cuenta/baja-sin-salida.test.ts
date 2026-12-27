@@ -12,9 +12,10 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AVISO_PRIVACIDAD_VERSION, TERMINOS_VERSION } from "@vicino/shared";
+import { TEXTOS_LEGALES } from "@vicino/shared";
 import { buscarElementos, cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
+import { PLAZOS_DE_PAGO } from "../../../lib/pagos/plazos";
 
 type Confirmar = typeof import("../../(auth)/confirmar-cuenta/page");
 type Eliminar = typeof import("./page");
@@ -29,6 +30,8 @@ interface Escena {
   /** «falla»: la consulta no contesto, que no es lo mismo que no haber fila. */
   perfil?: "existe" | "no existe" | "falla";
   confirmada?: boolean;
+  /** El pago con tarjeta encendido. */
+  conTarjeta?: boolean;
 }
 
 class Redireccion extends Error {
@@ -60,8 +63,8 @@ function fronteras({ sesion = true, perfil = "existe", confirmada = false }: Esc
     rpc: async (nombre: string) => {
       assert.equal(nombre, "estado_confirmacion_legal");
       const documents = [
-        { documento: "terminos", version: TERMINOS_VERSION, confirmada },
-        { documento: "aviso", version: AVISO_PRIVACIDAD_VERSION, confirmada },
+        { documento: "terminos", version: TEXTOS_LEGALES.terminos[0].version, confirmada },
+        { documento: "aviso", version: TEXTOS_LEGALES.aviso[0].version, confirmada },
       ];
       return { data: { confirmed: confirmada, documents }, error: null };
     },
@@ -105,6 +108,7 @@ async function eliminarCuenta(escena: Escena, eliminar?: string) {
     stubs: {
       ...fronteras(escena).stubs,
       "next/link": { default: Enlace },
+      "@/lib/pagos/flag": { pagosHabilitado: () => escena.conTarjeta ?? false },
       "../configuracion/delete-account-section": { DeleteAccountSection: Baja },
       "../configuracion/logout-section": { LogoutSection: CerrarSesion },
     },
@@ -237,4 +241,15 @@ test("dice que las disputas se quedan sin la persona, en español y en inglés",
   assert.match(disputas[1] ?? "", /, open or closed, detached from your account/);
   // Nada las borra a los cinco años: no se promete.
   assert.doesNotMatch(disputas.join(" "), /5 (años|years)/);
+});
+
+test("quien pagó o cobró con tarjeta lee cuánto espera, en español y en inglés; con los pagos apagados, lo de siempre", async () => {
+  // La base niega la baja hasta entonces (pagos_bloquea_baja), por la app y por correo.
+  const [dias] = PLAZOS_DE_PAGO.borrarMiCuenta.split(" ");
+  const { texto } = await eliminarCuenta({ sesion: false, conTarjeta: true });
+  assert.ok(texto.includes(`en cualquier momento. Si compraste o vendiste con tarjeta, podrás hacerlo ${dias} días después del último pago, aunque se haya cancelado. Tienes dos formas de hacerlo:`));
+  assert.ok(texto.includes(`at any time. If you bought or sold by card, you can do it ${dias} days after the last payment, even if it was canceled. You have two ways to do it:`));
+  const apagado = (await eliminarCuenta({ sesion: false })).texto;
+  assert.doesNotMatch(apagado, /con tarjeta|by card/);
+  assert.match(apagado, /en cualquier momento\. Tienes dos formas de hacerlo:.*at any time\. You have two ways to do it:/);
 });

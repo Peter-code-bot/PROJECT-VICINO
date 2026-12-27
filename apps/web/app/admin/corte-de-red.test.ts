@@ -307,3 +307,18 @@ test("denuncia a la autoridad: si la llamada se corta, folio y notas siguen ahi 
   assert.deepEqual(pantalla.campos().map((campo) => campo.value), escrito);
   assert.deepEqual([pantalla.avisos, pantalla.refrescos], [[["mal", MENSAJE_SIN_RESPUESTA]], []]);
 });
+
+test("denuncia a la autoridad: si otra persona ya la registro, se dice y la lista se actualiza", async () => {
+  for (const [respuesta, refrescos] of [
+    [{ error: "Esta denuncia ya estaba registrada. No se cambió nada.", yaResuelto: true }, [true]],
+    [{ error: "El folio es obligatorio." }, []],
+  ] as const) {
+    const pantalla = await abrir("moderation/critical/critical-report-form.tsx", "CriticalReportForm", { criticalReportId: "r" }, {
+      markAuthorityNotified: async () => respuesta,
+    });
+    ["FGR-123", "clave"].forEach((value, i) => pantalla.campos()[i]?.onChange({ target: { value } }));
+    await pantalla.enviar(null);
+    assert.ok(pantalla.texto().includes(respuesta.error));
+    assert.deepEqual([pantalla.avisos, pantalla.refrescos], [[["mal", respuesta.error]], refrescos]);
+  }
+});

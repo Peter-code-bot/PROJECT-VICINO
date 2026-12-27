@@ -131,7 +131,12 @@ if (!isCapacitor) {
     // spans de cada transaccion. Lo mismo la busqueda del panel de admin
     // (/admin/users?q=...). Solo cambia lo que llevan, no que se reporta.
     beforeBreadcrumb: sanearBreadcrumb,
-    beforeSendTransaction: sanearEvento,
+    // Y sin los archivos que baja la pagina: eran dos de cada tres renglones de una carga, y los
+    // pagaba el telefono al mandarlos. Se quitan aqui y no con ignoreResourceSpans porque hay que
+    // medirlos: el SDK cierra una navegacion en su ultimo renglon, y sin ninguno anota su espera de
+    // 1 s aunque la pantalla saliera en 20 ms.
+    beforeSendTransaction: (evento) =>
+      sanearEvento({ ...evento, spans: evento.spans?.filter(({ op }) => !op?.startsWith("resource.")) }),
     // Los spans que salen sueltos (INP y otros web vitals) no pasan por
     // beforeSendTransaction; los de una transaccion pasan por los dos.
     beforeSendSpan: sanearSpanEnviado,

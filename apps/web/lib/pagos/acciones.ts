@@ -79,3 +79,9 @@ export function etiquetaDeEstado(e: EstadoOrden): string {
 export function rutaDePago(ordenId: string): string {
   return `/pagar/${encodeURIComponent(ordenId)}`;
 }
+
+/**
+ * Entrada publica de Stripe a la cuenta de quien vende (docs.stripe.com/connect/express-dashboard, «Direct access»).
+ * Pide un navegador: en la app lo abre el sistema, porque ese host no esta en allowNavigation.
+ */
+export const PANEL_DE_STRIPE = "https://connect.stripe.com/express_login";

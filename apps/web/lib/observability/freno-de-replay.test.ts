@@ -87,6 +87,15 @@ test("al empezar el paso del chat a pagar se detiene, sin esperar a que se monte
   }
 });
 
+test("al empezar el paso a iniciar sesion para pagar tambien se detiene: de ahi a pagar Next ya no avisa", async () => {
+  for (const pantalla of ["/login", "/register"]) {
+    const chat = await grabandoElChat();
+    chat.ir(`${pantalla}?next=${encodeURIComponent(PAGAR)}`, "push");
+    assert.equal(chat.detenida(), 1, pantalla);
+    mock.timers.reset();
+  }
+});
+
 test("se detiene antes de avisar del paso a Sentry", async () => {
   let avisos = () => -1;
   let avisosAlDetenerse = -1;
@@ -119,7 +128,7 @@ test("si se arrepiente y va a otra ruta antes de que baje, si arranca", async ()
 
 test("ir a cualquier otra ruta no la detiene", async () => {
   const chat = await grabandoElChat();
-  const otras = ["/", "/chat/2", "/vender/pagos", "/pagarx", "/buscar?q=/pagar/1", "?volver=/pagar/1", `${SITIO}/chat/1#/pagar/1`];
+  const otras = ["/", "/chat/2", "/vender/pagos", "/pagarx", "/buscar?q=/pagar/1", "?volver=/pagar/1", `${SITIO}/chat/1#/pagar/1`, "/login", "/login?next=%2Fchat%2F1"];
   for (const direccion of otras) chat.ir(direccion, "traverse");
   assert.equal(chat.detenida(), 0);
   assert.deepEqual(chat.avisoDeSentry.llamadas, otras.map((direccion) => [direccion, "traverse"]));

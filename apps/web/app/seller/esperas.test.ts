@@ -23,7 +23,7 @@ async function esperasDe(archivo: string): Promise<string[][]> {
       "@sentry/nextjs": sentryEspia(),
       "@/lib/supabase/server": { createClient: async () => cliente },
     },
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/legal/vigentes"] },
   });
   await correr(Pagina());
   return esperas;
@@ -33,8 +33,8 @@ test("«Reseñas» hace una sola espera por sus cuatro lecturas", async () => {
   assert.deepEqual(await esperasDe("app/seller/reviews/page.tsx"), [["reviews", "reviews", "reviews", "sale_confirmations"]]);
 });
 
-test("«Verificación» hace una sola espera por sus tres lecturas", async () => {
+test("«Verificación» hace una sola espera por sus cuatro lecturas", async () => {
   assert.deepEqual(await esperasDe("app/seller/verificacion/page.tsx"), [
-    ["rpc/tiene_consentimiento_biometrico", "seller_verification", "trust_level_verification"],
+    ["legal_documents", "rpc/tiene_consentimiento_biometrico", "seller_verification", "trust_level_verification"],
   ]);
 });

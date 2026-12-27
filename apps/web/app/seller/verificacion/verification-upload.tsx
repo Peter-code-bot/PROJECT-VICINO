@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { reportarError } from "@/lib/observability/reportar";
-import { AVISO_PRIVACIDAD_VERSION } from "@vicino/shared";
 import { registrarConsentimientoBiometrico } from "@/app/actions/consentimiento";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -46,6 +45,8 @@ const ALLOWED_DOCUMENT_TYPES = ["image/jpeg", "image/png", "image/webp"];
 interface VerificationUploadProps {
   /** Si ya dejo constancia en una sesion anterior. El consentimiento no caduca al cerrar la pestana. */
   yaConsintio?: boolean;
+  /** El Aviso que vale hoy. Se nombra, se abre y se registra el mismo. */
+  avisoVersion: string;
   userId: string;
   verification: {
     selfie_url?: string | null;
@@ -225,6 +226,7 @@ export function VerificationUpload({
   verification,
   sellerVerification,
   yaConsintio = false,
+  avisoVersion,
 }: VerificationUploadProps) {
   // Consentimiento expreso para datos biometricos (LFPDPPP art. 8).
   //
@@ -1291,7 +1293,7 @@ export function VerificationUpload({
                 setError("");
                 setGuardandoConsentimiento(true);
                 try {
-                  const r = await conTope(registrarConsentimientoBiometrico());
+                  const r = await conTope(registrarConsentimientoBiometrico(avisoVersion));
                   if (r.error) {
                     // No se marca la casilla si no quedo constancia: una casilla
                     // marcada sin fila en la base es justo lo que no acredita nada.
@@ -1325,7 +1327,7 @@ export function VerificationUpload({
               >
                 Aviso de Privacidad
               </button>{" "}
-              (versión {AVISO_PRIVACIDAD_VERSION}). Sé que puedo revocar este
+              (versión {avisoVersion}). Sé que puedo revocar este
               consentimiento y que los documentos se eliminan a los 90 días.
               {guardandoConsentimiento && (
                 <span className="ml-2 text-xs opacity-70">Guardando…</span>
@@ -1349,7 +1351,7 @@ export function VerificationUpload({
           >
             Aviso de Privacidad
           </button>{" "}
-          (versión {AVISO_PRIVACIDAD_VERSION}) y se eliminan a los 90 días.
+          (versión {avisoVersion}) y se eliminan a los 90 días.
         </p>
       )}
 
@@ -1573,6 +1575,7 @@ export function VerificationUpload({
 
       <AvisoPrivacidadModal
         open={avisoAbierto}
+        version={avisoVersion}
         onClose={() => setAvisoAbierto(false)}
       />
     </div>

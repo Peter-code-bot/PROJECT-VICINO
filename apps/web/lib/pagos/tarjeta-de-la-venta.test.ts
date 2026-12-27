@@ -69,7 +69,7 @@ async function fallar(accion: "confirm" | "reject", alFallar: Estado, despues: E
     stubs: {
       react: { ...pintor.react, useCallback: (fn: unknown) => fn, useEffect: (efecto: () => unknown) => void efectos.push(efecto) },
       "@/lib/chat/leer-operaciones": { leerOperaciones: async () => ({ items: [operacion({ status })], nextCursor: null }) },
-      "@/app/(marketplace)/chat/actions": { confirmSale: rechazar, cancelSale: rechazar },
+      "@/lib/chat/responder-operacion": { responderOperacion: rechazar },
     },
     globales: { window: { addEventListener: nada, removeEventListener: nada } },
   });

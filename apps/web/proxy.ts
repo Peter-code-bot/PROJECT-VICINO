@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
+import { direccionNormal } from "@/lib/navigation/direccion-normal";
 import { paginaConLimite, type PrefijoDeLimite } from "@/lib/pagina-con-limite";
 import { paginaDeAviso } from "@/lib/pagina-de-aviso";
 import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
@@ -76,6 +77,14 @@ export async function proxy(request: NextRequest) {
   // De /api aqui solo llega lo que nombran las entradas con condicion del
   // matcher, por las dos reglas de arriba. Cada ruta resuelve su propia sesion.
   if (path === "/api" || path.startsWith("/api/")) return NextResponse.next();
+
+  // /termino%73 es /terminos. Antes que nada de lo de abajo, que decide por el nombre de la pagina.
+  const normal = request.method === "GET" || request.method === "HEAD" ? direccionNormal(path) : null;
+  if (normal) {
+    const url = request.nextUrl.clone();
+    url.pathname = normal;
+    return NextResponse.redirect(url, 308);
+  }
 
   // OAuth and recovery callbacks get their own permissive tier (20/min IP)
   // so a legitimate Supabase OAuth retry storm doesn't lock the user out
@@ -234,6 +243,8 @@ export const config = {
      *     Los piden los buscadores, sin cookies: por el proxy, requiereSesion()
      *     los mandaba a /login y el buscador leia una redireccion en lugar de
      *     las reglas. Lo que dicen sale de lib/seo/paginas-para-buscadores.ts.
+     *   - .well-known/security.txt, exacto: dice a donde avisar de una falla de
+     *     seguridad, y lo lee cualquiera sin cuenta (app/.well-known).
      *   - .well-known/assetlinks.json y .well-known/apple-app-site-association,
      *     exactos (con $, como offline.html). Son los dos archivos estaticos de
      *     public/.well-known y los piden los verificadores de Google y Apple,
@@ -255,7 +266,7 @@ export const config = {
      * cual, como antes. Lo vigila lib/navigation/ruta-de-ficha.test.ts, que
      * compila este matcher con el codigo de Next.
      */
-    "/((?!\\.well-known/(?:assetlinks\\.json|apple-app-site-association)$|api(?:/|$)|sentry-tunnel/?$|sw\\.js(?:\\.map)?$|workbox-[^/]*\\.js(?:\\.map)?$|theme-init\\.js$|manifest\\.json$|offline\\.html$|robots\\.txt$|sitemap\\.xml$|_next/static/|_next/image(?:/|$)|favicon\\.ico$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$).*)",
+    "/((?!\\.well-known/(?:assetlinks\\.json|apple-app-site-association|security\\.txt)$|api(?:/|$)|sentry-tunnel/?$|sw\\.js(?:\\.map)?$|workbox-[^/]*\\.js(?:\\.map)?$|theme-init\\.js$|manifest\\.json$|offline\\.html$|robots\\.txt$|sitemap\\.xml$|_next/static/|_next/image(?:/|$)|favicon\\.ico$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$).*)",
     /*
      * Lo que hace falta para las dos reglas de conectar.vicinomarket.com
      * (lib/redes/dominio-del-viaje.ts). El resto de /api sigue fuera del proxy:

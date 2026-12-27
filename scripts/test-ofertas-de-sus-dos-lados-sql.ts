@@ -11,7 +11,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { bloquear, comoUsuario, esperaError, nuevoPerfil } from "./lib/pglite-comunidades";
-import { aplicar, crearBaseModeracion, crearMarcador, deshaciendo, estado, leerDelRepo, revertir } from "./lib/pglite-moderacion";
+import { aplicar, crearMarcador, deshaciendo, estado, leerDelRepo, revertir } from "./lib/pglite-moderacion";
+import { crearBaseSolicitudes, nuevaSolicitud, ofertar, ofertasQueLee as lee } from "./lib/pglite-solicitudes";
 
 const CONTEO = "supabase/migrations/20261229000700_contar_ofertas.sql";
 const CONTEO_REVERSION = "docs/rollback/20261229000700_contar_ofertas_rollback.sql";
@@ -19,69 +20,12 @@ const LECTURA = "supabase/migrations/20261229000800_ofertas_de_sus_dos_lados.sql
 const LECTURA_REVERSION = "docs/rollback/20261229000800_ofertas_de_sus_dos_lados_rollback.sql";
 const FUNCION = "public.contar_ofertas(uuid)";
 
-/** Un trozo de una migración, o falla diciendo cuál se movió. */
-function tramo(sql: string, desde: string, hasta: string): string {
-  const inicio = sql.indexOf(desde);
-  const fin = sql.indexOf(hasta, inicio);
-  assert.ok(inicio >= 0 && fin >= 0, `ya no está en la migración: ${desde}`);
-  return sql.slice(inicio, fin + hasta.length);
-}
-
-async function base(): Promise<PGlite> {
-  const db = await crearBaseModeracion();
-  const solicitudes = await leerDelRepo("supabase/migrations/20260710000001_purchase_requests.sql");
-  const suspension = await leerDelRepo("supabase/migrations/20260912120000_suspension_impide_escribir.sql");
-  const columnas = await leerDelRepo("supabase/migrations/20260827130000_lo_que_el_cliente_no_deberia_ver_ni_escribir.sql");
-  const internas = await leerDelRepo("supabase/migrations/20261102120000_cuentas_internas.sql");
-  const moderacion = await leerDelRepo("supabase/migrations/20260429120001_moderation_rls.sql");
-  const bloqueos = await leerDelRepo("supabase/migrations/20260912100000_bloqueo_bidireccional_desde_helper.sql");
-  for (const sql of [
-    "create table if not exists public.categories (id uuid primary key);",
-    // La base de moderacion no trae que perfiles ve cada quien, y las reglas de una solicitud lo preguntan.
-    "grant select (id, is_hidden) on public.profiles to anon, authenticated;",
-    tramo(moderacion, 'CREATE POLICY "block_aware_profiles_select"', "\n  );\n"),
-    tramo(bloqueos, 'alter policy "block_aware_profiles_select"', "\n  );\n"),
-    tramo(solicitudes, "DO $$ BEGIN\n  CREATE TYPE request_status", "END $$;"),
-    tramo(solicitudes, "CREATE TABLE IF NOT EXISTS purchase_requests (", "\n);").replace("geography(POINT, 4326)", "point"),
-    tramo(solicitudes, "CREATE TABLE IF NOT EXISTS purchase_request_categories (", "\n);"),
-    tramo(solicitudes, "CREATE TABLE IF NOT EXISTS request_responses (", "\n);"),
-    "grant select, insert, update, delete on public.purchase_requests, public.purchase_request_categories, public.request_responses to anon, authenticated;",
-    tramo(solicitudes, "ALTER TABLE purchase_requests ENABLE ROW LEVEL SECURITY;", "ON request_responses\n  FOR DELETE USING (seller_id = auth.uid());"),
-    tramo(suspension, 'alter policy "purchase_requests_insert"', "-- 4. reviews"),
-    tramo(columnas, "REVOKE INSERT, UPDATE, DELETE ON public.purchase_requests FROM anon;", "ON public.purchase_requests TO anon, authenticated;"),
-    tramo(internas, "DROP POLICY IF EXISTS purchase_requests_select", "\n  );\n"),
-  ]) await db.exec(sql);
-  await aplicar(db, "supabase/migrations/20261222210000_editar_oferta_como_ofertar.sql");
-  return db;
-}
-
-async function nuevaSolicitud(db: PGlite, dueno: string, estatus: "open" | "closed" = "open"): Promise<string> {
-  const id = randomUUID();
-  await db.query(
-    "insert into public.purchase_requests (id, buyer_id, title, status, expires_at) values ($1, $2, 'Busco silla', $3, now() + interval '3 days')",
-    [id, dueno, estatus],
-  );
-  return id;
-}
-
-/** Como lo manda la página: escribe la oferta y pide de vuelta lo que guardó. */
-const ofertar = (db: PGlite, quien: string, solicitud: string, texto = "Te la llevo hoy") =>
-  comoUsuario(db, quien, async () => (await db.query<{ message_offer: string }>(
-    "insert into public.request_responses (request_id, seller_id, message_offer, price_offer) values ($1, $2, $3, 450) returning message_offer",
-    [solicitud, quien, texto])).rows);
-
-/** De quién son las ofertas que esa persona alcanza a leer en una solicitud. */
-const lee = (db: PGlite, quien: string | null, solicitud: string) =>
-  comoUsuario(db, quien, async () => (await db.query<{ seller_id: string }>(
-    "select seller_id from public.request_responses where request_id = $1 order by created_at", [solicitud])).rows.map((f) => f.seller_id),
-  quien ? "authenticated" : "anon");
-
 const contar = (db: PGlite, quien: string, solicitud: string | null) =>
   comoUsuario(db, quien, async () => (await db.query<{ n: number }>("select public.contar_ofertas($1) as n", [solicitud])).rows[0]?.n);
 
 async function main() {
   const { check, terminar } = crearMarcador();
-  const db = await base();
+  const db = await crearBaseSolicitudes();
   const [duena, beto, caro, visita, oculta] = [
     await nuevoPerfil(db), await nuevoPerfil(db), await nuevoPerfil(db), await nuevoPerfil(db), await nuevoPerfil(db)];
   const [silla, cerrada] = [await nuevaSolicitud(db, duena), await nuevaSolicitud(db, duena)];

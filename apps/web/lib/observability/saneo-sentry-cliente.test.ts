@@ -7,7 +7,7 @@ import { createClient } from "@supabase/supabase-js";
 import { quedaHuella } from "../pruebas/huella";
 import { antesDeEnviarError } from "./ruido-conocido";
 import { REDACTADO } from "./saneo-supabase";
-import { sanearBreadcrumb, sanearEvento, sanearSpanEnviado } from "./saneo-ubicacion";
+import { sanearBreadcrumb, sanearSpanEnviado } from "./saneo-ubicacion";
 
 const requerir = createRequire(import.meta.url);
 
@@ -62,7 +62,15 @@ test("instrumentation-client.ts sanea ubicacion y cuerpos sin perder su filtro d
   assert.ok(cliente, "instrumentation-client.ts no inicio el cliente");
   const opciones = cliente.getOptions();
   assert.equal(opciones.beforeBreadcrumb, sanearBreadcrumb);
-  assert.equal(opciones.beforeSendTransaction, sanearEvento);
+  // Una transaccion sale saneada y sin los archivos que bajo la pagina; lo demas que midio, si va.
+  const renglon = (op?: string) => ({ op, span_id: "", trace_id: "", start_timestamp: 1, data: {} });
+  const mandada = await opciones.beforeSendTransaction?.({
+    type: "transaction",
+    request: { url: `https://vicinomarket.com/mapa?lat=${LAT}&lng=${LNG}` },
+    spans: ["resource.script", "http.client", "resource.img", "resource.other", undefined].map(renglon),
+  }, {});
+  assert.deepEqual(mandada?.spans?.map(({ op }) => op), ["http.client", undefined]);
+  assert.equal(mandada?.request?.url, "https://vicinomarket.com/mapa");
   // El mismo beforeSend que la app nativa: filtro de ruido y saneo.
   assert.equal(opciones.beforeSend, antesDeEnviarError);
   // Y los spans sueltos (INP), que no pasan por beforeSendTransaction.

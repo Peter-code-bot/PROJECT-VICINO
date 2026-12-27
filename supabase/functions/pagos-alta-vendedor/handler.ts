@@ -29,7 +29,7 @@ export function crearManejadorAlta(deps: DepsBase): (req: Request) => Promise<Re
     const datos = await leerDatos();
 
     if (accion === "estado") {
-      if (!datos) return respuestaOk({ estado: "pendiente", puedeCobrar: false, habilitado: false });
+      if (!datos) return respuestaOk({ estado: null, puedeCobrar: false, habilitado: false });
       if (datos.cuenta_externa_id && datos.habilitado_piloto) {
         if (datos.proveedor !== deps.proveedor.id) throw new ErrorPagos("error_interno", 500);
         const cuenta = await deps.proveedor.estadoCuenta(datos.cuenta_externa_id);
@@ -43,7 +43,10 @@ export function crearManejadorAlta(deps: DepsBase): (req: Request) => Promise<Re
         const despues = (await leerDatos()) ?? datos;
         return respuestaOk({ estado: despues.estado, puedeCobrar: despues.puede_cobrar, habilitado: despues.habilitado_piloto });
       }
-      return respuestaOk({ estado: datos.estado, puedeCobrar: datos.puede_cobrar, habilitado: datos.habilitado_piloto });
+      // La fila nace «pendiente» al entrar al piloto: sin cuenta del proveedor todavia no empieza,
+      // y decirle que le falta terminar lo manda a buscar algo que nunca abrio.
+      const sinEmpezar = !datos.cuenta_externa_id && datos.estado === "pendiente";
+      return respuestaOk({ estado: sinEmpezar ? null : datos.estado, puedeCobrar: datos.puede_cobrar, habilitado: datos.habilitado_piloto });
     }
 
     // iniciar

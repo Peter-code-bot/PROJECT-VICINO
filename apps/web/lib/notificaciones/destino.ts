@@ -2,6 +2,19 @@ export function esUuid(v: unknown): v is string {
   return typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v);
 }
 
+/**
+ * Lo que abre en el teléfono un aviso de los pagos (pagos_avisar_a, 20261231000300). send-push solo hace sonar los tipos
+ * que ya conoce, así que estos van con el de una oferta y lo que abren viaja en el id: «pago-chat:<chat>:…» o
+ * «pago-alerta:…». Con cualquier otro id, null.
+ */
+export function rutaDeAvisoDePago(id: unknown): string | null {
+  if (typeof id !== "string") return null;
+  const [que, chat] = id.split(":");
+  if (que === "pago-alerta") return "/admin/pagos";
+  if (que === "pago-chat") return esUuid(chat) ? `/chat/${chat}` : "/chat";
+  return null;
+}
+
 export function getNotificationHref(
   tipo: string,
   data: Record<string, unknown>,
@@ -31,6 +44,11 @@ export function getNotificationHref(
       return esVendedor && data.review_type !== "seller_to_buyer" ? "/seller/reviews" : "/perfil?tab=reviews";
     case "solicitud_oferta":
       return esUuid(data.request_id) ? `/solicitudes/${data.request_id}` : "/?feed=solicitudes";
+    // Un pago que cambió abre el chat de esa venta. Una alerta es para administración y abre donde se atiende.
+    case "aviso_de_pago":
+      return esUuid(data.chat_id) ? `/chat/${data.chat_id}` : "/chat";
+    case "alerta_de_pago":
+      return "/admin/pagos";
     case "trust_upgrade":
       return "/perfil";
     case "dispute":

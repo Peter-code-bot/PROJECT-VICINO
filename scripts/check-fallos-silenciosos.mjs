@@ -30,13 +30,20 @@
  * junto al nombre del trabajo en el momento de encolar, y eso son cinco
  * funciones tocadas. Queda anotado, no hecho.
  *
- * Y la ventana de 6 horas manda: si esto corre cada 3 horas nunca pierde nada;
- * si corre una vez al dia, ve como mucho las ultimas 6.
+ * Por lo mismo, dos funciones que fallan con el mismo texto son aqui la misma
+ * falla. Si la primera fue un tropiezo, la otra avisa en cuanto es constante; si
+ * la primera ya lo era, la otra espera al recordatorio del dia.
+ *
+ * Y la ventana de 6 horas manda: si entre dos corridas pasan mas, lo que fallo en
+ * medio no lo ve nadie. El workflow la pide cada hora, y scripts/lib/avisos.mjs
+ * evita que la misma falla avise en cada una.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { constante, dejarHuellas, huella, sinLoQueCambia } from './lib/avisos.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PROJECT_REF = 'oxxdkwywprkfghhbnoto';
@@ -66,6 +73,13 @@ const consultar = async (token, sql) => {
   return r.json();
 };
 
+/**
+ * Fallar en tres horas distintas ya no es un tropiezo. Cien veces, tampoco: en una caida grande las
+ * mil filas de la consulta no alcanzan para ver tres horas.
+ */
+const esConstante = (veces) =>
+  veces.length >= 100 || new Set(veces.map(({ created }) => String(created).slice(0, 13))).size >= 3;
+
 const main = async () => {
   const token = leerToken();
   if (!token) {
@@ -91,7 +105,7 @@ const main = async () => {
          OR timed_out
          OR error_msg IS NOT NULL
       ORDER BY created DESC
-      LIMIT 50;`,
+      LIMIT 1000;`,
   );
 
   const total = await consultar(
@@ -122,17 +136,26 @@ const main = async () => {
     return;
   }
 
-  console.error(`\n${fallos.length} respuesta(s) NO fueron un exito:\n`);
-  for (const f of fallos) {
+  // Una linea por falla y no por respuesta: una que se repite cada minuto no puede
+  // esconder a otra que paso una sola vez.
+  const porFalla = Map.groupBy(fallos, (f) =>
+    huella(f.status_code, f.timed_out, sinLoQueCambia(f.error_msg), sinLoQueCambia(f.cuerpo)),
+  );
+  dejarHuellas([...porFalla].flatMap(([falla, veces]) => (esConstante(veces) ? [falla, constante(falla)] : [falla])));
+
+  console.error(`\n${fallos.length} respuesta(s) NO fueron un exito, ${porFalla.size} distinta(s):\n`);
+  for (const [f, ...anteriores] of porFalla.values()) {
     console.error(
-      `  id=${f.id}  status=${f.status_code ?? 'null'}  timeout=${f.timed_out}  ${f.created}`,
+      `  id=${f.id}  status=${f.status_code ?? 'null'}  timeout=${f.timed_out}  ${f.created}` +
+        (anteriores.length > 0 ? `  y ${anteriores.length} mas desde ${anteriores.at(-1).created}` : ''),
     );
     if (f.error_msg) console.error(`     error: ${f.error_msg}`);
     if (f.cuerpo) console.error(`     cuerpo: ${String(f.cuerpo).replace(/\s+/g, ' ')}`);
   }
   console.error(
     '\nRecuerda que pg_cron habra marcado estos trabajos como succeeded: solo mira\n' +
-      'si consiguio encolar el POST, no lo que contesto el otro lado.',
+      'si consiguio encolar el POST, no lo que contesto el otro lado.\n' +
+      'Si acabas de arreglar algo, mira la hora: lo de antes se borra solo a las 6 horas.',
   );
   process.exit(1);
 };

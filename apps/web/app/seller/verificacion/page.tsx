@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
+import { textoVigente } from "@/lib/legal/vigentes";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { VerificationUpload } from "./verification-upload";
 
@@ -51,6 +52,7 @@ export default async function VerificacionPage() {
     { data: verification, error: verificationError },
     { data: sellerVerification, error: sellerVerificationError },
     { data: yaConsintio },
+    aviso,
   ] = await Promise.all([
     // Solo las columnas que el formulario lee de verdad. El `select("*")` que
     // habia aqui mandaba al cliente reviewer_notes y phone_number, que no pinta
@@ -89,6 +91,9 @@ export default async function VerificacionPage() {
       "tiene_consentimiento_biometrico",
       { p_user_id: user.id },
     ),
+
+    // La version del Aviso que se le enseña, y que se guarda si consiente.
+    textoVigente(supabase, "aviso"),
   ]);
 
   // Sin saber que hay guardado no se enseña el formulario: pediria otra vez los
@@ -132,6 +137,7 @@ export default async function VerificacionPage() {
           // un consentimiento que no consta es justo lo que el art. 8 LFPDPPP
           // no permite.
           yaConsintio={yaConsintio ?? false}
+          avisoVersion={aviso.version}
         />
       )}
     </div>

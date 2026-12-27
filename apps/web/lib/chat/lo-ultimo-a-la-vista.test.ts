@@ -32,10 +32,10 @@ const ROUTER = { refresh: nada, push: nada };
 
 /**
  * `nuevos`: lo que llegó entre que el servidor armó la página y se abrió. `vista`: donde se quedó al ir a la publicación.
- * `mide`: el alto de la conversación.
+ * `mide`: el alto de la conversación. `sube`: a dónde se va la persona antes de que el navegador avise que ya se bajó.
  */
-async function abrirChat({ iniciales = PROPS.initialMessages, operaciones = [], nuevos = [], vista, mide = 2000 }: {
-  iniciales?: Mensaje[]; operaciones?: object[]; nuevos?: Mensaje[]; vista?: { scrollTop: number }; mide?: number;
+async function abrirChat({ iniciales = PROPS.initialMessages, operaciones = [], nuevos = [], vista, mide = 2000, sube }: {
+  iniciales?: Mensaje[]; operaciones?: object[]; nuevos?: Mensaje[]; vista?: { scrollTop: number }; mide?: number; sube?: number;
 } = {}) {
   const servidor = { mensajes: [...iniciales, ...nuevos] };
   let mensajes = iniciales;
@@ -228,6 +228,7 @@ async function abrirChat({ iniciales = PROPS.initialMessages, operaciones = [], 
   await asentar();
   if (nuevos.length > 0) lista.scrollHeight += 60 * nuevos.length;
   seVen(...servidor.mensajes.map((m) => m.id));
+  if (sube !== undefined) lista.scrollTop = sube;
   cuadro();
   return {
     movimientos,
@@ -246,6 +247,15 @@ async function abrirChat({ iniciales = PROPS.initialMessages, operaciones = [], 
     paginacion,
     /** Algo de la conversación termina de cargar. */
     crece: (cuanto: number) => { lista.scrollHeight += cuanto; pintar(); cuadro(); },
+    /** Algo termina de cargar, la lista baja a verlo, y la persona ya se va a otra altura. */
+    creceYSube: (cuanto: number, a: number) => {
+      lista.scrollHeight += cuanto;
+      pintar();
+      avisarSiSeMovio();
+      medir();
+      lista.scrollTop = a;
+      cuadro();
+    },
     /** Se abre el teclado del teléfono, o se cierra. */
     alto: (cuanto: number) => { lista.clientHeight = cuanto; mover(arriba, "de golpe"); cuadro(); },
     irA: (a: number) => { lista.scrollTop = a; cuadro(); },
@@ -300,6 +310,18 @@ test("a quien ya subió a leer no se le mueve la pantalla; si vuelve abajo, otra
   chat.irA(2080);
   chat.crece(168);
   assert.equal(chat.falta(), 0);
+});
+
+test("quien sube de un salto apenas baja la lista se queda donde subió, al abrir y al cargar una tarjeta", async () => {
+  // Con la tecla Inicio, la barra o el lector de pantalla. El navegador avisa del movimiento cuando ya hubo dos.
+  const alAbrir = await abrirChat({ sube: 40 });
+  alAbrir.crece(480);
+  assert.equal(alAbrir.arriba(), 40);
+
+  const alCargar = await abrirChat();
+  alCargar.creceYSube(480, 1700);
+  alCargar.crece(168);
+  assert.equal(alCargar.arriba(), 1700);
 });
 
 test("lo que se abre con un toque se despliega donde se tocó; tocar un mensaje no cuenta", async () => {

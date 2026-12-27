@@ -65,7 +65,9 @@ Cada una ya esta resuelta aqui y, cuando cambia el design, tambien en `design.md
   (21-dic). No hay CHECK de `message_type` (20260501000001:14) y las metricas solo cuentan
   `user_text`/`purchase_intent`. Desde 20261223220000 hay nueve avisos mas, para lo que pasa con
   el monto ya apartado; esos pueden repetirse (22-dic). Desde 20261227000900, tambien
-  `pago_reclamo_respondido` (autor: el vendedor), al responder un reclamo (23-dic).
+  `pago_reclamo_respondido` (autor: el vendedor), al responder un reclamo (23-dic). Desde
+  20261231000300, a quien no le suena el mensaje le llega `aviso_de_pago` a la campana y al telefono,
+  tambien si se bloquearon (26-dic).
   design sec. 3 y sec. 5; T-01, T-02, T-22.
 - **B7. Categorias** (decidido por recomendacion). Tabla `pagos_categorias(slug, permitida,
   clase_plazo)` que Pedro edita en el SQL Editor; semilla con los 30 slugs de producto de
@@ -326,6 +328,7 @@ RLS activo en todas; sin INSERT, UPDATE ni DELETE para `anon` ni `authenticated`
 | `pagos_contracargos` | `id`, `orden_id`, `proveedor`, `contracargo_externo_id` (unico con proveedor), `monto`, `motivo`, `estado` (`abierto`, `ganado`, `perdido`), `fecha_limite`, `creado_at`, `actualizado_at` | nada |
 | `pagos_alertas` | `id`, `tipo`, `orden_id`, `cuenta_id`, `detalle` jsonb, `creada_at`, `atendida_at`, `atendida_por`, `nota`; unico `(tipo, coalesce(orden_id, <uuid cero>), coalesce(cuenta_id, <uuid cero>)) WHERE atendida_at IS NULL` | nada |
 | `pagos_latido` | `id boolean` PK `CHECK (id)`, `ultimo_at`, `detalle` | nada |
+| `pagos_pausa_general` | `unica boolean` PK `CHECK (unica)`, `desde` (NULL o sin fila: no hay pausa); desde `20261231000400` | nada |
 | `sale_confirmations` | `+ modo_cobro text NOT NULL DEFAULT 'directo' CHECK (modo_cobro IN ('directo','protegido'))` | `GRANT SELECT (modo_cobro)`; sin UPDATE |
 | `messages` | indice `messages_unique_pago_aviso` en `(sale_confirmation_id, message_type) WHERE message_type IN ('pago_apartado','pago_cobrado') AND sale_confirmation_id IS NOT NULL` | igual que hoy |
 
@@ -489,6 +492,13 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
   `42501 admin_es_parte`. Queda `activa` si
   `puede_cobrar`, si no `restringida`, y `pendiente` sin cuenta vinculada; borra
   `suspendida_motivo`, pone `codigos_contados_desde = now()` y atiende su `vendedor_suspendido`.
+- `pagos_pausar_todos(p_actor_id uuid, p_nota text) RETURNS jsonb` -> `{vendedores}` y
+  `pagos_reanudar_todos(p_actor_id uuid, p_nota text) RETURNS jsonb` -> `{vendedores, siguen}`
+  (anadidas el 26-dic, `20261231000400`). La primera deja `suspendida` con motivo `pausa_general` a
+  quien puede cobrar o va a medio alta; mientras dura, habilitar o sacar de `suspendida` ->
+  `PT409 pausa_general`. La segunda regresa solo a los de ese motivo sin alerta abierta; los demas
+  pasan al motivo `pausa_con_alerta`, para que otra pausa no los regrese, y salen con
+  `pagos_reactivar_cuenta`. Repetirlas no cambia nada ni deja otra fila en `audit_log`.
 - `resolver_reclamo_orden(p_actor_id uuid, p_reclamo_id uuid, p_resultado text, p_nota text,
   p_monto_reembolso integer DEFAULT NULL) RETURNS jsonb` -> `{estado, operacion_id}`.
   `PT404 reclamo_no_disponible`; admin comprador o vendedor -> `42501 admin_es_parte`; resuelto
@@ -542,9 +552,18 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
   `ON CONFLICT ... DO NOTHING`. Desde `20261222140000`: con un bloqueo entre las partes no escribe;
   si el aviso ya existe no lo intenta (los `BEFORE INSERT` sumarian un no leido); un error queda en
   un WARNING y en la alerta `aviso_fallido` (`detalle`: `aviso` y `sqlstate`), nadie lo reintenta y
-  el pago sigue; desde `20261223220000`, tambien con un tipo que no conoce. Textos (ASCII en el SQL; acentos con `chr()`): `'Pago al recibir:
+  el pago sigue; desde `20261223220000`, tambien con un tipo que no conoce. Desde `20261231000300`, a
+  quien no le suena el mensaje (o a los dos, si no hay) le escribe `aviso_de_pago` en la campana con
+  `pagos_avisar_a`. Textos (ASCII en el SQL; acentos con `chr()`): `'Pago al recibir:
   el banco apart' || chr(243) || ' el monto. Se cobra cuando el comprador da su c' || chr(243) ||
   'digo.'` y `'Pago al recibir: cobrado.'`.
+- `pagos_avisar_a(p_user_id uuid, p_tipo text, p_titulo text, p_mensaje text, p_data jsonb, p_abre
+  text) RETURNS void` (anadida el 26-dic, `20261231000300`): una fila en `notifications` y la llamada a
+  `send-push`. `p_abre` va delante del id del aviso, que es lo unico que el telefono devuelve al tocarlo.
+  Dos disparadores la usan: `pagos_avisar_de_disputa` (la disputa del banco llega con la orden ya en
+  revision o devuelta) y `pagos_avisar_de_alerta` (`20261231000500`: cada alerta nueva, a cada admin;
+  si la `operacion_atascada` o la `inconsistencia` de una orden se abre otra vez, igual, en las 24 horas
+  siguientes a atenderla, no vuelve a avisar).
 - `pagos_venta_con_orden_viva(p_sale_id uuid) RETURNS boolean` (T-02).
 - `pagos_disputa_abierta(p_orden_id uuid) RETURNS boolean` (anadida el 21-dic, `20261222110000`):
   la orden tiene un reclamo o un contracargo `abierto`.
@@ -645,7 +664,8 @@ persona: se muestran con el generico.
   vendedor acepta hasta $500 con tarjeta."; `tope_semanal_vendedor` "Este vendedor llego a su
   limite semanal con tarjeta."; `tope_ordenes_abiertas` "Ya tienes 2 pagos con tarjeta en
   curso."; `tope_semanal_comprador` "Llegaste a tu limite semanal con tarjeta ($3,000).";
-  `demasiados_intentos` "Demasiados intentos de pago hoy. Intenta manana.";
+  `demasiados_intentos` "Demasiados intentos de pago hoy. Intenta manana."; `pausa_general` (solo
+  admin) "Los cobros estan en pausa para todos. Primero vuelve a permitirlos en Pausa general.";
   `modo_cobro_inmutable`, `pago_ya_registrado` (interno).
 - `PT422` -> 422: `monto_fuera_de_rango` "Pago al recibir acepta de $10 a $1,500.";
   `codigo_invalido` "El codigo tiene 6 digitos."; `motivo_invalido` "Elige un motivo.";
@@ -1845,24 +1865,30 @@ revision visual como pendiente en el PR; se hace antes de encender la bandera (T
 
 ## FASE 5 - Falta Pedro
 
-Estado al 22-dic-2026. Lo marcado se comprobo ese dia en la base, no de memoria.
+Estado al 26-dic-2026. Lo marcado se comprobo en la base o en Stripe, no de memoria; lo del 23-dic, en
+staging con el Stripe de prueba y en computadora.
 
 - [ ] T-40 **Pedro**: cuenta de Stripe en modo prueba con Connect para Mexico; llave restringida
       `rk_test_` con los permisos que lista el PR; correr la puerta de sandbox (design sec. 11),
       incluida la confirmacion por escrito con Stripe de la configuracion de cuenta.
-      Hecho: la cuenta de prueba y la llave existen. Falta: Stripe ya no deja crear cuentas v1, el
-      alta usa Accounts v2 (T-14) y la llave necesita Accounts v2 (escritura), ademas de escritura en
-      Payment Intents, Charges and Refunds y Payment Disputes, y lectura en Webhook Endpoints y
-      Events; la puerta de sandbox y la confirmacion por escrito siguen pendientes.
-- [ ] T-41 **Pedro**: webhook de Connect a `.../functions/v1/pagos-webhook` con los 8 eventos de
+      Hecho (23-dic): la cuenta; la llave, a la que le bastan escritura en Accounts v2 (T-14), Payment
+      Intents y Charges and Refunds, y lectura en Payment Disputes y Webhook Endpoints; y de la
+      puerta de sandbox, el alta con panel Express, con la tarifa cobrada al vendedor y los saldos
+      negativos a cargo de Stripe, apartar, cobrar, anular, devolver una parte y el total, y recibir una
+      disputa del banco.
+      Falta: la respuesta por escrito de Stripe; ver que puede hacer el vendedor desde su panel
+      (capturar, cancelar, devolver, contestar una disputa), que es la decision pendiente de design
+      sec. 11; ver una disputa que cierra; y 3D Secure en telefonos (T-44).
+- [x] T-41 **Pedro**: webhook de Connect a `.../functions/v1/pagos-webhook` con los 8 eventos de
       T-11; su `whsec_` como `STRIPE_WEBHOOK_SECRET`.
-      Hecho en staging: el secreto esta guardado. Sin comprobar: el destino y sus 8 eventos (la
-      llave no puede leerlos todavia).
-- [ ] T-42 **Pedro**: secretos de las funciones en staging (`PAGOS_HABILITADO=false`,
+      Hecho en staging (23-dic): el destino esta activo con sus 8 eventos, y los avisos llegaron
+      firmados y se procesaron sin error. El de produccion es otro y va en T-47.
+- [x] T-42 **Pedro**: secretos de las funciones en staging (`PAGOS_HABILITADO=false`,
       `PAGOS_PROVEEDOR=stripe`, `PAGOS_MODO=prueba`, `PAGOS_SITIO_URL`, las tres de Stripe,
       `PAGOS_TRABAJADOR_SECRET` de 32 bytes o mas, `SENTRY_DSN`) y en Vault
       `pagos_trabajador_url` y `pagos_trabajador_secret` (el mismo valor).
-      Hecho en staging, salvo `SENTRY_DSN` (opcional: sin el, los avisos quedan solo en el registro).
+      Hecho en staging, y usados el 23-dic por las funciones y por el trabajador. Sin `SENTRY_DSN`
+      (opcional: sin el, las alertas quedan en `/admin/pagos` y en el registro).
 - [x] T-43 **Pedro**: staging por el SQL Editor: `scripts/staging/ensayar-pago-al-recibir.sql`
       (termina en ROLLBACK); despues las migraciones `120000`..`120500` en orden, `node
       scripts/gen-types.mjs`, la prueba de concurrencia y al final `120600`.
@@ -1871,9 +1897,13 @@ Estado al 22-dic-2026. Lo marcado se comprobo ese dia en la base, no de memoria.
 - [ ] T-44 **Pedro**: desplegar en staging las seis `pagos-*` y `delete-account`; recorrido completo
       con tarjetas de prueba de Stripe, incluido 3DS en Android e iOS (dispositivo), y la revision
       visual pendiente de la FASE 3 a 375x812 y 1280x800.
-      Hecho: las seis `pagos-*` en staging y la revision visual del chat, `/pagar/[orden]` y
-      `/vender/pagos` en los dos tamanos, con el proveedor simulado desde la base. Falta: la compra
-      con el Stripe de prueba (T-40), 3DS en telefonos, `/admin/pagos` y `delete-account`.
+      Hecho: las seis `pagos-*` en staging; la revision visual del chat, `/pagar/[orden]` y
+      `/vender/pagos` en los dos tamanos; y el recorrido en computadora (23-dic): alta, apartado,
+      codigo, cobro, reclamo, devolucion en partes y total, cancelacion, tarjeta rechazada, 3D Secure
+      aprobado y fallido, y disputa del banco. Falta: 3D Secure en Android e iOS, `/admin/pagos` en
+      pantalla, `delete-account` en staging y un pago que venza solo. Desde entonces cambiaron
+      `_shared/pagos/eventos.ts` y la respuesta a un reclamo (`20261227000900`): staging se pone al
+      dia con las dos antes de repetir el recorrido.
 - [ ] T-45 **Pedro**: Terminos, aviso de privacidad y asesoria legal y fiscal; visto bueno de
       Alejandro al flujo y a los textos.
 - [x] T-46 **Pedro**: `confirm_sale` y `cancel_sale` retiradas en produccion (PR

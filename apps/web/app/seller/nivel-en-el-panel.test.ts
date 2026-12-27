@@ -18,6 +18,7 @@ async function recuadro(perfil: Fila): Promise<string> {
   const { default: Pagina } = await cargarReal<{ default: () => Promise<ReactElement> }>("app/seller/page.tsx", {
     stubs: {
       "@sentry/nextjs": sentryEspia(),
+      "next/headers": { cookies: async () => ({ get: () => undefined }) },
       "next/navigation": { redirect: espia(), useRouter: () => ({}) },
       "@/lib/supabase/server": { createClient: async () => cliente },
     },

@@ -73,6 +73,8 @@ interface OffersListProps {
   isOpen: boolean;
   userHasOffer: boolean;
   userId: string | null;
+  /** A dónde ir si al quitar la oferta ya no se puede abrir la solicitud. */
+  volverA: string;
 }
 
 export function OffersList({
@@ -84,6 +86,7 @@ export function OffersList({
   isOpen,
   userHasOffer,
   userId,
+  volverA,
 }: OffersListProps) {
   const router = useRouter();
   const [showForm, setShowForm] = useState(false);
@@ -143,9 +146,11 @@ export function OffersList({
       setQuitada(porQuitar);
       toast.success("Oferta quitada");
     } else {
-      toast.info("No encontramos tu oferta. Actualizamos la lista.");
+      toast.info(isOpen ? "No encontramos tu oferta. Actualizamos la lista." : "No encontramos tu oferta.");
     }
-    router.refresh();
+    // Ya cerrada, solo la abren su dueño y quien tiene una oferta en ella: actualizarla sin la suya diría que no existe.
+    if (isOpen) router.refresh();
+    else router.replace(volverA);
   };
 
   const handleSubmitOffer = async () => {
@@ -446,7 +451,7 @@ export function OffersList({
         open={porQuitar !== null}
         onOpenChange={(abierto) => { if (!abierto) setPorQuitar(null); }}
         titulo="¿Quitar tu oferta?"
-        cuerpo="Quien publicó la solicitud ya no la verá."
+        cuerpo={isOpen ? "Quien publicó la solicitud ya no la verá." : "Quien publicó la solicitud ya no la verá, y tú ya no podrás abrir esta solicitud."}
         confirmar="Quitar"
         peligroso
         pendiente={quitando}

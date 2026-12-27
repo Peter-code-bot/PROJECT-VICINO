@@ -52,7 +52,7 @@ export function CerrarSolicitud({ requestId }: { requestId: string }) {
         open={preguntando}
         onClose={() => setPreguntando(false)}
         titulo="¿Cerrar tu solicitud?"
-        descripcion="Dejará de recibir ofertas y de salir en Inicio. Las que ya recibiste se quedan aquí. No podrás volver a abrirla."
+        descripcion="Dejará de recibir ofertas y de salir en Inicio. Las que ya recibiste se quedan aquí. Les avisaremos a quienes te hicieron una oferta. No podrás volver a abrirla."
         confirmar="Cerrar solicitud"
         cancelar="No, volver"
         botones="lg"

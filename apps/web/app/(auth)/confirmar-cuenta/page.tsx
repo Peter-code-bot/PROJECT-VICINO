@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AVISO_PRIVACIDAD_VERSION, TERMINOS_VERSION } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
-import { legalStateSchema, rutaConfirmacionCuenta } from "@/lib/auth/confirmacion-legal";
+import { estadoEnLaBaseSchema, rutaConfirmacionCuenta, versionesPorConfirmar } from "@/lib/auth/confirmacion-legal";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { avisarSesionSinPerfil, faltaElPerfil } from "@/lib/sesion-sin-perfil";
 import { CerrarSesion } from "./cerrar-sesion";
@@ -21,7 +20,7 @@ export default async function ConfirmarCuentaPage({ searchParams }: { searchPara
   // identificarse con Google o con Apple para terminar la baja.
   if (destino.split(/[?#]/, 1)[0] === "/eliminar-cuenta") redirect(destino);
   const { data, error } = await supabase.rpc("estado_confirmacion_legal");
-  const state = legalStateSchema.safeParse(data);
+  const state = estadoEnLaBaseSchema.safeParse(data);
   if (!error && state.success && state.data.confirmed) redirect(destino);
   // Una cuenta a medio borrar no tiene perfil al que apuntarle la confirmacion:
   // marcar las casillas fallaria siempre. Lo que le falta es terminar la baja.
@@ -29,17 +28,23 @@ export default async function ConfirmarCuentaPage({ searchParams }: { searchPara
     avisarSesionSinPerfil("confirmar-cuenta");
     redirect("/eliminar-cuenta");
   }
-  const matches = state.success && state.data.documents.some(d => d.documento === "terminos" && d.version === TERMINOS_VERSION)
-    && state.data.documents.some(d => d.documento === "aviso" && d.version === AVISO_PRIVACIDAD_VERSION);
+  const versiones = !error && state.success ? versionesPorConfirmar(state.data) : null;
+  if (!error && state.success && !versiones) {
+    // Vale un texto que esta web todavía no trae. Quien ya usaba su cuenta sigue: se le pide
+    // cuando se le pueda enseñar. El alta de una cuenta nueva sí espera, porque la base no
+    // la deja avanzar sin confirmar.
+    const { data: perfil } = await supabase.rpc("mi_perfil").select("has_seen_onboarding").maybeSingle();
+    if (perfil?.has_seen_onboarding) redirect(destino);
+  }
   return <main className="min-h-dvh bg-background px-5 pb-10 pt-[calc(env(safe-area-inset-top)+2rem)] text-foreground">
     <div className="mx-auto w-full max-w-md space-y-6">
       <h1 className="font-heading text-3xl font-bold">Antes de empezar</h1>
       <p className="text-fg-muted">Revisa los documentos de tu cuenta. Esta confirmación también se aplica cuando compras o exploras.</p>
-      {error || !matches ? <div role="alert" className="space-y-4">
+      {!versiones ? <div role="alert" className="space-y-4">
         <p>No pudimos comprobar los documentos actuales. Tu sesión está guardada.</p>
         <Link href={rutaConfirmacionCuenta(destino)} prefetch={false} className="inline-flex min-h-12 items-center rounded-xl bg-brand px-5 font-semibold text-primary-foreground">Reintentar</Link>
         <p><Link href="/terminos" className="underline">Términos</Link> · <Link href="/privacidad" className="underline">Aviso de Privacidad</Link></p>
-      </div> : <ConfirmacionCuenta key={user.id} userId={user.id} destino={destino} terminosVersion={TERMINOS_VERSION} avisoVersion={AVISO_PRIVACIDAD_VERSION} />}
+      </div> : <ConfirmacionCuenta key={user.id} userId={user.id} destino={destino} terminosVersion={versiones.terminos} avisoVersion={versiones.aviso} />}
       <div><CerrarSesion key={user.id} userId={user.id} /></div>
       <Link href="/eliminar-cuenta" className="inline-block text-sm text-fg-muted underline">Eliminación de cuenta y privacidad</Link>
     </div>

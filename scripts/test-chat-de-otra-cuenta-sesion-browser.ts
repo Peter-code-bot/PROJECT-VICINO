@@ -73,7 +73,7 @@
  *     (nombreVisible, cambiarACuenta), @/lib/chat/cargar-chat,
  *     @/lib/chat/acciones-de-otra-cuenta, @/lib/supabase/client (replaced by a double,
  *     or wrapped around the real one in G0-G2), @/lib/auth/con-tope (TOPE_ACCION_MS,
- *     MOTIVO_TOPE, esTope, conTope), ../actions, @/app/(marketplace)/chat/actions,
+ *     MOTIVO_TOPE, esTope, conTope), ../actions, @/lib/chat/responder-operacion,
  *     @/lib/chat/leer-operaciones, @/lib/push/registro, sonner, @/hooks/use-visible-chat-read,
  *     @/hooks/use-firmas-adjuntos, @/lib/haptics, @/lib/realtime/canales-gestionados
  *     and recuperacion-conexion.
@@ -188,7 +188,7 @@ async function main() {
     // the real keychain module imports, reads TOPE_ACCION_MS from here too.
     "@/lib/auth/con-tope": "export const TOPE_ACCION_MS=20000;export const MOTIVO_TOPE='tope';export const esTope=(e)=>e instanceof Error&&e.message==='tope';export const conTope=(p)=>p;",
     "../actions": accionesServidor,
-    "@/app/(marketplace)/chat/actions": accionesServidor,
+    "@/lib/chat/responder-operacion": "export const responderOperacion=async()=>{window.t16.acciones.push('responderOperacion');return {error:'fuera del arnes'};};",
     "@/lib/chat/leer-operaciones": "export const leerOperaciones=async()=>{window.t16.acciones.push('leerOperaciones');return {items:[],nextCursor:null};};",
     "@/lib/push/registro": "export const pedirRegistroPush=()=>{window.t16.events.push('pedirRegistroPush');};",
     "sonner": `const push=(tipo)=>(m)=>{window.t16.toasts.push(tipo+':'+m);};

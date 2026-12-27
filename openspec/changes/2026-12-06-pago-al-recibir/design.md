@@ -88,15 +88,18 @@ pg_cron + pg_net ─secreto─────▶  pagos-trabajador     ──▶ re
    fallido del comprador (decidido por recomendacion). La orden pasa a `autorizada`; ambos
    ven en el chat el aviso `pago_apartado` (decidido por recomendacion: `message_type` nuevo
    que solo escribe el RPC, con autor el comprador; `pago_cobrado` al cobrar, con autor el
-   vendedor; uno por venta y tipo). Si las partes se bloquearon no hay aviso, y un aviso que
+   vendedor; uno por venta y tipo). Si las partes se bloquearon no hay mensaje, y un aviso que
    falla no frena el pago: nadie lo reintenta y queda la alerta `aviso_fallido` (decidido por
    recomendacion, 21-dic). Con el monto ya apartado, tambien avisan la cancelacion, el plazo
    vencido, el reclamo, la revision y su resultado (`20261223220000`): quien no abria el chat no
    se enteraba. La respuesta del vendedor a un reclamo tambien avisa (`20261227000900`). El push y
    el no leido de un mensaje son de quien no es su autor, asi que el autor es la parte que ya lo
-   sabe. Lo que no hizo ninguna de las dos (el plazo, un admin, el banco) le llega a
-   quien mas le sirve y la otra lo ve al abrir el chat; avisarle tambien pide un tipo nuevo en la
-   campana. Una orden que nunca se pago no avisa (decidido por recomendacion, 22-dic).
+   sabe. Lo que no hizo ninguna de las dos (el plazo, un admin, el banco) le llega por el chat a
+   quien mas le sirve. Desde `20261231000300`, a quien no le suena ese mensaje le llega
+   `aviso_de_pago` a la campana y al telefono, salvo que el cambio lo haya hecho esa misma persona;
+   sin mensaje (se bloquearon, no hay chat o fallo) les llega a las dos, y nadie recibe dos avisos
+   por lo mismo (decidido por recomendacion, 26-dic). Una orden que nunca se pago no avisa (decidido
+   por recomendacion, 22-dic).
 6. **Encuentro.** El comprador toca "Ya estoy con el vendedor" → `revelar_codigo_entrega`:
    genera un codigo nuevo de 6 digitos, valido 60 minutos, y lo muestra con el aviso
    "Nunca lo envies por mensaje. Quien te lo pida por chat te quiere estafar" (C2).
@@ -185,6 +188,8 @@ usuario y chat en NULL, textos de reclamos borrados). La purga a los 5 anios no 
 | `delete_user_data` (20260912230000:2064) | Rechaza la baja con una orden viva o terminada hace menos de 120 dias (C6, `cuenta_con_ordenes`); pasado ese plazo la baja sigue y la orden queda anonima (c2). Las ventas no se conservan. |
 | `sale_confirmations` | `BEFORE DELETE` que rechaza borrar una venta con orden viva (`venta_con_orden_viva`): borrar un producto borra sus ventas en cascada (20260505000001:86-88). |
 | `messages` | `message_type` `pago_apartado` y `pago_cobrado`, solo por RPC, con indice unico por venta y tipo; diez mas que pueden repetirse: `pago_cancelado_comprador`, `pago_cancelado_vendedor`, `pago_vencido`, `pago_cancelado`, `pago_reclamo`, `pago_reclamo_respondido`, `pago_contracargo_abierto`, `pago_contracargo`, `pago_en_revision` y `pago_resuelto`; y el filtro del codigo (seccion 9). |
+| `notifications` | Tipos nuevos `aviso_de_pago` (abre el chat de la venta) y `alerta_de_pago` (a cada admin, una por alerta; abre `/admin/pagos`). Solo los escribe `pagos_avisar_a`, que tambien hace sonar el telefono con el interruptor de ventas (`20261231000300`, `20261231000500`). |
+| `ruta_de_chat_referenciada` | Cuenta tambien las fotos de los reclamos (`20261231000500`). |
 
 `expire_stale_confirmations` y `delete_user_data` se reescriben a partir de su **ultima**
 version en `supabase/migrations/` (PASO 0, leccion 3).
@@ -234,7 +239,8 @@ pantalla traduce; nunca el texto de Postgres al usuario.
 `pagos_habilitar_vendedor_piloto`, `resolver_reclamo_orden` (anular, capturar con codigo
 verificado, reembolso total o parcial, sin efecto), `pagos_desvincular_cuenta` (C4: volver a
 vincular exige admin; no levanta una suspension), `pagos_reactivar_cuenta` (la unica salida de una
-suspension), `pagos_resolver_captura_fallida` y `pagos_atender_alerta`. Decidido por
+suspension), `pagos_resolver_captura_fallida`, `pagos_atender_alerta`, `pagos_pausar_todos` y
+`pagos_reanudar_todos` (la pausa general, seccion 13). Decidido por
 recomendacion: solo `service_role` las ejecuta, con `p_actor_id` explicito; las llaman Server
 Actions de `/admin/pagos` que piden la clave del panel (patron de 20261118120000 y
 20261118130000). Admin es una fila en `user_roles` con `role = 'admin'`, porque `has_role`
@@ -468,11 +474,16 @@ Con la cuenta de Stripe en modo prueba y las llaves como secretos de las funcion
 3. Cron del trabajador (migracion aparte, se aplica al final).
 4. Encender `PAGOS_HABILITADO` y `NEXT_PUBLIC_PAGOS_HABILITADO`; habilitar 3 a 5 vendedores.
 
-Apagar en segundos se hace en la base: suspender las cuentas de cobro (`pagos_cuentas_vendedor`,
-motivo `pausa_general`) corta ordenes, reservas y codigos nuevos (ensayado en staging el
-22-dic). `PAGOS_HABILITADO=false` corta las mismas entradas, pero las funciones leen su
-configuracion al arrancar y una instancia encendida tarda en enterarse. En los dos casos las
-ordenes vivas siguen a cargo del trabajador (anulaciones por plazo).
+Apagar en segundos es "Pausar todos los cobros" en `/admin/pagos` (`pagos_pausar_todos`,
+`20261231000400`): suspende con el motivo `pausa_general` a quien puede cobrar o va a medio alta, y
+eso corta ordenes, reservas y codigos nuevos (ensayado a mano en staging el 22-dic). A quien ya
+tenia el formulario de la tarjeta el banco todavia le puede apartar el monto, sin que se le cobre.
+Mientras dura, nadie se habilita ni se reactiva; cancelar, reclamar, devolver y vencer siguen igual.
+"Volver a permitirlos" (`pagos_reanudar_todos`) regresa solo a quien detuvo la pausa y no tiene una
+alerta abierta; los demas quedan como `pausa_con_alerta` y se reactivan de uno en uno.
+`PAGOS_HABILITADO=false` corta las mismas entradas, pero las funciones leen su configuracion al
+arrancar y una instancia encendida tarda en enterarse. En los dos casos las ordenes vivas siguen a
+cargo del trabajador (anulaciones por plazo).
 
 ## 13b. Lo que espera de otros cambios
 
