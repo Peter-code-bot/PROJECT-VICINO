@@ -15,6 +15,7 @@ import { formatearCentavos } from "@/lib/pagos/montos";
 import {
   TEXTO_APARTADO,
   TEXTO_DEBITO,
+  TEXTO_ESTADO_DE_CUENTA,
   cargarStripeDeCuenta,
   siguientePaso,
   urlDeRegreso,
@@ -132,6 +133,7 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
           <p className="font-display text-2xl font-semibold text-brand-texto">{formatearCentavos(i.montoCentavos)} MXN</p>
           <p className="text-sm text-[color:var(--fg)]">{TEXTO_APARTADO}</p>
           <p className="text-sm text-[color:var(--fg-muted)]">{TEXTO_DEBITO}</p>
+          <p className="text-sm text-[color:var(--fg-muted)]">{TEXTO_ESTADO_DE_CUENTA}</p>
         </section>
       )}
 

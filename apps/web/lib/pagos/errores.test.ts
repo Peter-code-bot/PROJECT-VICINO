@@ -16,7 +16,7 @@ const VISIBLES = [
   "reclamo_ya_abierto", "reclamo_ya_respondido", "respuesta_fuera_de_plazo", "reclamo_cerrado",
   "resultado_no_aplicable", "reclamo_abierto", "contracargo_abierto", "operacion_pendiente", "cuenta_ya_vinculada", "cuenta_en_uso", "cuenta_con_ordenes", "cuenta_con_ordenes_vivas",
   "venta_con_orden_viva", "usa_codigo_entrega", "usa_cancelar_orden", "tope_primeras_ventas", "tope_semanal_vendedor",
-  "tope_ordenes_abiertas", "tope_semanal_comprador", "demasiados_intentos",
+  "tope_ordenes_abiertas", "tope_semanal_comprador", "demasiados_intentos", "pausa_general",
   "monto_fuera_de_rango", "codigo_invalido", "motivo_invalido", "descripcion_invalida", "evidencia_invalida",
   "respuesta_invalida", "nota_requerida", "monto_invalido", "accion_invalida",
   "pagos_apagados", "proveedor_no_disponible", "solicitud_invalida", "sesion_invalida", "codigo_incorrecto",

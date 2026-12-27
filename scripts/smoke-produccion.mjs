@@ -37,21 +37,16 @@
  * Sale 0 si todo pasa, 1 si algo falla.
  */
 
-import fs from 'node:fs';
+import { textosDeLaWeb } from './lib/textos-legales.mjs';
 
 const BASE_POR_DEFECTO = 'https://vicinomarket.com';
 
 /**
- * Version vigente del Aviso, leida del mismo archivo que pinta la pagina
- * (packages/shared/src/constants/privacy.ts). Fijarla aqui a mano hacia que el
- * smoke diera rojo en cada subida de version (2.2 -> 2.3, 8-nov-2026).
+ * Las versiones del Aviso que trae la web, leidas de su lista y no fijadas a mano:
+ * asi el smoke no da rojo en cada cambio (2.2 -> 2.3, 8-nov-2026). Mientras se
+ * anuncia uno hay dos, y cual sale lo decide la base.
  */
-const AVISO_VERSION = (() => {
-  const texto = fs.readFileSync(new URL('../packages/shared/src/constants/privacy.ts', import.meta.url), 'utf8');
-  const m = /AVISO_PRIVACIDAD_VERSION = "([0-9]+\.[0-9]+)"/.exec(texto);
-  if (!m) throw new Error('No encontre AVISO_PRIVACIDAD_VERSION en packages/shared/src/constants/privacy.ts');
-  return m[1];
-})();
+const VERSIONES_DEL_AVISO = textosDeLaWeb().aviso.map((version) => version.replace('.', String.raw`\.`)).join('|');
 
 /** Puebla centro. Sin cookie de ubicacion la home no llama al RPC del feed. */
 const COOKIE_UBICACION = 'vicino_location=19.0414,-98.2063; vicino_radius=25000';
@@ -89,7 +84,7 @@ const COMPROBACIONES = [
     // pagina perfectamente bien — y un chequeo que grita en falso es un chequeo
     // que alguien acaba apagando.
     debe: [
-      new RegExp(String.raw`[Vv]ersi[oó]n\s*(?:<!--\s*-->)?\s*` + AVISO_VERSION.replace('.', String.raw`\.`)),
+      new RegExp(String.raw`[Vv]ersi[oó]n\s*(?:<!--\s*-->)?\s*` + `(?:${VERSIONES_DEL_AVISO})\\b`),
       /credencial de estudiante/,
       // Seccion 4.6 (Aviso 2.3): los enlaces y redes que publica el Vendedor.
       /Datos de contacto y redes sociales que el Vendedor decide publicar/,

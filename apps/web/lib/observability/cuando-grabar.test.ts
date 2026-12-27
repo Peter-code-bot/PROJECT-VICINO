@@ -12,16 +12,17 @@ interface Visita {
   /** Lo que el navegador dice tener, en GB: un equipo de 6 contesta 4. Safari y Firefox no lo dicen. */
   deviceMemory?: number;
   ruta?: string;
+  consulta?: string;
   avisaCuandoEstaLibre?: boolean;
 }
 
 /** Abre la web y deja que la prueba decida cuándo termina de cargar y cuándo se desocupa. */
-async function abrir({ deviceMemory, ruta = "/", avisaCuandoEstaLibre = true }: Visita) {
+async function abrir({ deviceMemory, ruta = "/", consulta = "", avisaCuandoEstaLibre = true }: Visita) {
   const alCargar: Array<() => void> = [];
   const enEspera: Array<() => void> = [];
   const addIntegration = espia();
   const window = {
-    location: { pathname: ruta },
+    location: { pathname: ruta, search: consulta },
     addEventListener: (_evento: string, aviso: () => void) => alCargar.push(aviso),
     ...(avisaCuandoEstaLibre && { requestIdleCallback: (aviso: () => void) => enEspera.push(aviso) }),
   };
@@ -87,4 +88,15 @@ test("si mientras bajaba la grabación la persona llegó a pagar, no graba", asy
   visita.desocupar();
   visita.window.location.pathname = "/pagar/1";
   assert.equal(await visita.graba(), false);
+});
+
+test("quien abre un enlace de pago sin sesión cae en iniciar sesión: ahí tampoco graba", async () => {
+  for (const [consulta, graba] of [["?next=%2Fpagar%2F1", false], ["?next=%2Fchat%2F1", true]] as const) {
+    const visita = await abrir({ deviceMemory: 8, ruta: "/login", consulta });
+    visita.cargar();
+    mock.timers.tick(3_000);
+    visita.desocupar();
+    assert.equal(await visita.graba(), graba, consulta);
+    mock.timers.reset();
+  }
 });

@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
   A, B, C, D, E, actorDentro, asAnon, chat, cuentaPiloto, db, en, fallarAlInsertar, forzarOrden, hace, migration,
-  nombreReversa, nuevaVenta, ordenDentro, pa, pf, ps, pv, rejects, rejectsHint, retirar, reversa, scalar, sinRastro,
-  test, tramo,
+  nombreReversa, nuevaVenta, ordenDentro, pa, pf, ps, pv, quitarLoDeDespues, rejects, rejectsHint, retirar, reversa,
+  scalar, sinRastro, test, tramo,
 } from "./base";
 
 /** La migracion de T-03. */
@@ -582,6 +582,7 @@ export async function pruebasCliente(): Promise<void> {
         scalar("SELECT replace(pg_get_functiondef(p.oid), chr(13), '') || p.proacl::text FROM pg_proc p WHERE p.oid = $1::regprocedure", [f])));
     const texto = await migration(RESPUESTA_MIGRACION);
     await sinRastro(async () => {
+      await quitarLoDeDespues(RESPUESTA_MIGRACION);
       const puesta = await definiciones();
       await db.exec(texto);
       assert.deepEqual(await definiciones(), puesta);

@@ -64,6 +64,7 @@ const HINTS_409 = [
   "tope_ordenes_abiertas",
   "tope_semanal_comprador",
   "demasiados_intentos",
+  "pausa_general",
   "modo_cobro_inmutable",
   "pago_ya_registrado",
 ] as const;

@@ -202,6 +202,8 @@ export const COLUMNAS_REDACTADAS = {
   pagos_resolver_captura_fallida: ["p_nota"],
   pagos_resolver_disputa: ["p_nota"],
   pagos_atender_alerta: ["p_nota"],
+  pagos_pausar_todos: ["p_nota"],
+  pagos_reanudar_todos: ["p_nota"],
 
   // Conectar una red desde «Mis redes». Los pases no llegan a la base, solo sus
   // huellas; aun asi salen, porque con una se sigue un intento de punta a punta (y

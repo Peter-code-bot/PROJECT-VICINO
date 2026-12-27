@@ -7,6 +7,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { destinoAutenticadoSeguro } from "../apps/web/lib/auth/destino-seguro";
 import { enforceStrict } from "../apps/web/lib/rate-limit";
+import { TEXTOS_LEGALES } from "../packages/shared/src/constants/privacy";
 
 const require = createRequire(new URL("../apps/web/package.json", import.meta.url));
 const esbuild = require(require.resolve("esbuild", { paths: [require.resolve("tsx")] }));
@@ -40,7 +41,7 @@ function fixture(options: any = {}) {
   };
   if (options.next) cookies.set("vicino_onboarding_next", options.next);
   return { calls, rateKeys, authCalls, cookies, leases, lockRedis, onLookup: options.onLookup, rpcCalls: [] as unknown[], lookup: options.lookup ?? { data: false, error: null }, rate: options.rate ?? { ok: true }, client: { rpc: (name: string) => name === "estado_confirmacion_legal"
-    ? Promise.resolve({ data: { confirmed: options.confirmada ?? true, documents: ["terminos", "aviso"].map(documento => ({ documento, version: "1", confirmada: options.confirmada ?? true })) }, error: null })
+    ? Promise.resolve({ data: { confirmed: options.confirmada ?? true, documents: (["terminos", "aviso"] as const).map(documento => ({ documento, version: TEXTOS_LEGALES[documento][0].version, confirmada: options.confirmada ?? true })) }, error: null })
     : name === "mi_perfil"
     ? { select: () => ({ maybeSingle: async () => ({ data: { es_vendedor: options.vendor ?? false, has_seen_onboarding: options.hasSeen ?? true }, error: null }) }) }
     : Promise.resolve(options.onboarding ?? { error: null }), auth: {

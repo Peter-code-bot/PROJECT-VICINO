@@ -2,6 +2,9 @@ import { COMMUNITY_POST_MAX, LIMITES_LEALTAD, TRUST_LEVELS } from "@vicino/share
 import { MAX_IMAGENES_POR_PUBLICACION } from "@/lib/comunidades/media";
 import { MAX_CUENTAS } from "@/lib/cuentas/boveda";
 import { MAX_PRODUCT_MEDIA, VIDEO_MAX_SECONDS } from "@/lib/media/product-media-policy";
+import { pagosHabilitado } from "@/lib/pagos/flag";
+import { PERECEDEROS, PLAZOS_DE_PAGO } from "@/lib/pagos/plazos";
+import { PAGO_CON_TARJETA } from "./pago-con-tarjeta";
 
 /**
  * Lo que contesta el Centro de ayuda. Los nombres entre « » son los de la app tal cual: la prueba
@@ -25,6 +28,11 @@ export interface TemaDeAyuda {
   preguntas: readonly Pregunta[];
 }
 
+/** Las que contestan otra cosa cuando se puede pagar con tarjeta llevan aquí esa respuesta, junto a la de hoy. */
+interface TemaSegunElPago extends TemaDeAyuda {
+  preguntas: readonly (Pregunta & { conTarjeta?: Pick<Pregunta, "pasos" | "texto" | "enlace"> })[];
+}
+
 export const CORREO_DE_SOPORTE = "admin@vicinomarket.com";
 
 /** Su pestaña del inicio. /comunidades también llega ahí, pero con otro viaje en el que no se ve nada. */
@@ -43,7 +51,7 @@ const nivelesConPuntos = Object.values(TRUST_LEVELS)
   .map(({ label, minPoints }) => (minPoints === 0 ? label : `${label} (${minPoints})`))
   .join(", ");
 
-export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
+const TEMAS: readonly TemaSegunElPago[] = [
   {
     id: "comprar",
     titulo: "Comprar",
@@ -59,11 +67,23 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
         ],
         texto: "Si solo quieres preguntar, toca el botón del globo de mensaje; en computadora dice «Contactar Vendedor».",
         enlace: { href: "/buscar", texto: "Buscar algo" },
+        conTarjeta: {
+          pasos: [
+            "Abre la publicación y toca «Quiero comprarlo» (en servicios, «Me interesa»). Se abre el chat y se le avisa a quien vende.",
+            "Acuerden por el chat el precio, cómo vas a pagar y dónde se ven.",
+            "Revisa que todo esté bien y paga directo a la otra persona. Algunos vendedores también aceptan tarjeta: si confirman ellos primero la venta, te sale «Pagar al recibir» en el chat.",
+            "Quien vende confirma la venta en el chat. Después toca tú «Confirmar recepción» o «Confirmar servicio recibido»: la venta queda completa y ya pueden calificarse. Si pagaste con tarjeta, se completa sola al cobrarse.",
+          ],
+        },
       },
       {
         id: "como-se-paga",
         pregunta: "¿Cómo se paga?",
         texto: "Directo a la otra persona, como lo acuerden en el chat. VICINO no procesa pagos ni cobra comisión por las ventas. Las formas de pago que ves en un perfil son solo información.",
+        conTarjeta: {
+          texto: "Directo a la otra persona, como lo acuerden en el chat. Algunos vendedores también aceptan tarjeta con «Pagar al recibir»: tu banco aparta el monto y se cobra cuando revisas el producto y das tu código. VICINO nunca recibe tu dinero ni cobra comisión por las ventas. Las formas de pago que ves en un perfil son solo información.",
+          enlace: { href: "#pago-con-tarjeta", texto: "Más sobre el pago con tarjeta" },
+        },
       },
       {
         id: "buscar-y-filtrar",
@@ -172,6 +192,9 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
         id: "cancelar-una-venta",
         pregunta: "¿Qué pasa si cancelo una venta?",
         texto: "Antes de completarse puedes tocar «Cancelar confirmación», si tú la iniciaste, o «Rechazar venta». Se le avisa a la otra persona, salvo que haya un bloqueo entre ustedes o su conversación ya no esté disponible. No se puede deshacer y, si la venta ya estaba registrada, te resta puntos de confianza. Una venta completada ya no se cancela.",
+        conTarjeta: {
+          texto: "Antes de completarse puedes tocar «Cancelar confirmación», si tú la iniciaste, o «Rechazar venta». Se le avisa a la otra persona, salvo que haya un bloqueo entre ustedes o su conversación ya no esté disponible. No se puede deshacer y, si la venta ya estaba registrada, te resta puntos de confianza. Una venta completada ya no se cancela. Si ya se empezó a pagar con tarjeta, en lugar de esos botones sale «Cancelar pago».",
+        },
       },
       {
         id: "tarjeta-de-lealtad",
@@ -341,6 +364,9 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
         pregunta: "¿Cómo elimino mi cuenta?",
         texto: "En Configuración, toca «Eliminar mi cuenta», escribe ELIMINAR y confirma. No se puede deshacer: si necesitas algo de tus chats o tus ventas, guárdalo antes.",
         enlace: { href: "/eliminar-cuenta", texto: "Ver qué se borra" },
+        conTarjeta: {
+          texto: `En Configuración, toca «Eliminar mi cuenta», escribe ELIMINAR y confirma. No se puede deshacer: si necesitas algo de tus chats o tus ventas, guárdalo antes. Si compraste o vendiste con tarjeta, podrás eliminarla ${PLAZOS_DE_PAGO.borrarMiCuenta} después del último pago, aunque se haya cancelado.`,
+        },
       },
     ],
   },
@@ -352,6 +378,9 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
         id: "problema-con-una-compra",
         pregunta: "¿Qué hago si tuve un problema con una compra o una venta?",
         texto: `Primero háblalo por el chat. Si hubo engaño o malos tratos, reporta a la persona y escribe a ${CORREO_DE_SOPORTE} contando qué pasó. VICINO no participa en el pago ni garantiza la compra.`,
+        conTarjeta: {
+          texto: `Primero háblalo por el chat. Si pagaste con tarjeta, toca ahí «Reportar un problema»: puedes hasta ${PLAZOS_DE_PAGO.reclamar} después de que se cobra, o ${PLAZOS_DE_PAGO.reclamarPerecedero} si es ${PERECEDEROS}. Si hubo engaño o malos tratos, reporta a la persona y escribe a ${CORREO_DE_SOPORTE} contando qué pasó. VICINO no recibe el dinero ni garantiza la compra.`,
+        },
       },
       {
         id: "reportar",
@@ -376,3 +405,14 @@ export const TEMAS_DE_AYUDA: readonly TemaDeAyuda[] = [
     ],
   },
 ];
+
+/** La ayuda con el pago con tarjeta encendido o apagado. Apagado no lo nombra: nadie lo encontraría en la app. */
+export function temasDeAyuda(hayTarjeta: boolean): readonly TemaDeAyuda[] {
+  const temas = TEMAS.map((tema) => ({
+    ...tema,
+    preguntas: tema.preguntas.map(({ conTarjeta, ...pregunta }) => (hayTarjeta ? { ...pregunta, ...conTarjeta } : pregunta)),
+  }));
+  return hayTarjeta ? temas.flatMap((tema) => (tema.id === "vender" ? [tema, PAGO_CON_TARJETA] : [tema])) : temas;
+}
+
+export const TEMAS_DE_AYUDA = temasDeAyuda(pagosHabilitado());

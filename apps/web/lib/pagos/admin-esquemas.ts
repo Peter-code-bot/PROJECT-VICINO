@@ -34,6 +34,9 @@ export const desvincularCuentaSchema = z.object({ userId: id, nota });
 
 export const reactivarCuentaSchema = z.object({ userId: id, nota });
 
+/** Pausar los cobros de todos, y volver a permitirlos: no elige a nadie. */
+export const pausaGeneralSchema = z.object({ nota });
+
 export const resolverReclamoSchema = z
   .object({
     reclamoId: id,

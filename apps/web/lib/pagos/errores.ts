@@ -62,6 +62,8 @@ export const MENSAJES_PAGOS = {
   tope_ordenes_abiertas: "Ya tienes 2 pagos con tarjeta en curso.",
   tope_semanal_comprador: "Llegaste a tu límite semanal con tarjeta ($3,000).",
   demasiados_intentos: "Demasiados intentos de pago hoy. Intenta mañana.",
+  // Solo lo ve administración, al habilitar o reactivar a alguien durante la pausa.
+  pausa_general: "Los cobros están en pausa para todos. Primero vuelve a permitirlos en «Pausa general».",
   modo_cobro_inmutable: GENERICO,
   pago_ya_registrado: GENERICO,
   // PT422 -> 422

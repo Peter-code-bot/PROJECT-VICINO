@@ -111,7 +111,18 @@ test("alta: estado lee al proveedor y actualiza; ignora un cuentaId del cuerpo",
   // Sin fila: no es error, el vendedor no esta en el piloto.
   const n = escenario(null);
   const r3 = await leer(await crearManejadorAlta(n.deps)(peticion({ accion: "estado" }, { usuario: UUID_VENDEDOR })));
-  assert.deepEqual(r3.cuerpo.datos, { estado: "pendiente", puedeCobrar: false, habilitado: false });
+  assert.deepEqual(r3.cuerpo.datos, { estado: null, puedeCobrar: false, habilitado: false });
+
+  // Recien agregado al piloto: no ha empezado. A medias en el proveedor: le falta terminar.
+  const consultar = async (fila: Record<string, unknown>) => (await leer(await crearManejadorAlta(escenario(fila).deps)(
+    peticion({ accion: "estado" }, { usuario: UUID_VENDEDOR }),
+  ))).cuerpo.datos.estado;
+  assert.equal(await consultar({}), null);
+  assert.equal(await consultar({ estado: "suspendida" }), "suspendida");
+  const m = escenario({ cuenta_externa_id: "acct_falso_9" });
+  m.deps.proveedor.fijarCuenta("acct_falso_9", { estado: "pendiente", puedeCobrar: false });
+  const r4 = await leer(await crearManejadorAlta(m.deps)(peticion({ accion: "estado" }, { usuario: UUID_VENDEDOR })));
+  assert.equal(r4.cuerpo.datos.estado, "pendiente");
 
   // Accion desconocida o cuerpo que no es objeto.
   const manejar = crearManejadorAlta(deps);

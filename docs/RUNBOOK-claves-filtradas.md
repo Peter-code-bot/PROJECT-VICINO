@@ -63,7 +63,7 @@ bypass total de RLS, administración de Auth y acceso completo a Storage. Vive e
 | Dónde | Quién la usa | Cómo se descubrió |
 |---|---|---|
 | Historial de git, `8416eee:apps/web/check_grants.js` | nadie, pero cualquiera con el repo la tiene | escaneo del historial |
-| `vault.service_role_key` | los 4 triggers `call_send_push_*` | sha256 idéntico |
+| `vault.service_role_key` | los triggers `call_send_push_*` y, desde `20261231000300`, `pagos_avisar_a` | sha256 idéntico |
 | `SB_SECRET_KEY` en los secretos de Edge Functions | **las 6 Edge Functions** | sha256 idéntico |
 | `PUSH_WEBHOOK_SECRET` (creado el 28-ago) | `send-push` | mismo valor que `SB_SECRET_KEY` |
 
