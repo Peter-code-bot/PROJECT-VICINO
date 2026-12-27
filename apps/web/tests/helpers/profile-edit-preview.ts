@@ -113,6 +113,7 @@ export async function startProfilePreview({ port = 0, seller = true, confirmedVi
   const { js, css } = await (assets ??= compileAssets());
   const profile = { ...demoProfile, es_vendedor: seller, seller_type: seller ? "business" : "casual" };
   const user = { id: "00000000-0000-4000-8000-000000000001" };
+  let authenticated = true;
   const avatarUploads = new Map<string, Buffer>();
   const { saveProfileEdits } = await cargarReal<typeof import("../../app/(marketplace)/perfil/editar/actions")>(
     "app/(marketplace)/perfil/editar/actions.ts",
@@ -120,7 +121,7 @@ export async function startProfilePreview({ port = 0, seller = true, confirmedVi
       stubs: {
         "@/lib/supabase/server": {
           createClient: async () => ({
-            auth: { getUser: async () => ({ data: { user } }) },
+            auth: { getUser: async () => ({ data: { user: authenticated ? user : null } }) },
             storage: { from: () => ({
               getPublicUrl: (key: string) => ({ data: { publicUrl: `/qa/avatar/${key}` } }),
               upload: async (key: string, data: Buffer) => {
@@ -230,7 +231,11 @@ export async function startProfilePreview({ port = 0, seller = true, confirmedVi
 
   await new Promise<void>((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { origin, avatarUploads, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+  return {
+    origin, avatarUploads,
+    setAuthenticated(value: boolean) { authenticated = value; },
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {

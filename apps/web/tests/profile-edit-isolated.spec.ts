@@ -86,6 +86,47 @@ test.describe("Editar perfil", () => {
     }
   });
 
+  test("una sesión vencida conserva el nombre y permite reintentar sin duplicar el envío", async ({ page }) => {
+    await open(page, "?seccion=datos-personales");
+    await page.getByRole("button", { name: /^Nombre / }).click();
+    const input = page.getByLabel("Nombre", { exact: true });
+    const save = page.getByRole("button", { name: "Guardar nombre" });
+    await input.fill("Ana Revisada");
+    server.setAuthenticated(false);
+    await save.click();
+    const alert = page.getByRole("alert");
+    await expect(alert).toContainText("Tu sesión se cerró");
+    await expect(alert.getByRole("button", { name: "Entrar" })).toBeVisible();
+    await expect(input).toHaveValue("Ana Revisada");
+    const other = await page.context().newPage();
+    try {
+      server.setAuthenticated(true);
+      await other.goto(`${server.origin}/perfil/editar?seccion=datos-personales`);
+      const name = other.getByRole("button", { name: /^Nombre / });
+      await expect(name).toContainText("Ana Estrada");
+      let requests = 0;
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => { release = resolve; });
+      await page.route("**/qa/guardar", async (route) => {
+        requests++;
+        await pending;
+        await route.continue();
+      });
+      try {
+        await save.dblclick();
+        await expect.poll(() => requests).toBe(1);
+      } finally {
+        release();
+      }
+      await expect(page.getByRole("button", { name: /^Nombre / })).toContainText("Ana Revisada");
+      await other.reload();
+      await expect(name).toContainText("Ana Revisada");
+      expect(requests).toBe(1);
+    } finally {
+      await other.close();
+    }
+  });
+
   test("reemplazar o abandonar una foto local sólo publica la que se guarda", async ({ page }) => {
     await open(page, "?seccion=datos-personales");
     const preview = page.getByRole("img", { name: "Avatar" });
