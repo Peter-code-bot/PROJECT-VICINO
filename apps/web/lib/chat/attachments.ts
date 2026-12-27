@@ -94,8 +94,11 @@ export async function subirAdjuntos(
       const { error } = await supabase.storage
         .from(CHAT_BUCKET)
         .upload(path, blob, { contentType: "image/webp", cacheControl: "3600" });
-      // El chat lo pinta detras de "No se pudieron enviar las fotos: ".
-      if (error) throw new Error(traducirError(error, "no se pudo subir una de ellas. Intenta de nuevo.", (e) => reportarError(e, { tags: { action: "subirAdjuntos" } })));
+      if (error) {
+        // El chat lo pinta detras de "No se pudieron enviar las fotos: ". La causa la mira el reclamo de un pago.
+        const mensaje = traducirError(error, "no se pudo subir una de ellas. Intenta de nuevo.", (e) => reportarError(e, { tags: { action: "subirAdjuntos" } }));
+        throw new Error(mensaje, { cause: error });
+      }
 
       subidos.push(path);
       adjuntos.push({ path, tipo: "image", w, h });

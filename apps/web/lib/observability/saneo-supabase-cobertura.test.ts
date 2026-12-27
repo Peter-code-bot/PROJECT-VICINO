@@ -76,6 +76,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "mis_solicitudes_union",
   "nombrar_moderador_comunidad",
   "numeros_de_mi_comunidad",
+  "pasar_mando_comunidad",
   "publicaciones_fijadas_de_comunidad",
   "publicaciones_guardadas",
   "quitar_moderador_comunidad",
@@ -100,6 +101,8 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "autor_vetado_para_mi",
   "cambiar_categorias_de_publicacion",
   "publicaciones_de_mis_citas",
+  // Sin argumentos: devuelve a cada quien lo que guardo.
+  "titulos_de_mis_guardados",
   "recompute_seller_rankings",
   "search_map_publications_v1",
   "search_map_publications_v2",
@@ -175,6 +178,8 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "productos_de_comercios",
   // El id de una solicitud. Contesta un numero.
   "contar_ofertas",
+  // El de una propia. Contesta su punto, y la integracion no adjunta la respuesta.
+  "zona_de_mi_solicitud",
   // El id de una tienda. Contesta dos numeros.
   "contar_seguidores",
   "registrar_clic_enlace_negocio",
@@ -204,14 +209,20 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   // Conectar una red: el id del intento y un motivo de una lista cerrada. Las
   // demas de «Mis redes» llevan huellas de pases y tienen su linea.
   "fallar_conexion_de_red",
+  // Si puede conectar, si pueden todas y cuales estan en la lista: no se les manda nada.
+  "puedo_conectar_redes",
+  "redes_abiertas_a_todos",
+  "tiendas_habilitadas_para_redes",
   // Soltarla: la red y el id de su fila. Y si otra tienda usa esa cuenta de WhatsApp: dos ids.
   "desconectar_mi_red",
   "otra_tienda_usa_la_cuenta_de_whatsapp",
-  "habilitar_redes_de_vendedor",
   // Borrar lo suyo: tambien, la red y el id de su fila.
   "quitar_mi_red",
   "borrar_conversacion_de_red",
   "borrar_mensaje_de_red",
+  // Agregar o quitar una tienda, o abrirlas a todas: el id de quien administra, que se deja como en pagos, el de la tienda y una bandera.
+  "habilitar_redes_de_vendedor",
+  "abrir_redes_a_todos",
   // La revision de cada dia: un limite, y nada.
   "llaves_de_red_por_revisar",
   "vencer_conexiones_de_red",

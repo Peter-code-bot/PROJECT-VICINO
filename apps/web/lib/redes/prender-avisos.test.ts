@@ -225,6 +225,14 @@ test("en Instagram, un permiso que falta y quedarse sin respuesta son lo mismo q
   }
 });
 
+test("que Meta no vea vinculados su Instagram y su página no es un permiso: la cuenta se queda como estaba, y el equipo se entera", async () => {
+  for (const [paso, esEste] of PASOS_DE_INSTAGRAM_EN_ORDEN) {
+    const { prender, anotadas, avisos } = await enInstagram(esEste, () => errorDeMeta(10, { status: 403, subcodigo: 2534077 }));
+    assert.equal(await prender(), "sin_vincular", paso);
+    assert.deepEqual([anotadas, avisos()], [[], [{ action: "prenderAvisos", red: "instagram", paso, codigo: "2534077" }]]);
+  }
+});
+
 test("un 200 que no trae la lista de mensajes no es que los deje leer", async () => {
   for (const contesta of [() => Response.json({}), () => Response.json({ data: "x" }), () => new Response("<html>"), () => new Response(null, { status: 204 })]) {
     const { prender, anotadas, avisos } = await enInstagram(PASOS_DE_INSTAGRAM.comprobar, contesta);
@@ -250,16 +258,22 @@ test("en Instagram la llave se da por perdida si Meta la rechaza al prender los 
 });
 
 test("si Meta prendió los avisos y no admite la pregunta por los mensajes, vale lo primero y el equipo se entera", async () => {
-  // Con 190 tampoco se tira la llave: acaba de servir para prenderlos.
-  for (const [numero, codigo] of [[100, "100"], [190, "-4"]] as const) {
-    const { prender, anotadas, avisos } = await enInstagram(PASOS_DE_INSTAGRAM.comprobar, () => errorDeMeta(numero));
+  // Que diga que la llave no vale tampoco cuenta: acaba de servir para prenderlos.
+  for (const [contesta, codigo] of [
+    [() => errorDeMeta(100), "100"], [() => errorDeMeta(100, { subcodigo: 33 }), "33"], [() => errorDeMeta(999999), "999999"],
+    [() => errorDeMeta(190), "-4"], [() => errorDeMeta(102), "102"], [() => errorDeMeta(0), "0"],
+    [() => errorDeMeta(10, { status: 403, subcodigo: 2018336 }), "2018336"],
+  ] as const) {
+    const { prender, anotadas, avisos } = await enInstagram(PASOS_DE_INSTAGRAM.comprobar, contesta);
     assert.equal(await prender(), "bien");
     assert.deepEqual([anotadas, avisos()], [["bien"], [{ action: "prenderAvisos", red: "instagram", paso: "comprobar", codigo }]]);
   }
-  // Si lo que no entiende es que los prenda, no están prendidos.
-  const sinPrender = await enInstagram(PASOS_DE_INSTAGRAM.prender, () => errorDeMeta(100));
-  assert.equal(await sinPrender.prender(), "sin_respuesta");
-  assert.deepEqual(sinPrender.anotadas, []);
+  // Si lo que no admite es que los prenda, no están prendidos.
+  for (const [codigo, quedo, anota] of [[100, "sin_respuesta", []], [102, "falta_permiso", ["falta_permiso"]], [0, "falta_permiso", ["falta_permiso"]]] as const) {
+    const sinPrender = await enInstagram(PASOS_DE_INSTAGRAM.prender, () => errorDeMeta(codigo));
+    assert.equal(await sinPrender.prender(), quedo, String(codigo));
+    assert.deepEqual(sinPrender.anotadas, anota);
+  }
   const nada = await enInstagram(PASOS_DE_INSTAGRAM.prender, () => Response.json({ success: false }));
   assert.equal(await nada.prender(), "sin_respuesta");
 });
@@ -273,6 +287,7 @@ test("si Meta no contesta en algún paso, la cuenta se queda como estaba y el eq
     [() => errorDeMeta(200, { status: 500 }), "200"],
     // La pregunta de la página sí está documentada: si no la entiende, no se sabe si quedaron.
     [() => errorDeMeta(100), "100"],
+    [() => errorDeMeta(999999), "999999"],
   ];
   for (const [red, paso, esEste] of PASO_A_PASO) {
     for (const [contesta, codigo] of mal) {
@@ -298,7 +313,8 @@ test("aunque Meta tarde lo más que se le espera en cada paso, contesta antes de
 
 test("si falta un permiso se anota, sea cual sea el paso donde Meta lo diga", async () => {
   for (const [red, paso, esEste] of PASO_A_PASO) {
-    for (const codigo of [10, 200]) {
+    // Con un 0 o un 102 también tiene que volver a conectar, pero no tiran la llave: por qué, en clasificar.ts.
+    for (const codigo of [10, 200, 0, 102]) {
       const { prender, anotadas } = await preparar({ red, enSuLugar: (peticion) => esEste(peticion) ? errorDeMeta(codigo, { status: 403 }) : undefined });
       assert.equal(await prender(), "falta_permiso", `${red} ${paso}`);
       assert.deepEqual(anotadas, ["falta_permiso"]);
@@ -380,11 +396,15 @@ test("si mientras tanto su tienda la soltó o se dio de baja, los avisos se vuel
       assert.equal(await prender(), "fallo");
       assert.deepEqual([meta.pedidas().at(-1), meta.avisos.size, sentry.captureException.llamadas.length], [seQuita, 0, 0]);
 
-      // Meta los prendió y ya no contestó cómo quedaron: no hay nada que anotar, y se mira igual.
-      const aMedias = await preparar({ red, conexion, enSuLugar: (peticion) =>
-        PASOS.comprobar(peticion) || PASOS_DE_INSTAGRAM.comprobar(peticion) ? new TypeError("fetch failed") : undefined });
-      assert.equal(await aMedias.prender(), "sin_respuesta");
-      assert.deepEqual([aMedias.meta.pedidas().at(-1), aMedias.meta.avisos.size, aMedias.anotadas], [seQuita, 0, []]);
+      // Meta los prendió y ya no contestó cómo quedaron, o lo que dice no se anota: se mira igual.
+      for (const [contesta, quedo] of [
+        [() => new TypeError("fetch failed"), "sin_respuesta"], [() => errorDeMeta(10, { subcodigo: 2534077 }), "sin_vincular"],
+      ] as const) {
+        const aMedias = await preparar({ red, conexion, enSuLugar: (peticion) =>
+          PASOS.comprobar(peticion) || PASOS_DE_INSTAGRAM.comprobar(peticion) ? contesta() : undefined });
+        assert.equal(await aMedias.prender(), quedo);
+        assert.deepEqual([aMedias.meta.pedidas().at(-1), aMedias.meta.avisos.size, aMedias.anotadas], [seQuita, 0, []]);
+      }
 
       if (red !== "whatsapp") continue;
       // Sin conexión con Meta no se le prende nada, pero podían seguir los de antes.

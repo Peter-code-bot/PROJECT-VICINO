@@ -2,8 +2,8 @@ import { escaparAtributoHtml as escapar } from "../auth/callback-html";
 import { DESCONECTAR_EN_WHATSAPP_BUSINESS } from "./estados-de-conexion";
 
 /**
- * Lo que tiene /conectar/whatsapp y no las otras dos: lo que va a cambiar en el teléfono, y
- * lo que se va diciendo de una ventana que abre un guion y no regresa a ninguna dirección.
+ * Lo que tiene /conectar/whatsapp y no las otras dos: lo que va a cambiar en el teléfono, lo que
+ * cobra Meta, y lo que se va diciendo de una ventana que abre un guion y no regresa a ninguna dirección.
  * public/conectar/whatsapp.js enseña lo que toca: lo busca por `id`, `data-paso` y `data-errores`.
  *
  * Lo que cambia en el teléfono y los números de los errores son los de Meta, en
@@ -23,6 +23,19 @@ export const LO_QUE_CAMBIA_EN_EL_TELEFONO = `<h2>Lo que cambia en tu teléfono</
 <ul>
 ${CAMBIOS_EN_EL_TELEFONO.map((cambio) => `<li>${cambio}</li>`).join("\n")}
 </ul>
+`;
+
+/**
+ * En …/business-messaging/whatsapp/pricing (leído el 26-dic-2026): 1,000 respuestas al mes por número, y sin
+ * tarjeta las demás no se entregan. De la tarjeta, …/embedded-signup/overview dice además que va antes de escribir.
+ */
+export const LO_QUE_COBRA_META = `<h2>Lo que cobra Meta</h2>
+<ul>
+<li>Cada mes, tus primeras 1,000 respuestas desde VICINO no cuestan.</li>
+<li>Las demás te las cobra Meta, en la tarjeta que registres ahí. Sin tarjeta no se entregan, y puede que te la pida desde el principio.</li>
+<li>Contestar desde tu teléfono sigue sin costo.</li>
+</ul>
+<p>Los precios los pone Meta y pueden cambiar.</p>
 `;
 
 const OTRA_VEZ = "vuelve a tocar «Continuar con Meta»";

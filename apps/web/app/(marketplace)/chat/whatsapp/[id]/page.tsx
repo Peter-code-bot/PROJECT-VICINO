@@ -37,7 +37,7 @@ export default async function ConversacionWhatsAppPage({ params, searchParams }:
 
   // La RLS solo devuelve conversaciones del negocio con sesion: una ajena es un 404.
   // Todas las columnas, aqui, en los mensajes y en el numero: pedir por su nombre las de
-  // 20261227000700, 20261227000800 y 20261228000000 fallaria en la base de antes.
+  // 20261227000700, 20261227000800, 20261228000000 y 20261231001100 fallaria en la base de antes.
   const { data: conversacion } = await supabase.from("conversaciones_whatsapp").select("*").eq("id", id).maybeSingle();
   if (!conversacion) notFound();
   // Era de la misma persona que otra y se juntaron: sus mensajes estan en la que quedo.
@@ -92,6 +92,7 @@ export default async function ConversacionWhatsAppPage({ params, searchParams }:
       anterioresDesde={filas[MENSAJES_POR_HILO]?.marca_tiempo ?? null}
       viendoAnteriores={Boolean(antes)}
       porLeer={hayPorLeer ? conversacion.updated_at : null}
+      sePuedeBorrar={"borrada_hasta" in conversacion}
     />
   );
 }

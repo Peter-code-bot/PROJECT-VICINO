@@ -50,6 +50,9 @@ async function abrir(archivo: string, componente: string, props: object, accione
       },
       "next/navigation": { useRouter: () => ({ refresh: () => refrescos.push(true) }) },
       "@/components/ui/button": { Button: "button" },
+      "@/components/ui/dialog": {
+        Dialog: "dialog", DialogContent: "div", DialogDescription: "p", DialogHeader: "header", DialogTitle: "h2", DialogTrigger: "span",
+      },
       "@/components/shared/boton-actualizar": { BotonActualizar },
       "./actions": acciones,
       "../actions": acciones,
@@ -159,7 +162,7 @@ for (const [boton, archivo, componente, props, accion] of [
   ["Aprobar", "verifications/verification-actions.tsx", "VerificationActions", VERIFICACION, "approveVerification"],
   ["Verificar organizador", "comunidades/verificar-boton.tsx", "VerificarBoton", { communityId: "c", verificada: false }, "verificarComunidad"],
   ["Pausar", "whatsapp/conectar-form.tsx", "AccionesCanal", CANAL, "cambiarEstadoCanalWhatsApp"],
-  ["Desconectar", "whatsapp/conectar-form.tsx", "AccionesCanal", CANAL, "eliminarCanalWhatsApp"],
+  ["Desconectar Ana", "whatsapp/conectar-form.tsx", "AccionesCanal", CANAL, "eliminarCanalWhatsApp"],
   ["Cerrar sin acción", "disputes/dispute-actions.tsx", "DisputeActions", { id: "d" }, "resolveDispute"],
 ] as const) {
   test(`«${boton}»: si la llamada se corta, lo dice y el boton sigue vivo`, async () => {
@@ -285,6 +288,15 @@ test("resolver una disputa: si se pierde la respuesta, la nota sigue ahi y repet
   assert.equal(buscarElementos(pantalla.arbol(), BotonActualizar)[0]?.props?.mensaje, motivo, "trae con qué recargar");
 });
 
+test("agregar o quitar una tienda en las redes, o abrirlas a todas: si la llamada se corta, lo dice, la clave sigue ahi y no se da por hecho", async () => {
+  const pregunta = { boton: "Quitar", titulo: "¿Quitar a Ana?", cuerpo: "Ya no podrá conectar sus redes.", confirmar: "Quitar" };
+  const pantalla = await abrir("redes/confirmar-con-clave.tsx", "ConfirmarConClave", { ...pregunta, hacer: cortada }, {});
+  pantalla.campos()[0]?.onChange({ target: { value: "lo que escribio" } });
+  await pantalla.enviar(null);
+  assert.ok(pantalla.texto().includes(MENSAJE_SIN_RESPUESTA));
+  assert.deepEqual([pantalla.campos().map((campo) => campo.value), pantalla.avisos], [["lo que escribio"], []]);
+});
+
 test("denuncia a la autoridad: si la llamada se corta, folio y notas siguen ahi y no se da por presentada", async () => {
   const pantalla = await abrir("moderation/critical/critical-report-form.tsx", "CriticalReportForm", { criticalReportId: "r" }, {
     markAuthorityNotified: cortada,
@@ -295,4 +307,19 @@ test("denuncia a la autoridad: si la llamada se corta, folio y notas siguen ahi 
   assert.ok(pantalla.texto().includes(MENSAJE_SIN_RESPUESTA));
   assert.deepEqual(pantalla.campos().map((campo) => campo.value), escrito);
   assert.deepEqual([pantalla.avisos, pantalla.refrescos], [[["mal", MENSAJE_SIN_RESPUESTA]], []]);
+});
+
+test("denuncia a la autoridad: si otra persona ya la registro, se dice y la lista se actualiza", async () => {
+  for (const [respuesta, refrescos] of [
+    [{ error: "Esta denuncia ya estaba registrada. No se cambió nada.", yaResuelto: true }, [true]],
+    [{ error: "El folio es obligatorio." }, []],
+  ] as const) {
+    const pantalla = await abrir("moderation/critical/critical-report-form.tsx", "CriticalReportForm", { criticalReportId: "r" }, {
+      markAuthorityNotified: async () => respuesta,
+    });
+    ["FGR-123", "clave"].forEach((value, i) => pantalla.campos()[i]?.onChange({ target: { value } }));
+    await pantalla.enviar(null);
+    assert.ok(pantalla.texto().includes(respuesta.error));
+    assert.deepEqual([pantalla.avisos, pantalla.refrescos], [[["mal", respuesta.error]], refrescos]);
+  }
 });

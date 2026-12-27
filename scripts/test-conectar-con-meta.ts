@@ -15,9 +15,9 @@ import { contestarEnElChat } from "./lib/contestar-en-el-chat";
 import { ADMIN, TEXTOS, avisoDeInstagram, como, entorno, idDeMeta, llamar, nuevaTienda, type Fila } from "./lib/pglite-redes";
 import {
   CON_META, DE_LOS_AVISOS, LOS_DOS, abrirBase, canalDe, canalesDe, cerrarBase, cofre, conectaElEquipo, db, filas, finalDe, llavesDe, nuevaPagina,
-  nuevoInstagram, nuevoNumero, nuevoWhatsApp, pausaElEquipo, preparar, type Escena, type Preparada, type RedConMeta,
+  nuevoInstagram, nuevoNumero, nuevoWhatsApp, pausaElEquipo, preparar, seQuita, type Escena, type Preparada, type RedConMeta,
 } from "./lib/tienda-con-meta";
-import { CONECTAR, CONFIGURADO, Navegador, comprobanteDe, conEntorno, encender, regresoDe, textoDe } from "./lib/viaje-de-redes";
+import { CONECTAR, CONFIGURADO, Navegador, comprobanteDe, conEntorno, encender, regresoDe, textoDe, type OpcionesDelServidor } from "./lib/viaje-de-redes";
 
 before(abrirBase);
 after(cerrarBase);
@@ -45,8 +45,9 @@ test("de «Conectar» a «Conectado»: la ventana, la llave cifrada, la confirma
   // Hasta que la tienda confirma no hay nada conectado, ni avisos.
   assert.deepEqual([await canalesDe(ana.tienda), ana.meta.avisos.size, (await llavesDe(ana.tienda))[0]!.estado], [[], 0, "pendiente"]);
 
-  const CONECTADA = { red: "messenger", estado: "conectado", cuenta: "Panadería Ana", permisos: LOS_DOS };
-  assert.deepEqual(await ana.confirmar(comprobante), { conexion: CONECTADA });
+  const confirmada = await ana.confirmar(comprobante);
+  const CONECTADA = { red: "messenger", estado: "conectado", cuenta: "Panadería Ana", permisos: LOS_DOS, ...(await seQuita(ana.tienda)) };
+  assert.deepEqual(confirmada, { conexion: CONECTADA });
   assert.deepEqual(await canalesDe(ana.tienda), [
     { plataforma: "messenger", cuenta_id: pagina!.id, pagina_id: pagina!.id, nombre_mostrado: "Panadería Ana", estado: "activo", origen: "vendedor", conexion: "bien" }]);
   assert.deepEqual(ana.meta.avisos.get(pagina!.id), AVISOS);
@@ -76,8 +77,9 @@ test("Instagram, de «Conectar» a «Conectado»: con su propia ventana y sin p�
   assert.deepEqual(await ana.vicino.enMisRedes(ana.navegador, (a) => a.verConexion(comprobante)), { red: "instagram", cuentas: [{ id: cuenta!.id, nombre: "@panaderia.ana" }] });
   assert.deepEqual([await canalesDe(ana.tienda), ana.meta.avisos.size], [[], 0]);
 
-  const CONECTADA = { red: "instagram", estado: "conectado", cuenta: "@panaderia.ana", permisos: LOS_DOS };
-  assert.deepEqual(await ana.confirmar(comprobante), { conexion: CONECTADA });
+  const confirmada = await ana.confirmar(comprobante);
+  const CONECTADA = { red: "instagram", estado: "conectado", cuenta: "@panaderia.ana", permisos: LOS_DOS, ...(await seQuita(ana.tienda)) };
+  assert.deepEqual(confirmada, { conexion: CONECTADA });
   // Donde iria la pagina queda la misma cuenta: por ella se contesta.
   assert.deepEqual(await canalesDe(ana.tienda), [
     { plataforma: "instagram", cuenta_id: cuenta!.id, pagina_id: cuenta!.id, nombre_mostrado: "@panaderia.ana", estado: "activo", origen: "vendedor", conexion: "bien" }]);
@@ -95,7 +97,10 @@ test("WhatsApp, de «Conectar» a «Conectado»: el código lo manda la página,
   const ana = await preparar({ red: "whatsapp" });
   const { id: numero, avisosEn: suCuenta } = ana.cuentas[0]!;
   const { estado, destino, ventana } = await ana.hastaMeta();
-  assert.deepEqual([destino, ventana], [null, { app: CONFIGURADO.META_APP_ID, version: "v27.0", configuracion: CONFIGURADO.META_LOGIN_CONFIG_WHATSAPP, estado }]);
+  const { segundos, ...conQue } = ventana!;
+  assert.deepEqual([destino, conQue], [null, { app: CONFIGURADO.META_APP_ID, version: "v27.0", configuracion: CONFIGURADO.META_LOGIN_CONFIG_WHATSAPP, estado }]);
+  // Lo que le queda al viaje, que acaba de empezar: la pagina cuenta desde ahi.
+  assert.ok(Number(segundos) > 840 && Number(segundos) <= 900, String(segundos));
 
   const listo = await ana.volver(estado);
   assert.match(textoDe(listo.html), /reciba y conteste los mensajes de \+52 222 555 0101 en WhatsApp/);
@@ -104,8 +109,9 @@ test("WhatsApp, de «Conectar» a «Conectado»: el código lo manda la página,
   assert.deepEqual([await canalesDe(ana.tienda), ana.meta.avisos.size], [[], 0]);
 
   const antes = ana.meta.peticiones.length;
-  const CONECTADA = { red: "whatsapp", estado: "conectado", cuenta: "+52 222 555 0101", permisos: LOS_DOS };
-  assert.deepEqual(await ana.confirmar(comprobante), { conexion: CONECTADA });
+  const confirmada = await ana.confirmar(comprobante);
+  const CONECTADA = { red: "whatsapp", estado: "conectado", cuenta: "+52 222 555 0101", permisos: LOS_DOS, ...(await seQuita(ana.tienda)) };
+  assert.deepEqual(confirmada, { conexion: CONECTADA });
   assert.deepEqual(await canalesDe(ana.tienda), [
     { plataforma: "whatsapp", cuenta_id: numero, pagina_id: suCuenta, nombre_mostrado: "+52 222 555 0101", estado: "activo", origen: "vendedor", conexion: "bien" }]);
   assert.deepEqual(await filas("select convive_con_telefono from public.canales_whatsapp where negocio_id = $1", [ana.tienda]), [{ convive_con_telefono: true }]);
@@ -146,32 +152,41 @@ test("si ese número no está conectado con Meta, o Meta no lo dice, sigue como 
   assert.equal((await ana.enPantalla()).estado, "conectado");
 
   ana.enVivo.enSuLugar = undefined;
-  assert.deepEqual(await ana.comprobar(), { conexion: { red: "whatsapp", estado: "conectado", cuenta, permisos: LOS_DOS } });
+  assert.deepEqual(await ana.comprobar(), { conexion: { red: "whatsapp", estado: "conectado", cuenta, permisos: LOS_DOS, ...(await seQuita(ana.tienda)) } });
   const [laMisma, ...otras] = await llavesDe(ana.tienda);
   assert.deepEqual([laMisma, otras], [suLlave, []]);
   assert.equal(laMisma!.estado, "activa");
   ana.sinRastro();
 });
 
-test("sin lo que enciende WhatsApp, esa red dice que todavía no se puede; las otras se conectan, y la que ya estaba se comprueba y se suelta", async () => {
-  const SIN_ENCENDER = { META_LOGIN_CONFIG_WHATSAPP: undefined };
-  const TODAVIA_NO = { error: "Todavía no se puede conectar WhatsApp. Por ahora, contesta a tus clientes en la app de WhatsApp." };
-  const beto = await preparar({ red: "whatsapp", servidor: { env: SIN_ENCENDER } });
-  assert.deepEqual(await beto.vicino.enMisRedes(beto.navegador, (a) => a.empezarConexion("whatsapp")), TODAVIA_NO);
-  assert.deepEqual([await finalDe(beto.tienda), beto.avisosDeSentry()], [undefined, []], "ni se abre un intento: no hay nada que abrir");
-  assert.equal((await beto.enPantalla()).estado, "no_conectado");
-  for (const red of ["messenger", "instagram"] as const) {
-    assert.equal((await (await preparar({ red, servidor: { env: SIN_ENCENDER } })).conectada()).estado, "conectado", red);
-  }
+test("sin lo que enciende una red, esa dice que todavía no se puede; las otras se conectan, y la que ya estaba se comprueba y se suelta", async () => {
+  // Lo que le falta a cada una, y las que siguen con eso apagado. La bandeja de Instagram y Messenger es la misma.
+  const CASOS: Array<[red: RedConMeta, nombre: string, falta: OpcionesDelServidor, siguen: RedConMeta[]]> = [
+    ["instagram", "Instagram", { env: { META_LOGIN_CONFIG_INSTAGRAM: undefined } }, ["messenger", "whatsapp"]],
+    ["messenger", "Messenger", { env: { META_LOGIN_CONFIG_MESSENGER: undefined } }, ["instagram", "whatsapp"]],
+    ["whatsapp", "WhatsApp", { env: { META_LOGIN_CONFIG_WHATSAPP: undefined } }, ["instagram", "messenger"]],
+    ["instagram", "Instagram", { bandejaDeMeta: "0" }, ["whatsapp"]],
+    ["messenger", "Messenger", { bandejaDeMeta: "0" }, ["whatsapp"]],
+    ["whatsapp", "WhatsApp", { bandejaDeWhatsApp: "0" }, ["instagram", "messenger"]],
+  ];
+  for (const [red, nombre, falta, siguen] of CASOS) {
+    const caso = `${red} ${JSON.stringify(Object.keys(falta.env ?? falta))}`;
+    const TODAVIA_NO = { error: `Todavía no se puede conectar ${nombre}. Por ahora, contesta a tus clientes en la app de ${nombre}.` };
+    const beto = await preparar({ red, servidor: falta });
+    assert.deepEqual(await beto.vicino.enMisRedes(beto.navegador, (a) => a.empezarConexion(red)), TODAVIA_NO, caso);
+    assert.deepEqual([await finalDe(beto.tienda), beto.avisosDeSentry()], [undefined, []], `${caso}: ni se abre un intento, no hay nada que abrir`);
+    assert.equal((await beto.enPantalla()).estado, "no_conectado", caso);
+    for (const otra of siguen) assert.equal((await (await preparar({ red: otra, servidor: falta })).conectada()).estado, "conectado", `${caso}: ${otra}`);
 
-  const ana = await preparar({ red: "whatsapp" });
-  await ana.conectada();
-  const sinEncender = await encender(db, cofre, { env: SIN_ENCENDER, meta: ana.meta });
-  for (const [accion, estado] of [["comprobarConexion", "conectado"], ["desconectarConexion", "desconectado"]] as const) {
-    const respuesta = await sinEncender.enMisRedes(ana.navegador, (a) => a[accion]("whatsapp"));
-    assert.equal("conexion" in respuesta && respuesta.conexion.estado, estado, accion);
+    const ana = await preparar({ red });
+    await ana.conectada();
+    const sinEncender = await encender(db, cofre, { ...falta, meta: ana.meta });
+    for (const [accion, estado] of [["comprobarConexion", "conectado"], ["desconectarConexion", "desconectado"]] as const) {
+      const respuesta = await sinEncender.enMisRedes(ana.navegador, (a) => a[accion](red));
+      assert.equal("conexion" in respuesta && respuesta.conexion.estado, estado, `${caso}: ${accion}`);
+    }
+    assert.deepEqual(await sinEncender.enMisRedes(ana.navegador, (a) => a.empezarConexion(red)), TODAVIA_NO, `${caso}: ni volver a conectarla`);
   }
-  assert.deepEqual(await sinEncender.enMisRedes(ana.navegador, (a) => a.empezarConexion("whatsapp")), TODAVIA_NO, "ni volver a conectarla");
 });
 
 test("lo que le escriben a ese Instagram llega a su tienda, y se contesta por la misma cuenta con su llave", async () => {
@@ -210,9 +225,9 @@ test("lo que le escriben a ese Instagram llega a su tienda, y se contesta por la
 
   // Y si la vuelve personal, ahi puede volver a conectarla.
   ana.meta.personales.add(cuenta);
-  assert.deepEqual((await contestar(ana.tienda)).resultado, { ok: false, error: "Tu Instagram es personal. Cámbialo a cuenta profesional en su app y vuelve a conectarlo en Mis redes." });
+  assert.deepEqual((await contestar(ana.tienda)).resultado, { ok: false, error: "Tu Instagram es personal. Cámbialo a cuenta profesional en su app y luego entra a Mis redes." });
   assert.deepEqual([(await ana.enPantalla()).estado, (await llavesDe(ana.tienda)).map(({ estado: guardada }) => guardada)], ["reconectar", ["retirada"]]);
-  assert.deepEqual((await contestar(ana.tienda)).resultado, { ok: false, error: "Hay que volver a conectar tu Instagram. Hazlo en Mis redes." });
+  assert.deepEqual((await contestar(ana.tienda)).resultado, { ok: false, error: "Tu Instagram dejó de funcionar en VICINO. En Mis redes te decimos qué hacer." });
   assert.equal(ana.meta.enviados.length, 2);
   ana.sinRastro();
 });
@@ -220,8 +235,9 @@ test("lo que le escriben a ese Instagram llega a su tienda, y se contesta por la
 test("con los mensajes apagados en Instagram queda conectada y lo dice; al prenderlos, «Comprobar de nuevo» la deja bien", async () => {
   const ana = await preparar({ red: "instagram" });
   ana.meta.mensajesApagados.add(ana.cuentas[0]!.id);
-  const APAGADA = { red: "instagram", estado: "mensajes_apagados", cuenta: "@panaderia.ana", permisos: LOS_DOS };
-  assert.deepEqual(await ana.conectada(), APAGADA);
+  const conectada = await ana.conectada();
+  const APAGADA = { red: "instagram", estado: "mensajes_apagados", cuenta: "@panaderia.ana", permisos: LOS_DOS, ...(await seQuita(ana.tienda)) };
+  assert.deepEqual(conectada, APAGADA);
   assert.deepEqual([await ana.enPantalla(), (await llavesDe(ana.tienda)).map(({ estado }) => estado)], [APAGADA, ["activa"]], "la llave no se tira");
   assert.deepEqual(await ana.comprobar(), { conexion: APAGADA });
   assert.deepEqual(ana.avisosDeSentry(), [], "lo arregla quien vende");
@@ -235,12 +251,13 @@ test("con los mensajes apagados en Instagram queda conectada y lo dice; al prend
 
 test("si ese Instagram resulta personal no queda ninguna llave y lee qué hacer; ya profesional, se vuelve a conectar", async () => {
   const ana = await preparar({ red: "instagram" });
+  ana.meta.personales.add(ana.cuentas[0]!.id);
+  const conectada = await ana.conectada();
   const PERSONAL = {
-    red: "instagram", estado: "reconectar", cuenta: "@panaderia.ana", permisos: [],
+    red: "instagram", estado: "reconectar", cuenta: "@panaderia.ana", permisos: [], ...(await seQuita(ana.tienda)),
     aviso: "Tu Instagram es personal. Cámbialo a cuenta profesional en la app de Instagram y vuelve a intentarlo.",
   };
-  ana.meta.personales.add(ana.cuentas[0]!.id);
-  assert.deepEqual(await ana.conectada(), PERSONAL);
+  assert.deepEqual(conectada, PERSONAL);
   assert.deepEqual(await llavesDe(ana.tienda), [{ estado: "retirada", retirada_por: "revocada", llave_cifrada: null }]);
   assert.equal((await ana.enPantalla()).estado, "reconectar");
 
@@ -373,7 +390,7 @@ test("un permiso que se quita se nota al comprobar, y al devolverlo vuelve a est
     const ana = await preparar({ red });
     const { cuenta } = await ana.conectada();
     ana.enVivo.enSuLugar = (peticion) => (DE_LOS_AVISOS(peticion) ? errorDeMeta(200, { status: 403 }) : undefined);
-    assert.deepEqual(await ana.comprobar(), { conexion: { red, estado: "falta_permiso", cuenta, permisos: ["ver_cuenta"] } });
+    assert.deepEqual(await ana.comprobar(), { conexion: { red, estado: "falta_permiso", cuenta, permisos: ["ver_cuenta"], ...(await seQuita(ana.tienda)) } });
     assert.deepEqual([(await ana.enPantalla()).estado, (await llavesDe(ana.tienda))[0]!.estado], ["falta_permiso", "activa"], "la llave se queda");
 
     ana.enVivo.enSuLugar = undefined;
@@ -387,7 +404,7 @@ test("una llave que Meta rechaza dos veces se tira; volver a conectar la misma c
     const ana = await preparar({ red });
     const { cuenta } = await ana.conectada();
     ana.enVivo.enSuLugar = ({ bearer }) => (bearer === null ? undefined : errorDeMeta(190, { status: 401 }));
-    assert.deepEqual(await ana.comprobar(), { conexion: { red, estado: "reconectar", cuenta, permisos: [] } });
+    assert.deepEqual(await ana.comprobar(), { conexion: { red, estado: "reconectar", cuenta, permisos: [], ...(await seQuita(ana.tienda)) } });
     assert.deepEqual(await llavesDe(ana.tienda), [{ estado: "retirada", retirada_por: "revocada", llave_cifrada: null }]);
 
     // Ya no hay llave: ni se le pregunta a Meta, ni deja de decir que hay que volver a conectar.
@@ -464,7 +481,7 @@ test("cada quien comprueba solo lo suyo: ni otra tienda, ni quien administra, ni
 
 test("sin algo de lo que hace falta no hay ventana, y la persona lee qué pasa", async () => {
   for (const [variable, red] of [
-    ["META_APP_ID"], ["META_LOGIN_CONFIG_MESSENGER"], ["META_LOGIN_CONFIG_INSTAGRAM", "instagram"], ["META_APP_SECRET"], ["REDES_LLAVE_MAESTRA_1"], ["REDES_LLAVE_MAESTRA_ACTIVA"],
+    ["META_APP_ID"], ["META_APP_ID", "instagram"], ["META_APP_SECRET"], ["REDES_LLAVE_MAESTRA_1"], ["REDES_LLAVE_MAESTRA_ACTIVA"],
     ["META_APP_ID", "whatsapp"], ["WHATSAPP_APP_SECRET", "whatsapp"], ["REDES_LLAVE_MAESTRA_1", "whatsapp"],
   ] as Array<[string, Escena["red"]?]>) {
     // Es la misma app: sin el App Secret de estas dos vale el de WhatsApp.

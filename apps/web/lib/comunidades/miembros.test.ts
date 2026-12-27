@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   PAGINA_PADRON,
+  aQuienPasarla,
   cambiarRolEnPadron,
   filtroPadronDespuesDe,
   quitarDelPadron,
@@ -25,6 +26,14 @@ test("quien puede sacar a quien", () => {
   assert.equal(puedoSacar("moderator", "moderator", true), false);
   // Un miembro no saca a nadie.
   for (const otro of ROLES) assert.equal(puedoSacar("member", otro, false), false);
+});
+
+test("la comunidad se le puede pasar a cualquiera menos a quien la administra, y salen primero los moderadores", () => {
+  const persona = (user_id: string, role: string) => ({ user_id, role, joined_at: "2026-12-01", nombre: user_id, foto: null });
+  const lista = [persona("ana", "member"), persona("yo", "owner"), persona("beto", "moderator"), persona("caro", "member"), persona("dani", "moderator")];
+  // Entre iguales se respeta el orden del padron: primero quien lleva mas tiempo.
+  assert.deepEqual(aQuienPasarla(lista).map((m) => m.user_id), ["beto", "dani", "ana", "caro"]);
+  assert.deepEqual(aQuienPasarla([persona("yo", "owner")]), []);
 });
 
 test("nadie saca al dueno ni se saca a si mismo, sea cual sea el rol", () => {

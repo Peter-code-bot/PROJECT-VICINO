@@ -4,9 +4,12 @@ import { invalidateSessionData } from "@/lib/session-events";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { canalesGestionados, refrescoCoalescido } from "@/lib/realtime/canales-gestionados";
-import { getTotalUnreadChats } from "@/app/(marketplace)/chat/actions";
+import { reintentoSolo } from "@/lib/net/reintento-solo";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
+
+const getTotalUnreadChats = enSegundoPlano("getTotalUnreadChats");
 
 /** Lo que getTotalUnreadChats suma ademas de los chats: el nombre de su canal y su tabla. */
 const OTRAS_REDES = [
@@ -27,19 +30,28 @@ export function useChatUnreadCount(userId: string, initialCount: number) {
     let revision = 0;
     const scopes = new Map<string, () => boolean>();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const dejarPendiente = () => setValue((v) => ({ userId, count: v.userId === userId ? v.count : initialCount, pending: true }));
     const pending = () => {
       revision++;
       clearTimeout(timer);
-      if (!disposed) setValue((v) => ({ userId, count: v.userId === userId ? v.count : initialCount, pending: true }));
+      if (!disposed) dejarPendiente();
     };
     const refresh = refrescoCoalescido(async () => {
+      reintento.parar();
       if (![...scopes.values()].some((vigente) => vigente())) return;
       const version = revision;
       const result = await getTotalUnreadChats();
+      reintento.exito();
       if (disposed || version !== revision) return;
       if (result.error || result.userId !== userId) { pending(); return; }
       setValue({ userId, count: result.count, pending: false });
-    }, pending);
+    }, () => {
+      // Se corto: no hay cambio que esperar, asi que se vuelve a pedir solo. Sin pending(), que
+      // quitaria de `timer` un cambio que acaba de llegar.
+      dejarPendiente();
+      reintento.fallo();
+    });
+    const reintento = reintentoSolo(() => refresh.solicitar());
     /**
      * `avisar` solo es true cuando la base dijo que algo cambio.
      *
@@ -97,6 +109,7 @@ export function useChatUnreadCount(userId: string, initialCount: number) {
       revision++;
       clearTimeout(timer);
       refresh.cancelar();
+      reintento.parar();
       retryRef.current = () => {};
       window.removeEventListener("vicino:data-invalidated", cambioTodo);
       unregister.forEach((remove) => remove());

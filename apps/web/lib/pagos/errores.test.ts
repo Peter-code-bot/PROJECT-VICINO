@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { HINTS_INTERNOS, MENSAJES_PAGOS, hintDeErrorRpc, mensajePagos, normalizarHint } from "./errores";
+import { HINTS_INTERNOS, MENSAJES_PAGOS, hintDeErrorRpc, mensajePagos, mensajeParaQuienVende, normalizarHint, pudoHacerse } from "./errores";
 
 /**
  * Los hints de "Hints, HTTP y mensajes" (tasks.md), copiados a mano: si el
@@ -16,7 +16,7 @@ const VISIBLES = [
   "reclamo_ya_abierto", "reclamo_ya_respondido", "respuesta_fuera_de_plazo", "reclamo_cerrado",
   "resultado_no_aplicable", "reclamo_abierto", "contracargo_abierto", "operacion_pendiente", "cuenta_ya_vinculada", "cuenta_en_uso", "cuenta_con_ordenes", "cuenta_con_ordenes_vivas",
   "venta_con_orden_viva", "usa_codigo_entrega", "usa_cancelar_orden", "tope_primeras_ventas", "tope_semanal_vendedor",
-  "tope_ordenes_abiertas", "tope_semanal_comprador", "demasiados_intentos",
+  "tope_ordenes_abiertas", "tope_semanal_comprador", "demasiados_intentos", "pausa_general",
   "monto_fuera_de_rango", "codigo_invalido", "motivo_invalido", "descripcion_invalida", "evidencia_invalida",
   "respuesta_invalida", "nota_requerida", "monto_invalido", "accion_invalida",
   "pagos_apagados", "proveedor_no_disponible", "solicitud_invalida", "sesion_invalida", "codigo_incorrecto",
@@ -51,8 +51,28 @@ test("errores: textos con acentos y sin palabras prohibidas", () => {
   assert.equal(mensajePagos("codigo_invalido"), "El código tiene 6 dígitos.");
   assert.equal(mensajePagos("pagos_apagados"), "Pago al recibir no está disponible por ahora.");
   assert.equal(mensajePagos("tope_semanal_comprador"), "Llegaste a tu límite semanal con tarjeta ($3,000).");
+  assert.equal(mensajePagos("orden_no_autorizada"), "Este pago ya cambió. Espera a que se actualice.");
   for (const texto of Object.values(MENSAJES_PAGOS)) {
     for (const palabra of PROHIBIDAS) assert.ok(!sinAcentos(texto).includes(palabra), `${texto} contiene ${palabra}`);
+  }
+});
+
+test("errores: en pausa, a quien vende se le habla de sus cobros y a quien compra, de los de quien le vende", (t) => {
+  t.after(() => { delete process.env.NEXT_PUBLIC_PAGOS_HABILITADO; });
+  const suyos = "Tus cobros con tarjeta están pausados. El monto sigue apartado, pero no se cobra mientras sigan así. Si el plazo vence antes, el banco lo libera.";
+  const queHacer = " Si en Configuración te sale «Cobros con tarjeta», ahí dice qué hacer.";
+  const deTodos = "Los cobros con tarjeta están en pausa en todo VICINO. El monto sigue apartado, pero no se cobra mientras dure la pausa. Si el plazo vence antes, el banco lo libera.";
+  // Con los pagos apagados esa pantalla no existe: no se le manda ahí. Y la pausa de todos no la arregla ella.
+  for (const [interruptor, losSuyos] of [["true", suyos + queHacer], ["", suyos]] as const) {
+    process.env.NEXT_PUBLIC_PAGOS_HABILITADO = interruptor;
+    assert.equal(mensajePagos("cobro_suspendido"), "Los cobros con tarjeta de este vendedor están pausados.");
+    assert.equal(mensajeParaQuienVende("cobro_suspendido", { pausaGeneral: true }), deTodos);
+    // Si no se supo cuál de las dos es, se le dice lo que es cierto en ambas.
+    for (const datos of [undefined, {}, { pausaGeneral: false }, { pausaGeneral: "true" }]) assert.equal(mensajeParaQuienVende("cobro_suspendido", datos), losSuyos);
+  }
+  for (const texto of [suyos + queHacer, deTodos]) for (const palabra of PROHIBIDAS) assert.ok(!sinAcentos(texto).includes(palabra), palabra);
+  for (const otro of [...VISIBLES, ...INTERNOS, "sin_respuesta", "desconocido"].filter((hint) => hint !== "cobro_suspendido")) {
+    assert.equal(mensajeParaQuienVende(otro, { pausaGeneral: true }), mensajePagos(otro), otro);
   }
 });
 
@@ -65,9 +85,20 @@ test("errores: el hint de un PostgrestError se conserva solo si es del contrato"
 });
 
 test("errores: si la respuesta no llego, el texto no dice que fallo", () => {
-  const texto = mensajePagos("sin_respuesta");
-  assert.equal(texto, "No sabemos si se completó. Si en un momento no ves el cambio, inténtalo de nuevo.");
-  for (const palabra of PROHIBIDAS) assert.ok(!sinAcentos(texto).includes(palabra), palabra);
-  // Lo decide la pantalla: no es del contrato, y si el servidor mandara esa palabra seria un error cualquiera.
-  assert.equal(normalizarHint("sin_respuesta"), "error_interno");
+  const textos = {
+    sin_respuesta: "No sabemos si se completó. Si en un momento no ves el cambio, inténtalo de nuevo.",
+    sin_conexion: "Se cortó la conexión. Revisa tu internet e inténtalo de nuevo.",
+    sin_conexion_en_duda: "Se cortó la conexión y no sabemos si se completó. Revisa tu internet y, si no ves el cambio, inténtalo de nuevo.",
+  };
+  for (const [codigo, texto] of Object.entries(textos)) {
+    assert.equal(mensajePagos(codigo), texto);
+    for (const palabra of PROHIBIDAS) assert.ok(!sinAcentos(texto).includes(palabra), palabra);
+    // Los decide la pantalla: no son del contrato, y si el servidor mandara esa palabra seria un error cualquiera.
+    assert.equal(normalizarHint(codigo), "error_interno");
+  }
+});
+
+test("errores: solo de un cambio sin respuesta se dice que pudo hacerse", () => {
+  const dudosos = ["sin_respuesta", "sin_conexion_en_duda", "sin_conexion", "error_interno", "codigo_incorrecto"].filter(pudoHacerse);
+  assert.deepEqual(dudosos, ["sin_respuesta", "sin_conexion_en_duda"]);
 });

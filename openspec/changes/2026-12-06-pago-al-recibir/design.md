@@ -88,15 +88,18 @@ pg_cron + pg_net ─secreto─────▶  pagos-trabajador     ──▶ re
    fallido del comprador (decidido por recomendacion). La orden pasa a `autorizada`; ambos
    ven en el chat el aviso `pago_apartado` (decidido por recomendacion: `message_type` nuevo
    que solo escribe el RPC, con autor el comprador; `pago_cobrado` al cobrar, con autor el
-   vendedor; uno por venta y tipo). Si las partes se bloquearon no hay aviso, y un aviso que
+   vendedor; uno por venta y tipo). Si las partes se bloquearon no hay mensaje, y un aviso que
    falla no frena el pago: nadie lo reintenta y queda la alerta `aviso_fallido` (decidido por
    recomendacion, 21-dic). Con el monto ya apartado, tambien avisan la cancelacion, el plazo
    vencido, el reclamo, la revision y su resultado (`20261223220000`): quien no abria el chat no
    se enteraba. La respuesta del vendedor a un reclamo tambien avisa (`20261227000900`). El push y
    el no leido de un mensaje son de quien no es su autor, asi que el autor es la parte que ya lo
-   sabe. Lo que no hizo ninguna de las dos (el plazo, un admin, el banco) le llega a
-   quien mas le sirve y la otra lo ve al abrir el chat; avisarle tambien pide un tipo nuevo en la
-   campana. Una orden que nunca se pago no avisa (decidido por recomendacion, 22-dic).
+   sabe. Lo que no hizo ninguna de las dos (el plazo, un admin, el banco) le llega por el chat a
+   quien mas le sirve. Desde `20261231000300`, a quien no le suena ese mensaje le llega
+   `aviso_de_pago` a la campana y al telefono, salvo que el cambio lo haya hecho esa misma persona;
+   sin mensaje (se bloquearon, no hay chat o fallo) les llega a las dos, y nadie recibe dos avisos
+   por lo mismo (decidido por recomendacion, 26-dic). Una orden que nunca se pago no avisa (decidido
+   por recomendacion, 22-dic).
 6. **Encuentro.** El comprador toca "Ya estoy con el vendedor" → `revelar_codigo_entrega`:
    genera un codigo nuevo de 6 digitos, valido 60 minutos, y lo muestra con el aviso
    "Nunca lo envies por mensaje. Quien te lo pida por chat te quiere estafar" (C2).
@@ -139,7 +142,14 @@ Efecto en la venta, solo si sigue `pending_confirmation`: `cobrada` -> `complete
 `cancelada` -> `cancelled`; `expirada` -> `expired`. Un reembolso o un contracargo perdido
 despues de `cobrada` no cambia la venta: sigue `completed` con puntos, contadores y resenas,
 y la orden registra `reembolsada` o el monto parcial; revertir la reputacion queda para la
-Fase 2 (c1, decidido por recomendacion). Toda transicion: RPC `SECURITY DEFINER`, `SELECT ... FOR UPDATE`
+Fase 2 (c1, decidido por recomendacion). Lo que se devolvio lo dicen las pantallas
+(`lib/pagos/reembolsos.ts`): entera, no cuenta en "Mes Actual" ni en "Ventas totales" de Mi tienda
+ni en las completadas del historial, y las listas dicen "Reembolsada" (en el historial del chat va
+con las cerradas); en parte, suma lo que quedo y las listas dicen cuanto se devolvio. El "N ventas"
+publico es el contador del perfil y la sigue contando: bajarlo es parte de la Fase 2. Si las ordenes
+no se pueden leer, no se afirma un total que podria ser falso, y el chat las vuelve a pedir solo;
+con los pagos apagados no se leen (decidido por recomendacion, 26-dic).
+Toda transicion: RPC `SECURITY DEFINER`, `SELECT ... FOR UPDATE`
 sobre la orden, comparacion del estado esperado y una fila en `ordenes_historial`. Orden de
 bloqueo: venta → orden (igual que el resto del repo: chat → venta → producto → orden).
 
@@ -151,7 +161,7 @@ vez, en `crear_orden_protegida`.
 | Tabla | Que guarda | Quien la ve |
 |---|---|---|
 | `pagos_cuentas_vendedor` | `user_id` (unico, FK con `ON DELETE SET NULL`), `proveedor`, `cuenta_externa_id` (nula hasta el alta y unica cuando existe, para habilitar el piloto antes de la cuenta; decidido por recomendacion), `estado` (`pendiente`, `activa`, `restringida`, `suspendida`, `desconectada`), `puede_cobrar`, `habilitado_piloto`, `ventas_protegidas_ok`, fechas | El vendedor su fila (sin escribir); admin todas |
-| `ordenes_pago` | venta (unica, nula, FK con `ON DELETE SET NULL`), comprador, vendedor y chat (copias sin FK, para RLS y para que la orden sobreviva a una baja), proveedor, cuenta y pago externos, estado, `clase_plazo`, `tipo_entrega` (`pickup`: el repo no tiene `persona`; decidido por recomendacion), montos (`monto_producto`, `monto_envio`=0, `comision_vicino`=0, `monto_autorizado`, `monto_capturado`, `monto_reembolsado`), plazos, `intentos_pago_fallidos`, `terminos_version` | Comprador, vendedor y admin, **sin** las columnas del proveedor (GRANT por columna) |
+| `ordenes_pago` | venta (unica, nula, FK con `ON DELETE SET NULL`), comprador, vendedor y chat (copias sin FK, para RLS y para que la orden sobreviva a una baja), proveedor, cuenta y pago externos, estado, `clase_plazo`, `tipo_entrega` (`pickup`: el repo no tiene `persona`; decidido por recomendacion), montos (`monto_producto`, `monto_envio`=0, `comision_vicino`=0, `monto_autorizado`, `monto_capturado`, `monto_reembolsado`), plazos, `intentos_pago_fallidos`, `terminos_version`, cuando se comparo con el proveedor (`comparada_at` y `comparacion_tomada_at`, `20261231000900`) | Comprador, vendedor y admin, **sin** las columnas del proveedor ni las de la comparacion (GRANT por columna) |
 | `ordenes_codigo_entrega` | HMAC del codigo vigente, `vence_at`, intentos, `bloqueado_hasta`, `congelado`, revelaciones, `verificado_at` | Nadie del cliente |
 | `ordenes_historial` | bitacora solo de insercion: `de`, `a`, `evento`, actor (sin FK), `datos` (sin texto del usuario) | Partes y admin (sin `datos` ni actor) |
 | `pagos_operaciones` | lo que VICINO pide al proveedor: `id` (= clave de idempotencia), `tipo`, `monto`, `estado` (`pendiente`, `ok`, `fallo`), intentos, siguiente intento, respuesta minima | Nadie del cliente |
@@ -185,6 +195,8 @@ usuario y chat en NULL, textos de reclamos borrados). La purga a los 5 anios no 
 | `delete_user_data` (20260912230000:2064) | Rechaza la baja con una orden viva o terminada hace menos de 120 dias (C6, `cuenta_con_ordenes`); pasado ese plazo la baja sigue y la orden queda anonima (c2). Las ventas no se conservan. |
 | `sale_confirmations` | `BEFORE DELETE` que rechaza borrar una venta con orden viva (`venta_con_orden_viva`): borrar un producto borra sus ventas en cascada (20260505000001:86-88). |
 | `messages` | `message_type` `pago_apartado` y `pago_cobrado`, solo por RPC, con indice unico por venta y tipo; diez mas que pueden repetirse: `pago_cancelado_comprador`, `pago_cancelado_vendedor`, `pago_vencido`, `pago_cancelado`, `pago_reclamo`, `pago_reclamo_respondido`, `pago_contracargo_abierto`, `pago_contracargo`, `pago_en_revision` y `pago_resuelto`; y el filtro del codigo (seccion 9). |
+| `notifications` | Tipos nuevos `aviso_de_pago` (abre el chat de la venta) y `alerta_de_pago` (a cada admin, una por alerta; abre `/admin/pagos`). Solo los escribe `pagos_avisar_a`, que tambien hace sonar el telefono con el interruptor de ventas (`20261231000300`, `20261231000500`). |
+| `ruta_de_chat_referenciada` | Cuenta tambien las fotos de los reclamos (`20261231000500`). |
 
 `expire_stale_confirmations` y `delete_user_data` se reescriben a partir de su **ultima**
 version en `supabase/migrations/` (PASO 0, leccion 3).
@@ -234,7 +246,8 @@ pantalla traduce; nunca el texto de Postgres al usuario.
 `pagos_habilitar_vendedor_piloto`, `resolver_reclamo_orden` (anular, capturar con codigo
 verificado, reembolso total o parcial, sin efecto), `pagos_desvincular_cuenta` (C4: volver a
 vincular exige admin; no levanta una suspension), `pagos_reactivar_cuenta` (la unica salida de una
-suspension), `pagos_resolver_captura_fallida` y `pagos_atender_alerta`. Decidido por
+suspension), `pagos_resolver_captura_fallida`, `pagos_atender_alerta`, `pagos_pausar_todos` y
+`pagos_reanudar_todos` (la pausa general, seccion 13). Decidido por
 recomendacion: solo `service_role` las ejecuta, con `p_actor_id` explicito; las llaman Server
 Actions de `/admin/pagos` que piden la clave del panel (patron de 20261118120000 y
 20261118130000). Admin es una fila en `user_roles` con `role = 'admin'`, porque `has_role`
@@ -246,7 +259,8 @@ camino solo cierra el reclamo con lo que ya paso.
 **Servicio (`service_role`):** `pagos_registrar_cuenta`, `pagos_actualizar_cuenta`,
 `pagos_iniciar_reserva` (antes `pagos_iniciar_operacion`), `pagos_registrar_reserva`,
 `aplicar_evento_pago`, `registrar_resultado_operacion`, `pagos_tomar_operaciones` (`FOR UPDATE
-SKIP LOCKED`) y `vencer_ordenes`, mas las de lectura, buzon, latido y purga. La lista completa,
+SKIP LOCKED`), `vencer_ordenes`, `pagos_tomar_comparaciones` y `pagos_anotar_comparacion` (la
+comparacion de cada dia, seccion 8), mas las de lectura, buzon, latido y purga. La lista completa,
 con firmas y hints, esta en el contrato de `tasks.md`.
 
 `aplicar_evento_pago` es el unico camino de los hechos del proveedor a la orden. Recibe un
@@ -285,12 +299,15 @@ interface ProveedorPagos {
   reembolsar(i: { pagoId: string; cuentaId: string; monto: number; clave: string }): Promise<ResultadoOperacion>;
   consultarPago(i: { pagoId: string; cuentaId: string }): Promise<PagoNormalizado>;
   consultarContracargo(i: { contracargoId: string; cuentaId: string }): Promise<ContracargoNormalizado>;
+  listarContracargos(i: { pagoId: string; cuentaId: string }): Promise<ContracargoNormalizado[]>;
   verificarWebhook(cuerpo: string, cabeceras: Headers): Promise<EventoProveedor>; // lanza si la firma falla
 }
 ```
 
 `consultarContracargo` relee el contracargo antes de aplicarlo, como `consultarPago` con el
-pago. Las firmas exactas de cada metodo estan en el contrato de `tasks.md` (por ejemplo,
+pago. `listarContracargos` trae todas las disputas de un pago, que `consultarPago` no incluye, para la
+comparacion de cada dia (seccion 8): del mas viejo al mas nuevo, y lanza si la lista llega incompleta o
+trae la de otro pago. Las firmas exactas de cada metodo estan en el contrato de `tasks.md` (por ejemplo,
 `crearReserva` lleva la comision y `verificarWebhook` recibe la cabecera `Stripe-Signature`).
 
 `ResultadoOperacion` distingue `ok`, `rechazo` (definitivo) y `desconocido` (red, 5xx,
@@ -339,7 +356,8 @@ refleja un `ok`. La clave de idempotencia es el `id` de la fila de
   trabajador (no se descarta).
 - `pagos-trabajador` (cada minuto): eventos pendientes con espera creciente, relectura de los
   pagos por vencer (`pagos_por_vencer`), `vencer_ordenes()`, operaciones `pendiente` (consulta
-  antes de reintentar), purga de eventos de mas de 90 dias y latido en una fila (`pagos_latido`).
+  antes de reintentar), purga de eventos de mas de 90 dias, latido en una fila (`pagos_latido`) y, al
+  final, unas cuantas ordenes de la comparacion de cada dia.
   Un job de pg_cron aparte revisa el latido cada 5 minutos y abre una alerta si falta (decidido por
   recomendacion).
 - La relectura existe porque el aviso del proveedor se puede perder y la persona puede cerrar la
@@ -363,8 +381,62 @@ refleja un `ok`. La clave de idempotencia es el `id` de la fila de
 - Alertas (decidido por recomendacion): filas en `pagos_alertas`, visibles en `/admin/pagos`,
   y un evento de Sentry desde las funciones con `npm:@sentry/deno` y el secreto `SENTRY_DSN`,
   solo con el tipo de alerta e ids internos.
-- Conciliacion diaria (puede ir en un segundo PR): por cada cuenta del piloto, pagos del dia
-  anterior contra `ordenes_pago` y `pagos_operaciones`; diferencias a Sentry.
+- Comparacion de cada dia (`20261231000900`, decidido por recomendacion, 26-dic). La relectura de
+  arriba solo mira los pagos por vencer. Si se pierde el aviso de una devolucion hecha desde Stripe, de
+  una disputa o de su resultado, nadie se entera. Por eso `pagos-trabajador` toma unas cuantas ordenes
+  por pasada (`pagos_tomar_comparaciones`), relee en Stripe su pago y sus disputas, aplica lo leido con
+  `aplicar_evento_pago`, como cualquier aviso, y lo anota (`pagos_anotar_comparacion`). Es una
+  relectura: lo que la orden ya tiene anotado no vuelve a avisar, ni si el aviso perdido llega tarde.
+  - **Cuales.** Las cobradas y las devueltas, hasta 120 dias despues del cobro: es el plazo que por lo
+    general da un banco para disputar. Las que se cerraron con algo devuelto, ademas, 80 dias desde ese
+    cierre, aunque el cobro sea viejo: un reembolso sin saldo falla a los 45 dias, y el banco puede
+    regresarlo hasta 30 dias mas tarde. Ahi entra lo que se pierde en una disputa, que a veces cambia
+    a ganada semanas o meses despues. Las que estan en revision o tienen una disputa sin resultado,
+    hasta que termine. Las `cancelada` y `expirada` con pago externo, 7 dias, por si el monto siguiera
+    apartado. A cada una le toca una vez al dia, desde el dia siguiente del cobro o del cierre, y va
+    primero la que lleva mas tiempo sin compararse. Los plazos, con su fuente en la documentacion de
+    Stripe, estan solo en `pagos_por_comparar`. Las `autorizada` y `captura_*` no entran: terminan en
+    un cobro o en una anulacion, que ya le preguntan a Stripe.
+  - **Si no cuadra.** Lo que no se arregla al aplicar abre una `inconsistencia` con su
+    `detalle.motivo`: `otro_cobrado`, `otro_devuelto` (por ejemplo, el banco rechazo un reembolso dias
+    despues), `sigue_apartado` u `otra_disputa` (una perdida que luego se gana). De lo mismo no sale
+    otra, aunque la atiendan, mientras siga igual: si cuadra o cambia y luego regresa, es otra vez y si
+    sale. Pasa con el reembolso que se rehace y el banco vuelve a rechazar. La orden que se movio hace
+    menos de 10 minutos, o que tiene una operacion en camino, se juzga al dia siguiente: lo leido puede
+    ser de antes.
+  - **No estorba.** Va despues del latido, con 8 s propios: con los 20 s de la pasada caben en los 30
+    que espera pg_net. Son 20 ordenes por pasada, 4 a la vez. La que falla no detiene a las demas, deja
+    una linea en el registro de la funcion (`pagos.comparacion`, con la orden y el codigo) y se intenta
+    otra vez a las 6 horas. Si la pasada fallo, ese minuto no compara.
+  - **Si deja de comparar, se nota.** Con alguna orden a mas de dos dias de su ultima comparacion,
+    `pagos_revisar_latido` abre una sola `inconsistencia` por todas (`sin_comparar`, sin orden y con
+    cuantas son), haya o no vendedores en el piloto. Atendida, sale otra a las 24 horas si siguen. La
+    orden que acaba de moverse o de recibir una disputa cuenta sus dos dias desde ahi: un reclamo puede
+    meter a la lista una apartada hace 50 horas, y eso no es un atraso. Mientras la alerta siga abierta,
+    cada 5 minutos dice cuantas faltan en ese momento, tambien si son mas o ya ninguna, pero al telefono
+    solo suena al salir. Cuales son se ve en la base: `SELECT * FROM public.pagos_por_comparar() ORDER BY
+    desde`. Por que fallo cada una, en el registro.
+  - **Que no busca.** Pagos que esten en Stripe y VICINO no conozca. No puede haber uno con dinero: la
+    pantalla recibe con que pagar (`clientSecret`) solo despues de que el pago quedo anotado en la
+    orden. Buscarlos seria una consulta mas por vendedor y dia, y listar los pagos de la cuenta traeria
+    las otras ventas de quien vende, que no se miran ni se guardan.
+  - **Llamadas a Stripe.** Dos lecturas por orden y dia, el pago y sus disputas; una si no se cobro
+    nada. No hay llamadas por vendedor: solo cuenta cuantas ordenes siguen en la lista, casi todas de
+    los ultimos 120 dias.
+
+    | Caso | Ordenes por comparar | Lecturas al dia | Lecturas en 30 dias | Lo que da Stripe en 30 dias |
+    |---|---|---|---|---|
+    | 5 vendedores, 100 ventas en los ultimos 120 dias | 100 | 200 | 6,000 | 12,500 |
+    | 5 vendedores, 100 ventas al mes | 400 | 800 | 24,000 | 50,000 |
+    | 200 vendedores, 5,000 ventas en los ultimos 120 dias | 5,000 | 10,000 | 300,000 | 625,000 |
+    | 200 vendedores, 5,000 ventas al mes | 20,000 | 40,000 | 1,200,000 | 2,500,000 |
+
+    Stripe da 500 lecturas por cobro en promedio de 30 dias, y nunca menos de 10,000
+    (docs.stripe.com/rate-limits). Una venta gasta a lo mas 240 en sus 120 dias; la que se devuelve al
+    final de ese plazo, otras 160 en sus 80 dias. Las tandas aguantan 28,800 ordenes al dia; a 0.4 s por
+    lectura, las 20 de una pasada tardan unos 6 s. Con 4 a la vez no se acerca a las 25 por segundo de
+    cada punto de conexion. Lo que hay que vigilar: si las ventas caen de golpe, lo que da Stripe baja
+    con ellas y las viejas se siguen leyendo.
 
 ## 9. Codigo de entrega (C2, I2, I3)
 
@@ -409,6 +481,26 @@ refleja un `ok`. La clave de idempotencia es el `id` de la fila de
   proveedor. El aviso de privacidad debe decir que KYC y tarjeta los trata el proveedor.
 - **Sentry:** solo codigos de error y ids internos; nunca montos con nombre, codigos ni
   mensajes del proveedor.
+- **Sin conexion:** la web separa tres casos: el servidor contesto que no, no contesto en 20 s y
+  la conexion se corto. Del corte se dice que es la conexion y que hacer. Si la llamada cambiaba
+  algo, ni al vencer el plazo (`sin_respuesta`) ni al cortarse (`sin_conexion_en_duda`) se afirma
+  que no se hizo, y la pantalla vuelve a leer en que quedo. El corte se reconoce por el tipo del
+  error y no por su texto, que cada telefono traduce (`lib/pagos/cliente.ts`). Si las fotos de un
+  reclamo no suben, solo se culpa a las fotos cuando una no se pudo abrir o pesa de mas (decidido
+  por recomendacion, 26-dic).
+- **La pantalla abierta sigue el pago:** al chat le llega el aviso de un cobro que sale bien, pero ni
+  el de que empezo ni el de que fallo, y las tablas de pagos no estan en Realtime. Por eso la tarjeta
+  vuelve a leer sola con la orden en `captura_pendiente` y, a quien compra, desde que pide su codigo
+  hasta que vence: antes nadie le puede cobrar. Cada 5 s los primeros 10 min, cada 30 s despues, hasta
+  1 h, nunca con la pantalla tapada, y sin preguntar nada si no hay una orden asi
+  (`apps/web/hooks/use-volver-a-leer.ts`). Si quien compra recarga despues de pedir su codigo, la
+  pantalla ya no sabe que lo pidio: se entera al volver a la app o con el siguiente aviso. Un reclamo a
+  medio escribir se queda como estaba mientras se cobra, sin poder mandarse. Y a quien cancela, cobra o
+  reclama cuando la otra parte llego antes se le dice que paso hasta que haga otra cosa, o hasta que
+  deje de ser cierto (`apps/web/lib/pagos/llego-tarde.ts`). Si cancelar fallo o nadie contesto, y
+  despues se lee que se cobra o que esta en revision, se le dice que no se cancelo: de `cancelada` no se
+  sale. No se afirma cuando empezo el cobro. De un cobro o un reclamo sin respuesta no se puede saber asi,
+  y no se dice (decidido por recomendacion, 27-dic).
 - **Pantallas del piloto:** alta del vendedor en `/vender/pagos`; "Pagar al recibir" en la
   tarjeta de la venta del chat; `/pagar/[orden]`; "Ya estoy con el vendedor" y "Teclear
   codigo" en la tarjeta de la orden; panel minimo `/admin/pagos` para habilitar vendedores y
@@ -468,11 +560,20 @@ Con la cuenta de Stripe en modo prueba y las llaves como secretos de las funcion
 3. Cron del trabajador (migracion aparte, se aplica al final).
 4. Encender `PAGOS_HABILITADO` y `NEXT_PUBLIC_PAGOS_HABILITADO`; habilitar 3 a 5 vendedores.
 
-Apagar en segundos se hace en la base: suspender las cuentas de cobro (`pagos_cuentas_vendedor`,
-motivo `pausa_general`) corta ordenes, reservas y codigos nuevos (ensayado en staging el
-22-dic). `PAGOS_HABILITADO=false` corta las mismas entradas, pero las funciones leen su
-configuracion al arrancar y una instancia encendida tarda en enterarse. En los dos casos las
-ordenes vivas siguen a cargo del trabajador (anulaciones por plazo).
+Apagar en segundos es "Pausar todos los cobros" en `/admin/pagos` (`pagos_pausar_todos`,
+`20261231000400`): suspende con el motivo `pausa_general` a quien puede cobrar o va a medio alta, y
+eso corta ordenes, reservas y codigos nuevos (ensayado a mano en staging el 22-dic). A quien ya
+tenia el formulario de la tarjeta el banco todavia le puede apartar el monto, sin que se le cobre.
+Mientras dura, nadie se habilita ni se reactiva; cancelar, reclamar, devolver y vencer siguen igual.
+A quien teclea un codigo se le dice que sus cobros estan pausados o, si la pausa es la de todos, que lo
+estan en VICINO, y que pasa con lo apartado. Si son los suyos puede ser que Stripe le pida datos, y se le
+manda a "Cobros con tarjeta", en Configuracion; ahi tambien se distingue la pausa de todos. Nunca se le
+dice por que se detuvo su cuenta: `pagos-entrega` y `pagos-alta-vendedor` solo contestan si es la general.
+"Volver a permitirlos" (`pagos_reanudar_todos`) regresa solo a quien detuvo la pausa y no tiene una
+alerta abierta; los demas quedan como `pausa_con_alerta` y se reactivan de uno en uno.
+`PAGOS_HABILITADO=false` corta las mismas entradas, pero las funciones leen su configuracion al
+arrancar y una instancia encendida tarda en enterarse. En los dos casos las ordenes vivas siguen a
+cargo del trabajador (anulaciones por plazo).
 
 ## 13b. Lo que espera de otros cambios
 

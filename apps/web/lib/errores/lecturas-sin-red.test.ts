@@ -59,7 +59,7 @@ for (const [caso, fallo, texto, botones] of [
     const { MasProductos } = await cargarReal<{ MasProductos: (props: object) => unknown }>("components/home/mas-productos.tsx", {
       stubs: {
         react: { ...react, useRef: (inicial: unknown) => useRef(inicial ?? {}) },
-        "@/app/(marketplace)/actions": { getMoreFeedProducts: () => Promise.reject(fallo) },
+        "@/lib/net/segundo-plano": { enSegundoPlano: () => () => Promise.reject(fallo) },
         "@/components/product/product-card": { ProductCard: () => null },
       },
       globales: { IntersectionObserver },
@@ -81,10 +81,10 @@ test("las operaciones del chat: sin red se dice en español", async () => {
   const { useChatOperations } = await cargarReal<{ useChatOperations: (chatId: string, ids: string[]) => { error: string | null } }>("hooks/use-chat-operations.ts", {
     stubs: {
       react,
-      "@/app/(marketplace)/chat/sales-actions": { getChatOperations: () => Promise.reject(SIN_RED) },
-      "@/app/(marketplace)/chat/actions": {},
+      "@/lib/chat/leer-operaciones": { leerOperaciones: () => Promise.reject(SIN_RED) },
     },
-    globales: { window: { addEventListener: () => undefined, removeEventListener: () => undefined } },
+    // El siguiente intento, a los 4 s, no es de esta prueba: hooks/use-chat-operations.test.ts.
+    globales: { window: { addEventListener: () => undefined, removeEventListener: () => undefined }, setTimeout: () => 0 },
   });
   const pantalla = pintor.montar(() => useChatOperations("chat", []), undefined);
   pantalla.arbol();

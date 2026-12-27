@@ -339,14 +339,14 @@ test("sale una fila por red, y Desconectar se lo pide al servidor con esa red y 
   assert.deepEqual(pedidas, [["messenger"]]);
 });
 
-test("«Quitar y borrar» se lo pide al servidor con esa red y nada más, y Mensajes se vuelve a leer solo si se quitó", async () => {
+test("«Quitar y borrar» se lo pide al servidor con esa red y la cuenta que se ve, y Mensajes se vuelve a leer solo si se quitó", async () => {
   const pedidas: unknown[] = [];
   const respuestas = [{ error: "Espera un momento." }, { conexion: SIN_CONEXIONES[1]! }];
   const pantalla = await abrirMisRedes({ quitarConexion: async (...que) => { pedidas.push(que); return respuestas.shift()!; } });
   const { quitar } = pantalla.filas()[1]!.acciones;
-  assert.deepEqual([await quitar("messenger"), pantalla.releidos()], [{ error: "Espera un momento." }, 0]);
-  assert.deepEqual([await quitar("messenger"), pantalla.releidos()], [{ conexion: SIN_CONEXIONES[1] }, 1]);
-  assert.deepEqual(pedidas, [["messenger"], ["messenger"]]);
+  assert.deepEqual([await quitar("messenger", "la-que-se-ve"), pantalla.releidos()], [{ error: "Espera un momento." }, 0]);
+  assert.deepEqual([await quitar("messenger", "la-que-se-ve"), pantalla.releidos()], [{ conexion: SIN_CONEXIONES[1] }, 1]);
+  assert.deepEqual(pedidas, [["messenger", "la-que-se-ve"], ["messenger", "la-que-se-ve"]]);
 });
 
 test("si ya no se puede conectar, volver con un comprobante no pregunta nada, y cada fila lo sabe", async () => {

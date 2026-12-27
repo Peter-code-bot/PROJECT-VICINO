@@ -25,3 +25,9 @@ export function useRequestReturnScroll(scope: string, reset = false) {
   }, []);
   return () => save(window.scrollY);
 }
+
+/** Olvida la altura guardada de una lista: la próxima vez se abre arriba. */
+export function useOlvidarAltura(scope: string) {
+  const [, save] = useSessionUI<number | null>(`request-return-scroll:${scope}`, null);
+  return () => save(null);
+}

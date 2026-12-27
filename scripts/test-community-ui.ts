@@ -24,17 +24,18 @@ async function main() {
     "@/components/home/hoja-de-zona": "export const ElegirZona=()=>null;",
     "./muro-comunidad": "export const MuroComunidad=()=>null;",
     "./post-card": `export function PostCard({post,onGuardada,onCambio}){return <article><p>{post.cuerpo}</p><button onClick={()=>{window.fixture.saved=window.fixture.saved.filter(item=>item.id!==post.id);onCambio(post.id,{guardada:false});onGuardada(post.id,false);}}>Quitar de guardadas</button></article>;}`,
-    "@/app/(marketplace)/comunidades/acciones-muro": `export const cargarPublicacionesGuardadas=async({limit,cursor})=>{
+    "@/lib/net/segundo-plano": `const cargarPublicacionesGuardadas=async({limit,cursor})=>{
       if(window.fixture.savedError && limit>1){window.fixture.savedError=false;return {items:[],total:0,nextCursor:null,error:'No se pudieron cargar las publicaciones guardadas.'};}
       const start=cursor?window.fixture.saved.findIndex(item=>item.id===cursor.id)+1:0;const items=window.fixture.saved.slice(start,start+limit);const result={items,total:window.fixture.saved.length,nextCursor:start+limit<window.fixture.saved.length?{time:"2026-10-13T12:00:00Z",id:items.at(-1).id}:null};if(cursor&&window.fixture.deferSavedPage)await new Promise(resolve=>window.fixture.finishSavedPage=resolve);return result;
-    };`,
+    };
+      const acciones={cargarPublicacionesGuardadas,buscarComunidades:async()=>({data:[]}),cargarDescubrir:async()=>({items:[]}),estadoCuotaFundacion:async()=>({puede_fundar:true,siguiente_en:null,motivo:null})};
+      export const enSegundoPlano=accion=>acciones[accion];`,
     "@/components/map/location-picker": "import React from 'react';export default function Picker(){return <div>Zona de prueba</div>;}",
     "@/lib/supabase/client": "export const createClient=()=>({auth:{getUser:async()=>({data:{user:{id:'20000000-0000-4000-8000-000000000001'}}})}});",
     "@/lib/comunidades/group-photo": "export const uploadCommunityPhoto=async()=>{throw new Error('fixture photo upload failure');};export const removeCommunityPhoto=async()=>{};export const cleanupUnreferencedCommunityPhoto=async()=>{};",
     "@/app/(marketplace)/comunidades/actions": `
       export const fundarComunidad=async input=>{window.fixture.creations.push(input);return {data:{id:'20000000-0000-4000-8000-000000000010',nombre:input.nombre,es_privada:input.es_privada}};};
-      export const editarIdentidad=async()=>({data:{}});export const estadoCuotaFundacion=async()=>({puede_fundar:true,siguiente_en:null,motivo:null});
-      export const cargarDescubrir=async()=>({items:[]});export const cancelarSolicitud=async()=>({data:{}});
+      export const editarIdentidad=async()=>({data:{}});export const cancelarSolicitud=async()=>({data:{}});
       export const alternarMembresia=async()=>({data:{soy_miembro:true,miembros_count:4}});export const solicitarUnion=async()=>({data:{}});export const cancelarSolicitudPropia=async()=>({data:{}});`,
   };
   const fixture = `import React,{useState} from 'react';import{createRoot}from'react-dom/client';

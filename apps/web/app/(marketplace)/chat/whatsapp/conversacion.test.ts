@@ -156,6 +156,13 @@ test("al hilo va lo que se pinta de cada mensaje, y nada más de lo que guarda l
   assert.deepEqual(deAntes.pedido("select"), [["*"]]);
 });
 
+test("borrar se ofrece solo si la base ya lo sabe hacer: con la de antes, la conversación se abre igual y sin ese botón", async () => {
+  assert.equal((await abrir({ conversacion: { borrada_hasta: null } })).props.sePuedeBorrar, true);
+  const deAntes = await abrir();
+  assert.deepEqual([deAntes.props.sePuedeBorrar, deAntes.props.mensajes.length], [false, 3]);
+  assert.deepEqual(deAntes.pedido("select", "conversaciones_whatsapp"), [["*"]], "por su nombre fallaría");
+});
+
 test("la que su tienda borró no se abre: se vuelve a la lista", async () => {
   await assert.rejects(abrir({ filas: 0, conversacion: { nombre_perfil: null, ultimo_mensaje_at: null } }), (error: { digest?: string }) => {
     assert.match(String(error.digest), /^NEXT_REDIRECT;.*;\/chat;/);

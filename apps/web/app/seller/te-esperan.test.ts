@@ -48,6 +48,7 @@ async function resumen({ perfil = PERFIL, chats = [], porConfirmar = [], complet
     const { default: Pagina } = await cargarReal<{ default: () => Promise<ReactElement> }>("app/seller/page.tsx", {
       stubs: {
         "@sentry/nextjs": sentry,
+        "next/headers": { cookies: async () => ({ get: () => undefined }) },
         "next/navigation": { redirect: espia(), useRouter: () => ({}) },
         "@/lib/supabase/server": { createClient: async () => cliente },
       },

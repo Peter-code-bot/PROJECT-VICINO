@@ -9,10 +9,12 @@
  */
 import assert from "node:assert/strict";
 import { createHmac, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { basename } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { cargarReal } from "../../apps/web/lib/pruebas/cargar-real";
-import { extraerFuncion } from "./pglite-comunidades";
+import { funcionesQueEscribe, sinCargar } from "./migraciones.mjs";
+import { extraerFuncionTalCual } from "./pglite-comunidades";
 import { estado, leerDelRepo } from "./pglite-moderacion";
 
 export const MIGRACION = "supabase/migrations/20261228000000_redes_del_vendedor.sql";
@@ -23,9 +25,18 @@ export const REVERSION_DE_SOLTAR = "docs/rollback/20261228001000_redes_soltar_un
 /** Y la de lo que Meta avisa: alguien quito el permiso, o pide que se borre lo suyo. */
 export const AVISOS = "supabase/migrations/20261229000300_avisos_de_meta.sql";
 export const REVERSION_DE_AVISOS = "docs/rollback/20261229000300_avisos_de_meta_rollback.sql";
+/** Lo que la base sabe de un WhatsApp: si su tienda lo solto, si lo quito desde su telefono, si Meta ya no lo tiene. */
+export const AL_DIA = "supabase/migrations/20261231000600_redes_whatsapp_al_dia.sql";
+export const REVERSION_DE_AL_DIA = "docs/rollback/20261231000600_redes_whatsapp_al_dia_rollback.sql";
+/** Y la de abrir «Mis redes» a todas las tiendas, sin la lista. */
+export const A_TODOS = "supabase/migrations/20261231000700_redes_abrir_a_todos.sql";
+export const REVERSION_DE_A_TODOS = "docs/rollback/20261231000700_redes_abrir_a_todos_rollback.sql";
+/** Y la que deja esa lista en manos del servidor, que antes pide la clave del panel. */
+export const CON_CLAVE = "supabase/migrations/20261231001300_lista_de_tiendas_con_clave.sql";
+export const REVERSION_DE_CON_CLAVE = "docs/rollback/20261231001300_lista_de_tiendas_con_clave_rollback.sql";
 /** Y la de borrar: un mensaje, una conversacion, o una cuenta con todo lo suyo. */
-export const BORRAR = "supabase/migrations/20261229000400_borrar_en_las_redes.sql";
-export const REVERSION_DE_BORRAR = "docs/rollback/20261229000400_borrar_en_las_redes_rollback.sql";
+export const BORRAR = "supabase/migrations/20261231001100_borrar_en_las_redes.sql";
+export const REVERSION_DE_BORRAR = "docs/rollback/20261231001100_borrar_en_las_redes_rollback.sql";
 
 export const PAPELES = ["anon", "authenticated", "service_role"] as const;
 export type Papel = (typeof PAPELES)[number];
@@ -115,11 +126,15 @@ const FUNCIONES_SUELTAS: ReadonlyArray<[archivo: string, nombres: string[]]> = [
 ];
 const CANALES_DEL_EQUIPO = "20261223160000_bitacora_comunidades_y_whatsapp.sql";
 const FUNCIONES_DE_CANALES = ["conectar_canal_whatsapp", "cambiar_estado_canal_whatsapp", "eliminar_canal_whatsapp"].map((nombre) => `public.${nombre}`);
+/** La que da de baja una cuenta. Lo que borra no esta en esta base: quien la corre pone antes LO_QUE_BORRA_LA_BAJA. */
+const BAJA_DE_CUENTA = "20261223233000_baja_conserva_disputas.sql";
+const LA_BAJA = "public.delete_user_data";
 
+/** Con sus comentarios: hay migraciones que no se aplican si la funcion que cambian no es, letra por letra, la que revisaron. */
 async function funcionesDe(archivo: string, nombres: readonly string[]): Promise<string> {
   const sql = await leerDelRepo(`supabase/migrations/${archivo}`);
   return nombres.map((nombre) => {
-    const definicion = extraerFuncion(sql, nombre);
+    const definicion = extraerFuncionTalCual(sql, nombre);
     assert.ok(definicion, `${archivo} ya no define ${nombre}`);
     return definicion;
   }).join("\n");
@@ -135,13 +150,69 @@ export async function pasosDeLaBase(): Promise<string[]> {
     ...(await Promise.all(FUNCIONES_SUELTAS.map(([archivo, nombres]) => funcionesDe(archivo, nombres)))),
     ...(await Promise.all(BANDEJAS.map(leerMigracion))),
     await funcionesDe(CANALES_DEL_EQUIPO, FUNCIONES_DE_CANALES),
+    await funcionesDe(BAJA_DE_CUENTA, [LA_BAJA]),
+    "revoke all on function public.delete_user_data(uuid) from public, anon, authenticated;",
   ];
 }
+
+/** Lo demas que borra la baja de una cuenta, con las columnas que mira. Vacio: aqui importa lo que hace con las redes. */
+export const LO_QUE_BORRA_LA_BAJA = `
+create table public.products_services (id uuid, creador_id uuid);
+create table public.product_variants (producto_id uuid);
+create table public.service_availability (servicio_id uuid);
+create table public.media_assets (owner_type text, owner_id uuid);
+create table public.messages (autor_id uuid);
+create table public.chats (comprador_id uuid, vendedor_id uuid);
+create table public.favorites (usuario_id uuid);
+create table public.reviews (reviewer_id uuid, reviewed_id uuid, product_id uuid, anonymized_at timestamptz);
+create table public.sale_confirmations (id uuid, buyer_id uuid, seller_id uuid);
+create table public.disputes (sale_confirmation_id uuid, reporter_id uuid, reported_id uuid, evidencia text[]);
+create table public.coupons (vendedor_id uuid);
+create table public.bookings (comprador_id uuid, vendedor_id uuid);
+create table public.notifications (user_id uuid);
+create table public.seller_verification (user_id uuid);
+create table public.trust_level_verification (user_id uuid);
+create table public.communities (id uuid, owner_id uuid, foto_path text);
+create table public.community_members (community_id uuid, user_id uuid, role text, left_at timestamptz);
+create table public.community_invites (id uuid, creada_por uuid);
+create table public.community_join_requests (user_id uuid, resolved_by uuid);
+create table public.community_posts (id uuid, author_id uuid, parent_post_id uuid);
+create table public.community_post_likes (post_id uuid, user_id uuid);
+create table public.community_post_quota (user_id uuid);
+create table public.community_events (id uuid, creado_por uuid, foto_path text, post_id uuid);
+create table public.community_event_rsvps (event_id uuid, user_id uuid);
+create table public.account_deletion_log (deleted_user_id uuid, deleted_at timestamptz, summary jsonb);
+create function public.pagos_bloquea_baja(uuid) returns boolean language sql as 'select false';
+create function public.pagos_anonimizar_usuario(uuid) returns integer language sql as 'select 0';
+create function public.comunidad_traspasa_mando(uuid, uuid) returns void language sql as '';`;
 
 export async function crearBaseDeRedes(): Promise<PGlite> {
   const db = await PGlite.create({ extensions: { pgcrypto } });
   for (const paso of await pasosDeLaBase()) await db.exec(paso);
   return db;
+}
+
+/**
+ * Las de «Mis redes», en el orden en que se ponen en la base de verdad: con la ultima quedan las funciones de hoy. BORRAR lleva un
+ * numero menor que CON_CLAVE, pero se pone despues. No escriben las mismas funciones.
+ */
+const HASTA_HOY: readonly string[] = [MIGRACION, SOLTAR, AVISOS, AL_DIA, A_TODOS, CON_CLAVE, BORRAR];
+
+/**
+ * Las que le faltan a una base para tener las funciones de hoy: todas, o las que van despues de esa. Se detiene si otra migracion
+ * escribe una de esas funciones y no esta en la lista: se estaria probando la de antes.
+ */
+export function lasQueSiguen(desde?: string): readonly string[] {
+  const nombre = (ruta: string) => basename(ruta, ".sql");
+  const cargadas = [...BANDEJAS, ...HASTA_HOY].map(nombre);
+  const suyas = new Set(cargadas.flatMap((migracion) => funcionesQueEscribe(migracion)));
+  const faltan = [
+    ...sinCargar([...cargadas, nombre(CANALES_DEL_EQUIPO)], (funcion) => funcion !== LA_BAJA && suyas.has(funcion)),
+    // La baja se carga entera de BAJA_DE_CUENTA: de las que la escriben, solo cuentan las que vinieron despues.
+    ...sinCargar(cargadas, (funcion) => funcion === LA_BAJA).filter((migracion) => migracion > nombre(BAJA_DE_CUENTA)),
+  ];
+  assert.deepEqual(faltan, [], "va en HASTA_HOY, de scripts/lib/pglite-redes.ts");
+  return desde === undefined ? HASTA_HOY : HASTA_HOY.slice(HASTA_HOY.indexOf(desde) + 1);
 }
 
 /** Todo lo que la migracion puede tocar, para comparar antes y despues. */
@@ -229,6 +300,15 @@ export const nuevaLlave = () => `EAAfalsa${randomBytes(24).toString("hex")}`;
 /** Un identificador de Meta: solo digitos. */
 export const idDeMeta = () => String(10 ** 14 + randomInt(10 ** 14));
 
+/** Mete o saca a una tienda de la lista, como el panel: el servidor, a nombre de quien administra. En una base sin CON_CLAVE, con su sesion. */
+export async function ponerEnLaLista(db: Base, tienda: string, esta: boolean): Promise<void> {
+  const [base] = await como<{ pide_quien: boolean }>(db, "service_role", null,
+    "select to_regprocedure('public.habilitar_redes_de_vendedor(uuid,uuid,boolean)') is not null as pide_quien");
+  const cambio = { p_negocio_id: tienda, p_habilitado: esta };
+  if (base!.pide_quien) await llamar(db, "service_role", null, "habilitar_redes_de_vendedor", { p_actor_id: ADMIN, ...cambio });
+  else await llamar(db, "authenticated", ADMIN, "habilitar_redes_de_vendedor", cambio);
+}
+
 export interface DatosDeTienda { nombre?: string; negocio?: string; desde?: string; vende?: boolean; piloto?: boolean }
 
 export async function nuevaTienda(
@@ -238,7 +318,7 @@ export async function nuevaTienda(
   await db.query(
     "insert into public.profiles (id, nombre, username, nombre_negocio, seller_type, es_vendedor, created_at) values ($1, $2, $3, $4, $5, $6, $7)",
     [id, nombre, usuarioDe(id), negocio ?? null, negocio ? "business" : "casual", vende, desde]);
-  if (piloto) await llamar(db, "authenticated", ADMIN, "habilitar_redes_de_vendedor", { p_negocio_id: id, p_habilitado: true });
+  if (piloto) await ponerEnLaLista(db, id, true);
   return id;
 }
 export const usuarioDe = (tienda: string) => `u_${tienda.slice(0, 8)}`;
@@ -328,6 +408,9 @@ export function pasosEn(db: Base, cofre: Cofre) {
     anotar: (llave: string, conexion: string | null) => servidor<boolean>("anotar_conexion_de_red", { p_llave_id: llave, p_conexion: conexion }),
     desconectar: (quien: string, red: Red, canal: string) => persona<boolean>(quien, "desconectar_mi_red", { p_red: red, p_canal_id: canal }),
     vencer: () => servidor("vencer_conexiones_de_red"),
+    /** Un aviso de WhatsApp, como lo entrega Meta: sin sesion. Quien decide es su firma. */
+    avisar: ({ firma, cuerpo }: { firma: string; cuerpo: string }) =>
+      llamar<Fila>(db, "anon", null, "ingerir_webhook_whatsapp", { p_firma: firma, p_cuerpo: cuerpo }),
   };
 }
 
@@ -355,3 +438,13 @@ export const avisoDeInstagram = (secreto: string, cuenta: string, mid: string, c
   avisoDeMeta(secreto, "instagram", cuenta, [
     { sender: { id: "900000000000001" }, recipient: { id: cuenta }, timestamp: cuando, message: { mid, text: "Hola" } },
   ], cuando);
+
+/**
+ * Algo que le paso a una cuenta de WhatsApp entera. `time` va en segundos. El `id` de `entry` no dice de que cuenta es: al
+ * quitar la conexion, es el negocio que recibe el aviso. `mas`: otros cambios en el mismo aviso.
+ */
+export const avisoDeCuentaDeWhatsApp = (secreto: string, value: unknown, entry: Fila = {}, mas: Fila[] = []) =>
+  firmado(secreto, {
+    object: "whatsapp_business_account",
+    entry: [{ id: idDeMeta(), time: Math.floor(Date.now() / 1000), ...entry, changes: [{ field: "account_update", value }, ...mas] }],
+  });

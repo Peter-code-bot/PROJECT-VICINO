@@ -11,21 +11,33 @@ const RUTA = "/api/cron/whatsapp-latido";
 const HORA = 3_600_000;
 const hace = (horas: number) => new Date(Date.now() - horas * HORA).toISOString();
 const [A, B, C, D, E] = ["1", "2", "3", "4", "5"].map((n) => "00000000-0000-4000-8000-00000000000" + n) as [string, string, string, string, string];
+/** Como lo llama Meta, que es lo que dicen sus avisos. */
+const enMeta = (id: string) => `40000000000000${id.at(-1)}`;
 /** Un numero activo y cuantas horas hace que le escribieron; null si nunca. */
 const numero = (id: string, horas: number | null) => ({
   id,
+  phone_number_id: enMeta(id),
+  estado: "activo",
   conversaciones_whatsapp: horas === null ? [] : [{ ultimo_entrante_at: hace(horas) }],
 });
 /** Uno que su tienda desconecto desde «Mis redes»: sigue «activo», pero ya no recibe. */
 const suelto = (id: string, horas: number | null) => ({ ...numero(id, horas), conexion: "desconectada" });
+/** Uno que el equipo puso en pausa: sigue recibiendo, pero nadie lo contesta. */
+const enPausa = (id: string, horas: number | null) => ({ ...numero(id, horas), estado: "pausado" });
+/** Lo que la base cuenta de cada aviso, con todas sus cuentas. */
+const CEROS = { duplicado: false, nuevos: 0, ecos: 0, editados: 0, eliminados: 0, estados: 0, estados_sin_mensaje: 0, sin_canal: 0, ignorados: 0, fallidos: 0 };
 
 interface Opciones {
   bandera?: string;
   secreto?: string | null;
-  /** Numeros activos, cada uno con su conversacion mas reciente. */
+  /** Los numeros que hay, cada uno con su conversacion mas reciente. */
   canales?: unknown[];
   /** Cuando llego lo ultimo de Meta; null si no hay nada guardado. */
   ultimoAviso?: string | null;
+  /** Lo que la base conto de ese aviso: un mensaje de un numero conectado, si no se dice otra cosa. */
+  traia?: object | null;
+  /** De que numeros era, si ya se vacio. Entero no trae esta lista. */
+  numeros?: string[];
   /** Tabla cuya consulta falla. */
   falla?: string;
 }
@@ -38,7 +50,9 @@ async function cargar(o: Opciones = {}) {
   const ultimoAviso = o.ultimoAviso === undefined ? hace(1) : o.ultimoAviso;
   const filas: Record<string, unknown[]> = {
     canales_whatsapp: o.canales ?? [],
-    eventos_webhook_whatsapp: ultimoAviso ? [{ recibido_at: ultimoAviso }] : [],
+    eventos_webhook_whatsapp: ultimoAviso
+      ? [{ recibido_at: ultimoAviso, resultado: o.traia === null ? null : { ...CEROS, ...(o.traia ?? { nuevos: 1 }) }, phone_number_ids: o.numeros ?? null }]
+      : [],
   };
   const pasos: unknown[][] = [];
   const sentry = sentryEspia();
@@ -152,6 +166,60 @@ test("aunque una tienda haya desconectado el suyo, si se callan los demas se avi
   }
 });
 
+test("si lo ultimo que mando Meta era de uno que ya no recibe, no es una caida: los demas se miran uno por uno", async () => {
+  // Desde 20261231000600 lo que le llega a un desconectado ya no mueve su conversacion: aqui, la de hace diez dias.
+  for (const [traia, elOtro, activos] of [
+    [{ sin_canal: 1 }, suelto(A, 240), 1],
+    // Su tienda lo quito desde su telefono.
+    [{ desconectados: 1 }, { ...numero(A, 240), conexion: "reconectar" }, 2],
+  ] as const) {
+    for (const [horas, avisos] of [[30, [["warning", { canal: B }]]], [96, []]] as const) {
+      const f = await cargar({ canales: [elOtro, numero(B, horas)], ultimoAviso: hace(26), traia });
+      assert.deepEqual(await f.llamar(), { status: 200, cuerpo: { ok: true, activos, callados: avisos.length, sinAvisos: false } }, JSON.stringify([traia, horas]));
+      assert.deepEqual(f.avisos().map(({ nivel, extra }) => [nivel, extra]), avisos);
+    }
+  }
+  // Si era de uno conectado, o no se sabe, si es una caida.
+  for (const traia of [{ nuevos: 1 }, { estados: 1 }, null]) {
+    const f = await cargar({ canales: [suelto(A, 240), numero(B, 30)], ultimoAviso: hace(26), traia });
+    await f.llamar();
+    assert.deepEqual(f.avisos().map(({ nivel }) => nivel), ["error"], JSON.stringify(traia));
+  }
+});
+
+test("si lo ultimo era de uno que ya se quito, tampoco es una caida: los demas se miran uno por uno", async () => {
+  // A ya no esta en la lista. Lo que conto su aviso no cambia al vaciarlo.
+  for (const [horas, avisos] of [[30, [["warning", { canal: B }]]], [240, []], [null, []]] as const) {
+    const f = await cargar({ canales: [numero(B, horas)], ultimoAviso: hace(26), numeros: [enMeta(A)] });
+    assert.deepEqual(await f.llamar(), { status: 200, cuerpo: { ok: true, activos: 1, callados: avisos.length, sinAvisos: false } }, String(horas));
+    assert.deepEqual(f.avisos().map(({ nivel, extra }) => [nivel, extra]), avisos);
+  }
+  // Tambien se vacia el aviso de un mensaje que se borro. Si alguno de sus numeros sigue, o no dice de cual era, si es una caida.
+  for (const [caso, canales, numeros] of [
+    ["sigue", [numero(B, 240)], [enMeta(B)]],
+    ["sigue, en pausa", [enPausa(A, 26), numero(B, 240)], [enMeta(A)]],
+    ["sigue uno de los dos", [numero(B, 240)], [enMeta(A), enMeta(B)]],
+    ["no dice de cual", [numero(B, 240)], []],
+  ] as const) {
+    const f = await cargar({ canales: [...canales], ultimoAviso: hace(26), numeros: [...numeros] });
+    assert.deepEqual(await f.llamar(), { status: 200, cuerpo: { ok: true, activos: 1, callados: 0, sinAvisos: true } }, caso);
+    assert.deepEqual(f.avisos().map(({ nivel }) => nivel), ["error"], caso);
+  }
+});
+
+test("el que esta en pausa no cuenta ni avisa; si ademas su tienda lo desconecto, lo ultimo que recibio no es una caida", async () => {
+  for (const [caso, canales, activos, numeros] of [
+    ["solo en pausa", [enPausa(A, 30)], 0, undefined],
+    ["en pausa y desconectado", [{ ...suelto(A, 30), estado: "pausado" }, numero(B, 240)], 1, undefined],
+    // Alguien pidio en Meta que se borre lo suyo: se le quita todo, pero en pausa no se va.
+    ["en pausa, desconectado y ya vacio", [{ ...suelto(A, null), estado: "pausado" }, numero(B, 240)], 1, [enMeta(A)]],
+  ] as const) {
+    const f = await cargar({ canales: [...canales], ultimoAviso: hace(30), numeros: numeros && [...numeros] });
+    assert.deepEqual(await f.llamar(), { status: 200, cuerpo: { ok: true, activos, callados: 0, sinAvisos: false } }, caso);
+    assert.deepEqual(f.avisos(), [], caso);
+  }
+});
+
 test("si todos recibieron algo, o no hay ninguno activo, no avisa", async () => {
   for (const opciones of [{ canales: [numero(A, 1)] }, { canales: [], ultimoAviso: hace(30) }]) {
     const f = await cargar(opciones);
@@ -160,13 +228,13 @@ test("si todos recibieron algo, o no hay ninguno activo, no avisa", async () => 
   }
 });
 
-test("mira los activos con mas de un dia conectados, lo ultimo que recibio cada uno y lo ultimo que mando Meta", async () => {
+test("mira los que llevan mas de un dia conectados, lo ultimo que recibio cada uno y lo ultimo que mando Meta", async () => {
   const f = await cargar();
   const antes = Date.now();
   await f.llamar();
   const despues = Date.now();
   const paso = (tabla: string, nombre: string) => f.pasos.filter((p) => p[0] === tabla && p[1] === nombre).map((p) => p.slice(2));
-  assert.deepEqual(paso("canales_whatsapp", "eq"), [["estado", "activo"]]);
+  assert.deepEqual(paso("canales_whatsapp", "eq"), [], "sin los que estan en pausa, uno de ellos pareceria quitado");
   assert.match(String(paso("canales_whatsapp", "select")[0]?.[0]), /^\*, /, "`conexion` puede no estar: pedida por su nombre, fallaria todo");
   const [conectado] = paso("canales_whatsapp", "lt");
   assert.equal(conectado?.[0], "created_at");
@@ -176,6 +244,7 @@ test("mira los activos con mas de un dia conectados, lo ultimo que recibio cada 
   const referencedTable = "conversaciones_whatsapp";
   assert.deepEqual(paso("canales_whatsapp", "order"), [["ultimo_entrante_at", { referencedTable, ascending: false, nullsFirst: false }]]);
   assert.deepEqual(paso("canales_whatsapp", "limit"), [[1, { referencedTable }]]);
+  assert.deepEqual(paso("eventos_webhook_whatsapp", "select"), [["recibido_at, resultado, cuerpo->phone_number_ids"]]);
   assert.deepEqual(paso("eventos_webhook_whatsapp", "order"), [["recibido_at", { ascending: false }]]);
   assert.deepEqual(paso("eventos_webhook_whatsapp", "limit"), [[1]]);
 });

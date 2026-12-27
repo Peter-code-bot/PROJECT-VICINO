@@ -1,12 +1,14 @@
 # Arnes de la bandeja de WhatsApp
 
 Ejecuta `supabase/migrations/20261217100000_bandeja_whatsapp.sql` completa, y encima las
-migraciones que la cambian despues (la lista `POSTERIORES` de `arnes.mjs`), en un
+migraciones que la cambian despues (la lista `POSTERIORES` de `arnes.mjs`), hasta la ultima: lo
+que se prueba son las funciones de hoy. Si otra migracion vuelve a escribir una de ellas y no
+esta en esa lista, una comprobacion falla y dice cual falta. Corre en un
 PostgreSQL embebido (PGlite, `@electric-sql/pglite` con pgcrypto, devDependency de la
 raiz del repo) imitando lo minimo
 de Supabase que la migracion toca (roles `anon`/`authenticated`/`service_role`,
 `auth.uid()`, `vault.decrypted_secrets`, `extensions.hmac`, `has_role`, `profiles`,
-`user_roles`, la publicacion `supabase_realtime`) y ejercita los RPC bajo roles
+`user_roles`, `audit_log`, `cron.job`, la publicacion `supabase_realtime`) y ejercita los RPC bajo roles
 reales con `SET LOCAL ROLE` + `request.jwt.claims`.
 
 Existe porque `scripts/db-probe.mjs` no acepta PL/pgSQL (rechaza la palabra END) y
@@ -31,8 +33,10 @@ lados toman el mismo candado), ventana de 24 h, ritmo, cuenta suspendida, marcar
 desconectar un canal (cascada), FK compuestas, las cuatro purgas y que borrar el
 perfil del negocio (lo que hace `delete_user_data` al final) no deja nada de su bandeja.
 
-Dos partes tienen ademas su propia prueba, con todos los casos: quien no ensena su numero
-(`pnpm exec tsx scripts/test-whatsapp-sin-numero-sql.ts`) y lo que se contesta desde el
-telefono, lo editado y lo eliminado (`pnpm exec tsx scripts/test-whatsapp-telefono-sql.ts`).
+Tres partes tienen ademas su propia prueba, con todos los casos: quien no ensena su numero
+(`pnpm exec tsx scripts/test-whatsapp-sin-numero-sql.ts`), lo que se contesta desde el
+telefono, lo editado y lo eliminado (`pnpm exec tsx scripts/test-whatsapp-telefono-sql.ts`), y los
+avisos guardados cuando se quita un numero o se borra una conversacion
+(`pnpm exec tsx scripts/test-borrar-avisos-de-whatsapp-sql.ts`).
 
 Hasta el 16-dic-2026 usaba `embedded-postgres` + `pg`, instalados aparte con npm.

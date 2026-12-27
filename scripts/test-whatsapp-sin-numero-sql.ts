@@ -6,11 +6,13 @@
 //   pnpm exec tsx scripts/test-whatsapp-sin-numero-sql.ts
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
-import { ANA, BASE, BETO, NUMERO_DE, crearBandeja, entrante, haceMinutos, migracion, reversion, texto, wamid, type Fila, type Persona } from "./lib/pglite-whatsapp";
+import {
+  ANA, BASE, BETO, HASTA_HOY, NUMERO_DE, crearBandeja, entrante, haceMinutos, migracion, reversion, sinCargar, texto, wamid, type Fila, type Persona,
+} from "./lib/pglite-whatsapp";
 
 const VERSION = "20261227000700_whatsapp_sin_numero";
-/** Vuelven a escribir las mismas funciones: lo de aqui tiene que seguir valiendo con ellas puestas. */
-const POSTERIORES = ["20261227000800_whatsapp_telefono_y_ediciones"];
+/** Con las que vuelven a escribir las mismas funciones: lo de aqui tiene que seguir valiendo con las de hoy. */
+const TODAS = [...BASE, VERSION, "20261227000800_whatsapp_telefono_y_ediciones", ...HASTA_HOY];
 
 const NUMERO = "5215512345678";
 const ID = "MX.13491208655302741918";
@@ -21,7 +23,7 @@ const CON_LOS_DOS: Persona = { ...SIN_NUMERO, numero: NUMERO };
 
 let b: Awaited<ReturnType<typeof crearBandeja>>;
 
-before(async () => { b = await crearBandeja([...BASE, VERSION, ...POSTERIORES]); });
+before(async () => { b = await crearBandeja(TODAS); });
 after(() => b.db.close());
 beforeEach(() => b.empezar());
 
@@ -43,6 +45,10 @@ const preparar = async (persona: string, conversacion: unknown, body = "Claro") 
   const r = await b.como(persona, "SELECT public.preparar_envio_whatsapp($1, $2) AS r", [conversacion, body]);
   return typeof r === "string" ? r : (r[0]!.r as Record<string, string | null>);
 };
+
+test("las funciones que se prueban son las de hoy", () => {
+  assert.deepEqual(sinCargar(TODAS), [], "van en HASTA_HOY, de scripts/lib/pglite-whatsapp.ts");
+});
 
 test("quien escribe con nombre de usuario y sin numero entra en la bandeja", async () => {
   assert.equal((await escribe(SIN_NUMERO, "hola")).nuevos, 1);

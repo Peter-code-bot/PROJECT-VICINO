@@ -30,6 +30,8 @@ async function cargarAcciones(options: {
   sinCupo?: string;
   /** Las filas que devuelve critical_reports al guardar el aviso. */
   avisos?: Array<{ id: string }>;
+  /** La denuncia ya la habian registrado. */
+  yaRegistrado?: boolean;
   /** El reporte que se lee antes de ocultar; con null, la lectura falla. */
   reportes?: Array<{ target_type: string }> | null;
 }) {
@@ -86,7 +88,16 @@ async function cargarAcciones(options: {
         headers: { "Content-Type": "application/json" },
       });
     }
-    const filas = recurso === "critical_reports" ? (options.avisos ?? []) : [];
+    if (recurso === "critical_reports" && options.yaRegistrado) {
+      const responder = (status: number, body: unknown) =>
+        new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+      if (metodo === "GET") return responder(200, [{ authority_notified_at: "2026-12-20T10:00:00+00:00" }]);
+      // La base no deja cambiar la fecha: solo sirve pedir las que no la tienen.
+      return url.searchParams.get("authority_notified_at") === "is.null"
+        ? responder(200, [])
+        : responder(400, { code: "P0001", message: "authority_notified_at is immutable once recorded" });
+    }
+    const filas = recurso === "critical_reports" && metodo !== "GET" ? (options.avisos ?? []) : [];
     return new Response(JSON.stringify(filas), { status: 200, headers: { "Content-Type": "application/json" } });
   };
 
@@ -174,6 +185,14 @@ test("el aviso a la autoridad guarda folio, nota y fecha; su fila de la bitacora
     assert.deepEqual(await ninguno.mod.markAuthorityNotified(id, "FOLIO-DE-PRUEBA", undefined, clave), {
       error: "El elemento no existe o ya fue procesado.",
     });
+
+    // Otra persona del equipo la registro primero, o la respuesta de antes se perdio.
+    const segunda = await cargarAcciones({ roles: [{ role: "admin" }], yaRegistrado: true });
+    assert.deepEqual(await segunda.mod.markAuthorityNotified(id, "OTRO-FOLIO", undefined, clave), {
+      error: "Esta denuncia ya estaba registrada. No se cambió nada.",
+      yaResuelto: true,
+    });
+    assert.equal(segunda.sentry.captureException.llamadas.length, 0, "no es un fallo");
   });
 });
 

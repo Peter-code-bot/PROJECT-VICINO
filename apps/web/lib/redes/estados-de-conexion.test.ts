@@ -36,6 +36,7 @@ const ESPERADO: Record<EstadoDeConexion, readonly [string, string, string, strin
   falta_permiso: ["Falta un permiso", "atencion", "conectar", "Volver a conectar", true],
   mensajes_apagados: ["Mensajes apagados en Instagram", "atencion", "comprobar", "Comprobar de nuevo", true],
   reconectar: ["Hay que volver a conectarlo", "atencion", "conectar", "Volver a conectar", true],
+  sin_meta: ["Ya no está conectado con Meta", "atencion", "conectar", "Volver a conectar", true],
   desconectado: ["Desconectado", "neutro", "conectar", "Volver a conectar", false],
   en_pausa: ["En pausa por el equipo de VICINO", "pausa", "escribir", "Escríbenos", true],
 };
@@ -48,7 +49,7 @@ for (const estado of ESTADOS_DE_CONEXION) {
 }
 
 test("cada estado de cada red dice qué pasa, qué significa y qué hacer", () => {
-  assert.equal(TODAS.length, 48);
+  assert.equal(TODAS.length, 54);
   for (const { caso, vista } of TODAS) {
     for (const texto of [vista.etiqueta, vista.explicacion, vista.principal.texto]) assert.ok(texto.trim(), caso);
     // Una frase, no un párrafo: se lee de pie, en el teléfono.
@@ -110,15 +111,21 @@ test("conectando no hace esperar a que cambie solo: la pantalla no vuelve a preg
 test("cuando se corta la conexión se dice qué pasa con las conversaciones", () => {
   for (const red of REDES_CONECTABLES) {
     for (const sePuedeConectar of [true, false]) {
-      for (const estado of ["reconectar", "desconectado"] as const) {
+      for (const estado of ["reconectar", "sin_meta", "desconectado"] as const) {
         assert.match(vistaDeConexion(red, estado, sePuedeConectar).explicacion, /conversaciones siguen en Mensajes/, `${red}, ${estado}`);
       }
-      const desconectar = confirmacionDeSoltar("desconectar", red, sePuedeConectar);
+      const desconectar = confirmacionDeSoltar("desconectar", red, sePuedeConectar, true);
       assert.equal(desconectar.titulo, `¿Desconectar ${NOMBRE_DE_RED[red]}?`);
-      assert.match(desconectar.descripcion, /conversaciones se quedan en Mensajes 30 días; después se borran\./, red);
+      assert.match(desconectar.descripcion, /conversaciones se quedan en Mensajes hasta 30 días; después se borran\./, red);
+      // Si no se borra sola, lo mismo sin plazo.
+      assert.equal(confirmacionDeSoltar("desconectar", red, sePuedeConectar).descripcion, desconectar.descripcion.replace(" hasta 30 días; después se borran", ""), red);
       const quitar = confirmacionDeSoltar("quitar", red, sePuedeConectar);
       assert.equal(quitar.titulo, `¿Quitar ${NOMBRE_DE_RED[red]} y borrar sus conversaciones?`);
-      assert.match(quitar.descripcion, new RegExp(`no se pueden recuperar\\. En la app de ${NOMBRE_DE_RED[red]} siguen\\.`), red);
+      // Con su cuenta, dice cuál: no se puede deshacer.
+      assert.equal(confirmacionDeSoltar("quitar", red, sePuedeConectar, true, "@ana").titulo, `¿Quitar ${NOMBRE_DE_RED[red]} (@ana) y borrar sus conversaciones?`);
+      // Que en su app siguen no se dice: un número puede no estar en ningún teléfono.
+      assert.match(quitar.descripcion, new RegExp(`no se pueden recuperar\\. En la app de ${NOMBRE_DE_RED[red]} no borramos nada\\.`), red);
+      assert.doesNotMatch(quitar.descripcion, /siguen/, red);
       // Antes de soltarla se sabe que no hay vuelta atrás, no después.
       for (const { descripcion } of [desconectar, quitar]) {
         assert.equal(/por ahora no podrás volver a conectarl[oa]/i.test(descripcion), !sePuedeConectar, descripcion);
@@ -129,13 +136,24 @@ test("cuando se corta la conexión se dice qué pasa con las conversaciones", ()
   }
 });
 
-test("ya desconectada se dice hasta qué día siguen las conversaciones, y que después se borran", () => {
+test("ya desconectada se dice hasta qué día pueden seguir las conversaciones, sin asegurar que duren: desde Facebook se pueden borrar antes", () => {
   // La fecha más larga que puede tocar: también tiene que caber en una frase.
   const hasta = "23 de septiembre de 2027";
   for (const red of REDES_CONECTABLES) {
     for (const sePuedeConectar of [true, false]) {
       const { explicacion } = vistaDeConexion(red, "desconectado", sePuedeConectar, hasta);
-      assert.match(explicacion, /conversaciones siguen en Mensajes hasta el 23 de septiembre de 2027; después se borran\.$/, red);
+      assert.match(explicacion, /conversaciones siguen en Mensajes, a lo más hasta el 23 de septiembre de 2027\.$/, red);
+      assert.ok(explicacion.length <= 140, `${red}: ${explicacion.length} letras`);
+    }
+  }
+});
+
+test("la que ya se vació dice que sus conversaciones se borraron, y no que siguen", () => {
+  for (const red of REDES_CONECTABLES) {
+    for (const sePuedeConectar of [true, false]) {
+      const { explicacion } = vistaDeConexion(red, "desconectado", sePuedeConectar, null);
+      assert.match(explicacion, /Tus conversaciones ya se borraron\.$/, red);
+      assert.doesNotMatch(explicacion, /siguen|hasta/, red);
       assert.ok(explicacion.length <= 140, `${red}: ${explicacion.length} letras`);
     }
   }
@@ -145,10 +163,16 @@ test("un WhatsApp que ahora no está conectado con Meta pide esperar primero, y 
   const DICE = "Tu WhatsApp no está conectado con Meta en este momento. Si acabas de cambiar de teléfono, espera unos minutos y toca " +
     "«Comprobar de nuevo». Si sigue igual, desconéctalo y vuelve a conectarlo.";
   // «Comprobar de nuevo» está en «Opciones»; mientras se conecta, el que pregunta es el botón principal.
-  for (const estado of ["conectado", "falta_permiso", "mensajes_apagados", "en_pausa"] as const) assert.equal(whatsappSinMeta(estado), DICE, estado);
+  for (const estado of ["conectado", "mensajes_apagados", "en_pausa"] as const) assert.equal(whatsappSinMeta(estado), DICE, estado);
   assert.equal(whatsappSinMeta("conectando"), DICE.replace("Comprobar de nuevo", "Reintentar"));
+  // Donde ya se ve «Volver a conectar» no hace falta que lo suelte antes.
+  for (const estado of ["falta_permiso", "sin_meta"] as const) {
+    assert.equal(whatsappSinMeta(estado), DICE.replace("desconéctalo y vuelve a conectarlo", "toca «Volver a conectar»"), estado);
+  }
   // Cuando ya no se puede conectar, no se le pide que la suelte: no podría volver.
-  assert.equal(whatsappSinMeta("conectado", false), DICE.replace("desconéctalo y vuelve a conectarlo", "escríbenos"));
+  for (const estado of ["conectado", "sin_meta"] as const) {
+    assert.equal(whatsappSinMeta(estado, false), DICE.replace("desconéctalo y vuelve a conectarlo", "escríbenos"), estado);
+  }
 });
 
 test("los permisos que dio se distinguen de los que faltan", () => {

@@ -9,7 +9,7 @@ import {
   TAREAS, metaFalso, type InstagramFalso, type NumeroFalso, type OpcionesDeMeta, type PaginaFalsa, type PeticionAMeta, type WhatsAppFalso,
 } from "../../apps/web/lib/pruebas/meta-falso";
 import { aplicar } from "./pglite-moderacion";
-import { ADMIN, AVISOS, BORRAR, MIGRACION, SOLTAR, cargarCofre, crearBaseDeRedes, entorno, idDeMeta, llamar, nuevaTienda, type Cofre, type Fila } from "./pglite-redes";
+import { ADMIN, cargarCofre, crearBaseDeRedes, entorno, idDeMeta, lasQueSiguen, llamar, nuevaTienda, type Cofre, type Fila } from "./pglite-redes";
 import {
   CONECTAR, CONFIGURADO, Navegador, boletoDe, comprobanteDe, encender, type OpcionesDelServidor, type Servidor,
 } from "./viaje-de-redes";
@@ -25,7 +25,7 @@ const escribir = (algo: unknown): string => JSON.stringify(algo, (_clave, valor:
 export async function abrirBase(): Promise<void> {
   for (const nivel of ["log", "info", "warn", "error", "debug"] as const) mock.method(console, nivel, (...que: unknown[]) => { consola.push(que); });
   db = await crearBaseDeRedes();
-  for (const migracion of [MIGRACION, SOLTAR, AVISOS, BORRAR]) await aplicar(db, migracion);
+  for (const migracion of lasQueSiguen()) await aplicar(db, migracion);
   cofre = await cargarCofre();
 }
 export async function cerrarBase(): Promise<void> {
@@ -44,6 +44,8 @@ export const CANALES = `(
 export const canalesDe = (tienda: string) => filas(`select plataforma, cuenta_id, pagina_id, nombre_mostrado, estado, origen, conexion from ${CANALES} where negocio_id = $1`, [tienda]);
 export const canalDe = async (tienda: string) =>
   (await filas<{ id: string; estado: string; origen: string; conexion: string }>(`select id, estado, origen, conexion from ${CANALES} where negocio_id = $1`, [tienda]))[0]!;
+/** Lo que ademas lleva la conexion que su tienda puede quitar: cual es. */
+export const seQuita = async (tienda: string) => ({ seBorra: true, paraQuitar: (await canalDe(tienda)).id });
 export const llavesDe = (tienda: string) => filas<{ estado: string; retirada_por: string | null; llave_cifrada: string | null }>(
   "select estado, retirada_por, llave_cifrada from redes_privadas.llaves where negocio_id = $1 order by created_at", [tienda]);
 export const finalDe = async (tienda: string) => (await filas("select paso, motivo from redes_privadas.intentos where negocio_id = $1 order by created_at desc limit 1", [tienda]))[0];
@@ -116,7 +118,11 @@ export async function preparar({ red = "messenger", deMeta = {}, servidor = {} }
   const confirmar = (comprobante: string, cuenta = cuentas[0]!.id, quien = navegador) => vicino.enMisRedes(quien, (a) => a.confirmarConexion(comprobante, cuenta));
   const comprobar = (quien = navegador, cual: unknown = red) => vicino.enMisRedes(quien, (a) => a.comprobarConexion(cual));
   const desconectar = (quien = navegador, cual: unknown = red) => vicino.enMisRedes(quien, (a) => a.desconectarConexion(cual));
-  const quitar = (quien = navegador, cual: unknown = red) => vicino.enMisRedes(quien, (a) => a.quitarConexion(cual));
+  /** `canal`: la que se ve en su pantalla. Si no se dice, la que tiene ahora. */
+  async function quitar(quien = navegador, cual: unknown = red, canal?: unknown) {
+    const [deAhora] = await filas<{ id: string }>(`select id from ${CANALES} where negocio_id = $1`, [tienda]);
+    return vicino.enMisRedes(quien, (a) => a.quitarConexion(cual, canal ?? deAhora?.id));
+  }
 
   return {
     meta, vicino, tienda, navegador, cuentas, enVivo, hastaMeta, volver, hastaListo, confirmar, comprobar, desconectar, quitar,

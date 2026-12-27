@@ -61,6 +61,23 @@ test("un código equivocado baja a la vista con los intentos que quedan", async 
   assert.equal(pantalla.onCambio.llamadas.length, 1);
 });
 
+test("con los cobros en pausa, a quien vende se le habla de los suyos, de qué pasa con lo apartado y de dónde ver qué hacer", async (t) => {
+  t.after(() => { delete process.env.NEXT_PUBLIC_PAGOS_HABILITADO; });
+  process.env.NEXT_PUBLIC_PAGOS_HABILITADO = "true";
+  for (const [datos, empieza, termina] of [
+    [undefined, "Tus cobros con tarjeta están pausados.", "el banco lo libera. Si en Configuración te sale «Cobros con tarjeta», ahí dice qué hacer."],
+    [{ pausaGeneral: true }, "Los cobros con tarjeta están en pausa en todo VICINO.", "el banco lo libera."],
+  ] as const) {
+    const pantalla = await abrirCampo({ ok: false, error: "cobro_suspendido", datos });
+    await pantalla.cobrar("048213");
+    const aviso = textoDe({ props: pantalla.aviso() });
+    assert.ok(aviso.startsWith(empieza), aviso);
+    assert.match(aviso, /El monto sigue apartado, pero no se cobra .* Si el plazo vence antes, /);
+    assert.ok(aviso.endsWith(termina), aviso);
+    assert.doesNotMatch(aviso, /este vendedor/);
+  }
+});
+
 test("con el cobro contestado avisa cómo quedó y pide volver a leer", async () => {
   const pantalla = await abrirCampo({ ok: true, datos: { estado: "captura_pendiente" } });
   await pantalla.cobrar("048213");

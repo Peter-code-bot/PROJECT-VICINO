@@ -19,8 +19,8 @@ async function conectar(red: RedConectable): Promise<RespuestaDeRed> {
 }
 
 /** De las conversaciones que se van con ella no avisa nada en vivo: Mensajes y su globo se vuelven a leer. */
-async function quitar(red: RedConectable): Promise<RespuestaDeRed> {
-  const quedo = await quitarConexion(red);
+async function quitar(red: RedConectable, canal: string | undefined): Promise<RespuestaDeRed> {
+  const quedo = await quitarConexion(red, canal);
   if ("conexion" in quedo) invalidateSessionData();
   return quedo;
 }

@@ -1,9 +1,10 @@
 /**
  * Quién entra a «Mis redes» (vender/redes/page.tsx) y qué ve.
  *
- * Encendida, quien vende. Apagada, igual que «Cobros con tarjeta», no existe para nadie más
- * que para quien ya conectó alguna por su cuenta, que la sigue pudiendo ver, comprobar y
- * soltar. Cada red sale como la tiene la base: aquí no hay estados inventados.
+ * Encendida, las tiendas que habilitó el equipo: vender no basta. Para los demás, y para todos
+ * si está apagada, no existe, igual que «Cobros con tarjeta»; menos para quien ya conectó
+ * alguna por su cuenta, que la sigue pudiendo ver, comprobar, soltar y quitar. Cada red sale
+ * como la tiene la base: aquí no hay estados inventados.
  */
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
@@ -20,6 +21,8 @@ interface Escena {
   bandera?: string;
   usuario?: { id: string } | null;
   perfil?: Fila[];
+  /** Si está entre las tiendas habilitadas, o cómo falla la pregunta. */
+  puede?: boolean | RespuestaFalsa;
   canales?: Fila[];
   /** Su WhatsApp, que vive en otra tabla. */
   numeros?: Fila[];
@@ -35,6 +38,8 @@ afterEach(() => {
 
 const SIN_BASE: RespuestaFalsa = { status: 503, body: { code: "PGRST000", message: "sin conexion con la base", details: null, hint: null } };
 const SIN_TABLA: RespuestaFalsa = { status: 404, body: { code: "PGRST205", message: "Could not find the table in the schema cache", details: null, hint: null } };
+/** La base de antes de 20261231001100, que todavía no borra. */
+const NO_BORRA: RespuestaFalsa = { status: 400, body: { code: "42703", message: "column conversaciones_meta.borrada_hasta does not exist", details: null, hint: null } };
 
 const canal = (datos: Fila = {}): Fila => ({
   id: "c1", negocio_id: ANA, plataforma: "messenger", cuenta_id: "500000000000005", pagina_id: "500000000000005", nombre_mostrado: "Panadería Ana",
@@ -46,10 +51,13 @@ const numero = (datos: Fila = {}): Fila => ({
   estado: "activo", origen: "vendedor", conexion: "bien", ...datos,
 });
 
-async function cargar({ bandera, usuario = { id: ANA }, perfil = [{ es_vendedor: true }], canales = [], numeros = [], fallos }: Escena) {
+async function cargar({ bandera, usuario = { id: ANA }, perfil = [{ es_vendedor: true }], puede = true, canales = [], numeros = [], fallos }: Escena) {
   if (bandera === undefined) delete process.env[BANDERA];
   else process.env[BANDERA] = bandera;
-  const { cliente, peticiones } = crearSupabaseFalso({ usuario, tablas: { profiles: perfil, canales_meta: canales, canales_whatsapp: numeros }, errores: fallos });
+  const { cliente, peticiones } = crearSupabaseFalso({
+    usuario, tablas: { profiles: perfil, canales_meta: canales, canales_whatsapp: numeros }, errores: fallos,
+    rpc: { puedo_conectar_redes: () => (typeof puede === "boolean" ? { status: 200, body: puede } : puede) },
+  });
   const MisRedes = () => null;
   const { default: Pagina, metadata, maxDuration } = await cargarReal<{ default: () => Promise<unknown>; metadata: unknown; maxDuration?: number }>("app/(marketplace)/(redes)/vender/redes/page.tsx", {
     stubs: {
@@ -89,14 +97,36 @@ test("apagada, quien ya conectó alguna por su cuenta entra y ve solo las que ti
   assert.deepEqual((await dos.lista()).redes, [["instagram", "conectado", "@panaderia"], ["messenger", "desconectado", "Panadería Ana"]]);
   assert.deepEqual((await (await cargar({ numeros: [numero()] })).lista()).redes, [["whatsapp", "conectado", "+52 1 222 555 0101"]]);
   const arbol = textoDe(await dos.Pagina());
-  assert.match(arbol, /Por ahora no se pueden conectar más redes/);
+  assert.match(arbol, /Por ahora no se pueden conectar más redes\. Aquí revisas, desconectas o quitas las que ya tienes\./);
   assert.doesNotMatch(arbol, /Recibe y contesta/);
 });
 
-test("encendida, quien dejó de vender sigue entrando si conectó alguna, y ya no puede conectar", async () => {
-  const perfil = [{ es_vendedor: false }];
-  assert.deepEqual(await (await cargar({ bandera: "1", perfil, canales: [canal()] })).lista(), { sePuedeConectar: false, redes: [["messenger", "conectado", "Panadería Ana"]] });
-  await assert.rejects((await cargar({ bandera: "1", perfil, canales: [DEL_EQUIPO] })).Pagina(), NO_EXISTE);
+test("con la base que todavía no borra, ve las suyas como siempre y no se le ofrece quitarlas", async () => {
+  const conQuitar = async (escena: Escena) => {
+    const { Pagina, MisRedes } = await cargar({ canales: [canal({ conexion: "desconectada", conexion_at: "2026-12-24T18:00:00Z" }), DEL_EQUIPO], ...escena });
+    const arbol = await Pagina();
+    const redes = buscarElementos(arbol, MisRedes)[0]?.props?.redes as ConexionDeRed[];
+    return { texto: textoDe(arbol), redes: redes.map(({ red, estado, paraQuitar, siguenHasta }) => [red, estado, paraQuitar, siguenHasta]) };
+  };
+  const deAntes = await conQuitar({ fallos: { conversaciones_meta: NO_BORRA } });
+  assert.deepEqual(deAntes.redes, [["instagram", "conectado", undefined, undefined], ["messenger", "desconectado", undefined, undefined]]);
+  assert.match(deAntes.texto, /Aquí revisas o desconectas las que ya tienes\./);
+  // Ya con la nueva, la suya se puede quitar y la del equipo no.
+  const conLaNueva = await conQuitar({});
+  assert.deepEqual(conLaNueva.redes, [["instagram", "conectado", undefined, undefined], ["messenger", "desconectado", "c1", "23 de enero de 2027"]]);
+  assert.match(conLaNueva.texto, /Aquí revisas, desconectas o quitas las que ya tienes\./);
+  // Si la única suya está en pausa no hay botón de quitar, y arriba no se anuncia.
+  const enPausa = await conQuitar({ canales: [canal({ conexion: "desconectada", conexion_at: "2026-12-24T18:00:00Z", estado: "pausado" })] });
+  assert.deepEqual(enPausa.redes, [["messenger", "desconectado", undefined, "23 de enero de 2027"]]);
+  assert.match(enPausa.texto, /Aquí revisas o desconectas las que ya tienes\./);
+});
+
+test("encendida, quien ya no está en la lista sigue entrando si conectó alguna, y ya no puede conectar", async () => {
+  // Tampoco si no se pudo saber si está: lo suyo lo ve, y conectar no se le ofrece.
+  for (const puede of [false, SIN_BASE]) {
+    assert.deepEqual(await (await cargar({ bandera: "1", puede, canales: [canal()] })).lista(), { sePuedeConectar: false, redes: [["messenger", "conectado", "Panadería Ana"]] });
+    await assert.rejects((await cargar({ bandera: "1", puede, canales: [DEL_EQUIPO] })).Pagina(), NO_EXISTE);
+  }
 });
 
 test("lo que se pide desde aquí tiene un minuto: soltar una cuenta habla varias veces con Meta", async () => {
@@ -114,13 +144,13 @@ test("sin sesión manda a entrar y de vuelta aquí", async () => {
   assert.deepEqual(peticiones, []);
 });
 
-for (const [caso, perfil] of [
-  ["no vende", [{ es_vendedor: false }]],
-  ["no se sabe si vende", [{ es_vendedor: null }]],
-  ["no tiene perfil", []],
-] as const) {
+for (const [caso, escena] of [
+  ["vende pero el equipo no la habilitó", { puede: false }],
+  ["no se pudo saber si está habilitada", { puede: SIN_BASE }],
+  ["no tiene perfil", { perfil: [] }],
+] satisfies Array<[string, Escena]>) {
   test(`si ${caso}, no existe`, async () => {
-    const { Pagina } = await cargar({ bandera: "1", perfil: [...perfil] });
+    const { Pagina } = await cargar({ bandera: "1", ...escena });
     await assert.rejects(Pagina(), NO_EXISTE);
   });
 }
@@ -139,7 +169,7 @@ test("si no se pueden leer sus cuentas, falla en vez de decir que no tiene ningu
   }
 });
 
-test("quien vende ve sus tres redes sin conectar, y cómo volver a Configuración", async () => {
+test("quien puede conectar ve sus tres redes sin conectar, y cómo volver a Configuración", async () => {
   const perfil = [{ es_vendedor: true, nombre: "Ana Pérez", seller_type: "business", nombre_negocio: "Panadería Ana" }];
   const { Pagina, MisRedes, lista: laLista, peticiones } = await cargar({ bandera: "1", perfil });
   assert.equal((await laLista()).sePuedeConectar, true);
@@ -157,7 +187,8 @@ test("quien vende ve sus tres redes sin conectar, y cómo volver a Configuració
 
   assert.equal(textoDe(buscarElementos(arbol, "h1")), "Mis redes");
   assert.equal(buscarPorProp(arbol, "href", "/configuracion").length, 1);
-  assert.equal(new URL(peticiones[0]!.url).searchParams.get("id"), `eq.${ANA}`);
+  const suPerfil = peticiones.find(({ recurso }) => recurso === "profiles")!;
+  assert.equal(new URL(suPerfil.url).searchParams.get("id"), `eq.${ANA}`);
 });
 
 test("con una cuenta conectada la enseña en su red, y solo pide las de esa tienda", async () => {
@@ -168,6 +199,7 @@ test("con una cuenta conectada la enseña en su red, y solo pide las de esa tien
   ]);
   const suyas = peticiones.filter(({ recurso }) => recurso.startsWith("canales_"));
   assert.deepEqual(suyas.map(({ url }) => new URL(url).searchParams.get("negocio_id")), [`eq.${ANA}`, `eq.${ANA}`]);
-  // Al navegador solo va lo que se pinta: ni los ids de la cuenta en Meta ni el de la fila.
-  assert.doesNotMatch(JSON.stringify(redes), /500000000000005|400000000000004|600000000000006|c1|c3/);
+  // Al navegador va lo que se pinta y, para quitar justo la que se ve, el id de su fila. Los de la cuenta en Meta, no.
+  assert.deepEqual(redes.map(({ paraQuitar }) => paraQuitar), [undefined, "c1", "c3"]);
+  assert.doesNotMatch(JSON.stringify(redes.map((una) => ({ ...una, paraQuitar: undefined }))), /500000000000005|400000000000004|600000000000006|c1|c3/);
 });

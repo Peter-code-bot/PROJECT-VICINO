@@ -1,3 +1,5 @@
+import { pagosHabilitado } from "./flag";
+
 /**
  * El unico camino de un error de Pago al recibir hacia una persona.
  *
@@ -34,7 +36,8 @@ export const MENSAJES_PAGOS = {
   entrega_no_permitida: "Pago al recibir solo funciona con entrega en persona.",
   categoria_no_permitida: "Esta categoría no acepta Pago al recibir.",
   estado_no_permite: "Esta acción ya no está disponible para este pago.",
-  orden_no_autorizada: "El banco aún no aparta el monto.",
+  // El código solo se ofrece con el monto apartado: si ya no lo está, la tarjeta se quedó atrás.
+  orden_no_autorizada: "Este pago ya cambió. Espera a que se actualice.",
   sin_codigo: "Pide al comprador que toque «Ya estoy con el vendedor».",
   codigo_bloqueado: "Demasiados intentos. Espera 15 minutos.",
   codigo_congelado: "El código se bloqueó. El comprador debe generar uno nuevo.",
@@ -62,6 +65,8 @@ export const MENSAJES_PAGOS = {
   tope_ordenes_abiertas: "Ya tienes 2 pagos con tarjeta en curso.",
   tope_semanal_comprador: "Llegaste a tu límite semanal con tarjeta ($3,000).",
   demasiados_intentos: "Demasiados intentos de pago hoy. Intenta mañana.",
+  // Solo lo ve administración, al habilitar o reactivar a alguien durante la pausa.
+  pausa_general: "Los cobros están en pausa para todos. Primero vuelve a permitirlos en «Pausa general».",
   modo_cobro_inmutable: GENERICO,
   pago_ya_registrado: GENERICO,
   // PT422 -> 422
@@ -116,13 +121,56 @@ export function normalizarHint(valor: unknown): HintPagos {
 /**
  * Se pidio un cambio y la respuesta no llego a tiempo: pudo hacerse, asi que el
  * texto no dice que fallo. Lo decide la web, no el servidor: por eso no es un
- * hint del contrato.
+ * hint del contrato, y los dos de abajo tampoco.
  */
 export const SIN_RESPUESTA = "sin_respuesta";
 
+/** La llamada se corto y solo traia algo para la pantalla: basta con volver a pedirlo. */
+export const SIN_CONEXION = "sin_conexion";
+
+/**
+ * Se corto un cambio. Que no saliera y que se perdiera la respuesta se ven igual
+ * desde aqui: como con SIN_RESPUESTA, pudo hacerse.
+ */
+export const SIN_CONEXION_EN_DUDA = "sin_conexion_en_duda";
+
+/** Si el cambio pudo hacerse sin que nos enteraramos: toca volver a leer, y no deshacer nada. */
+export function pudoHacerse(error: string): boolean {
+  return error === SIN_RESPUESTA || error === SIN_CONEXION_EN_DUDA;
+}
+
 export function mensajePagos(hint: string | undefined): string {
-  if (hint === SIN_RESPUESTA) return "No sabemos si se completó. Si en un momento no ves el cambio, inténtalo de nuevo.";
-  return MENSAJES_PAGOS[normalizarHint(hint)];
+  switch (hint) {
+    case SIN_RESPUESTA:
+      return "No sabemos si se completó. Si en un momento no ves el cambio, inténtalo de nuevo.";
+    case SIN_CONEXION:
+      return "Se cortó la conexión. Revisa tu internet e inténtalo de nuevo.";
+    case SIN_CONEXION_EN_DUDA:
+      return "Se cortó la conexión y no sabemos si se completó. Revisa tu internet y, si no ves el cambio, inténtalo de nuevo.";
+    default:
+      return MENSAJES_PAGOS[normalizarHint(hint)];
+  }
+}
+
+/**
+ * `cobro_suspendido` visto por quien vende, que solo lo encuentra al teclear un codigo: el monto ya esta apartado, no se
+ * cobra mientras su cuenta siga detenida, y al vencer el plazo se suelta como siempre (20261231000400).
+ */
+const SUS_COBROS_EN_PAUSA =
+  "Tus cobros con tarjeta están pausados. El monto sigue apartado, pero no se cobra mientras sigan así. Si el plazo vence antes, el banco lo libera.";
+/**
+ * Puede ser que Stripe le pida datos, y eso lo arregla ella en esa pantalla. No existe con los pagos apagados, y a quien
+ * ya no esta en el piloto no le sale.
+ */
+const DONDE_DICE_QUE_HACER = " Si en Configuración te sale «Cobros con tarjeta», ahí dice qué hacer.";
+const TODOS_EN_PAUSA =
+  "Los cobros con tarjeta están en pausa en todo VICINO. El monto sigue apartado, pero no se cobra mientras dure la pausa. Si el plazo vence antes, el banco lo libera.";
+
+/** Lo mismo que mensajePagos, para quien vende: de sus cobros pausados no se le habla como de los de otra persona. */
+export function mensajeParaQuienVende(hint: string | undefined, datos?: Record<string, unknown>): string {
+  if (hint !== "cobro_suspendido") return mensajePagos(hint);
+  if (datos?.pausaGeneral === true) return TODOS_EN_PAUSA;
+  return pagosHabilitado() ? SUS_COBROS_EN_PAUSA + DONDE_DICE_QUE_HACER : SUS_COBROS_EN_PAUSA;
 }
 
 /**

@@ -34,6 +34,7 @@ import { ModeradoresPanel } from "./moderadores-panel";
 import { SolicitudesCola } from "./solicitudes-cola";
 import { CommunityIdentityEditor } from "./community-identity-editor";
 import { EliminarComunidad } from "./eliminar-comunidad";
+import { PasarComunidad } from "./pasar-comunidad";
 
 interface AdminPanelProps {
   detalle: DetalleComunidad;
@@ -45,6 +46,8 @@ interface AdminPanelProps {
   /** Mi id: nadie se saca a si mismo, y lo que queda a medio escribir es de cada cuenta. */
   miUserId: string;
   topeModeradores: number;
+  /** false si la base todavia no sabe pasar la comunidad: la seccion no sale. */
+  puedePasarla: boolean;
   /** Enlaces de invitacion (owner y moderador). */
   invitaciones: { items: InvitacionDeComunidad[]; error?: string };
   /** Eventos proximos, cancelados incluidos (owner y moderador). */
@@ -71,6 +74,13 @@ function Seccion({
   );
 }
 
+/** Lo que se dice al cambiar la visibilidad. `avisadas` = a cuantos que esperaban les dijo la base que ya pueden entrar. */
+function avisoDeVisibilidad(esPrivada: boolean, avisadas: number): string {
+  if (esPrivada) return "La comunidad ahora es privada";
+  if (avisadas === 0) return "La comunidad ahora es pública";
+  return `La comunidad ahora es pública. Avisamos a ${avisadas === 1 ? "1 persona que esperaba" : `${avisadas} personas que esperaban`}.`;
+}
+
 /**
  * Administracion de una comunidad. El owner ve todo, incluido "Eliminar
  * comunidad" al final; un moderador solo la cola de solicitudes (decision 5),
@@ -84,6 +94,7 @@ export function AdminPanel({
   miembros,
   miUserId,
   topeModeradores,
+  puedePasarla,
   invitaciones,
   eventos,
 }: AdminPanelProps) {
@@ -100,6 +111,7 @@ export function AdminPanel({
   const [porResponder, setPorResponder] = useState({ cuantas: 0, hayMas: false });
   const [centro, setCentro] = useState<CentroComunidad | null>(centroInicial);
   const [moverAbierto, setMoverAbierto] = useState(false);
+  const [verPasar, setVerPasar] = useState(puedePasarla);
   // Un solo padron para Miembros y Moderadores.
   const padron = usePadron(detalle.id, miembros);
   // Sube cuando una seccion cambia algo que Numeros cuenta.
@@ -153,9 +165,9 @@ export function AdminPanel({
   }
 
   /**
-   * Hacerla publica cancela lo que hay en la cola sin avisarle a nadie: si hay
-   * algo, se pregunta. Se lee en el momento, porque pudo llegar otra solicitud
-   * con esta pagina abierta.
+   * Hacerla publica cancela lo que hay en la cola: si hay algo, se pregunta. Se
+   * lee en el momento, porque pudo llegar otra solicitud con esta pagina
+   * abierta.
    */
   async function pedirCambioDeVisibilidad() {
     if (cambiandoVis) return;
@@ -193,7 +205,7 @@ export function AdminPanel({
       return;
     }
     setPrivada(r.data.es_privada);
-    toast.success(r.data.es_privada ? "La comunidad ahora es privada" : "La comunidad ahora es pública");
+    toast.success(avisoDeVisibilidad(r.data.es_privada, r.data.avisadas));
     // Siendo publica, la pagina no pidio solicitudes: se recarga para que la
     // cola de una comunidad recien hecha privada no salga vacia.
     router.refresh();
@@ -321,7 +333,7 @@ export function AdminPanel({
                 <span className="text-xs text-[color:var(--fg-muted)]">
                   {privada
                     ? "Solo entra quien tú o tus moderadores aprueben. El muro no se ve desde fuera."
-                    : "Cualquiera cerca puede ver el muro y unirse sin pedir permiso."}
+                    : "Cualquiera puede encontrarla por su nombre, ver el muro y unirse sin pedir permiso."}
                 </span>
               </span>
               <span className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", privada ? "bg-[color:var(--brand)]" : "bg-[color:var(--fg-dim)]/40")}>
@@ -338,8 +350,8 @@ export function AdminPanel({
               }
               cuerpo={
                 porResponder.cuantas === 1
-                  ? "Si haces pública la comunidad, esa solicitud se cancela y no le avisamos a quien la envió. Podrá entrar por su cuenta con «Únete»."
-                  : "Si haces pública la comunidad, esas solicitudes se cancelan y no les avisamos a quienes las enviaron. Podrán entrar por su cuenta con «Únete»."
+                  ? "Si haces pública la comunidad, esa solicitud se cancela. Quien la envió podrá entrar por su cuenta con «Únete»."
+                  : "Si haces pública la comunidad, esas solicitudes se cancelan. Quienes las enviaron podrán entrar por su cuenta con «Únete»."
               }
               confirmar="Hacer pública"
               cancelar="Responder antes"
@@ -394,6 +406,17 @@ export function AdminPanel({
               error={miembros.error}
             />
           </Seccion>
+
+          {verPasar && (
+            <Seccion titulo="Pasar la comunidad" texto="Si ya no puedes con ella, déjasela a otro miembro.">
+              <PasarComunidad
+                communityId={detalle.id}
+                miUserId={miUserId}
+                padron={padron}
+                onQuitar={() => setVerPasar(false)}
+              />
+            </Seccion>
+          )}
 
           <Seccion titulo="Eliminar comunidad" texto="Solo tú puedes hacerlo, porque administras la comunidad.">
             <EliminarComunidad communityId={detalle.id} nombre={detalle.nombre} />

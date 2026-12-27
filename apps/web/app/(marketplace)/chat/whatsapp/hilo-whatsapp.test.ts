@@ -26,6 +26,7 @@ const props = (cambios: Partial<Props> = {}): Props => ({
   anterioresDesde: null,
   viendoAnteriores: false,
   porLeer: null,
+  sePuedeBorrar: true,
   ...cambios,
 });
 
@@ -66,11 +67,11 @@ test("el de un numero que su tienda solto se lee y no se contesta: lo dice y lle
   assert.doesNotMatch(html, /Puedes responder/);
 });
 
-test("si el cliente todavia no ha escrito lo dice, en lugar de una ventana que cerro", async () => {
-  const sinEscribir = /Este cliente todavía no te ha escrito\. Cuando lo haga, podrás contestarle desde aquí\./;
+test("sin nada escrito por el cliente dice cuando se puede contestar: ni que la ventana cerro, ni que nunca escribio, porque la conversacion se pudo borrar", async () => {
+  const sinEscribir = /Cuando este cliente te escriba, podrás contestarle desde aquí\./;
   const html = await pintar({ ultimoEntranteAt: null });
   assert.match(html, sinEscribir);
-  assert.doesNotMatch(html, /cerró|vuelva/);
+  assert.doesNotMatch(html, /cerró|vuelva|todavía no/);
   assert.match(html, /<textarea[^>]*disabled/);
   assert.match(await pintar({ ultimoEntranteAt: ANTES }), /cerró/);
   assert.doesNotMatch(await pintar({ ultimoEntranteAt: null, estadoCanal: "pausado" }), sinEscribir, "que el numero esta pausado va primero");
@@ -167,6 +168,12 @@ test("la conversacion se borra hasta el ultimo mensaje a la vista; sin el, o vie
   const mensajes = [primero, { ...ultimo, marca_tiempo: "2026-12-01T10:05:00.654321+00:00" }];
   assert.deepEqual(menu({ mensajes }), [{ red: "whatsapp", conversacionId: CONV, hasta: "2026-12-01T10:05:00.654321+00:00" }]);
   assert.deepEqual([menu({ mensajes, viendoAnteriores: true }), menu({ mensajes: [], errorCarga: true })], [[], []]);
+});
+
+test("con la base de antes no hay ningun boton para borrar, ni el enlace que los salta; lo demas sigue igual", async () => {
+  const html = await pintar({ sePuedeBorrar: false });
+  assert.doesNotMatch(html, /Borrar mensaje|Opciones de la conversación|Ir a la respuesta/);
+  assert.match(html, /Hola.*Buenas.*<textarea id="respuesta-whatsapp"/);
 });
 
 test("el boton de cada mensaje se oye con lo que dice, y el menu de la conversacion va arriba", async () => {

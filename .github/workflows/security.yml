@@ -145,14 +145,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # La misma que paquetes.yml corre una vez al dia.
       - name: Run security audit
-        # pnpm 9 sigue fijado para install/build. Su endpoint de audit fue
-        # retirado por npm; usar el cliente oficial 11 solo para esta lectura.
-        # "with current" impide volver automaticamente al packageManager 9.
-        run: |
-          npx --yes --package=pnpm@11.0.0 pnpm with current --version
-          npx --yes --package=pnpm@11.0.0 pnpm with current audit --audit-level=high
-          git diff --exit-code -- pnpm-lock.yaml package.json pnpm-workspace.yaml
+        run: bash scripts/revisar-paquetes.sh
 
   type-check:
     name: TypeScript type check
@@ -215,13 +210,19 @@ jobs:
           pnpm exec tsx --test scripts/test-baja-conserva-disputas-sql.ts
 
       # Pago al recibir (openspec/changes/2026-12-06-pago-al-recibir): el contrato
-      # SQL en PGlite (estados, RPC, topes, codigo, baja y cron), la logica pura
-      # de las Edge Functions y sus manejadores con el proveedor falso, el
-      # contrato compartido entre carriles (hints, transiciones, textos) y la
-      # biblioteca de la web. Nada de esto habla con Stripe ni con Supabase.
+      # SQL en PGlite (estados, RPC, topes, codigo, baja y cron; a quien le llega
+      # cada aviso; la pausa general; la foto de un reclamo y las alertas; la
+      # comparacion de cada dia), la logica pura de las Edge Functions y sus
+      # manejadores con el proveedor falso, el contrato compartido entre carriles
+      # (hints, transiciones, RPC, textos) y la biblioteca de la web. Nada de esto
+      # habla con Stripe ni con Supabase.
       - name: Pago al recibir
         run: |
           pnpm exec tsx scripts/test-pago-al-recibir-sql.ts
+          pnpm exec tsx scripts/test-pagos-avisos-a-las-dos-partes-sql.ts
+          pnpm exec tsx scripts/test-pagos-pausa-general-sql.ts
+          pnpm exec tsx scripts/test-pagos-fotos-y-alertas-sql.ts
+          pnpm exec tsx scripts/test-pagos-comparacion-diaria-sql.ts
           pnpm exec tsx scripts/test-pagos-logica.ts
           pnpm exec tsx --test supabase/functions/pagos-*/handler.test.ts
           pnpm exec tsx scripts/test-pagos-contrato.ts
@@ -268,6 +269,11 @@ jobs:
       - name: Una publicacion se elimina cambiando su estado
         run: pnpm exec tsx scripts/test-publicaciones-se-eliminan-por-estado-sql.ts
 
+      # El segundo en que empieza a valer un texto legal: que ensena la web, que se le pide a
+      # cada persona y que se guarda, justo antes y justo despues. Con la web nueva y la vieja.
+      - name: El dia en que cambia un texto legal
+        run: pnpm exec tsx scripts/test-textos-legales-sql.ts
+
       # La lista de categorias de una publicacion cambia de una vez (20261227000200): de una a
       # tres, la primera es la principal, y si algo no vale se queda la que habia. Quien puede
       # y quien no, lo que hace la web sin la funcion, y su reversion.
@@ -279,6 +285,18 @@ jobs:
       # lo ya publicado no se mueve, y la reversion las esconde sin quitar nada.
       - name: Cuatro categorias de servicio
         run: pnpm exec tsx scripts/test-cuatro-categorias-de-servicio-sql.ts
+
+      # Ampliacion completa del catalogo (20261230001000): 36+10 -> 61+10, comunidades 37 -> 62,
+      # IDs y relaciones conservados, roles anon/authenticated, pagos por defecto denegados,
+      # frenos, rollback y reaplicacion.
+      - name: Ampliacion del catalogo de categorias
+        run: pnpm exec tsx scripts/test-catalogo-categorias-sql.ts
+
+      # Habilitacion de Pago al recibir (20261230004000) para 10 de los 12 productos nuevos
+      # (abarrotes y flores en clase_plazo='comida'; bicicletas-movilidad y coleccionables en false;
+      # servicios nuevos siguen ausentes por denegacion por defecto).
+      - name: Pagos para nuevas categorias de producto
+        run: pnpm exec tsx scripts/test-habilitar-pagos-nuevos-productos-sql.ts
 
       # El precio dice por que se cobra (20261228000200): las seis palabras y ninguna otra, quien
       # la escribe y quien no, la web que no la conoce no la borra, una llamada lee las de toda la
@@ -366,16 +384,20 @@ jobs:
           node scripts/test-recorrido-compra-panel-sql.mjs
           node scripts/test-interacciones-sesion-panel-sql.mjs
           node scripts/test-estadisticas-fase2-sql.mjs
+          node scripts/test-estadisticas-fase3-sql.mjs
           node scripts/test-oposicion-estadisticas-sql.mjs
           cd apps/web
-          node --import tsx --test lib/admin/estadisticas-fase2.test.ts lib/atribucion/actions.test.ts lib/atribucion/chat-entry.test.ts lib/atribucion/compra-panel-captura.test.ts
+          node --import tsx --test lib/admin/estadisticas-fase2.test.ts lib/admin/estadisticas-fase3.test.ts components/metricas/interacciones-sesion-capture.test.ts lib/atribucion/actions.test.ts lib/atribucion/chat-entry.test.ts lib/atribucion/compra-panel-captura.test.ts
 
       # Metricas de comportamiento (metricas_privadas), apagadas en produccion:
       # a quien se captura y a quien no, supresion de grupos chicos, reportes
       # congelados, lista de oposicion, purga y las dos reversiones. Hasta
-      # 20261221200000 estos casos solo se corrian a mano.
+      # 20261221200000 estos casos solo se corrian a mano. Lo que contesta la base se
+      # lee despues con el mismo esquema que usa la pantalla.
       - name: Metricas de comportamiento privadas
-        run: node scripts/test-metricas-sql.mjs
+        run: |
+          node scripts/test-metricas-sql.mjs --contract-output "$RUNNER_TEMP/metricas.json"
+          pnpm exec tsx scripts/validate-metricas-contract.ts "$RUNNER_TEMP/metricas.json"
 
       # PGlite tiene una sola conexion y no puede ver quien espera a quien. La misma base, en el PostgreSQL
       # que ya trae el corredor, con dos conexiones a la vez.
@@ -476,9 +498,11 @@ jobs:
       # Tambien scripts/test-comunidades-invitacion-pide-aprobacion-sql.ts
       # (20261227000400: si el enlace entra directo o manda una solicitud),
       # scripts/test-comunidades-aviso-al-cerrar-corto-migracion-sql.ts
-      # (20261227000500: el aviso de eventos cancelados nombra dos y cuenta los demas)
-      # y scripts/test-comunidades-eventos-dos-organizadores-sql.ts (editar un
-      # evento que cambio mientras tanto, 20261227001100).
+      # (20261227000500: el aviso de eventos cancelados nombra dos y cuenta los demas),
+      # scripts/test-comunidades-eventos-dos-organizadores-sql.ts (editar un
+      # evento que cambio mientras tanto, 20261227001100) y
+      # scripts/test-comunidades-buscar-y-mando-sql.ts (20261229001500: buscarlas
+      # por su nombre, pasarselas a alguien y quien las hereda).
       # La de contratos importa modulos de apps/web que usan su alias @/: sin
       # --tsconfig apps/web/tsconfig.json no los resuelve.
       - name: Comunidades para organizadores
@@ -553,6 +577,11 @@ jobs:
       - name: Funciones sin UPDATE ni DELETE sin WHERE
         run: node --test scripts/test-safeupdate-migraciones.mjs
 
+      # Las pruebas de base de las redes y de WhatsApp cargan una lista de migraciones, y fallan
+      # si otra vuelve a escribir una de sus funciones. Esto cuida que la vean, la escriba entera o no.
+      - name: Que funciones escribe cada migracion
+        run: node --test scripts/test-funciones-de-las-migraciones.mjs
+
       # product-media ya no se lista sin sesion: cada cuenta lee solo su
       # carpeta. El dueno sigue subiendo (INSERT ... RETURNING) y borrando
       # (DELETE ... RETURNING); review-media no cambia.
@@ -572,6 +601,18 @@ jobs:
       # red: el fetch se sustituye y al CLI no se le llama.
       - name: Diagnostico del token de Supabase
         run: node --test scripts/test-token-supabase.mjs scripts/test-gen-types.mjs
+
+      # La alarma de fallos-silenciosos.yml corre cada hora: avisa de lo nuevo y
+      # no repite la misma falla. Se corren sus pasos como estan en el YAML.
+      - name: La alarma no repite la misma falla
+        run: node --test scripts/test-avisar-de-lo-nuevo.mjs
+
+      # Lo que esa alarma lee (20261231001200): la base guarda cada hora lo que
+      # fallo, sin saltarse horas, sin crecer y sin la autorizacion, y solo entra
+      # el dueno. La alarma lo junta con lo de ahora sin contarlo dos veces, y no
+      # aprueba si algo se quedo sin mirar, ni si ya nadie contesta.
+      - name: Las respuestas que fallaron se guardan cada hora
+        run: pnpm exec tsx scripts/test-respuestas-que-fallaron-sql.ts
 
       # Largo y ritmo de mensajes (20261214004500): un INSERT directo no mete
       # mas de 2000 caracteres ni pasa de 30 mensajes por minuto o 300 por
@@ -661,6 +702,12 @@ jobs:
       - name: La cita dice que es y donde aunque la publicacion este en pausa
         run: pnpm exec tsx scripts/test-citas-con-publicacion-en-pausa-sql.ts
 
+      # Lo guardado que se pauso, se agoto o se elimino dice que era y que paso (20261229001600):
+      # solo a quien lo guardo, y nada de borradores, de lo oculto por moderacion, de cuentas
+      # suspendidas ni entre bloqueados.
+      - name: Lo guardado dice que era aunque ya no se pueda ver
+        run: pnpm exec tsx scripts/test-que-era-lo-guardado-sql.ts
+
       # Desde la app, una cita se agenda de hoy a 180 dias en fecha de Puebla (20261223235000), los
       # mismos dias que ofrece la hoja.
       - name: Una cita se agenda de hoy a 180 dias
@@ -719,6 +766,10 @@ jobs:
       - name: Buscador por paginas
         run: pnpm exec tsx scripts/test-buscar-por-paginas-sql.ts
 
+      # Sinonimos mexicanos y tolerancia acotada a 1 error de tecleo (20261230005000, SEARCH-20261222).
+      - name: Buscador por sinonimos y errores de tecleo
+        run: pnpm exec tsx scripts/test-buscar-sinonimos-sql.ts
+
       # Etiquetas y recordatorio por cliente (20261226000100): solo los ve quien vende, y el recordatorio avisa una vez.
       - name: Etiquetas y recordatorio por cliente
         run: pnpm exec tsx scripts/test-fichas-de-cliente-sql.ts
@@ -726,6 +777,11 @@ jobs:
       # Avisos de una venta por confirmar (20261227000300): recordatorio a quien falta y aviso de vencida a las dos, una vez.
       - name: Avisos de una venta por confirmar
         run: pnpm exec tsx scripts/test-avisos-de-venta-por-confirmar-sql.ts
+
+      # Confirmar una venta con un bloqueo de por medio (20261231001000): se rechaza en los dos sentidos y no cambia nada.
+      # Lo ya confirmado, las canceladas y las que van con Pago al recibir contestan igual que antes.
+      - name: Confirmar una venta con bloqueo
+        run: pnpm exec tsx scripts/test-confirmar-venta-con-bloqueo-sql.ts
 
       # Cuantas personas siguen a una tienda y a cuantas sigue (20261229000500): solo los numeros, a quien sea que la visite.
       - name: Conteo de seguidores
@@ -739,6 +795,11 @@ jobs:
       # solicitud, y los demas ven cuantas hay.
       - name: Ofertas de una solicitud por sus dos lados
         run: pnpm exec tsx scripts/test-ofertas-de-sus-dos-lados-sql.ts
+
+      # Una solicitud cerrada o vencida (20261231000100): la sigue viendo quien oferto, con su oferta y nada mas; al
+      # cerrarla recibe un solo aviso, y quien la pidio recupera su zona.
+      - name: Solicitudes propias y ofertadas
+        run: pnpm exec tsx scripts/test-solicitudes-propias-y-ofertadas-sql.ts
 
       # Recordatorios de los eventos de comunidades (20261229000200): la vispera y dos horas antes, una vez por fecha,
       # solo a quien marco «Asistire» y todavia puede abrir el evento.
@@ -770,15 +831,36 @@ jobs:
       - name: Lo que llega de una cuenta soltada
         run: pnpm exec tsx scripts/test-soltar-una-red-sql.ts
 
+      # Un WhatsApp que su tienda solto tampoco guarda lo que le llegue (20261231000600). Si lo quita desde su telefono
+      # queda por reconectar y su llave se tira; un aviso repetido o viejo no tumba una conexion mas nueva.
+      - name: Lo que la base sabe de un WhatsApp
+        run: pnpm exec tsx scripts/test-redes-whatsapp-al-dia-sql.ts
+
+      # Abrir Mis redes a todas las tiendas (20261231000700): nace apagado, lo mueve solo el servidor a nombre de un
+      # administrador, queda en la bitacora, y apagarlo no desconecta a nadie.
+      - name: Abrir Mis redes a todas las tiendas
+        run: pnpm exec tsx scripts/test-redes-abrir-a-todos-sql.ts
+
+      # La lista de quien puede conectar (20261231001300): la cambia solo el servidor, que antes pide la clave del panel, a
+      # nombre de un administrador. Con la pura sesion de uno ya no se puede. La bitacora dice quien fue; quien esta, la lista.
+      - name: La lista de tiendas de Mis redes, con la clave del panel
+        run: pnpm exec tsx scripts/test-lista-de-tiendas-con-clave-sql.ts
+
       # Lo que Meta avisa (20261229000300): quien conecto una cuenta quita el permiso o pide que se borre lo suyo. Se tiran
       # sus llaves y las de nadie mas, ni la que dio despues, y con el codigo de su solicitud no se sabe de quien es.
       - name: Avisos de Meta sobre quien conecto una red
         run: pnpm exec tsx scripts/test-avisos-de-meta-sql.ts
 
-      # Borrar un mensaje, una conversacion o una cuenta (20261229000400): solo lo de su tienda, y lo borrado no regresa
+      # Borrar un mensaje, una conversacion o una cuenta (20261231001100): solo lo de su tienda, y lo borrado no regresa
       # aunque Meta repita el aviso. Cada noche se va lo que solto hace mas de 30 dias, y nunca lo que conecto el equipo.
       - name: Borrar en las redes
         run: pnpm exec tsx scripts/test-borrar-en-las-redes-sql.ts
+
+      # Los avisos que se guardan de WhatsApp: al quitar un numero se vacian los suyos y los de nadie mas, lo quite su tienda,
+      # el equipo, la tarea de la madrugada o la baja de la cuenta. Y la llamada con la que el equipo borra lo que alguien le
+      # escribio a una tienda.
+      - name: Borrar los avisos guardados de WhatsApp
+        run: pnpm exec tsx scripts/test-borrar-avisos-de-whatsapp-sql.ts
 
       # El viaje para dar el permiso, de punta a punta con un Meta fingido: el dominio
       # aparte, el boleto y la cookie de una sola vez, la vuelta, cancelar y confirmar.
@@ -815,6 +897,12 @@ jobs:
         run: |
           createdb --template=template0 --encoding=UTF8 redes
           PGDATABASE=redes pnpm exec tsx scripts/test-redes-dos-conexiones.ts
+
+      # Bloquear y confirmar una venta a la vez: manda lo que entro primero. En el mismo PostgreSQL, en su propia base.
+      - name: Confirmar una venta y bloquear a la vez
+        run: |
+          createdb --template=template0 --encoding=UTF8 ventas
+          PGDATABASE=ventas pnpm exec tsx scripts/test-confirmar-venta-dos-conexiones.ts
 
       # Contestar en esas conexiones: las acciones del chat sobre la misma base, con un Meta fingido. Cada mensaje sale con
       # la llave de su tienda, la de una no sirve en la cuenta de otra, y lo que conecto el equipo se contesta igual.
@@ -1000,13 +1088,12 @@ jobs:
             exit 1
           fi
 
-      # Las versiones legales viven en DOS sitios desde que existe la tabla
-      # legal_documents: la constante de packages/shared y la fila de la base.
-      # La pagina muestra la constante y el registro guarda la fila, asi que si
-      # se separan se le ensena a la persona una version y se le registra otra
-      # — y un registro que no coincide con lo que se mostro no acredita nada.
-      # Ninguna restriccion de la base puede vigilar el codigo, asi que se
-      # vigila aqui. Este SI es error y no aviso: no hay divergencia legitima.
+      # Las versiones legales viven en DOS sitios: la base (legal_documents) dice
+      # cual vale y cual se anuncia, y la web lleva los textos (packages/shared).
+      # Si a la web le falta una de esas, ensena la anterior y no le puede pedir
+      # a nadie que confirme la nueva. Ninguna restriccion de la base puede
+      # vigilar el codigo, asi que se vigila aqui. Este SI es error y no aviso.
+      # Que la web traiga de mas esta bien: va primero (docs/CAMBIAR-TEXTOS-LEGALES.md).
       #
       # Corre aunque el paso de los tipos haya fallado: son dos alarmas
       # independientes, y un fallo del CLI de Supabase no debe apagar esta.
@@ -1015,6 +1102,83 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node scripts/check-legal-versions.mjs
+
+  # Guiones de scripts/ que prueban la app con lo de fuera sustituido, sin base y
+  # sin navegador: a donde se manda a la gente al entrar, los archivos del chat, la
+  # privacidad de la ubicacion, el mapa, el alta y la recuperacion de la cuenta.
+  # Hasta el 26-dic-2026 solo corrian si alguien se acordaba.
+  #
+  # En su propio trabajo para no alargar type-check. Entre todos tardan un minuto.
+  # Fuera a proposito: test-adversarial-challenger1 y test-nombre-tienda, que todavia
+  # no son de fiar, y test-s05-map-server, que prueba la ruta del mapa como era antes;
+  # lo que cuidaba esta en app/api/products/location-map.route.test.ts.
+  guiones:
+    name: Guiones sin navegador
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      # Corren todos aunque falle uno, para ver todos los rojos de una vez.
+      - name: Correr los guiones
+        env:
+          GUIONES: |
+            scripts/staging/fixtures.test.mjs
+            scripts/test-adjuntos-chat.ts
+            scripts/test-catalogo-chat.ts
+            scripts/test-destino-seguro.ts
+            scripts/test-frontend-lifecycle.ts
+            scripts/test-frontend-realtime.ts
+            scripts/test-frontend-reconcile.ts
+            scripts/test-frontend-sdk.ts
+            scripts/test-frontend-sentry.ts
+            scripts/test-frontend-timeout.ts
+            scripts/test-historial-data.ts
+            scripts/test-home-guest-auth.ts
+            scripts/test-mcs-geo-privacy.ts
+            scripts/test-navigation-metrics.ts
+            scripts/test-nombre-tienda-search.ts
+            scripts/test-onboarding-flow.ts
+            scripts/test-onboarding-journal.ts
+            scripts/test-onboarding-username-format.ts
+            scripts/test-opentelemetry-upgrade.mjs
+            scripts/test-otp.ts
+            scripts/test-preview-recarga.ts
+            scripts/test-redirect-www.mjs
+            scripts/test-request-action.ts
+            scripts/test-request-behavior.ts
+            scripts/test-retorno-comunidad.ts
+            scripts/test-retorno-vender.ts
+            scripts/test-s03-favoritos-catalogo.ts
+            scripts/test-s04a-recuperacion.ts
+            scripts/test-s10-map-api.ts
+            scripts/test-s10-map-contract.ts
+            scripts/test-s11-map-api.ts
+            scripts/test-s11-map-cache.ts
+            scripts/test-s11-preview.ts
+            scripts/test-s12-map-clusters.ts
+            scripts/test-s12-map-markers.ts
+            scripts/test-vicino-phases.ts
+        run: |
+          rojo=0
+          while read -r guion; do
+            [ -n "$guion" ] || continue
+            echo "##### $guion"
+            if timeout 120 pnpm exec tsx --tsconfig apps/web/tsconfig.json "$guion" < /dev/null; then estado=PASA; else estado=ROJO; rojo=1; echo "::error title=Guion en rojo::$guion"; fi
+            echo "----- $estado $guion"
+          done <<< "$GUIONES"
+          exit $rojo
 
   # Las pruebas unitarias de apps/web (node:test + tsx). Hasta el 8-nov-2026
   # nadie las ejecutaba en CI: solo corrian si alguien se acordaba antes del

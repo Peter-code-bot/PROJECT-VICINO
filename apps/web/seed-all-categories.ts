@@ -1,6 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 import dotenv from "dotenv";
+import { exigirPermisoParaEscribir } from "./scripts/candado-de-escritura";
 dotenv.config({ path: ".env.local" });
+exigirPermisoParaEscribir("seed-all-categories.ts");
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;

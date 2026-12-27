@@ -105,6 +105,8 @@ export function FilaDeRed({ conexion, acciones, sePuedeConectar }: { conexion: C
   if (recibida !== conexion) {
     setRecibida(conexion);
     setActual(conexion);
+    // La pregunta era por la de antes: por la de ahora se vuelve a preguntar.
+    if (conexion.paraQuitar !== actual.paraQuitar) setConfirmando(null);
     if (conexion.aviso || conexion.estado !== actual.estado) {
       setError(conexion.aviso ?? null);
       setNota(null);
@@ -139,7 +141,8 @@ export function FilaDeRed({ conexion, acciones, sePuedeConectar }: { conexion: C
     setNota(null);
     empezar(async () => {
       try {
-        const respuesta = await sinLanzar(conTope(acciones[accion](red)), textoDeFallo(accion, red));
+        const pedida = accion === "quitar" ? acciones.quitar(red, actual.paraQuitar) : acciones[accion](red);
+        const respuesta = await sinLanzar(conTope(pedida), textoDeFallo(accion, red));
         if ("error" in respuesta) {
           setError(respuesta.error);
           return;
@@ -160,7 +163,7 @@ export function FilaDeRed({ conexion, acciones, sePuedeConectar }: { conexion: C
 
   const preguntar = (como: FormaDeSoltar) => { if (!ocupadoRef.current) setConfirmando(como); };
 
-  const quitar = (
+  const quitar = actual.paraQuitar && (
     <button ref={quitarRef} type="button" aria-disabled={trabajando} onClick={() => preguntar("quitar")} className={cn(BOTON, DE_CONTORNO)}>
       Quitar y borrar
       <span className="sr-only"> {nombre}</span>
@@ -241,8 +244,7 @@ export function FilaDeRed({ conexion, acciones, sePuedeConectar }: { conexion: C
               Desconectar
               <span className="sr-only"> {nombre}</span>
             </button>
-            {/* La pausa la quita el equipo, no quien quita su cuenta y la vuelve a conectar. */}
-            {actual.estado !== "en_pausa" && quitar}
+            {quitar}
           </div>
         )}
         {actual.estado === "desconectado" && quitar}
@@ -255,7 +257,8 @@ export function FilaDeRed({ conexion, acciones, sePuedeConectar }: { conexion: C
       </div>
 
       {([["desconectar", desconectarRef], ["quitar", quitarRef]] as const).map(([como, suBoton]) => (
-        <PreguntaDesconectar key={como} como={como} red={red} abierta={confirmando === como} soltando={enCurso === como} sePuedeConectar={sePuedeConectar}
+        <PreguntaDesconectar key={como} como={como} red={red} cuenta={actual.cuenta} abierta={confirmando === como} soltando={enCurso === como}
+          sePuedeConectar={sePuedeConectar} seBorra={actual.seBorra}
           onCerrar={() => setConfirmando(null)} onConfirmar={() => pedir(como)}
           restaurarFoco={() => (suBoton.current ? suBoton.current.focus() : enfocarFila())} />
       ))}

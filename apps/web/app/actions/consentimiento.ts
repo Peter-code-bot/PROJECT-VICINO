@@ -3,8 +3,8 @@
 import { headers } from "next/headers";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { textoVigente } from "@/lib/legal/vigentes";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
-import { AVISO_PRIVACIDAD_VERSION } from "@vicino/shared";
 
 /**
  * Deja constancia del consentimiento expreso para tratar datos biometricos.
@@ -15,14 +15,14 @@ import { AVISO_PRIVACIDAD_VERSION } from "@vicino/shared";
  * acredita nada: si manana alguien pregunta, hace falta poder decir quien,
  * cuando y que version del Aviso acepto.
  *
- * La version NO llega del cliente: sale de la constante compartida, la misma
- * que muestra la pagina del Aviso. Si llegara del cliente, el usuario podria
- * declarar haber aceptado una version que nunca vio.
+ * `versionLeida` es la que enseno la pantalla, y no se le cree a ciegas: se
+ * guarda solo si es la que vale hoy. Si el Aviso cambio con la pantalla abierta,
+ * se le pide recargar, porque lo que leyo ya no es lo que consentiria.
  *
  * La fecha tampoco: la pone el servidor con NOW() dentro del RPC. Un
  * consentimiento cuya fecha la escribe quien consiente no acredita gran cosa.
  */
-export async function registrarConsentimientoBiometrico() {
+export async function registrarConsentimientoBiometrico(versionLeida: string) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -37,6 +37,9 @@ export async function registrarConsentimientoBiometrico() {
   // tiene `follow:`.
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
   if (!rate.ok) return { error: rate.error };
+
+  const { version } = await textoVigente(supabase, "aviso");
+  if (versionLeida !== version) return { error: "El Aviso de Privacidad cambió. Recarga la página para leer el actual." };
 
   const h = await headers();
   // x-forwarded-for puede traer varias IP separadas por coma; la primera es la
@@ -53,7 +56,7 @@ export async function registrarConsentimientoBiometrico() {
     undefined;
 
   const { data, error } = await supabase.rpc("registrar_consentimiento_biometrico", {
-    p_aviso_version: AVISO_PRIVACIDAD_VERSION,
+    p_aviso_version: version,
     p_user_agent: h.get("user-agent") ?? undefined,
     p_ip: ip,
   });

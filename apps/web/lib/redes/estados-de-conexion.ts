@@ -14,6 +14,7 @@ export const ESTADOS_DE_CONEXION = [
   "falta_permiso",
   "mensajes_apagados",
   "reconectar",
+  "sin_meta",
   "desconectado",
   "en_pausa",
 ] as const;
@@ -28,13 +29,17 @@ export interface ConexionDeRed {
   cuenta: string | null;
   /** Los que dio de verdad, no los que se le pidieron. Ya se saben desde «Conectando…». */
   permisos: readonly PermisoDeRed[];
-  /** Ya desconectada: el último día en que siguen sus conversaciones, escrito para leerse. */
-  siguenHasta?: string;
+  /** Desconectada, sus conversaciones se borran solas a los 30 días. Con la base de antes no, ni las de una del equipo. */
+  seBorra?: true;
+  /** Cuál es, si su tienda la puede quitar ahora con sus conversaciones. En pausa no viene: la quita el equipo. */
+  paraQuitar?: string;
+  /** Ya desconectada: hasta qué día pueden seguir sus conversaciones, escrito para leerse. `null`: ya se borraron. */
+  siguenHasta?: string | null;
   /** Qué pasó al volver de la red: canceló, se venció… Sale debajo de ella cada vez que llega: se manda una sola vez. */
   aviso?: string;
 }
 
-/** Dejar de tenerla: sus conversaciones se quedan 30 días, o se borran ahí mismo. Las dos preguntan antes. */
+/** Dejar de tenerla: sus conversaciones se quedan un tiempo, o se borran ahí mismo. Las dos preguntan antes. */
 export type FormaDeSoltar = "desconectar" | "quitar";
 
 /** Lo que la pantalla le pide al servidor. */
@@ -49,8 +54,11 @@ export type RespuestaDeRed = { conexion: ConexionDeRed } | { abierta: true } | {
 /**
  * `conectar` contesta en cuanto abre la página de la red, sin esperar a que la
  * persona termine ahí: la pantalla deja de esperar una respuesta a los 20 segundos.
+ * `quitar` lleva la que se ve (`paraQuitar`): si la tienda ya tiene otra, no se quita ninguna.
  */
-export type AccionesDeRedes = Record<AccionDeRed, (red: RedConectable) => Promise<RespuestaDeRed>>;
+export type AccionesDeRedes = Record<Exclude<AccionDeRed, "quitar">, (red: RedConectable) => Promise<RespuestaDeRed>> & {
+  quitar: (red: RedConectable, canal: string | undefined) => Promise<RespuestaDeRed>;
+};
 
 export type TonoDeEstado = "neutro" | "en_curso" | "bien" | "atencion" | "pausa";
 
@@ -119,30 +127,35 @@ export const SIN_CONEXIONES: readonly ConexionDeRed[] = REDES_CONECTABLES.map((r
 
 export const SIGUE_IGUAL = "Acabamos de comprobarlo: sigue igual.";
 
-const siguenEnMensajes = (hasta?: string): string =>
-  hasta ? `Tus conversaciones siguen en Mensajes hasta el ${hasta}; después se borran.` : "Tus conversaciones siguen en Mensajes.";
+/** «A lo más»: si en Facebook pide que se borre lo suyo, se van antes. Sin día, con la base de antes: esa no las borra. */
+const siguenEnMensajes = (hasta?: string | null): string =>
+  hasta === null ? "Tus conversaciones ya se borraron." : `Tus conversaciones siguen en Mensajes${hasta ? `, a lo más hasta el ${hasta}` : ""}.`;
 
 /**
  * Lo que cambia cuando ya no se puede conectar: quien conectó alguna antes la puede ver,
  * comprobar y soltar, pero no se le ofrece volver a conectarla.
  */
-const SIN_PODER_CONECTAR: Partial<Record<EstadoDeConexion, (nombre: string, siguenHasta?: string) => string>> = {
+const SIN_PODER_CONECTAR: Partial<Record<EstadoDeConexion, (nombre: string, siguenHasta?: string | null) => string>> = {
   no_conectado: (nombre) => `Por ahora no se puede conectar. Contesta a tus clientes en la app de ${nombre}.`,
   falta_permiso: () => "Falta el permiso para leer y contestar mensajes, y por ahora no se puede volver a conectar.",
   reconectar: () => "No puedes contestar desde VICINO, y por ahora no se puede volver a conectar. Tus conversaciones siguen en Mensajes.",
-  desconectado: (_nombre, siguenHasta) => `Por ahora no se puede volver a conectar. ${siguenEnMensajes(siguenHasta)}`,
+  sin_meta: () => "Meta dice que tu número ya no está conectado, y por ahora no se puede volver a conectar. Tus conversaciones siguen en Mensajes.",
+  // Con el día en que se borran no cabe todo en una frase: que ya no llegan lo dice su etiqueta.
+  desconectado: (nombre, siguenHasta) => siguenHasta
+    ? `Por ahora no se puede volver a conectar. ${siguenEnMensajes(siguenHasta)}`
+    : `VICINO ya no recibe tus mensajes de ${nombre}, y por ahora no se puede volver a conectar. ${siguenEnMensajes(siguenHasta)}`,
 };
 
 const escribirnos = (nombre: string): AccionPrincipal => ({ hace: "escribir", texto: "Escríbenos", complemento: `sobre ${nombre}` });
 
-export function vistaDeConexion(red: RedConectable, estado: EstadoDeConexion, sePuedeConectar = true, siguenHasta?: string): VistaDeConexion {
+export function vistaDeConexion(red: RedConectable, estado: EstadoDeConexion, sePuedeConectar = true, siguenHasta?: string | null): VistaDeConexion {
   const vista = vistaPudiendoConectar(red, estado, siguenHasta);
   const explicar = SIN_PODER_CONECTAR[estado];
   if (sePuedeConectar || !explicar) return vista;
   return { ...vista, explicacion: explicar(NOMBRE_DE_RED[red], siguenHasta), principal: escribirnos(NOMBRE_DE_RED[red]) };
 }
 
-function vistaPudiendoConectar(red: RedConectable, estado: EstadoDeConexion, siguenHasta?: string): VistaDeConexion {
+function vistaPudiendoConectar(red: RedConectable, estado: EstadoDeConexion, siguenHasta?: string | null): VistaDeConexion {
   const nombre = NOMBRE_DE_RED[red];
   const volverAConectar: AccionPrincipal = { hace: "conectar", texto: "Volver a conectar", complemento: nombre };
   switch (estado) {
@@ -200,6 +213,16 @@ function vistaPudiendoConectar(red: RedConectable, estado: EstadoDeConexion, sig
         principal: volverAConectar,
         conOpciones: true,
       };
+    // Solo de un WhatsApp, cuando Meta lo dice por segundo día. Su llave sirve: si vuelve solo, basta con comprobarlo.
+    case "sin_meta":
+      return {
+        etiqueta: "Ya no está conectado con Meta",
+        tono: "atencion",
+        explicacion: `Meta dice que tu número ya no está conectado: no recibes ni contestas ${nombre} en VICINO. Tus conversaciones siguen en Mensajes.`,
+        pasos: [],
+        principal: volverAConectar,
+        conOpciones: true,
+      };
     case "desconectado":
       return {
         etiqueta: "Desconectado",
@@ -228,8 +251,9 @@ function vistaPudiendoConectar(red: RedConectable, estado: EstadoDeConexion, sig
 export function whatsappSinMeta(estado: EstadoDeConexion, sePuedeConectar = true): string {
   const { principal } = vistaDeConexion("whatsapp", estado);
   const boton = principal.hace === "comprobar" ? principal.texto : "Comprobar de nuevo";
+  const volver = principal.hace === "conectar" ? `toca «${principal.texto}»` : "desconéctalo y vuelve a conectarlo";
   return "Tu WhatsApp no está conectado con Meta en este momento. Si acabas de cambiar de teléfono, " +
-    `espera unos minutos y toca «${boton}». Si sigue igual, ${sePuedeConectar ? "desconéctalo y vuelve a conectarlo" : "escríbenos"}.`;
+    `espera unos minutos y toca «${boton}». Si sigue igual, ${sePuedeConectar ? volver : "escríbenos"}.`;
 }
 
 /** Todos los permisos que hacen falta, y cuáles dio. */
@@ -241,16 +265,20 @@ export function permisosDeRed(dados: readonly PermisoDeRed[]): ReadonlyArray<{ p
   }));
 }
 
-export function confirmacionDeSoltar(como: FormaDeSoltar, red: RedConectable, sePuedeConectar = true): { titulo: string; descripcion: string } {
+export function confirmacionDeSoltar(
+  como: FormaDeSoltar, red: RedConectable, sePuedeConectar = true, seBorra = false, cuenta: string | null = null,
+): { titulo: string; descripcion: string } {
   const nombre = NOMBRE_DE_RED[red];
   const { titulo, loQuePasa } = como === "quitar"
     ? {
-        titulo: `¿Quitar ${nombre} y borrar sus conversaciones?`,
-        loQuePasa: `Se borran ahora mismo de VICINO y no se pueden recuperar. En la app de ${nombre} siguen.`,
+        titulo: `¿Quitar ${nombre}${cuenta ? ` (${cuenta})` : ""} y borrar sus conversaciones?`,
+        // No se dice que ahí siguen: un número puede no estar en ningún teléfono.
+        loQuePasa: `Se borran ahora mismo de VICINO y no se pueden recuperar. En la app de ${nombre} no borramos nada.`,
       }
     : {
         titulo: `¿Desconectar ${nombre}?`,
-        loQuePasa: `Dejarás de recibir y contestar en VICINO los mensajes de ${nombre}. Tus conversaciones se quedan en Mensajes 30 días; después se borran.`,
+        loQuePasa: `Dejarás de recibir y contestar en VICINO los mensajes de ${nombre}. ` +
+          `Tus conversaciones se quedan en Mensajes${seBorra ? " hasta 30 días; después se borran" : ""}.`,
       };
   const descripcion = [
     loQuePasa,

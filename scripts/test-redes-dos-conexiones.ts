@@ -1,16 +1,16 @@
-// Las conexiones de «Mis redes» (20261228000000, 20261228001000, 20261229000300 y 20261229000400) cuando dos cosas pasan a la vez:
-// abrir, confirmar, cancelar, desconectar, revisar, vencer, borrar y lo que Meta avisa. La primera hace lo suyo y todavia no guarda; la
-// segunda tiene que esperarla y decidir con lo que quedo.
+// Las conexiones de «Mis redes», con las funciones de hoy, cuando dos cosas pasan a la vez: abrir, confirmar, cancelar, desconectar,
+// revisar, vencer, borrar y lo que Meta avisa. La primera hace lo suyo y todavia no guarda; la segunda tiene que esperarla y decidir
+// con lo que quedo.
 //
 // Corre en un PostgreSQL de verdad. Con un servidor encendido, una base vacia y las variables PG* puestas:
 //   pnpm exec tsx scripts/test-redes-dos-conexiones.ts
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { Conexion, correrGuion } from "./lib/conexion-psql";
-import { conversacionesEn, tabla } from "./lib/conversaciones-de-redes";
+import { conversacionesEn, nuevoId, tabla, type Suya } from "./lib/conversaciones-de-redes";
 import {
-  AVISOS, BORRAR, MIGRACION, SOLTAR, TEXTOS, cargarCofre, idDeMeta, leerMigracion, nuevaLlave, nuevaTienda, pagina, pasosDeLaBase, pasosEn, rechaza,
-  telefono, type Cofre, type Cuenta, type Fila, type Red,
+  LO_QUE_BORRA_LA_BAJA, TEXTOS, avisoDeCuentaDeWhatsApp, cargarCofre, idDeMeta, lasQueSiguen, leerMigracion, llamar, nuevaLlave, nuevaTienda,
+  pagina, pasosDeLaBase, pasosEn, rechaza, telefono, type Cofre, type Cuenta, type Fila, type Red,
 } from "./lib/pglite-redes";
 
 type Pasos = ReturnType<typeof pasosEn>;
@@ -24,7 +24,8 @@ let r: Pasos;
 const SECRETO = nuevaLlave();
 
 before(async () => {
-  correrGuion([...(await pasosDeLaBase()), ...(await Promise.all([MIGRACION, SOLTAR, AVISOS, BORRAR].map(leerMigracion)))].join("\n"));
+  const migraciones = await Promise.all(lasQueSiguen().map(leerMigracion));
+  correrGuion([...(await pasosDeLaBase()), LO_QUE_BORRA_LA_BAJA, ...migraciones].join("\n"));
   cofre = await cargarCofre();
   [vigia, una, otra] = [new Conexion("vigia"), new Conexion("una"), new Conexion("otra")];
   r = pasosEn(vigia, cofre);
@@ -263,6 +264,20 @@ test("entre la limpieza y volver a conectar una cuenta vieja: o sigue la de siem
   }
 });
 
+test("si el equipo quita de su panel una ya desconectada justo cuando su tienda la vuelve a conectar, se queda conectada", async () => {
+  const elEquipo = conversacionesEn(otra, cofre, SECRETO);
+  for (const [red, cuenta] of POR_RED) {
+    const [tienda, a] = [await nuevaTienda(vigia), cuenta()];
+    const { canal } = await r.conectar(tienda, red, a);
+    await r.desconectar(tienda, red, canal);
+    const { viaje, llave: suya } = await r.hastaConfirmar(tienda, red, [a]);
+    const [volvio, quitar] = await aLaVez((r) => r.terminar(viaje, a.cuenta_id), () => elEquipo.quitaElEquipo({ red, tienda, cuenta: a, canal, llave: suya.id }));
+    assert.equal(volvio, canal);
+    await rechaza(quitar, "22023", /conectó su tienda: solo ella/);
+    assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "conectando", llave: suya.id }]);
+  }
+});
+
 test("borrar una conversacion mientras su tienda contesta en ella se lleva tambien esa respuesta", async () => {
   const [mira, contesta, borra] = [vigia, una, otra].map((conexion) => conversacionesEn(conexion, cofre, SECRETO)) as [Conversaciones, Conversaciones, Conversaciones];
   for (const [red] of POR_RED) {
@@ -274,6 +289,61 @@ test("borrar una conversacion mientras su tienda contesta en ella se lleva tambi
     assert.deepEqual(await mira.mensajes(suya), []);
     assert.equal((await mira.laConversacion(suya)).ultimo_mensaje_at, null);
   }
+});
+
+test("un aviso que se esta guardando mientras se quita su numero tambien se vacia, lo quite quien lo quite", async () => {
+  const [mira, recibe, quita] = [vigia, una, otra].map((conexion) => conversacionesEn(conexion, cofre, SECRETO)) as [Conversaciones, Conversaciones, Conversaciones];
+  const quienes: ReadonlyArray<[quien: string, conecta: () => Promise<Suya>, quitalo: (suya: Suya) => Promise<unknown>]> = [
+    ["su tienda", () => mira.conCuenta("whatsapp"), (suya) => quita.quitar(suya)],
+    ["el equipo", () => mira.delEquipo("whatsapp"), (suya) => quita.quitaElEquipo(suya)],
+    ["la baja de la cuenta", () => mira.conCuenta("whatsapp"), ({ tienda }) => llamar(otra, "service_role", null, "delete_user_data", { target_user_id: tienda })],
+  ];
+  // El de entregado no trae texto, pero si el celular de la persona. Y no toca la fila del numero: solo lo detiene el candado.
+  for (const [quien, conecta, quitalo] of quienes) {
+    for (const [que, contado] of [["escribe", "nuevos"], ["entregado", "estados"]] as const) {
+      const [suya, de, id] = [await conecta(), `521${idDeMeta().slice(-10)}`, nuevoId()];
+      if (que === "entregado") await mira.pasa(suya, { que: "contesta", de, id });
+      const [guardado, quitado] = await aLaVez(() => recibe.pasa(suya, { que, de, id }), () => quitalo(suya));
+      await quitado;
+      assert.equal(guardado, contado, `${quien}: ${que}`);
+      assert.deepEqual(await mira.dondeDice(de), [], `${quien}: ${que}`);
+    }
+  }
+});
+
+// --- Lo que se sabe de un numero de WhatsApp ---
+
+/** La tienda quito la conexion desde su telefono hace tantos segundos. */
+const quitada = (cuenta: string, hace: number) => avisoDeCuentaDeWhatsApp(
+  SECRETO, { event: "PARTNER_REMOVED", waba_info: { waba_id: cuenta } }, { time: Math.floor(Date.now() / 1000) - hace });
+
+test("quitarla desde el telefono mientras se vuelve a conectar: un aviso de antes no tumba a la nueva, y uno de despues si", async () => {
+  const [tienda, a] = [await nuevaTienda(vigia), telefono()];
+  await r.conectar(tienda, "whatsapp", a);
+  const { viaje: primero, llave: nueva } = await r.hastaConfirmar(tienda, "whatsapp", [a]);
+  const [, deAntes] = await aLaVez((r) => r.terminar(primero, a.cuenta_id), (r) => r.avisar(quitada(a.waba_id, 3600)));
+  await deAntes;
+  assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "conectando", llave: nueva.id }]);
+
+  const { viaje: segundo, llave: otraMas } = await r.hastaConfirmar(tienda, "whatsapp", [a]);
+  const [, volver] = await aLaVez((r) => r.avisar(quitada(a.waba_id, -60)), (r) => r.terminar(segundo, a.cuenta_id));
+  await volver;
+  assert.deepEqual(await llave(nueva.id), { ...CANCELADA, retirada_por: "revocada" });
+  assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "conectando", llave: otraMas.id }]);
+
+  const { viaje: tercero } = await r.hastaConfirmar(tienda, "whatsapp", [a]);
+  const [, deDespues] = await aLaVez((r) => r.terminar(tercero, a.cuenta_id), (r) => r.avisar(quitada(a.waba_id, -60)));
+  await deDespues;
+  assert.deepEqual(await quedo(tienda), [{ cuenta: a.cuenta_id, conexion: "reconectar", llave: null }]);
+});
+
+test("que el numero ya no esta en la nube, dicho con la llave vieja mientras se vuelve a conectar, no marca a la nueva", async () => {
+  const [tienda, a] = [await nuevaTienda(vigia), telefono()];
+  const { llave: vieja } = await r.conectar(tienda, "whatsapp", a);
+  const { viaje } = await r.hastaConfirmar(tienda, "whatsapp", [a]);
+  const [, marcar] = await aLaVez((r) => r.terminar(viaje, a.cuenta_id), (r) => r.servidor("anotar_numero_en_la_nube", { p_llave_id: vieja.id, p_sigue: false }));
+  assert.equal(await marcar, false);
+  assert.deepEqual((await vigia.query("select fuera_de_la_nube_desde as desde from public.canales_whatsapp where phone_number_id = $1", [a.cuenta_id])).rows, [{ desde: null }]);
 });
 
 test("el viaje que se confirma justo antes de vencer no lo cierra la limpieza", async () => {

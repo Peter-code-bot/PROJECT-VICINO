@@ -16,7 +16,7 @@ const mensaje = (n: number) => ({ id: `m${n}`, marca_tiempo: new Date(Date.UTC(2
 interface Opciones {
   apagada?: boolean;
   sinSesion?: boolean;
-  conversacion?: Partial<Record<keyof typeof CONVERSACION, unknown>> | null;
+  conversacion?: Partial<Record<keyof typeof CONVERSACION | "borrada_hasta", unknown>> | null;
   canal?: { estado: string; conexion?: string } | null;
   filas?: number;
   sinMensajes?: boolean;
@@ -73,7 +73,13 @@ test("la que su tienda borro no se abre: se vuelve a la lista, hasta que le escr
   const vacia = { nombre_perfil: null, usuario_perfil: null, ultimo_mensaje_at: null };
   await assert.rejects(abrir({ conversacion: vacia, filas: 0 }), /^Error: a \/chat$/);
   assert.equal((await abrir({ conversacion: { ...vacia, ultimo_mensaje_at: ACTUALIZADA } })).props.nombre, "Cliente de Instagram");
-  assert.ok((await abrir()).pasos.some((paso) => /^conversaciones_meta select .*ultimo_mensaje_at/.test(paso)), "la hora se pide por su nombre");
+});
+
+test("borrar se ofrece solo si la base ya lo sabe hacer: con la de antes, la conversacion se abre igual y sin ese boton", async () => {
+  assert.equal((await abrir({ conversacion: { borrada_hasta: null } })).props.sePuedeBorrar, true);
+  const deAntes = await abrir();
+  assert.deepEqual([deAntes.props.sePuedeBorrar, deAntes.props.mensajes.length], [false, 3]);
+  assert.ok(deAntes.pasos.includes("conversaciones_meta select *"), "por su nombre fallaria");
 });
 
 test("el hilo sabe con quien se habla y por que red", async () => {

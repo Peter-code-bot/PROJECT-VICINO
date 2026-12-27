@@ -108,7 +108,7 @@ export function errorDeMeta(code: number, { subcodigo, status = 400, mensaje = "
   return Response.json({ error }, { status });
 }
 
-/** Con los mensajes apagados y con una cuenta personal contesta el número de un permiso que falta: solo cambia el texto. */
+/** Con los mensajes apagados y con una cuenta personal contesta el número de un permiso que falta. Aquí, sin subcódigo: solo cambia el texto. */
 export const conMensajesApagados = (): Response =>
   errorDeMeta(200, { status: 403, mensaje: "(#200) The account owner has disabled access to Instagram Direct Messaging Outside of Instagram App." });
 export const deCuentaPersonal = (): Response =>
@@ -203,9 +203,10 @@ export function metaFalso({
   }
 
   /**
-   * Escribir y leer conversaciones con el id de la cuenta en la ruta es lo que se deduce de la
-   * documentación, que no da esas dos direcciones escritas. Quitar los avisos tampoco lo dice: se
-   * finge como en una página. Ver cuáles recibe la app se rechaza: nada puede depender de eso.
+   * Escribir, leer conversaciones y quitar los avisos con el id de la cuenta en la ruta son las
+   * direcciones de la guía de migración de Meta (26-dic-2026). Lo que contesta al quitarlos no lo
+   * dice: se finge como en una página. Ver cuáles recibe la app también está ahí, sin decir qué
+   * contesta: se rechaza, y nada puede depender de eso.
    */
   function deUnInstagram(id: string, resto: string | undefined, { metodo, url, bearer, cuerpo }: PeticionAMeta): Response {
     if (bearer !== llave) return errorDeMeta(200, { mensaje: "(#200) Hace falta la llave de la tienda" });

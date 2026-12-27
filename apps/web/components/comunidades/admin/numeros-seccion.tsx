@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { CalendarDays, Loader2 } from "lucide-react";
-import { cargarNumeros } from "@/app/(marketplace)/comunidades/acciones-miembros";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { avisoDeCorte } from "@/lib/sin-lanzar";
 import type { NumerosDeComunidad } from "@/lib/comunidades/tipos";
+
+const cargarNumeros = enSegundoPlano("cargarNumeros");
 
 interface NumerosSeccionProps {
   communityId: string;

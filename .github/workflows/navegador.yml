@@ -137,6 +137,7 @@ jobs:
               scripts/test-location-fluidez.ts
               scripts/test-publication-options-ui.ts
               scripts/test-community-ui.ts
+              scripts/test-comunidades-buscar-y-pasar-ui.ts
               scripts/test-sell-prefetch.mjs
               apps/web/scripts/test-product-media-image.mjs
               scripts/test-bandeja-unificada-browser.ts
@@ -146,6 +147,7 @@ jobs:
               scripts/test-borrar-cuenta-ui.mjs
               scripts/test-confirmacion-cuenta-ui.mjs
               scripts/test-mis-redes-ui.mjs
+              scripts/test-borrar-en-el-hilo-ui.mjs
               scripts/test-onboarding-vendedor.ts
               scripts/test-onboarding-next-navigation.mjs
               scripts/test-challenger2-adversarial.mjs
@@ -157,6 +159,7 @@ jobs:
               scripts/test-chat-de-otra-cuenta-sesion-browser.ts
               scripts/test-s04a-browser.ts
               scripts/test-historial-responsive.mjs
+              scripts/test-mis-ventas-browser.ts
               scripts/test-onboarding-ui.mjs
               scripts/test-plan-20260929.mjs
               scripts/test-challenger2-next-integration.mjs
@@ -210,7 +213,8 @@ jobs:
         run: pnpm exec playwright test -c "${{ matrix.configuracion }}" --forbid-only --workers=3 --reporter=list,github
 
   # La app compilada, sin base ni cuentas: cuanto baja la primera visita, que la
-  # pagina sin conexion abra y que otra publicacion no obligue a bajar lo mismo.
+  # pagina sin conexion abra, que otra publicacion no obligue a bajar lo mismo y
+  # las direcciones que abre cualquiera sin cuenta.
   primera-visita:
     name: Primera visita en Chrome
     runs-on: ubuntu-latest
@@ -243,6 +247,11 @@ jobs:
       # se ve y ningun boton responde.
       - name: Se puede leer en un iPhone viejo
         run: node scripts/test-navegadores-viejos.mjs
+
+      # Un mensaje que sale cuando ya se cambio de pantalla se pierde si Next se lo
+      # pasa a una ruta de /api.
+      - name: Las acciones llegan desde cualquier pantalla
+        run: node scripts/test-acciones-en-todas.mjs
 
       - name: Medir y probar
         working-directory: apps/web

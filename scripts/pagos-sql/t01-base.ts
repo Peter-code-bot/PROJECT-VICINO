@@ -54,7 +54,7 @@ export async function pruebasBase(): Promise<void> {
       "ALTER TABLE public.ordenes_historial DISABLE TRIGGER pagos_historial_inmutable",
       "DELETE FROM vault.secrets WHERE name = 'pagos_codigo_llave'",
       "UPDATE vault.secrets SET secret = 'corta' WHERE name = 'pagos_codigo_llave'",
-      // service_role: solo SELECT en las 11 y nada que escriba en la secuencia.
+      // service_role: solo SELECT en las 11 de la base y nada que escriba en la secuencia.
       "GRANT INSERT ON public.ordenes_pago TO service_role",
       "GRANT UPDATE (estado) ON public.ordenes_pago TO service_role",
       "GRANT DELETE ON public.ordenes_historial TO service_role",

@@ -3,49 +3,70 @@ import { cleanDisplayName, formatDate, publicProfileName } from "@vicino/shared"
 
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
-import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
+import { LISTA_DE_TIENDAS_ACTIVA, PANEL_DE_REDES_ACTIVO } from "@/lib/redes/bandera-lista";
 import { conexionDe, esDelEquipo } from "@/lib/redes/conexiones";
 import { vistaDeConexion } from "@/lib/redes/estados-de-conexion";
 import { NOMBRE_DE_RED, redDe } from "@/lib/redes/presentacion";
 import { COLOR_DE_TONO } from "../whatsapp/color-de-tono";
 import { AccionesCanal } from "../whatsapp/conectar-form";
 import { PestanasDeRedes } from "../whatsapp/pestanas-de-redes";
+import { abiertoATodas } from "./abierto-a-todas";
 import { cambiarEstadoCanalMeta, eliminarCanalMeta } from "./actions";
 import { ConectarPaginaForm } from "./conectar-form";
 import { QuienPuedeConectar } from "./quien-puede-conectar";
 import { tiendasHabilitadas } from "./tiendas-habilitadas";
 
-export const metadata = { title: "Instagram y Messenger" };
+/** Sin la bandeja de Instagram y Messenger aqui solo queda la lista de quien puede conectar sus redes. */
+const TITULO = BANDEJA_META_ACTIVA ? "Instagram y Messenger" : "Mis redes";
+
+export const metadata = { title: TITULO };
 
 export default async function AdminRedesPage() {
-  if (!BANDEJA_META_ACTIVA) notFound();
+  if (!PANEL_DE_REDES_ACTIVO) notFound();
   const { supabase } = await requireAdminPage();
 
-  const [{ data: canales, error }, habilitadas] = await Promise.all([
+  const [cuentas, habilitadas, aTodas] = await Promise.all([
     // La RLS deja al admin ver las cuentas (no las conversaciones ni los mensajes). Con «*»:
     // `origen` y `conexion` llegan con la migracion 20261228000000.
-    supabase
-      .from("canales_meta")
-      .select("*, negocio:profiles!canales_meta_negocio_id_fkey(nombre, nombre_negocio, username, es_vendedor, seller_type)")
-      .order("created_at", { ascending: false }),
+    BANDEJA_META_ACTIVA
+      ? supabase
+          .from("canales_meta")
+          .select("*, negocio:profiles!canales_meta_negocio_id_fkey(nombre, nombre_negocio, username, es_vendedor, seller_type)")
+          .order("created_at", { ascending: false })
+      : null,
     // Sin esta lista, las cuentas se ven igual.
-    CONECTAR_REDES_ACTIVO ? tiendasHabilitadas(supabase).catch(() => null) : null,
+    LISTA_DE_TIENDAS_ACTIVA ? tiendasHabilitadas(supabase).catch(() => null) : null,
+    LISTA_DE_TIENDAS_ACTIVA ? abiertoATodas() : null,
   ]);
 
+  const quienPuede = LISTA_DE_TIENDAS_ACTIVA ? <QuienPuedeConectar tiendas={habilitadas} aTodas={aTodas} /> : null;
+  if (!cuentas) {
+    return (
+      <div className="space-y-4 flex flex-col flex-1 h-full">
+        <PestanasDeRedes activa="/admin/redes" />
+        <h1 className="text-xl font-bold">{TITULO}</h1>
+        {quienPuede}
+      </div>
+    );
+  }
+
+  const { data: canales, error } = cuentas;
   return (
     <div className="space-y-4 flex flex-col flex-1 h-full">
       <PestanasDeRedes activa="/admin/redes" />
-      <h1 className="text-xl font-bold">Instagram y Messenger</h1>
+      <h1 className="text-xl font-bold">{TITULO}</h1>
       <p className="text-sm text-[color:var(--fg-muted)]">
         Qué página de Facebook y qué Instagram profesional están conectados a qué negocio. Los mensajes solo los
         ve el negocio dueño de la cuenta; aquí no se leen. Pausar impide responder (lo que llegue se sigue
         guardando); desconectar borra la cuenta con sus conversaciones. La que conectó su tienda solo la
-        desconecta ella.
+        desconecta ella. Si ya la desconectó y quiere conectar otra, la quita ella con «Quitar y borrar», en
+        «Mis redes». Si no le sale ese botón, como cuando está en pausa, quítala de aquí cuando te lo pida:
+        también se borran sus conversaciones.
       </p>
 
       <ConectarPaginaForm />
 
-      {CONECTAR_REDES_ACTIVO ? <QuienPuedeConectar tiendas={habilitadas} /> : null}
+      {quienPuede}
 
       {error ? <p className="text-sm text-[color:var(--danger)]">No se pudieron cargar las cuentas.</p> : null}
 
@@ -56,6 +77,7 @@ export default async function AdminRedesPage() {
           const conexion = conexionDe(c);
           const { etiqueta, tono } = vistaDeConexion(conexion.red, conexion.estado);
           const delEquipo = esDelEquipo(c);
+          const yaDesconectada = conexion.estado === "desconectado";
           // Un Instagram que se conecto sin pagina lleva ahi su propio identificador.
           const donde = c.plataforma === "instagram" && c.pagina_id === c.cuenta_id ? "cuenta" : "página";
           return (
@@ -70,19 +92,18 @@ export default async function AdminRedesPage() {
                   {red}
                   {c.nombre_mostrado ? ` · ${c.nombre_mostrado}` : ""} · {donde} {c.pagina_id} · la conectó{" "}
                   {delEquipo ? "el equipo" : "su tienda"} el {formatDate(c.conectada_at ?? c.created_at)}
+                  {yaDesconectada && c.estado === "pausado" ? " · sigue en pausa: si la quitas de aquí, la pausa se pierde" : ""}
                 </p>
               </div>
-              {/* A la que su tienda ya solto no le llega nada: no hay que pausar. */}
-              {conexion.estado === "desconectado" ? null : (
-                <AccionesCanal
-                  canalId={c.id}
-                  activo={c.estado === "activo"}
-                  etiqueta={c.nombre_mostrado ?? `la cuenta de ${red}`}
-                  que="la cuenta"
-                  cambiarEstado={cambiarEstadoCanalMeta}
-                  eliminar={delEquipo ? eliminarCanalMeta : null}
-                />
-              )}
+              <AccionesCanal
+                canalId={c.id}
+                activo={c.estado === "activo"}
+                etiqueta={c.nombre_mostrado ?? `la cuenta de ${red}`}
+                que="la cuenta"
+                yaDesconectado={yaDesconectada}
+                cambiarEstado={cambiarEstadoCanalMeta}
+                eliminar={delEquipo || yaDesconectada ? eliminarCanalMeta : null}
+              />
             </div>
           );
         })}

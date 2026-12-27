@@ -6,8 +6,9 @@
  * ese archivo corre en CI y no se toca) mas lo que pagos necesita y PGlite no trae como Supabase:
  * rol service_role, auth.role(), la publicacion supabase_realtime (vacia), pgcrypto (el real de
  * PGlite) en el esquema extensions, un Vault de prueba (PGlite no tiene Vault: aqui el secreto se
- * guarda en texto llano), storage.objects, audit_log y cuentas_internas. Sin base remota,
- * credenciales ni archivos .env.
+ * guarda en texto llano), storage.objects, audit_log, cuentas_internas, la campana (notifications)
+ * y la funcion que dice si una foto del chat esta en uso. Sin base remota, credenciales ni
+ * archivos .env.
  *
  * Transacciones: PGlite tiene una sola conexion. comoRol (asActor, asService, asAnon) y ordenFijada
  * abren y confirman la suya, y sinRastro abre una que termina en ROLLBACK. Dentro de sinRastro los
@@ -42,7 +43,7 @@ export const NOMBRES: Readonly<Record<string, string>> = { [A]: "A", [B]: "B", [
 
 export const TABLAS_PAGOS = ["pagos_categorias", "pagos_cuentas_vendedor", "ordenes_pago", "ordenes_codigo_entrega",
   "ordenes_historial", "pagos_operaciones", "pagos_eventos", "ordenes_reclamos", "pagos_contracargos",
-  "pagos_alertas", "pagos_latido"] as const;
+  "pagos_alertas", "pagos_latido", "pagos_pausa_general"] as const;
 
 let tests = 0;
 export const migration = (name: string): Promise<string> =>
@@ -164,6 +165,15 @@ export async function sinRastro(run: () => Promise<void>): Promise<void> {
     dentroDeSinRastro = false;
     await db.exec("ROLLBACK");
   }
+}
+
+/** Dentro de sinRastro: quita con su reversa las migraciones de pagos que van despues de esta, de la mas
+ * nueva a la mas vieja. Para volver a aplicar una cuyos cuerpos ya cambio otra: su freno no los acepta. */
+export async function quitarLoDeDespues(migracion: string): Promise<void> {
+  assert.ok(dentroDeSinRastro, "quitarLoDeDespues va dentro de sinRastro");
+  const todas = await migracionesPagos();
+  assert.ok(todas.includes(migracion), `${migracion} no es una migracion de pagos`);
+  for (const nombre of todas.slice(todas.indexOf(migracion) + 1).reverse()) await db.exec(await reversa(nombreReversa(nombre)));
 }
 
 /** Dentro de sinRastro: la sentencia debe fallar con `code`; el SAVEPOINT deja viva la transaccion. */
@@ -512,4 +522,11 @@ export async function montarBase(): Promise<void> {
     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role;
   `);
+
+  // Lo que los pagos usan fuera de sus tablas. Va aqui para que nazca con esos permisos.
+  await db.exec((await migration("20260320000014_notifications.sql"))
+    .replace("ALTER PUBLICATION supabase_realtime ADD TABLE notifications;", ""));
+  await db.exec(await migration("20260826310000_notifications_anon_no_pinta_nada.sql"));
+  await db.exec(tramo(await migration("20260826420000_cerrar_lo_que_encontro_la_revision.sql"),
+    "CREATE OR REPLACE FUNCTION public.ruta_de_chat_referenciada(p_ruta text)", "DROP POLICY IF EXISTS"));
 }

@@ -1,0 +1,35 @@
+name: Revision diaria de paquetes
+
+# La revision de security.yml solo corre cuando alguien sube codigo: si la falla de un paquete se
+# publica en una semana sin cambios, nadie se entera. Esta es la misma, una vez al dia sobre master.
+#
+# En rojo: salio una falla alta o critica en algo que usamos, o la revision no pudo correr. Se
+# arregla subiendo el paquete; si de verdad no aplica, se anota con su porque en pnpm-workspace.yaml.
+
+on:
+  schedule:
+    # 07:41 en Mexico.
+    - cron: "41 13 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  paquetes:
+    name: Paquetes con fallas conocidas
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+
+      # Lee el lockfile: no hace falta instalar nada.
+      - name: Buscar fallas de seguridad
+        run: bash scripts/revisar-paquetes.sh

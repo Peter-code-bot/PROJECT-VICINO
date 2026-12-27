@@ -10,7 +10,9 @@ import { pintorDeCliente, textoDe } from "../../../../../lib/pruebas/pintar-clie
 import type { AccionesDeRedes, ConexionDeRed, FormaDeSoltar, RespuestaDeRed } from "../../../../../lib/redes/estados-de-conexion";
 
 const SIN_CONECTAR: ConexionDeRed = { red: "instagram", estado: "no_conectado", cuenta: null, permisos: [] };
-const CONECTADA: ConexionDeRed = { red: "instagram", estado: "conectado", cuenta: "@panaderia.ejemplo", permisos: ["ver_cuenta", "mensajes"] };
+const CONECTADA: ConexionDeRed = { red: "instagram", estado: "conectado", cuenta: "@panaderia.ejemplo", permisos: ["ver_cuenta", "mensajes"], seBorra: true, paraQuitar: "primera" };
+/** La que conectó después de quitar esa. */
+const OTRA: ConexionDeRed = { ...CONECTADA, cuenta: "@cafe.ejemplo", paraQuitar: "segunda" };
 const CANCELO = "No se conectó nada. Puedes intentarlo cuando quieras.";
 
 const turno = () => new Promise((listo) => setImmediate(listo));
@@ -21,8 +23,8 @@ function enEspera() {
   let contestar: (respuesta: RespuestaDeRed) => void = () => {};
   return {
     llamadas,
-    accion: (red: string) => {
-      llamadas.push(red);
+    accion: (...que: unknown[]) => {
+      llamadas.push(que.join(" "));
       return new Promise<RespuestaDeRed>((listo) => { contestar = listo; });
     },
     contestar: async (respuesta: RespuestaDeRed) => {
@@ -66,7 +68,10 @@ async function pintarFila(conexion: ConexionDeRed, acciones: Partial<AccionesDeR
     },
     pregunta: (como: FormaDeSoltar = "desconectar") => {
       const dialogo = buscarElementos(fila.arbol(), PreguntaDesconectar).find(({ props }) => props?.como === como);
-      return dialogo?.props as undefined | { red: string; abierta: boolean; soltando: boolean; sePuedeConectar: boolean; onCerrar: () => void; onConfirmar: () => void };
+      return dialogo?.props as undefined | {
+        red: string; cuenta: string | null; abierta: boolean; soltando: boolean; sePuedeConectar: boolean; seBorra?: boolean;
+        onCerrar: () => void; onConfirmar: () => void;
+      };
     },
   };
 }
@@ -137,6 +142,19 @@ test("en Opciones están los permisos, Comprobar de nuevo, Desconectar y Quitar 
   assert.deepEqual(fila.botones(), ["Opciones de Instagram"]);
 });
 
+test("la que su tienda no puede quitar, por ser del equipo o por la base de antes, solo se desconecta", async () => {
+  const { seBorra: _, paraQuitar: __, ...sinQuitar } = CONECTADA;
+  const fila = await pintarFila(sinQuitar);
+  await fila.tocar("Opciones de Instagram");
+  assert.deepEqual(fila.botones(), ["Opciones de Instagram", "Comprobar de nuevo Instagram", "Desconectar Instagram"]);
+  // Y la pregunta no dice que después se borra.
+  assert.equal(fila.pregunta()?.seBorra, undefined);
+  fila.llega({ ...sinQuitar, estado: "desconectado", permisos: [] });
+  assert.deepEqual(fila.botones(), ["Volver a conectar Instagram"]);
+  fila.llega(CONECTADA);
+  assert.equal(fila.pregunta()?.seBorra, true);
+});
+
 test("si ya se ofrece Comprobar de nuevo, Opciones no lo repite; el permiso que falta se dice", async () => {
   const apagados = await pintarFila({ ...CONECTADA, estado: "mensajes_apagados" });
   await apagados.tocar("Opciones de Instagram");
@@ -145,6 +163,19 @@ test("si ya se ofrece Comprobar de nuevo, Opciones no lo repite; el permiso que 
   const incompleta = await pintarFila({ ...CONECTADA, estado: "falta_permiso", permisos: ["ver_cuenta"] });
   await incompleta.tocar("Opciones de Instagram");
   assert.match(incompleta.texto(), /Leer y contestar tus mensajes \(falta\)/);
+});
+
+test("un WhatsApp que Meta ya no tiene conectado lo dice y ofrece volver a conectar; también se puede comprobar, por si volvió solo", async () => {
+  const { llamadas, accion } = enEspera();
+  const fila = await pintarFila({ ...CONECTADA, red: "whatsapp", estado: "sin_meta", cuenta: "+52 222 555 0101" }, { conectar: accion });
+  assert.match(fila.texto(), /WhatsApp: Ya no está conectado con Meta/);
+  assert.match(fila.texto(), /no recibes ni contestas WhatsApp en VICINO/);
+  await fila.tocar("Opciones de WhatsApp");
+  assert.deepEqual(fila.botones(), [
+    "Volver a conectar WhatsApp", "Opciones de WhatsApp", "Comprobar de nuevo WhatsApp", "Desconectar WhatsApp", "Quitar y borrar WhatsApp",
+  ]);
+  fila.boton("Volver a conectar WhatsApp").onClick();
+  assert.deepEqual(llamadas, ["whatsapp"]);
 });
 
 test("conectando ya hay una cuenta enlazada: se puede desconectar sin esperar la confirmación", async () => {
@@ -177,7 +208,7 @@ test("Desconectar pregunta antes, y solo desconecta quien confirma", async () =>
   assert.deepEqual(llamadas, ["instagram"]);
   await contestar({ conexion: { ...CONECTADA, estado: "desconectado", permisos: [], siguenHasta: "23 de enero de 2027" } });
   assert.match(fila.texto(), /Instagram: Desconectado/);
-  assert.match(fila.texto(), /siguen en Mensajes hasta el 23 de enero de 2027; después se borran/);
+  assert.match(fila.texto(), /siguen en Mensajes, a lo más hasta el 23 de enero de 2027\./);
   assert.deepEqual(fila.botones(), ["Volver a conectar Instagram", "Quitar y borrar Instagram"]);
 });
 
@@ -192,13 +223,14 @@ test("Quitar y borrar hace su propia pregunta, y solo quita quien confirma; ya d
     for (const boton of antes) await fila.tocar(boton);
     await fila.tocar("Quitar y borrar Instagram");
     assert.deepEqual([fila.pregunta("quitar")?.abierta, fila.pregunta("desconectar")?.abierta], [true, false]);
+    assert.equal(fila.pregunta("quitar")?.cuenta, "@panaderia.ejemplo");
     fila.pregunta("quitar")?.onCerrar();
     assert.equal(fila.pregunta("quitar")?.abierta, false);
     assert.deepEqual(llamadas, []);
 
     await fila.tocar("Quitar y borrar Instagram");
     fila.pregunta("quitar")?.onConfirmar();
-    assert.deepEqual(llamadas, ["instagram"]);
+    assert.deepEqual(llamadas, ["instagram primera"], "dice cuál: la que se ve");
     assert.deepEqual([fila.pregunta("quitar")?.soltando, fila.pregunta("desconectar")?.soltando], [true, false]);
     assert.match(fila.texto(), /Quitando… Instagram/);
     await contestar({ conexion: SIN_CONECTAR });
@@ -207,6 +239,34 @@ test("Quitar y borrar hace su propia pregunta, y solo quita quien confirma; ya d
     assert.doesNotMatch(fila.texto(), /@panaderia\.ejemplo/);
     assert.deepEqual(fila.botones(), ["Conectar Instagram"]);
   }
+});
+
+test("si la cuenta cambia con la pregunta abierta, se cierra: por la de ahora se pregunta otra vez", async () => {
+  const { llamadas, accion } = enEspera();
+  const fila = await pintarFila(CONECTADA, { quitar: accion });
+  await fila.tocar("Opciones de Instagram");
+  await fila.tocar("Quitar y borrar Instagram");
+  fila.llega({ ...CONECTADA });
+  assert.equal(fila.pregunta("quitar")?.abierta, true, "es la misma");
+  fila.llega(OTRA);
+  assert.equal(fila.pregunta("quitar")?.abierta, false);
+  await fila.tocar("Quitar y borrar Instagram");
+  assert.equal(fila.pregunta("quitar")?.cuenta, "@cafe.ejemplo");
+  fila.pregunta("quitar")?.onConfirmar();
+  assert.deepEqual(llamadas, ["instagram segunda"]);
+});
+
+test("si al quitarla ya tenía otra, se ve la de ahora y por qué no se quitó nada", async () => {
+  const aviso = "No quitamos nada: Instagram se volvió a conectar.";
+  const fila = await pintarFila(CONECTADA, { quitar: async () => ({ conexion: { ...OTRA, aviso } }) });
+  await fila.tocar("Opciones de Instagram");
+  await fila.tocar("Quitar y borrar Instagram");
+  fila.pregunta("quitar")?.onConfirmar();
+  await turno();
+  // La página también se vuelve a leer, y eso no se lleva el aviso.
+  fila.llega(OTRA);
+  assert.deepEqual([fila.pregunta("quitar")?.abierta, fila.avisos()], [false, [aviso]]);
+  assert.match(fila.texto(), /@cafe\.ejemplo/);
 });
 
 test("si no se pudo quitar, el motivo queda en la fila y la cuenta sigue ahí", async () => {
@@ -326,9 +386,17 @@ test("el aviso tampoco se pierde si viene en lo que contesta la acción, ni si l
 });
 
 test("en pausa no se ofrece conectar ni quitar: Escríbenos lleva a la ayuda, y todavía se puede desconectar", async () => {
-  const fila = await pintarFila({ ...CONECTADA, estado: "en_pausa" });
+  const { paraQuitar: _, ...enPausa } = CONECTADA;
+  const fila = await pintarFila({ ...enPausa, estado: "en_pausa" });
   const [ayuda] = buscarPorProp(fila.arbol(), "href", "/centro-de-ayuda");
   assert.equal(textoDe(ayuda?.children), "Escríbenos sobre Instagram");
   await fila.tocar("Opciones de Instagram");
   assert.deepEqual(fila.botones(), ["Opciones de Instagram", "Comprobar de nuevo Instagram", "Desconectar Instagram"]);
+});
+
+test("en pausa y ya desconectada tampoco se ofrece quitarla: la base le diría que no. Si ya se vació, lo dice", async () => {
+  const { paraQuitar: _, ...enPausa } = CONECTADA;
+  const fila = await pintarFila({ ...enPausa, estado: "desconectado", permisos: [], siguenHasta: null });
+  assert.deepEqual(fila.botones(), ["Volver a conectar Instagram"]);
+  assert.match(fila.texto(), /Tus conversaciones ya se borraron\./);
 });

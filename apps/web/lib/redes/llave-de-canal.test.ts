@@ -52,11 +52,12 @@ interface Opciones {
   leer?: Respuesta;
   anotar?: Respuesta;
   recifrar?: Respuesta;
+  nube?: Respuesta;
   sinCredencial?: boolean;
 }
 
 /** La base guarda una llave y, como la de verdad, solo se la da a su cuenta, su tienda y su red. */
-async function cargar({ red = "instagram", cifradaPara, env = {}, leer, anotar, recifrar, sinCredencial }: Opciones = {}) {
+async function cargar({ red = "instagram", cifradaPara, env = {}, leer, anotar, recifrar, nube, sinCredencial }: Opciones = {}) {
   ponerEntorno({});
   const cofre = await cargarReal<Cofre>("lib/redes/cofre.ts");
   const guardada = {
@@ -80,6 +81,7 @@ async function cargar({ red = "instagram", cifradaPara, env = {}, leer, anotar, 
               rpc.push([nombre, args]);
               if (nombre === "anotar_conexion_de_red") return anotar ?? { data: true, error: null };
               if (nombre === "recifrar_llave_de_red") return recifrar ?? { data: true, error: null };
+              if (nombre === "anotar_numero_en_la_nube") return nube ?? { data: true, error: null };
               if (nombre === "llaves_de_red_por_revisar") {
                 const { llave_id, llave_cifrada } = guardada;
                 return leer ?? { data: [{ llave_id, red, canal_id: CUENTA, negocio_id: TIENDA, llave_cifrada }], error: null };
@@ -241,6 +243,20 @@ test("si la lista no se puede leer se dice: no es que no haya ninguna", async ()
     sinRastroDeLaLlave(error);
   }
   assert.deepEqual(await (await cargar({ leer: { data: [], error: null } })).porRevisar(200), []);
+});
+
+test("si Meta todavia tiene el numero se anota en esa llave; sin esa funcion en la base no pasa nada, y otro fallo lo ve el equipo", async () => {
+  const falla = (code: string) => ({ data: null, error: { code, message: "caida" } });
+  for (const [nube, avisos] of [[{ data: true, error: null }, 0], [{ data: false, error: null }, 0], [falla("PGRST202"), 0], [falla("57P01"), 1]] as const) {
+    for (const sigue of [false, true]) {
+      const f = await cargar({ red: "whatsapp", nube });
+      const r = await f.pedir();
+      assert.ok(r.ok && r.cliente);
+      await r.anotarEnLaNube(sigue);
+      assert.deepEqual(f.rpc.slice(1), [["anotar_numero_en_la_nube", { p_llave_id: FILA, p_sigue: sigue }]]);
+      assert.equal(f.avisos().length, avisos);
+    }
+  }
 });
 
 test("como quedo al revisarla tambien se anota en esa llave, y dice si se pudo", async () => {

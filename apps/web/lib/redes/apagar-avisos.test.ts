@@ -3,8 +3,10 @@
  * apagar-avisos.ts, con la base, las llaves y un Meta fingido, va en scripts/test-soltar-mis-redes.ts.
  */
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
 import { mock, test } from "node:test";
-import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
+import { WEB, cargarReal, sentryEspia } from "../pruebas/cargar-real";
 import { relojDeMentira } from "../pruebas/meta-falso";
 
 const CUENTA = { id: "canal", cuenta_id: "17840000000004321", pagina_id: "17840000000004321" };
@@ -127,4 +129,12 @@ test("si la base se queda colgada al leer la llave, a los 4 segundos se sigue si
       mock.timers.reset();
     }
   }
+});
+
+test("las migraciones que nombran los comentarios de esta carpeta están en el repositorio", () => {
+  const hay = new Set(readdirSync(path.join(WEB, "../../supabase/migrations")).map((archivo) => archivo.slice(0, 14)));
+  const nombradas = readdirSync(path.join(WEB, "lib/redes")).flatMap((archivo) =>
+    (readFileSync(path.join(WEB, "lib/redes", archivo), "utf8").match(/\b20\d{12}\b/g) ?? []).map((cual) => ({ archivo, cual })));
+  assert.ok(nombradas.length > 0);
+  assert.deepEqual(nombradas.filter(({ cual }) => !hay.has(cual)), []);
 });

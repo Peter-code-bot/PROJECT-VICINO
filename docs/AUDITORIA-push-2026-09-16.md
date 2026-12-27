@@ -15,7 +15,9 @@
 > - **`notifications` ya tiene su disparador** (22-dic, `20261222224103`),
 >   pero solo para `recordatorio_cita_1d`, `recordatorio_cita_1h` y
 >   `solicitud_oferta`, en el grupo `ventas`, y desde `20261229000200` para
->   `comunidad_evento_recordatorio`, en el grupo `comunidades`. Los demás
+>   `comunidad_evento_recordatorio`, en el grupo `comunidades`. Los avisos de
+>   pagos (`aviso_de_pago` y `alerta_de_pago`) suenan por otro camino desde
+>   `20261231000300`: los manda `pagos_avisar_a`, en el grupo `ventas`. Los demás
 >   tipos de la sección 3 siguen solo en la campana.
 > - **Ningún otro trigger se ha tocado.** Todo lo demás de la sección 6 sigue
 >   pendiente y sigue exigiendo tu firma, porque implica `DROP` de triggers

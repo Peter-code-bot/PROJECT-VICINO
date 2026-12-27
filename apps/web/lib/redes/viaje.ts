@@ -24,6 +24,9 @@ import type { MotivoDelViaje } from "./finales-del-viaje";
 /** Dónde se tocó «Conectar»: ahí se regresa. */
 export type Superficie = "web" | "app";
 
+const YA_TIENE_OTRO_NUMERO = "Tu tienda ya tiene otro número en VICINO. Para cambiarlo, escríbenos a admin@vicinomarket.com.";
+const YA_TIENE_OTRA_CUENTA = "Tu tienda ya tiene otra cuenta de esa red en VICINO. Para cambiarla, escríbenos a admin@vicinomarket.com.";
+
 /**
  * Lo que la base le dice a una persona, y cómo lo lee ella. Cualquier otro error no
  * se le enseña.
@@ -38,12 +41,17 @@ const PARA_LA_PERSONA: ReadonlyMap<string, string> = new Map([
     "Esta conexión se venció. Empieza de nuevo.",
     "Esa cuenta no es de las que compartiste.",
   ].map((texto) => [texto, texto] as const),
-  // La que desconectó sigue apartada para ella: sin el nombre del botón, parece que ya la quitó.
-  ["Ya tienes otro número conectado. Quita ese primero.", "Ya tienes otro número. Primero quítalo abajo con «Quitar y borrar»: con «Desconectar» no basta."],
-  ["Ya tienes otra cuenta conectada. Quita esa primero.", "Ya tienes otra cuenta de esa red. Primero quítala abajo con «Quitar y borrar»: con «Desconectar» no basta."],
+  // La que ya desconectó sigue ocupando su lugar. Esto vale siempre; si ella la puede quitar, se le dice cómo (SI_LA_PUEDE_QUITAR).
+  ["Ya tienes otro número conectado. Quita ese primero.", YA_TIENE_OTRO_NUMERO],
+  ["Ya tienes otra cuenta conectada. Quita esa primero.", YA_TIENE_OTRA_CUENTA],
   ["Esa cuenta ya está conectada a otra tienda de VICINO.", "Esa cuenta ya está conectada a otra tienda de VICINO. Si es tuya, escríbenos."],
 ]);
 export const NO_LA_ENCONTRAMOS = "No encontramos esta conexión. Empieza de nuevo.";
+/** Los mismos dos, cuando la que ocupa su lugar la puede quitar ella: sin el nombre del botón, parece que con desconectarla basta. */
+export const SI_LA_PUEDE_QUITAR: ReadonlyMap<string, string> = new Map([
+  [YA_TIENE_OTRO_NUMERO, "Ya tienes otro número. Primero quítalo abajo con «Quitar y borrar»: con «Desconectar» no basta."],
+  [YA_TIENE_OTRA_CUENTA, "Ya tienes otra cuenta de esa red. Primero quítala abajo con «Quitar y borrar»: con «Desconectar» no basta."],
+]);
 
 export type Paso =
   | "empezar" | "abrir" | "volver" | "canjear" | "permisos" | "cuentas" | "portafolio" | "fallar" | "cancelar" | "ver" | "terminar"
@@ -99,6 +107,8 @@ export async function empezarViaje(
 
 /** La tienda de un intento: la base dice cuál es, no la dirección. */
 const tiendaSchema = z.object({ red: z.enum(REDES_CONECTABLES), tienda: z.string(), usuario: z.string(), desde: z.string() });
+/** `segundos`: lo que le queda al viaje. La base de antes de 20261231000600 no lo dice. */
+const abiertoSchema = tiendaSchema.extend({ segundos: z.number().optional() });
 const vueltaSchema = tiendaSchema.extend({ intento_id: z.string(), negocio_id: z.string(), superficie: z.enum(["web", "app"]) });
 
 /** Lo que contesta la base, comprobado. Null y un rechazo son lo mismo para quien no tiene sesión: no vale. */
@@ -114,7 +124,7 @@ function leer<T>(paso: Paso, schema: z.ZodType<T>, respuesta: Respuesta<unknown>
 /** Cambia el boleto, una sola vez, por un pase que se queda en este navegador. */
 export async function abrirViaje(
   { boleto, inicio }: { boleto: string; inicio: string | null },
-): Promise<(z.infer<typeof tiendaSchema> & { navegador: string }) | "no_vale" | "sin_base"> {
+): Promise<(z.infer<typeof abiertoSchema> & { navegador: string }) | "no_vale" | "sin_base"> {
   const navegador = generarPase();
   const respuesta = await dar("abrir", () =>
     createAdminClient().rpc("abrir_conexion_de_red", {
@@ -122,7 +132,7 @@ export async function abrirViaje(
       p_navegador_hash: huellaDePase(navegador),
       p_inicio_hash: inicio === null ? undefined : huellaDePase(inicio),
     }));
-  const abierto = leer("abrir", tiendaSchema, respuesta);
+  const abierto = leer("abrir", abiertoSchema, respuesta);
   return typeof abierto === "string" ? abierto : { ...abierto, navegador };
 }
 

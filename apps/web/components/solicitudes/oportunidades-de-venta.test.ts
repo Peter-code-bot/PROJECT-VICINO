@@ -26,7 +26,7 @@ async function pantalla(oportunidades: { requests: object[] | null; error: boole
       "@/hooks/use-oportunidades": { useOportunidades: () => ({ cargando: false, reservada: false, ...oportunidades, retry: () => {} }) },
       "@/hooks/use-request-page": { useRefreshSignal: () => {}, useRequestPage: () => ({ requests: [], loading: false, error: false, hasMore: false }) },
       "@/hooks/use-request-return-scroll": { useRequestReturnScroll: () => () => {} },
-      glisse: { Button: () => null },
+      glisse: { Button: () => null, SegmentedControl: () => null },
       "./create-request-drawer": { CreateRequestDrawer: () => null },
     },
   });

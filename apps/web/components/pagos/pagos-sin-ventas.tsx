@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { reintentoSolo } from "@/lib/net/reintento-solo";
 import { createClient } from "@/lib/supabase/client";
+import { pagosHabilitado } from "@/lib/pagos/flag";
 import { leerOrdenes, type OrdenConReclamo } from "@/lib/pagos/leer-ordenes";
 import { OrdenPagoCard } from "./orden-pago-card";
 
@@ -26,12 +28,19 @@ export function PagosSinVentas({ chatId, userId, vuelta, onCambio }: PagosSinVen
 
   useEffect(() => {
     let vigente = true;
-    void leerOrdenes(createClient(), { chat: chatId }).then((leidos) => {
+    const leer = async () => {
+      const leidos = await leerOrdenes(createClient(), { chat: chatId });
+      if (!vigente) return;
       // La mas nueva al final, como los mensajes.
-      if (vigente && leidos) setPagos([...leidos].reverse());
-    });
+      if (leidos) setPagos([...leidos].reverse());
+      // Con la bandera apagada casi ningun chat tiene pagos: se pregunta una vez.
+      else if (pagosHabilitado()) reintento.fallo();
+    };
+    const reintento = reintentoSolo(() => void leer());
+    void leer();
     return () => {
       vigente = false;
+      reintento.parar();
     };
   }, [chatId, vuelta]);
 

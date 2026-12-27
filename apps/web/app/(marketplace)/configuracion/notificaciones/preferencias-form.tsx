@@ -23,6 +23,7 @@ import {
 } from "@/hooks/usePushNotifications";
 import { BajarLaApp } from "@/components/shared/bajar-la-app";
 import type { ClaveNotificacion } from "@/lib/notificaciones/claves";
+import { pagosHabilitado } from "@/lib/pagos/flag";
 import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
 import { conTope } from "@/lib/auth/con-tope";
 import { seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
@@ -63,6 +64,8 @@ interface TipoNotificacion {
    * interruptor obligaria a volver a pedirle a todo el mundo lo que ya eligio.
    */
   readonly soloCampana?: boolean;
+  /** Lo que se agrega a la descripcion con los pagos encendidos. Apagados no hay ninguno que avisar, y no se nombran. */
+  readonly conPagos?: string;
 }
 
 const TIPOS: readonly TipoNotificacion[] = [
@@ -78,8 +81,9 @@ const TIPOS: readonly TipoNotificacion[] = [
     clave: "ventas",
     titulo: "Ventas y citas",
     descripcion:
-      "Cuando alguien te quiere comprar, ventas por confirmar o canceladas, citas y sus recordatorios, y ofertas a tus solicitudes.",
+      "Cuando alguien te quiere comprar, ventas por confirmar o canceladas, citas y sus recordatorios, ofertas a tus solicitudes y cuando se cierra una en la que ofertaste.",
     Icono: ShoppingBag,
+    conPagos: "También cuando cambia un pago con tarjeta.",
   },
   {
     // De las comunidades, el disparador de push de notifications solo manda los
@@ -282,7 +286,7 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
           Qué quieres recibir
         </h2>
         <div className="space-y-2">
-          {TIPOS.map(({ clave, titulo, descripcion, Icono, soloCampana }) => {
+          {TIPOS.map(({ clave, titulo, descripcion, Icono, soloCampana, conPagos }) => {
             // Ausente = encendido. Es la misma regla que aplica el push del
             // servidor, y tenerla escrita de dos formas distintas seria la
             // manera de que la pantalla y el telefono discrepen.
@@ -313,6 +317,7 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
                   </span>
                   <span className="text-xs text-[color:var(--fg-muted)]">
                     {descripcion}
+                    {conPagos && pagosHabilitado() && ` ${conPagos}`}
                   </span>
                   {soloCampana && (
                     <span className="mt-1 text-xs text-[color:var(--fg-dim)]">

@@ -57,6 +57,10 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     tachar: { p_llave_id: "00000000-0000-4000-8000-0000000000a2" },
     dejar: { p_conexion: "reconectar" },
   },
+  anotar_numero_en_la_nube: {
+    tachar: { p_llave_id: "00000000-0000-4000-8000-0000000000a2" },
+    dejar: { p_sigue: false },
+  },
   recifrar_llave_de_red: {
     tachar: {
       p_llave_id: "00000000-0000-4000-8000-0000000000a2",
@@ -118,6 +122,14 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
   },
   registrar_busqueda_categoria_panel: {
     tachar: { p_sesion_id: "4eef2649-ab7d-42a1-b360-86a8416d268a", p_categoria: "servicios-hogar" },
+    dejar: {},
+  },
+  registrar_categoria_inicio_panel: {
+    tachar: {
+      p_sesion_id: "4eef2649-ab7d-42a1-b360-86a8416d268a",
+      p_evento_id: "cda73c21-491c-4fda-964c-b78196e9bb6e",
+      p_categoria: "servicios-hogar",
+    },
     dejar: {},
   },
   obtener_sesiones_cuenta_panel: {
@@ -252,6 +264,8 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     dejar: { p_actor_id: ID_FILA, p_orden_id: ID_FILA, p_resultado: "reembolso_parcial", p_monto_reembolso: 15050 },
   },
   pagos_atender_alerta: { tachar: { p_nota: TEXTO_LIBRE }, dejar: { p_actor_id: ID_FILA, p_alerta_id: ID_FILA } },
+  pagos_pausar_todos: { tachar: { p_nota: TEXTO_LIBRE }, dejar: { p_actor_id: ID_FILA } },
+  pagos_reanudar_todos: { tachar: { p_nota: TEXTO_LIBRE }, dejar: { p_actor_id: ID_FILA } },
   // Bandeja de WhatsApp: lo que escriben el cliente y el negocio, y los numeros.
   ingerir_webhook_whatsapp: {
     tachar: { p_cuerpo: `{"object":"whatsapp_business_account","entry":[{"changes":[{"value":{"messages":[{"from":"0000000000","text":{"body":"${TEXTO_LIBRE}"}}]}}]}]}` },

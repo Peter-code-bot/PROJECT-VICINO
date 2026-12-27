@@ -1,11 +1,12 @@
 /**
  * Lo que pasa en una conversacion de WhatsApp, Instagram o Messenger, dicho igual en las tres: quien escribe, contesta desde
- * su telefono, edita, retira o lee. Cada cosa llega como la manda Meta, firmada, y se lee como quedo guardada.
+ * su telefono, edita, retira o lee. Cada cosa llega como la manda Meta, firmada, y se lee como quedo guardada. Y lo que se
+ * le hace a una cuenta: soltarla, quitarla, o pedir en Meta que se borre.
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import {
-  avisoDeMeta, avisoDeWhatsApp, llamar, nuevaTienda, pagina, pasosEn, telefono, type Base, type Cofre, type Cuenta, type Fila, type Red,
+  ADMIN, avisoDeMeta, avisoDeWhatsApp, llamar, nuevaTienda, pagina, pasosEn, telefono, type Base, type Cofre, type Cuenta, type Fila, type Red,
 } from "./pglite-redes";
 
 /** Una cuenta conectada a una tienda. */
@@ -93,6 +94,15 @@ export function conversacionesEn(db: Base, cofre: Cofre, secreto: string) {
     return { red, tienda, cuenta, canal, llave: llave.id };
   }
 
+  /** Una cuenta conectada por el equipo desde el panel: contesta con la llave de VICINO. */
+  async function delEquipo(red: Red, tienda?: string): Promise<Suya> {
+    const [negocio, cuenta] = [tienda ?? await nuevaTienda(db), otraCuenta(red)];
+    const canal = await llamar<string>(db, "authenticated", ADMIN, red === "whatsapp" ? "conectar_canal_whatsapp" : "conectar_canal_meta", red === "whatsapp"
+      ? { p_negocio_id: negocio, p_phone_number_id: cuenta.cuenta_id, p_waba_id: cuenta.waba_id, p_numero_mostrado: "+52 222 000 0000" }
+      : { p_negocio_id: negocio, p_plataforma: red, p_cuenta_id: cuenta.cuenta_id, p_pagina_id: cuenta.pagina_id, p_nombre_mostrado: "Fonda Lupe" });
+    return { red, tienda: negocio, cuenta, canal, llave: "" };
+  }
+
   /** Lo recibe el webhook. Contesta en que lo conto, o nada si ya lo sabia. */
   async function recibir(red: Red, { firma, cuerpo }: { firma: string; cuerpo: string }): Promise<string> {
     const resumen = await llamar<Fila>(db, "anon", null, `ingerir_webhook_${deCual(red)}`, { p_firma: firma, p_cuerpo: cuerpo });
@@ -126,8 +136,12 @@ export function conversacionesEn(db: Base, cofre: Cofre, secreto: string) {
     return (await filas<{ una: string }>(`${buscadas.join(" union all ")} order by 1`, [algo])).map(({ una }) => una);
   }
 
+  const soltar = ({ tienda, red, canal }: Suya) => pasos.desconectar(tienda, red, canal);
+  const sueltaDesde = ({ red, canal }: Suya, dias: number) =>
+    filas(`update ${tabla(red, "canales")} set conexion_at = now() - make_interval(days => $2) where id = $1`, [canal, dias]);
+
   return {
-    pasos, filas, deLaTienda, otraCuenta, conCuenta, recibir, pasa, conversaciones, laConversacion, mensajes, comoSeVe, dondeDice,
+    pasos, filas, deLaTienda, otraCuenta, conCuenta, delEquipo, recibir, pasa, conversaciones, laConversacion, mensajes, comoSeVe, dondeDice, soltar, sueltaDesde,
     /** La tienda contesta desde VICINO: queda pendiente hasta que se cierra con lo que diga Meta. */
     preparar: async (suya: Suya, conversacion: string, texto: string) =>
       (await deLaTienda<{ mensaje_id: string }>(suya, `preparar_envio_${deCual(suya.red)}`, { p_conversacion_id: conversacion, p_texto: texto })).mensaje_id,
@@ -138,6 +152,21 @@ export function conversacionesEn(db: Base, cofre: Cofre, secreto: string) {
     borrarConversacion: (suya: Suya, conversacion: string, hasta: unknown = "infinity") =>
       deLaTienda<boolean>(suya, "borrar_conversacion_de_red", { p_red: suya.red, p_conversacion_id: conversacion, p_hasta: hasta }),
     quitar: (suya: Suya) => deLaTienda<boolean>(suya, "quitar_mi_red", { p_red: suya.red, p_canal_id: suya.canal }),
-    soltar: ({ tienda, red, canal }: Suya) => pasos.desconectar(tienda, red, canal),
+    async soltarHace(suya: Suya, dias: number): Promise<void> {
+      assert.equal(await soltar(suya), true);
+      await sueltaDesde(suya, dias);
+    },
+    /** El equipo, desde su panel. De WhatsApp contesta si habia uno; de las otras dos, de que pagina era. */
+    quitaElEquipo: ({ red, canal }: Suya) =>
+      llamar<boolean | Fila | null>(db, "authenticated", ADMIN, `eliminar_canal_${deCual(red)}`, { p_canal_id: canal }),
+    /** Una tanda de la tarea de la madrugada. */
+    limpiar: (tope?: number) =>
+      tope === undefined ? filas("select redes_privadas.limpiar_mis_redes()") : filas("select redes_privadas.limpiar_mis_redes($1)", [tope]),
+    /** Quien dio el permiso de esa cuenta en Meta. */
+    deQuien: (suya: Suya, persona: string) => pasos.servidor("anotar_usuario_de_llave", { p_llave_id: suya.llave, p_usuario_meta_id: persona }),
+    /** Pide en Meta que se borre lo suyo. `cuando`: la hora en que Meta lo firmo. Llega ahora. */
+    pideElBorrado: async (persona: string, cuando = Date.now()) =>
+      (await pasos.servidor<{ codigo: string }>("pedir_borrado_de_meta", { p_usuario_meta_id: persona, p_firmada_at: new Date(cuando).toISOString() })).codigo,
+    terminada: async (codigo: string) => (await pasos.servidor<{ terminada: boolean }>("ver_solicitud_de_borrado", { p_codigo: codigo })).terminada,
   };
 }

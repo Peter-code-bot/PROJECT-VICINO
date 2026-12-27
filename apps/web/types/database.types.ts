@@ -342,6 +342,8 @@ export type Database = {
           convive_con_telefono: boolean
           created_at: string
           estado: string
+          fuera_de_la_nube_desde: string | null
+          fuera_de_la_nube_hasta: string | null
           id: string
           negocio_id: string
           numero_mostrado: string | null
@@ -359,6 +361,8 @@ export type Database = {
           convive_con_telefono?: boolean
           created_at?: string
           estado?: string
+          fuera_de_la_nube_desde?: string | null
+          fuera_de_la_nube_hasta?: string | null
           id?: string
           negocio_id: string
           numero_mostrado?: string | null
@@ -375,6 +379,8 @@ export type Database = {
           convive_con_telefono?: boolean
           created_at?: string
           estado?: string
+          fuera_de_la_nube_desde?: string | null
+          fuera_de_la_nube_hasta?: string | null
           id?: string
           negocio_id?: string
           numero_mostrado?: string | null
@@ -2777,6 +2783,8 @@ export type Database = {
           clase_plazo: string
           cobrada_at: string | null
           comision_vicino: number
+          comparacion_tomada_at: string | null
+          comparada_at: string | null
           creada_at: string
           cuenta_externa_id: string
           entregar_antes_de: string | null
@@ -2809,6 +2817,8 @@ export type Database = {
           clase_plazo: string
           cobrada_at?: string | null
           comision_vicino?: number
+          comparacion_tomada_at?: string | null
+          comparada_at?: string | null
           creada_at?: string
           cuenta_externa_id: string
           entregar_antes_de?: string | null
@@ -2840,6 +2850,8 @@ export type Database = {
           clase_plazo?: string
           cobrada_at?: string | null
           comision_vicino?: number
+          comparacion_tomada_at?: string | null
+          comparada_at?: string | null
           creada_at?: string
           cuenta_externa_id?: string
           entregar_antes_de?: string | null
@@ -3237,6 +3249,22 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      pagos_pausa_general: {
+        Row: {
+          desde: string | null
+          unica: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          desde?: string | null
+          unica?: boolean
+        }
+        Update: {
+          desde?: string | null
+          unica?: boolean
+        }
+        Relationships: []
       }
       product_categories: {
         Row: {
@@ -4914,6 +4942,10 @@ export type Database = {
         }
         Returns: string
       }
+      abrir_redes_a_todos: {
+        Args: { p_abierto: boolean; p_actor_id: string }
+        Returns: undefined
+      }
       acepta_notificacion: {
         Args: { p_tipo: string; p_user_id: string }
         Returns: boolean
@@ -5150,6 +5182,10 @@ export type Database = {
         Args: { p_conexion: string; p_llave_id: string }
         Returns: boolean
       }
+      anotar_numero_en_la_nube: {
+        Args: { p_llave_id: string; p_sigue: boolean }
+        Returns: boolean
+      }
       anotar_usuario_de_llave: {
         Args: { p_llave_id: string; p_usuario_meta_id: string }
         Returns: boolean
@@ -5215,6 +5251,30 @@ export type Database = {
       borrar_mensaje_de_red: {
         Args: { p_mensaje_id: string; p_red: string }
         Returns: boolean
+      }
+      buscar_comunidades: {
+        Args: {
+          p_lat?: number
+          p_lng?: number
+          p_texto: string
+          result_limit?: number
+        }
+        Returns: {
+          categoria_id: string
+          descripcion: string
+          distancia_m: number
+          es_privada: boolean
+          foto_path: string
+          id: string
+          mi_rol: string
+          miembros_count: number
+          nombre: string
+          publicaciones_count: number
+          puedo_entrar: boolean
+          solicitud_pendiente: boolean
+          soy_miembro: boolean
+          ultima_publicacion_at: string
+        }[]
       }
       buscar_comunidades_admin: {
         Args: { p_limite?: number; p_texto?: string }
@@ -6275,10 +6335,19 @@ export type Database = {
         Args: { p_preferencias: Json }
         Returns: Json
       }
-      habilitar_redes_de_vendedor: {
-        Args: { p_habilitado: boolean; p_negocio_id: string }
-        Returns: undefined
-      }
+      habilitar_redes_de_vendedor:
+        | {
+            Args: {
+              p_actor_id: string
+              p_habilitado: boolean
+              p_negocio_id: string
+            }
+            Returns: undefined
+          }
+        | {
+            Args: { p_habilitado: boolean; p_negocio_id: string }
+            Returns: undefined
+          }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -6831,6 +6900,10 @@ export type Database = {
         Returns: boolean
       }
       pagos_anonimizar_usuario: { Args: { p_user_id: string }; Returns: number }
+      pagos_anotar_comparacion: {
+        Args: { p_contracargos?: Json; p_orden_id: string; p_pago: Json }
+        Returns: string
+      }
       pagos_atender_alerta: {
         Args: { p_actor_id: string; p_alerta_id: string; p_nota: string }
         Returns: undefined
@@ -6847,6 +6920,8 @@ export type Database = {
           clase_plazo: string
           cobrada_at: string | null
           comision_vicino: number
+          comparacion_tomada_at: string | null
+          comparada_at: string | null
           creada_at: string
           cuenta_externa_id: string
           entregar_antes_de: string | null
@@ -6875,6 +6950,17 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      pagos_avisar_a: {
+        Args: {
+          p_abre: string
+          p_data: Json
+          p_mensaje: string
+          p_tipo: string
+          p_titulo: string
+          p_user_id: string
+        }
+        Returns: undefined
+      }
       pagos_aviso_chat: {
         Args: { p_orden_id: string; p_tipo: string }
         Returns: undefined
@@ -6892,6 +6978,8 @@ export type Database = {
           clase_plazo: string
           cobrada_at: string | null
           comision_vicino: number
+          comparacion_tomada_at: string | null
+          comparada_at: string | null
           creada_at: string
           cuenta_externa_id: string
           entregar_antes_de: string | null
@@ -6939,6 +7027,8 @@ export type Database = {
           clase_plazo: string
           cobrada_at: string | null
           comision_vicino: number
+          comparacion_tomada_at: string | null
+          comparada_at: string | null
           creada_at: string
           cuenta_externa_id: string
           entregar_antes_de: string | null
@@ -7024,6 +7114,17 @@ export type Database = {
       }
       pagos_motivo_no_elegible: { Args: { p_sale_id: string }; Returns: string }
       pagos_pago_valido: { Args: { p_pago: Json }; Returns: boolean }
+      pagos_pausar_todos: {
+        Args: { p_actor_id: string; p_nota: string }
+        Returns: Json
+      }
+      pagos_por_comparar: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          desde: string
+          orden_id: string
+        }[]
+      }
       pagos_por_vencer: { Args: { p_limite?: number }; Returns: Json }
       pagos_puede_ofrecer: { Args: { p_sale_id: string }; Returns: boolean }
       pagos_purgar_eventos: {
@@ -7032,6 +7133,10 @@ export type Database = {
       }
       pagos_reactivar_cuenta: {
         Args: { p_actor_id: string; p_nota: string; p_user_id: string }
+        Returns: Json
+      }
+      pagos_reanudar_todos: {
+        Args: { p_actor_id: string; p_nota: string }
         Returns: Json
       }
       pagos_reconciliar_pago: {
@@ -7091,6 +7196,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      pagos_tomar_comparaciones: { Args: { p_limite?: number }; Returns: Json }
       pagos_tomar_eventos: { Args: { p_limite?: number }; Returns: Json }
       pagos_tomar_operaciones: { Args: { p_limite?: number }; Returns: Json }
       pagos_transicion_valida: {
@@ -7100,6 +7206,10 @@ export type Database = {
       pagos_venta_con_orden_viva: {
         Args: { p_sale_id: string }
         Returns: boolean
+      }
+      pasar_mando_comunidad: {
+        Args: { p_community_id: string; p_user_id: string }
+        Returns: Json
       }
       pedir_borrado_de_meta: {
         Args: { p_firmada_at: string; p_usuario_meta_id: string }
@@ -7347,6 +7457,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      redes_abiertas_a_todos: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       registrar_aceptacion_legal: {
         Args: { p_ip?: string; p_modo?: string; p_user_agent?: string }
         Returns: {
@@ -7356,6 +7470,10 @@ export type Database = {
       }
       registrar_busqueda_categoria_panel: {
         Args: { p_categoria: string; p_sesion_id: string }
+        Returns: boolean
+      }
+      registrar_categoria_inicio_panel: {
+        Args: { p_categoria: string; p_evento_id: string; p_sesion_id: string }
         Returns: boolean
       }
       registrar_chat_compra_panel: {
@@ -8146,9 +8264,21 @@ export type Database = {
         }
         Returns: string
       }
+      tiendas_habilitadas_para_redes: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
       tiene_consentimiento_biometrico: {
         Args: { p_user_id: string }
         Returns: boolean
+      }
+      titulos_de_mis_guardados: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string
+          motivo: string
+          titulo: string
+        }[]
       }
       total_publicaciones_guardadas: {
         Args: Record<PropertyKey, never>
@@ -8333,6 +8463,10 @@ export type Database = {
         }
         Returns: string
       }
+      whatsapp_ingerir_cuenta: {
+        Args: { p_hora: string; p_valor: Json }
+        Returns: string
+      }
       whatsapp_ingerir_estado: {
         Args: { p_canal_id: string; p_negocio_id: string; p_st: Json }
         Returns: string
@@ -8362,6 +8496,7 @@ export type Database = {
         Args: { p_queda: string; p_sobra: string }
         Returns: undefined
       }
+      zona_de_mi_solicitud: { Args: { p_solicitud: string }; Returns: Json }
     }
     Enums: {
       app_role: "admin" | "moderator" | "user"

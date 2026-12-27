@@ -10,6 +10,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import { sinCargar as sinCargarDe } from "./migraciones.mjs";
+import { extraerFuncion, extraerFuncionTalCual } from "./pglite-comunidades";
 
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 export const delRepo = async (ruta: string) => (await readFile(path.join(RAIZ, ruta), "utf8")).replaceAll("\r\n", "\n");
@@ -18,29 +20,55 @@ export const reversion = (nombre: string) => delRepo(`docs/rollback/${nombre}_ro
 
 /** Las de la bandeja que ya existian antes de atender a quien no ensena su numero. */
 export const BASE = ["20261217100000_bandeja_whatsapp", "20261222003000_whatsapp_envio_y_cierre", "20261223235500_whatsapp_estado_por_id_propio"];
+const BORRAR = "20261231001100_borrar_en_las_redes";
+/** Las que siguen a la de lo que se contesta desde el telefono: las dos ultimas vuelven a escribir el webhook, y necesitan las otras. */
+export const HASTA_HOY = [
+  "20261222235500_bandeja_meta", "20261223235800_redes_edicion_y_visto", "20261228000000_redes_del_vendedor",
+  "20261228001000_redes_soltar_una_cuenta", "20261229000300_avisos_de_meta", "20261231000600_redes_whatsapp_al_dia", BORRAR,
+];
+
+const LA_BANDEJA = /^public\.(?:(?:ingerir_webhook|preparar_envio|cerrar_envio)_whatsapp|whatsapp_\w+)$/;
+/** Las migraciones que escriben una de esas funciones y no se cargaron: con una que falte se prueba la de antes. */
+export const sinCargar = (cargadas: readonly string[], funciones = LA_BANDEJA) => sinCargarDe(cargadas, (funcion) => funciones.test(funcion));
 
 export const ANA = "00000000-0000-4000-8000-00000000000a";
 export const BETO = "00000000-0000-4000-8000-00000000000b";
 /** El numero de cada negocio, como lo identifica Meta. */
-export const NUMERO_DE = { [ANA]: "123456789012345", [BETO]: "555000111222333" };
+export const NUMERO_DE: Readonly<Record<string, string>> = { [ANA]: "123456789012345", [BETO]: "555000111222333" };
 
 const ENTORNO = `
   CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
   GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
-  CREATE SCHEMA auth; CREATE SCHEMA extensions; CREATE SCHEMA vault; CREATE SCHEMA vicino_guard; CREATE SCHEMA supabase_migrations;
+  CREATE SCHEMA auth; CREATE SCHEMA cron; CREATE SCHEMA extensions; CREATE SCHEMA vault; CREATE SCHEMA vicino_guard; CREATE SCHEMA supabase_migrations;
   GRANT USAGE ON SCHEMA auth, extensions, vicino_guard TO anon, authenticated, service_role;
   CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
     $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   CREATE TABLE vault.decrypted_secrets (name text PRIMARY KEY, decrypted_secret text, created_at timestamptz DEFAULT now());
   CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY);
+  CREATE TABLE cron.job (jobname text PRIMARY KEY, schedule text NOT NULL, command text NOT NULL);
+  CREATE FUNCTION cron.schedule(text, text, text) RETURNS bigint LANGUAGE sql AS
+    $$ INSERT INTO cron.job VALUES ($1, $2, $3); SELECT 1::bigint $$;
   CREATE TYPE public.app_role AS ENUM ('admin', 'moderator', 'user');
-  CREATE TABLE public.profiles (id uuid PRIMARY KEY, nombre text, username text, nombre_negocio text, es_vendedor boolean DEFAULT true, is_hidden boolean NOT NULL DEFAULT false);
+  CREATE TABLE public.profiles (id uuid PRIMARY KEY, nombre text, username text, nombre_negocio text, seller_type text,
+    es_vendedor boolean DEFAULT true, is_hidden boolean NOT NULL DEFAULT false, created_at timestamptz DEFAULT now());
   CREATE TABLE public.user_roles (user_id uuid REFERENCES public.profiles(id) ON DELETE CASCADE, role public.app_role);
   CREATE FUNCTION public.has_role(_user_id uuid, _role public.app_role) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS
     $$ SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _user_id AND role = _role) $$;
   CREATE PUBLICATION supabase_realtime;`;
+
+/** Lo que usan de otras migraciones, tal cual esta en ellas: la regla de cuenta que comparte el chat, y como se llama una tienda. */
+const PRESTADAS = [
+  ["20260912120000_suspension_impide_escribir", "vicino_guard.cuenta_suspendida"],
+  ["20261003213000_identidad_publica_modo_tienda", "public.profile_public_name"],
+] as const;
+
+/** Dos que tambien cambia la de borrar, de migraciones que aqui no se cargan. Letra por letra: si no son las que reviso, se detiene. */
+const ANTES_DE_BORRAR = [
+  ["20261223160000_bitacora_comunidades_y_whatsapp", "public.eliminar_canal_whatsapp"],
+  ["20261223233000_baja_conserva_disputas", "public.delete_user_data"],
+] as const;
 
 export type Fila = Record<string, unknown>;
 
@@ -69,11 +97,14 @@ export async function crearBandeja(migraciones: string[]) {
   const secreto = randomUUID();
   await db.exec(ENTORNO);
   await db.query("INSERT INTO vault.decrypted_secrets (name, decrypted_secret) VALUES ('whatsapp_app_secret', $1)", [secreto]);
-  // La regla de cuenta que comparte el chat, tal cual esta en su migracion.
-  const suspendida = (await migracion("20260912120000_suspension_impide_escribir"))
-    .match(/create or replace function vicino_guard\.cuenta_suspendida\(\)[\s\S]*?\$function\$;/)?.[0];
-  await db.exec(suspendida ?? "falta vicino_guard.cuenta_suspendida()");
-  for (const nombre of migraciones) await db.exec(`BEGIN; ${await migracion(nombre)} COMMIT;`);
+  for (const [archivo, funcion] of PRESTADAS) await db.exec(extraerFuncion(await migracion(archivo), funcion) ?? `falta ${funcion}`);
+  for (const nombre of migraciones) {
+    if (nombre === BORRAR) {
+      for (const [archivo, funcion] of ANTES_DE_BORRAR) await db.exec(extraerFuncionTalCual(await migracion(archivo), funcion) ?? `falta ${funcion}`);
+      await db.exec("REVOKE ALL ON FUNCTION public.delete_user_data(uuid) FROM PUBLIC, anon, authenticated;");
+    }
+    await db.exec(`BEGIN; ${await migracion(nombre)} COMMIT;`);
+  }
 
   const filas = async (sql: string, params: unknown[] = []) => (await db.query<Fila>(sql, params)).rows;
 

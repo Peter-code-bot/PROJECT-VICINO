@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/client";
 import { loginPara, requiereSesion } from "./acceso-invitado";
+import { recordarCierrePorFuera } from "./aviso-de-cierre";
 import { conTope } from "./con-tope";
 import { esFaltaDeSesion } from "./falta-de-sesion";
 
@@ -24,6 +25,7 @@ export async function seCerroLaSesion(): Promise<boolean> {
  */
 export function irAEntrar(): void {
   const aqui = window.location.pathname + window.location.search;
+  recordarCierrePorFuera();
   if (requiereSesion(aqui)) window.location.replace(loginPara(aqui));
   else window.location.assign(loginPara(aqui));
 }

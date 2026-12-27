@@ -205,8 +205,15 @@ test("un pago que ya avanzo no dice que quedo apartado, ni manda por un codigo q
   }
 });
 
+test("antes de apartar dice con que nombre sale el cargo: quien no lo reconoce lo reclama a su banco", async () => {
+  const { html } = await abrir({ sincronizar: "pendiente_pago" });
+  const antes = html.slice(0, html.indexOf("Apartar el pago"));
+  assert.match(antes, /En tu estado de cuenta, el cargo no sale a nombre de VICINO\. Sale lo que registró quien te vende: su nombre, el de su negocio o la dirección de su página web\./);
+  assert.equal(html.match(/tarjeta de débito/g)?.length, 1, "lo del debito se dice una vez");
+});
+
 test("cuando ya no hay nada que apartar, la pantalla deja de explicar el apartado", async () => {
-  const explicacion = /Monto a apartar|nadie lo cobra todavía|puede mostrar el apartado/;
+  const explicacion = /Monto a apartar|nadie lo cobra todavía|puede mostrar el apartado|estado de cuenta/;
   for (const estado of ["captura_pendiente", "captura_fallida", "cobrada", "en_disputa", "cancelada", "expirada", "reembolsada"] as const) {
     const { html } = await abrir({ sincronizar: estado });
     assert.doesNotMatch(html, explicacion, estado);

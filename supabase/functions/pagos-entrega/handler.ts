@@ -2,7 +2,8 @@
 // (design sec. 3, paso 7). `{ordenId, codigo}` -> `{estado}` con `cobrada`,
 // `captura_pendiente`, `captura_fallida` o, con un contracargo ya abierto,
 // `en_disputa`. Codigo incorrecto: 409 codigo_incorrecto con
-// `{intentosRestantes, bloqueadoHasta, congelado}`.
+// `{intentosRestantes, bloqueadoHasta, congelado}`. Cobros en pausa: 409
+// cobro_suspendido, con `{pausaGeneral: true}` si es la de todos.
 // Sigue con PAGOS_HABILITADO apagado: una orden ya apartada se tiene que poder cobrar.
 // El codigo nunca se registra ni sale en una respuesta, log o alerta.
 import { ejecutarOperacion } from "../_shared/pagos/ejecutar-operacion.ts";
@@ -17,6 +18,15 @@ type Validacion =
   | { ok: true; operacion_id: string }
   | { ok: false; motivo: string; intentos_restantes: number; bloqueado_hasta: string | null; congelado: boolean };
 
+/** La base dice que sus cobros estan en pausa, pero no si es la de todos: a quien vende se le explica distinto. */
+async function conSuPausa(deps: DepsBase, vendedorId: string, error: unknown): Promise<never> {
+  const pausados = error instanceof ErrorPagos && error.codigo === "cobro_suspendido";
+  if (pausados && (await deps.enPausaGeneral(vendedorId).catch(() => false))) {
+    throw new ErrorPagos(error.codigo, error.http, { pausaGeneral: true });
+  }
+  throw error;
+}
+
 export function crearManejadorEntrega(deps: DepsBase): (req: Request) => Promise<Response> {
   return manejador(async (req) => {
     const usuario = await deps.usuario(req);
@@ -29,7 +39,9 @@ export function crearManejadorEntrega(deps: DepsBase): (req: Request) => Promise
     }
 
     // Con el JWT del vendedor: la base valida quien es, la cuenta y el codigo.
-    const v = await usuario.rpc.llamar<Validacion>("validar_codigo_entrega", { p_orden_id: ordenId, p_codigo: codigo });
+    const v = await usuario.rpc
+      .llamar<Validacion>("validar_codigo_entrega", { p_orden_id: ordenId, p_codigo: codigo })
+      .catch((error: unknown) => conSuPausa(deps, usuario.id, error));
     if (!v.ok) {
       throw new ErrorPagos("codigo_incorrecto", 409, {
         intentosRestantes: v.intentos_restantes,

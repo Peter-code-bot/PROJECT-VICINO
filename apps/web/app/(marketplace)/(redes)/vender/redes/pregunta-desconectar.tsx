@@ -28,20 +28,24 @@ const PAUSA_TRAS_ABRIR_MS = 500;
  * inicial en Cancelar, Escape y retorno del foco. No es esa porque sus botones no crecen:
  * con la letra al doble, en un teléfono, cortarían «Quitar y borrar».
  */
-export function PreguntaDesconectar({ como, red, abierta, soltando, sePuedeConectar, onCerrar, onConfirmar, restaurarFoco }: {
+export function PreguntaDesconectar({ como, red, cuenta, abierta, soltando, sePuedeConectar, seBorra, onCerrar, onConfirmar, restaurarFoco }: {
   como: FormaDeSoltar;
   red: RedConectable;
+  /** Al quitarla se dice cuál es: no se puede deshacer. */
+  cuenta: string | null;
   abierta: boolean;
   soltando: boolean;
   /** Si no, se dice antes de confirmar que por ahora no hay cómo volver. */
   sePuedeConectar: boolean;
+  /** Si no, al desconectar no se dice que después se borra: con la base de antes no pasa. */
+  seBorra?: boolean;
   onCerrar: () => void;
   onConfirmar: () => void;
   restaurarFoco: () => void;
 }) {
   const cancelarRef = useRef<HTMLButtonElement>(null);
   const abiertaEnRef = useRef(0);
-  const { titulo, descripcion } = confirmacionDeSoltar(como, red, sePuedeConectar);
+  const { titulo, descripcion } = confirmacionDeSoltar(como, red, sePuedeConectar, seBorra, cuenta);
   const { texto, enCurso } = BOTON_ROJO[como];
   const cerrar = () => { if (!soltando) onCerrar(); };
   return (

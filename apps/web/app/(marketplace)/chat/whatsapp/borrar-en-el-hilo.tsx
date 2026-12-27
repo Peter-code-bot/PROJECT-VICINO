@@ -98,7 +98,9 @@ export function OpcionesDeConversacion({ red, conversacionId, hasta }: EnSuConve
   });
   return (
     <>
-      <DropdownMenu>
+      {/* Con `modal` el body llevaria `overflow: hidden`, y asi la cabecera deja de ir fija: con el hilo
+          hasta abajo, el menu se abriria donde no se ve. */}
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <button ref={botonRef} type="button" aria-label="Opciones de la conversación"
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[color:var(--fg-muted)] transition-colors hover:bg-black/5 hover:text-[color:var(--fg)] dark:hover:bg-white/10">
@@ -141,7 +143,12 @@ export function BorrarMensaje({ red, conversacionId, mensajeId, texto, estado, d
   const { preguntar, pregunta, borrado } = useBorrar({
     titulo: "¿Borrar este mensaje?",
     descripcion: loQuePasa(estado),
-    detalle: <p className="line-clamp-3 rounded-lg bg-card-2 px-3 py-2 text-sm [overflow-wrap:anywhere]">{texto}</p>,
+    // El margen va por fuera: en el mismo parrafo dejaria asomar el renglon que sigue.
+    detalle: (
+      <div className="rounded-lg bg-card-2 px-3 py-2">
+        <p className="line-clamp-3 text-sm [overflow-wrap:anywhere]">{texto}</p>
+      </div>
+    ),
     borrar: () => borrarMensajeDeRed({ red, conversacionId, mensajeId }),
     alBorrar: () => toast.success("Mensaje borrado."),
     // Ya borrado no queda boton: el foco pasa a su hueco, que lo dice.
@@ -155,7 +162,7 @@ export function BorrarMensaje({ red, conversacionId, mensajeId, texto, estado, d
           filaRef.current = botonRef.current?.closest("li") ?? null;
           preguntar();
         }}
-        className="flex h-11 w-9 shrink-0 scroll-mb-40 scroll-mt-24 items-center justify-center rounded-full text-muted-foreground opacity-70 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100">
+        className="flex h-11 w-11 shrink-0 scroll-mb-[calc(env(safe-area-inset-bottom)+12rem)] scroll-mt-[calc(env(safe-area-inset-top)+5rem)] items-center justify-center rounded-full text-muted-foreground opacity-70 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100">
         <MoreVertical size={14} aria-hidden="true" />
       </button>
       {pregunta}

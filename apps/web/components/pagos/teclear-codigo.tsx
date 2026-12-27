@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { crearClientePagos } from "@/lib/pagos/cliente";
-import { mensajePagos } from "@/lib/pagos/errores";
+import { mensajeParaQuienVende } from "@/lib/pagos/errores";
 import type { EstadoOrden } from "@/lib/pagos/tipos";
 import { cn } from "@/lib/utils";
 
@@ -24,12 +24,13 @@ function intentosRestantes(datos: Record<string, unknown> | undefined): number |
 
 /**
  * El vendedor teclea el codigo del comprador. Lo que responde `pagos-entrega`
- * sube con `alContestar`: la tarjeta de la orden es la que dice como quedo.
+ * sube con `alContestar`, y un rechazo con `onCambio`: la tarjeta de la orden es
+ * la que dice como quedo.
  */
 export function TeclearCodigo({ ordenId, alContestar, onCambio }: {
   ordenId: string;
   alContestar: (estado: EstadoOrden) => void;
-  onCambio: () => void;
+  onCambio: (rechazo?: string) => void;
 }) {
   const cliente = useMemo(() => crearClientePagos(createClient()), []);
   const [abierto, setAbierto] = useState(false);
@@ -43,7 +44,7 @@ export function TeclearCodigo({ ordenId, alContestar, onCambio }: {
     evento.preventDefault();
     if (enCurso.current) return;
     if (!/^\d{6}$/.test(codigo)) {
-      setError(mensajePagos("codigo_invalido"));
+      setError(mensajeParaQuienVende("codigo_invalido"));
       return;
     }
     enCurso.current = true;
@@ -54,10 +55,10 @@ export function TeclearCodigo({ ordenId, alContestar, onCambio }: {
     enCurso.current = false;
     setEnviando(false);
     if (!respuesta.ok) {
-      setError(mensajePagos(respuesta.error));
+      setError(mensajeParaQuienVende(respuesta.error, respuesta.datos));
       if (respuesta.error === "codigo_incorrecto") setRestantes(intentosRestantes(respuesta.datos));
       setCodigo("");
-      onCambio();
+      onCambio(respuesta.error);
       return;
     }
     alContestar(respuesta.datos.estado);

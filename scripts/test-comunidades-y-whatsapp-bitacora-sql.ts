@@ -2,7 +2,8 @@
 //
 // Comprueba 20261223160000_bitacora_comunidades_y_whatsapp: verificar una comunidad y conectar,
 // pausar, reactivar o quitar un numero de WhatsApp quedan en audit_log, en la misma transaccion
-// que el cambio, y lo demas de esas funciones sigue igual.
+// que el cambio, y lo demas de esas funciones sigue igual. Con las de hoy: la de quitar un numero la volvio a escribir
+// 20261231001100_borrar_en_las_redes.
 //
 // Las tablas, reglas y funciones salen de las migraciones (lib/pglite-moderacion.ts). Cada
 // prueba corre en una transaccion que se deshace.
@@ -12,6 +13,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { funcionDe, sinCargar } from "./lib/migraciones.mjs";
 import { comoUsuario, darRol, extraerFuncion, nuevaComunidad, nuevoPerfil } from "./lib/pglite-comunidades";
 import { aplicar, bitacora, crearBaseModeracion, deshaciendo, estado, leerDelRepo, rechaza, revertir } from "./lib/pglite-moderacion";
 
@@ -19,6 +21,8 @@ const NOMBRE = "20261223160000_bitacora_comunidades_y_whatsapp";
 const MIGRACION = `supabase/migrations/${NOMBRE}.sql`;
 const REVERSION = `docs/rollback/${NOMBRE}_rollback.sql`;
 const BANDEJA = "supabase/migrations/20261217100000_bandeja_whatsapp.sql";
+const DEL_VENDEDOR = "supabase/migrations/20261228000000_redes_del_vendedor.sql";
+const BORRAR = "20261231001100_borrar_en_las_redes";
 const FUNCIONES = [
   "public.cambiar_estado_canal_whatsapp(uuid,boolean)",
   "public.conectar_canal_whatsapp(uuid,text,text,text)",
@@ -43,12 +47,26 @@ async function crearBase(): Promise<PGlite> {
   return base;
 }
 
+/** Quitar un numero, como hoy. De la que volvio a escribir esa funcion, y de las que necesita, solo lo que ella usa. */
+async function ponerLaDeHoy(base: PGlite): Promise<void> {
+  const avisos = /CREATE TABLE IF NOT EXISTS public\.eventos_webhook_whatsapp \([\s\S]*?\n\);/.exec(await leerDelRepo(BANDEJA))?.[0];
+  const columnas = /ALTER TABLE public\.canales_whatsapp\n[^;]*;/.exec(await leerDelRepo(DEL_VENDEDOR))?.[0];
+  assert.ok(avisos && columnas, "ya no estan los avisos guardados, o las columnas de quien conecto un numero");
+  await base.exec([
+    avisos, columnas, "create schema redes_privadas;",
+    funcionDe("20261227000800_whatsapp_telefono_y_ediciones", "public.whatsapp_aviso_recortado"),
+    funcionDe(BORRAR, "redes_privadas.vaciar_avisos"),
+    funcionDe(BORRAR, "public.eliminar_canal_whatsapp"),
+  ].join("\n"));
+}
+
 let db: PGlite;
 let admin: string;
 let dueno: string;
 before(async () => {
   db = await crearBase();
   await aplicar(db, MIGRACION);
+  await ponerLaDeHoy(db);
   [admin, dueno] = [await nuevoPerfil(db), await nuevoPerfil(db)];
   await darRol(db, admin, "admin");
 });
@@ -164,6 +182,12 @@ prueba("lo que se rechaza no cambia nada ni se anota", async () => {
 });
 
 // --- Aplicar, repetir y revertir ------------------------------------------------------
+
+test("las cuatro funciones que se prueban son las de hoy", () => {
+  // Si otra migracion vuelve a escribir una, va tambien en la base de este guion: sin ella se prueba la de antes.
+  const cargadas = ["20261214120000_comunidades_organizadores", "20261217100000_bandeja_whatsapp", NOMBRE, BORRAR];
+  assert.deepEqual(sinCargar(cargadas, (funcion) => FUNCIONES.some((firma) => firma.startsWith(`${funcion}(`))), []);
+});
 
 test("solo cambian esas cuatro funciones; se puede repetir y revertir", async () => {
   const base = await crearBase();

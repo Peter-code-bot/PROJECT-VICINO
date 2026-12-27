@@ -5,11 +5,14 @@
 // que cada quien vea lo mismo que hoy: lo que dan esa función en una zona y las reglas de lectura de la tabla sin ella.
 //
 // 20261229000900_buscar_por_palabras: que encuentre como escribe la gente (en plural, con las palabras sueltas, con faltas)
-// sin traer lo que no viene al caso. Todo lo anterior se prueba ya con ella.
+// sin traer lo que no viene al caso.
+//
+// Todo se prueba con la última versión del buscador, la que está instalada. Los sinónimos y los errores de tecleo de
+// 20261230005000 tienen su propia prueba: test-buscar-sinonimos-sql.ts.
 //
 //   pnpm exec tsx scripts/test-buscar-por-paginas-sql.ts
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -27,6 +30,8 @@ const tramo = (texto: string, desde: string, hasta: string) => {
 };
 const POR_PAGINAS = "20261229000100_buscar_por_paginas";
 const POR_PALABRAS = "20261229000900_buscar_por_palabras";
+/** Todas las migraciones que tocan el buscador, en orden. Las pruebas corren con la última. */
+const VERSIONES = [POR_PAGINAS, POR_PALABRAS, "20261230005000_buscar_por_sinonimos_y_errores"];
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [VENDE, TIENDA, ANA, EQUIPO] = [1, 2, 3, 4].map(id) as [string, string, string, string];
@@ -160,8 +165,7 @@ before(async () => {
   await db.exec(tramo(await migracion("20260913130000_catalogo_coordenada_exacta_y_vendedor_suspendido"), 'ALTER POLICY "block_aware_products_select"', "\n  );"));
   await db.exec(tramo(await migracion("20261206230000_cerca_de_ti_sobre_el_punto_publico"), "CREATE OR REPLACE FUNCTION public.search_nearby_products_v4(", "$function$;"));
   await db.exec(`INSERT INTO public.categories VALUES ('${COMIDA}', 'comida', 'Comida', true), ('${BELLEZA}', 'belleza', 'Belleza', true), ('${APAGADA}', 'apagada', 'Apagada', false);`);
-  await aplicar(POR_PAGINAS);
-  await aplicar(POR_PALABRAS);
+  for (const nombre of VERSIONES) await aplicar(nombre);
 });
 after(() => db.close());
 beforeEach(() => db.exec(`
@@ -224,14 +228,15 @@ test("el orden: el que se pide, luego lo más nuevo y luego el id; sin precio o 
 });
 
 test("en una categoría van primero las que la tienen como principal, salvo por cercanía", async () => {
-  await publicar(1, { precio: 10, dias: 0, km: 0, categorias: [["belleza", true], ["comida", false]] });
-  await publicar(2, { precio: 30, dias: 2, km: 3 });
+  await publicar(1, { precio: 10, ventas: 9, dias: 0, km: 0, categorias: [["belleza", true], ["comida", false]] });
+  await publicar(2, { precio: 30, ventas: 5, dias: 2, km: 3 });
   await publicar(3, { precio: 20, dias: 1, km: 6 });
   await publicar(4, { categorias: [["belleza", true]] });
   const deComida = (p_orden: string) => numeros({ ...CENTRO, p_categoria: "comida", p_orden });
   assert.deepEqual(await deComida("newest"), [3, 2, 1]);
   assert.deepEqual(await deComida("price_asc"), [3, 2, 1]);
   assert.deepEqual(await deComida("price_desc"), [2, 3, 1]);
+  assert.deepEqual(await deComida("most_sold"), [2, 3, 1]);
   assert.deepEqual(await deComida("nearest"), [1, 2, 3]);
   // Una categoría que no existe o está apagada no enseña nada, nunca todo.
   await publicar(5, { categorias: [["apagada", true]] });
@@ -350,10 +355,14 @@ test("encuentra como escribe la gente, y no lo que no viene al caso", async () =
   }
 });
 
-test("primero las que dicen lo que se busca y luego las de la misma raíz, en cualquier orden", async () => {
+test("primero las que dicen lo que se busca y luego las de la misma raíz, en cualquier orden y sea o no su categoría principal", async () => {
   await publicar(1, { titulo: "Mes de gimnasio", dias: 0, precio: 10, ventas: 9 });
-  await publicar(2, { titulo: "Mesas para fiesta", dias: 5, precio: 90, km: 3 });
-  for (const p_orden of ORDENES) assert.deepEqual(await numeros({ p_texto: "mesa", p_orden, ...CENTRO }), [2, 1], p_orden);
+  await publicar(2, { titulo: "Mesas para fiesta", dias: 5, precio: 90, km: 3, categorias: [["belleza", true], ["comida", false]] });
+  for (const p_orden of ORDENES) {
+    for (const filtro of [CENTRO, { ...CENTRO, p_categoria: "comida" }]) {
+      assert.deepEqual(await numeros({ ...filtro, p_texto: "mesa", p_orden }), [2, 1], JSON.stringify({ filtro, p_orden }));
+    }
+  }
 });
 
 test("palabra por palabra se mira el principio de una descripción larguísima; la frase, en toda", async () => {
@@ -454,15 +463,26 @@ test("la llama cualquiera, con sesión o sin ella; la zona de una publicación s
   const { rows: dentro } = await db.query(`SELECT count(*)::integer AS cuantas, count(*) FILTER (WHERE has_function_privilege('anon', p.oid, 'EXECUTE')
       OR has_function_privilege('authenticated', p.oid, 'EXECUTE'))::integer AS abiertas
     FROM pg_proc p WHERE p.pronamespace = 'vicino_guard'::regnamespace AND p.proname LIKE 'buscar\\_%'`);
-  assert.deepEqual(dentro, [{ cuantas: 4, abiertas: 0 }]);
+  assert.deepEqual(dentro, [{ cuantas: 6, abiertas: 0 }]);
   await assert.rejects(como(ANA, (tx) => tx.query("SELECT ubicacion_mapa FROM public.products_services")), (error) => codigo(error) === "42501");
+});
+
+test("se prueba la última versión: otra migración que toque el buscador va en VERSIONES y en la prueba de sinónimos", async () => {
+  const nombres = (await readdir(path.join(root, "supabase/migrations"))).filter((archivo) => archivo.endsWith(".sql"))
+    .map((archivo) => path.basename(archivo, ".sql")).sort();
+  // Sin los comentarios: nombrarlo ahí no lo cambia.
+  const textos = await Promise.all(nombres.map(async (nombre) => (await migracion(nombre)).replace(/--.*/g, "")));
+  assert.deepEqual(nombres.filter((_, i) => /\bbuscar_publicaciones\b|\bvicino_guard\.buscar_/.test(textos[i]!)), VERSIONES);
 });
 
 test("se pueden repetir, no pisan una versión posterior, y su reversión deja la de antes", async () => {
   const [conPalabras, soloPaginas] = [
     ["buscar_coincide", "buscar_letras", "buscar_palabras", "buscar_publicaciones 623032", "buscar_raices"], ["buscar_publicaciones 4522ee"],
   ];
+  const instaladas = await funciones();
   await publicar(1, { titulo: "Taza de barro" });
+  // Son las dos primeras: fuera las que van encima.
+  for (const nombre of VERSIONES.slice(2).reverse()) await revertir(nombre);
   await aplicar(POR_PALABRAS);
   assert.deepEqual(await funciones(), conPalabras);
   await assert.rejects(aplicar(POR_PAGINAS), /FRENO: buscar_publicaciones ya existe con otro cuerpo/);
@@ -484,7 +504,6 @@ test("se pueden repetir, no pisan una versión posterior, y su reversión deja l
     await db.exec("ROLLBACK");
   }
   await db.exec("DROP FUNCTION public.buscar_publicaciones(text)");
-  await aplicar(POR_PAGINAS);
-  await aplicar(POR_PALABRAS);
-  assert.deepEqual(await funciones(), conPalabras);
+  for (const nombre of VERSIONES) await aplicar(nombre);
+  assert.deepEqual(await funciones(), instaladas);
 });

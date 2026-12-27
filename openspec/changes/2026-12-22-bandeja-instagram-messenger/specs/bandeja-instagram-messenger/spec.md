@@ -23,6 +23,9 @@ WHILE `NEXT_PUBLIC_VICINO_BANDEJA_META` no es `"1"`, the system SHALL responder 
 `/api/webhooks/meta`, `/chat/redes/<id>` y `/admin/redes`, no mostrar su entrada en el menú, y no
 consultar las tablas nuevas desde la lista ni desde el contador.
 
+Con «Mis redes» y la bandeja de WhatsApp encendidas, `/admin/redes` y su entrada en el menú existen, y
+enseñan solo la lista de las tiendas que pueden conectar sus redes.
+
 #### Scenario: La migración todavía no está aplicada
 - GIVEN la bandera apagada y una base sin las tablas nuevas
 - WHEN alguien abre `/chat`
@@ -106,7 +109,10 @@ caracteres en Messenger) y que no pasa de 30 mensajes por minuto.
 ### Requirement: Lo contestado desde el teléfono también aparece
 
 WHEN llega un eco, the system SHALL reconocer el de un envío de VICINO y guardar los demás como
-mensajes del negocio, sin tocar los no leídos ni la ventana.
+mensajes del negocio, sin tocar la ventana.
+
+#### Scenario: El negocio contesta desde su teléfono
+- THEN la conversación queda leída, si fue después de lo último que le escribieron
 
 #### Scenario: El eco llega antes de que termine el envío
 - THEN queda un solo mensaje, marcado como enviado

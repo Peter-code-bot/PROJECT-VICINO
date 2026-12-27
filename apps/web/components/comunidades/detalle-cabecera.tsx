@@ -22,6 +22,8 @@ interface DetalleCabeceraProps {
   solicitudes?: SolicitudesIniciales | null;
   /** Organizador verificado: null o ausente = sin insignia. */
   organizador?: IdentidadOrganizador | null;
+  /** La administro y la base ya sabe pasarla: se dice antes de salir. */
+  puedoPasarla?: boolean;
 }
 
 /**
@@ -50,7 +52,12 @@ function etiquetaIntegrantes(pendientes: number, hayMas: boolean): string {
  * de la fila: el mismo JoinButton en variante "icono", para no reimplementar
  * la confirmacion ni el caso de la ultima persona.
  */
-export function DetalleCabecera({ detalle, solicitudes = null, organizador = null }: DetalleCabeceraProps) {
+export function DetalleCabecera({
+  detalle,
+  solicitudes = null,
+  organizador = null,
+  puedoPasarla = false,
+}: DetalleCabeceraProps) {
   const [relacion, setRelacion] = useState<EstadoRelacion>({
     soy_miembro: detalle.soy_miembro,
     mi_rol: detalle.mi_rol,
@@ -105,6 +112,7 @@ export function DetalleCabecera({ detalle, solicitudes = null, organizador = nul
               esPrivada={detalle.es_privada}
               estado={relacion}
               variante="icono"
+              puedoPasarla={puedoPasarla}
               // Salir cambia lo que se ve del muro; la accion hace
               // revalidatePath de esta ruta y Next vuelve a pedir el RSC solo.
               onEstado={setRelacion}

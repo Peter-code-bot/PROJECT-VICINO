@@ -236,3 +236,54 @@ test("la accion guarda un horario que pasa de medianoche, al publicar y al edita
     );
   }
 });
+
+// La selección de un formulario es manipulable; al editar se valida contra
+// el tipo inmutable y las categorías que ya tiene la fila del propietario.
+for (const caso of [
+  { nombre: "rechaza Otros Productos como nueva categoría de servicio", tipo: "servicio", espejo: "eventos", anteriores: ["eventos"], elegida: "otros", rechazo: true },
+  { nombre: "conserva Otros Productos de un servicio histórico", tipo: "servicio", espejo: "eventos", anteriores: ["eventos", "otros"], elegida: "otros", rechazo: false },
+  { nombre: "sin pivote conserva Otros Productos del espejo histórico", tipo: "servicio", espejo: "otros", anteriores: [], elegida: "otros", rechazo: false },
+  { nombre: "si existe pivote no confía en un espejo histórico desfasado", tipo: "servicio", espejo: "otros", anteriores: ["eventos"], elegida: "otros", rechazo: true },
+  { nombre: "acepta Otros Servicios como nueva categoría de servicio", tipo: "servicio", espejo: "eventos", anteriores: ["eventos"], elegida: "otros-servicios", rechazo: false },
+  { nombre: "rechaza una categoría de servicio añadida a producto", tipo: "producto", espejo: "comida", anteriores: ["comida"], elegida: "otros-servicios", rechazo: true },
+] as const) {
+  test(caso.nombre, async () => {
+    const { cliente, peticiones } = crearSupabaseFalso({
+      usuario: { id: "00000000-0000-4000-8000-00000000000b" },
+      tablas: {
+        products_services: [{
+          id: "p1", slug: "barra", categoria: caso.espejo, tipo: caso.tipo, galeria_imagenes: [],
+          product_categories: caso.anteriores.map((slug, i) => ({ is_primary: i === 0, categories: { slug, nombre: slug } })),
+        }],
+        categories: [{ id: "k1", slug: caso.elegida }],
+      },
+    });
+    const acciones = await cargarReal<typeof import("./actions")>("app/(marketplace)/vender/actions.ts", {
+      stubs: {
+        "@/lib/supabase/server": { createClient: async () => cliente },
+        "@/lib/rate-limit": { writeRateLimit: null, enforce: async () => ({ ok: true }) },
+        "@/lib/revalidate-session": { revalidatePath: async () => {} },
+        "next/navigation": {
+          redirect: (url: string) => { throw new Error(`redirect:${url}`); },
+          RedirectType: { replace: "replace", push: "push" },
+        },
+        "@sentry/nextjs": sentryEspia(),
+      },
+    });
+    const datos = new FormData();
+    // Envía deliberadamente un tipo diferente al guardado.
+    for (const [campo, valor] of Object.entries({
+      titulo: "Barra de prueba", precio: "25", modo_precio: "precio", tipo: caso.tipo === "producto" ? "servicio" : "producto", tipo_entrega: "acordar_chat",
+      categories: JSON.stringify([{ slug: caso.elegida, is_primary: true }]), ubicacion_lat: "19.04", ubicacion_lng: "-98.21", galeria_imagenes: "[]",
+    })) datos.set(campo, valor);
+    if (caso.rechazo) {
+      const resultado = await acciones.updateProductFull("p1", datos);
+      assert.match(resultado?.error ?? "", /Elige otra categoría/);
+      assert.ok(!peticiones.some(({ metodo }) => ["PATCH", "DELETE", "POST"].includes(metodo)), "no escribe tras rechazar la asignación");
+    } else {
+      await assert.rejects(acciones.updateProductFull("p1", datos), new RegExp(`^Error: redirect:/${caso.elegida}/barra`));
+      assert.ok(peticiones.some(({ metodo, recurso }) => metodo === "PATCH" && recurso === "products_services"));
+      assert.ok(peticiones.some(({ metodo, recurso }) => metodo === "POST" && recurso === "product_categories"));
+    }
+  });
+}

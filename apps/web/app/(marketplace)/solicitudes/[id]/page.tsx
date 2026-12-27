@@ -9,6 +9,7 @@ import { formatRelativeTime } from "@vicino/shared";
 import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { CerrarSolicitud } from "@/components/solicitudes/cerrar-solicitud";
 import { OffersList } from "@/components/solicitudes/offers-list";
+import { VolverAPedir } from "@/components/solicitudes/volver-a-pedir";
 import { safeRequestReturn } from "@/lib/solicitudes/request-navigation";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
@@ -315,8 +316,18 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
             <MessageSquare className="h-5 w-5" />
             {responsesFailure || total === null ? "Ofertas" : `Ofertas (${total})`}
           </h3>
-          {isOwner && isOpen && <CerrarSolicitud requestId={request.id} />}
+          {isOwner && (isOpen
+            ? <CerrarSolicitud requestId={request.id} />
+            : <VolverAPedir userId={request.buyer_id} solicitud={{ id: request.id, title: request.title, description: request.description, budget_estimated: request.budget_estimated, categories: catList }} />)}
         </div>
+
+        {/* Ya cerrada o vencida la sigue abriendo quien ofertó en ella. */}
+        {!isOwner && !isOpen && (
+          <p className="mb-4 text-sm text-foreground">
+            {request.status === "closed" ? "Esta solicitud ya se cerró." : "Esta solicitud ya venció."}
+            {userHasOffer && " Ya no puedes cambiar tu oferta."}
+          </p>
+        )}
 
         {responsesFailure ? (
           <CatalogQueryState failure={responsesFailure} section="las ofertas" />
@@ -339,6 +350,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
           isOpen={isOpen}
           userHasOffer={!!userHasOffer}
           userId={user?.id ?? null}
+          volverA={returnTo}
         />}
       </div>
     </div>

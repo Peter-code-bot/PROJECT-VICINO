@@ -43,8 +43,9 @@ async function abrirCajon(respuestas: Array<() => Promise<unknown>>, opciones: P
       "react-dom": { createPortal: (nodo: unknown) => nodo },
       "next/navigation": { useRouter: () => ({ push: (ruta: string) => void rutas.push(ruta) }) },
       sonner: { toast: { success: avisar("bien"), warning: avisar("ojo"), error: avisar("mal") } },
+      // Lo que falta para poder fundar otra.
+      "@/lib/net/segundo-plano": { enSegundoPlano: () => async () => cuota },
       "@/app/(marketplace)/comunidades/actions": {
-        estadoCuotaFundacion: async () => cuota,
         editarIdentidad: async () => ({ data: {} }),
         fundarComunidad: async (datos: Datos) => {
           enviados.push(datos);
@@ -202,6 +203,13 @@ test("mientras se crea, borrar el nombre no dice que falta; si no se pudo, si", 
   contestar({ error: "Ya existe una comunidad con ese nombre por aquí." });
   await envio;
   assert.match(textoDe(cajon.arbol()), FALTA);
+});
+
+test("siendo pública dice que la encuentra cualquiera, no solo quien está cerca", async () => {
+  const cajon = await abrirCajon([]);
+  assert.match(textoDe(cajon.arbol()), /Cualquiera puede encontrarla por su nombre, ver el muro y unirse\./);
+  cajon.hacerPrivada();
+  assert.match(textoDe(cajon.arbol()), /Solo entra quien tú o tus moderadores aprueben\./);
 });
 
 test("si no puede fundar por el tope, manda el motivo del tope", async () => {

@@ -8,6 +8,16 @@ import { cn } from "@/lib/utils";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { useFavorites } from "@/components/layout/favorites-provider";
 import { FotoPublicacion } from "@/components/product/foto-publicacion";
+import type { MotivoInactivo } from "./clasificar-favorito";
+
+/** La insignia y, debajo del título, qué pasó. */
+const QUE_PASO: Record<MotivoInactivo, { insignia: string; texto: string }> = {
+  pausado: { insignia: "Pausado", texto: "En pausa, puede volver" },
+  agotado: { insignia: "Agotado", texto: "Se agotó" },
+  eliminado: { insignia: "No disponible", texto: "Ya no está publicado" },
+  // Sin decir por qué: puede ser un bloqueo, o que la base no contestó.
+  no_disponible: { insignia: "No disponible", texto: "Ahora no se puede ver" },
+};
 
 export interface FavoritoInactivoCardProps {
   productoId: string;
@@ -16,7 +26,7 @@ export interface FavoritoInactivoCardProps {
   precio?: number | string | null;
   modoPrecio?: string | null;
   vendedorNombre?: string | null;
-  motivo: "eliminado" | "pausado" | "no_disponible";
+  motivo: MotivoInactivo;
   onRemove?: (
     productoId: string
   ) => Promise<{ error?: string } | { success: boolean; isFavorite: boolean }>;
@@ -65,13 +75,7 @@ export function FavoritoInactivoCard({
     }
   }
 
-  const badgeText =
-    motivo === "pausado" ? "Pausado" : "No disponible";
-
-  const subtitleText =
-    motivo === "pausado"
-      ? "Pausado por el vendedor"
-      : "Publicación no disponible";
+  const { insignia, texto } = QUE_PASO[motivo];
 
   return (
     <div
@@ -80,7 +84,7 @@ export function FavoritoInactivoCard({
         "border border-border/60 bg-card/60 select-none"
       )}
       role="region"
-      aria-label={`${titulo ?? "Publicación"} (${badgeText})`}
+      aria-label={`${titulo ?? "Publicación"} (${insignia})`}
     >
       {/* Image container */}
       <div className="relative aspect-square overflow-hidden bg-bg-elev-2">
@@ -103,17 +107,18 @@ export function FavoritoInactivoCard({
           <span
             className={cn(
               "inline-flex items-center rounded-md px-2 py-1 text-[10px] font-heading font-bold uppercase tracking-wider shadow-sm",
-              motivo === "pausado"
+              motivo === "pausado" || motivo === "agotado"
                 ? "bg-[#1E222E]/90 text-white"
                 : "bg-danger/90 text-white"
             )}
           >
-            {badgeText}
+            {insignia}
           </span>
         </div>
 
         {/* Favorite removal button bottom-right. Sin backdrop-blur: el rojo
-            es opaco, asi que solo gastaba una capa de vidrio sin verse. */}
+            es opaco, asi que solo gastaba una capa de vidrio sin verse. Se ve
+            de 32 px y se toca en 44. */}
         <button
           type="button"
           disabled={isPending}
@@ -122,6 +127,7 @@ export function FavoritoInactivoCard({
           onClick={handleRemove}
           className={cn(
             "absolute bottom-2 right-2 inline-flex h-8 w-8 items-center justify-center rounded-full transition-all duration-200 z-10",
+            "after:absolute after:-inset-1.5 after:content-['']",
             "hover:scale-110 active:scale-95 bg-danger text-white shadow-[0_4px_12px_rgba(255,59,48,0.35)]"
           )}
         >
@@ -139,15 +145,9 @@ export function FavoritoInactivoCard({
         </div>
 
         {/* Seller / Subtitle */}
-        <div className="mt-2 flex items-center justify-between text-[11.5px] font-medium text-muted-foreground">
-          <span className="truncate">
-            {vendedorNombre ?? subtitleText}
-          </span>
-          {motivo === "pausado" && (
-            <span className="text-[10px] text-foreground font-semibold shrink-0">
-              Pausado
-            </span>
-          )}
+        <div className="mt-2 text-[11.5px] font-medium text-muted-foreground">
+          {vendedorNombre && <p className="truncate">{vendedorNombre}</p>}
+          <p>{texto}</p>
         </div>
 
         {/* Action hint */}

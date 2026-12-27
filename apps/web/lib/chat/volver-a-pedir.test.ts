@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { buscarElementos, buscarPorProp, cargarReal, espia } from "../pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../pruebas/pintar-cliente";
 import { MENSAJE_OTRA_VERSION } from "../sin-lanzar";
-import type { ChatOperation } from "./operations";
+import { CHAT_CERRADO, type ChatOperation } from "./operations";
 import { sePuedeVolverAPedir, type VentaAnterior } from "./venta-vencida";
 
 type Chat = typeof import("../../app/(marketplace)/chat/[id]/chat-window");
@@ -202,6 +202,21 @@ test("el historial enseña el botón en las mismas ventas que la conversación",
   });
   const boton = (op: ChatOperation) => buscarPorProp(arbol, "operation", op)[0]?.onVolverAPedir;
   assert.deepEqual([boton(vencida), boton(cerrada)], [pedir, undefined]);
+
+  // Con el chat cerrado: se puede cancelar la que quedó por confirmar, y nada más.
+  const pendiente = otraVenta({ status: "pending_confirmation", canReject: true });
+  const cerrado = ChatSalesHistoryDrawer({
+    open: true, onClose: nada, currentUserId: COMPRA, stateKey: "k", expanded: new Set(), onToggle: nada, onBeforeProduct: nada,
+    onRestoreFocus: nada, ofrecePago: () => true, alVolverAPedir: () => pedir,
+    model: { ...model, history: [pendiente, vencida], ready: false, error: CHAT_CERRADO, chatCerrado: true, porCancelar: pendiente },
+  });
+  const comoSale = (op: ChatOperation) => {
+    const tarjeta = buscarPorProp(cerrado, "operation", op)[0];
+    return [tarjeta?.sinConversacion, tarjeta?.disabled, tarjeta?.ofrecePago, tarjeta?.onVolverAPedir];
+  };
+  assert.deepEqual(comoSale(pendiente), [true, false, false, undefined]);
+  assert.deepEqual(comoSale(vencida), [false, true, true, pedir]);
+  assert.equal(textoDe(buscarPorProp(cerrado, "role", "alert")[0]?.children), CHAT_CERRADO, "sin «Reintentar», que no serviría");
 });
 
 test("el aviso enseña el texto que escribió la base y lo que lleve debajo", async () => {
@@ -222,7 +237,7 @@ const VENCIDA = mensaje("vencida", "venta_vencida", 'La venta de "Taza" venció 
 interface Escena {
   operaciones?: ChatOperation[];
   producto?: Producto;
-  /** Lo que contesta selectChatProduct. Sin decirlo, el chat no debería cambiar de producto. */
+  /** Lo que contesta el servidor al cambiar el producto del chat. Sin decirlo, no debería cambiarse. */
   elegir?: () => Promise<object>;
   ventas?: "ready" | "loading" | "error";
   /** Falso mientras se comprueban las operaciones del chat. */
@@ -230,11 +245,15 @@ interface Escena {
   conPago?: boolean;
   /** Con los pagos encendidos: si ya se leyó cuáles ventas llevan uno. Sin decirlo, están apagados. */
   pagos?: "sin leer" | "leídos";
+  /** Leídos los pagos, si la venta se puede pagar con tarjeta. */
+  sePuedePagar?: boolean;
   deOtraCuenta?: boolean;
+  /** El chat se cerró, y esta es la venta que todavía se puede cancelar. */
+  porCancelar?: ChatOperation;
 }
 
 /** La pantalla real del chat, vista por quien compra, con el producto en su revisión 4. */
-async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, elegir, ventas = "ready", listas = true, conPago = false, pagos, deOtraCuenta = false }: Escena = {}) {
+async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, elegir, ventas = "ready", listas = true, conPago = false, pagos, sePuedePagar = false, deOtraCuenta = false, porCancelar }: Escena = {}) {
   const [EnTarjeta, EnAviso, Boton, ElFormulario, ElHistorial, Selector] = [() => null, () => null, () => null, () => null, () => null, () => null];
   const elegidas: object[] = [];
   /** Lo que hay guardado: es lo que trae una relectura del chat. */
@@ -245,7 +264,10 @@ async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, ele
   let lecturasDeVentas = 0;
   const canal = { on: () => canal, subscribe: () => canal };
   const cliente = { channel: () => canal };
-  const router = { refresh: nada };
+  let refrescos = 0;
+  const router = { refresh: () => { refrescos++; } };
+  let alSalir: () => void = nada;
+  let seCerro = false;
   const cuenta = { esOtraCuenta: true, nombre: "Otra", acciones: null, supabase: cliente, leer: nada, pedirCambio: nada };
   const { react, pintar, correrEfectos } = hooks();
   const { ChatWindow } = await cargarReal<Chat>("app/(marketplace)/chat/[id]/chat-window.tsx", {
@@ -253,10 +275,9 @@ async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, ele
     stubs: {
       react,
       "next/navigation": { useRouter: () => router },
-      "../actions": {
-        sendMessage: () => assert.fail("mandó un mensaje"),
-        getMessagesBefore: nada,
-        selectChatProduct: (entrada: object) => {
+      "../actions": { sendMessage: () => assert.fail("mandó un mensaje") },
+      "@/lib/chat/producto-del-chat": {
+        elegirProducto: (entrada: object) => {
           assert.ok(elegir, "no hacía falta cambiar el producto del chat");
           elegidas.push(entrada);
           return elegir();
@@ -264,7 +285,7 @@ async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, ele
       },
       "./chat-operation-card": { ChatOperationCard: EnTarjeta },
       "./venta-vencida": { AvisoDeVenta: EnAviso, BotonVolverAPedir: Boton },
-      "./sale-confirmation-form": { SaleConfirmationForm: ElFormulario },
+      "./sale-confirmation-form": { SaleConfirmationForm: ElFormulario, olvidarVentasEnDuda: nada },
       "./chat-sales-history-drawer": { ChatSalesHistoryDrawer: ElHistorial },
       "./chat-product-selector": { ChatProductSelector: Selector },
       "@/components/chat/cuenta-del-chat": { useCuentaDelChat: () => (deOtraCuenta ? cuenta : null) },
@@ -272,12 +293,15 @@ async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, ele
       "@/hooks/use-infinite-cursor": { useInfiniteCursor: () => ({ items: [PROPUESTA, POR_VENCER, VENCIDA], appendLive: nada, setItems: nada, loadMore: nada }) },
       "@/hooks/use-deferred-sales": { useDeferredSales: () => ({ sales: [], status: ventas, updateLive: nada, applySnapshot: nada, failed: nada }) },
       "@/hooks/use-chat-operations": {
-        useChatOperations: (_chat: string, ids: string[]) => {
+        useChatOperations: (_chat: string, ids: string[], _restaurar: unknown, _permitido: boolean, aviso: () => void) => {
           pedidas = ids;
-          return { operations: operaciones, history: operaciones, ready: listas, nextCursor: null, error: null, refresh: nada, isPending: () => false, errorFor: () => undefined };
+          alSalir = aviso;
+          const abierto = { operations: operaciones, history: operaciones, ready: listas, nextCursor: null, error: null, refresh: nada, anotarCambio: nada, isPending: () => false, errorFor: () => undefined };
+          const cerrado = (seCerro || porCancelar) && { chatCerrado: true, ready: false, error: CHAT_CERRADO };
+          return { ...abierto, ...cerrado, ...(porCancelar && { operations: [], history: [porCancelar], porCancelar }) };
         },
       },
-      "@/hooks/use-pagos-de-operaciones": { usePagosDeOperaciones: () => ({ porVenta: new Map(conPago || pagos === "leídos" ? [[VENTA, { orden: conPago ? {} : null }]] : []), refrescar: nada }) },
+      "@/hooks/use-pagos-de-operaciones": { usePagosDeOperaciones: () => ({ porVenta: new Map(conPago || pagos === "leídos" ? [[VENTA, { orden: conPago ? {} : null, puedeOfrecer: sePuedePagar }]] : []), refrescar: nada }) },
       "@/lib/pagos/flag": { pagosHabilitado: () => !!pagos },
       "@/lib/supabase/client": { createClient: () => cliente },
       "@/lib/chat/attachments": { CHAT_BUCKET: "chat", leerAdjuntos: (adjuntos: unknown) => adjuntos, subirAdjuntos: nada },
@@ -288,6 +312,7 @@ async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, ele
       "@/lib/realtime/recuperacion-conexion": {
         recuperacionConexion: () => ({ esperando: nada, estado: nada, pausar: nada, reintentar: nada, confirmada: nada, falloConsulta: nada, cancelar: nada }),
       },
+      "@/lib/net/reintento-solo": { reintentoSolo: () => ({ fallo: nada, exito: nada, parar: nada }) },
       "@/lib/realtime/reconciliar-chat": {
         reconciliarChat: async () => ({ denied: false, messages: [], cursor: null, intervalo: null, deletedAt: null, activeProduct: { ...servidor } }),
         recuperarVentasChat: async () => { lecturasDeVentas++; return []; }, fusionarMensajes: (previos: unknown) => previos, ultimoConfirmado: () => null,
@@ -307,8 +332,17 @@ async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, ele
   await asentar();
   const fila = (m: Mensaje) => buscarPorProp(arbol(), "data-message-id", m.id)[0];
   const propsDe = (tipo: unknown) => buscarElementos(arbol(), tipo)[0]?.props;
+  /** «Confirmar venta», en la cabecera. */
+  const enLaCabecera = () => buscarPorProp(arbol(), "className", "boton-venta-vidrio shrink-0")[0];
   return {
-    fila, elegidas, servidor, documento, Boton,
+    fila, elegidas, servidor, documento, Boton, enLaCabecera,
+    salir: () => alSalir(),
+    refrescos: () => refrescos,
+    /** Un bloqueo con el chat ya abierto: lo que se había leído sigue ahí, y ya no se puede tocar. */
+    seCierra: () => { seCerro = true; },
+    estados: () => buscarPorProp(arbol(), "role", "status").map((p) => textoDe(p.children)),
+    tarjetas: (dentroDe: unknown = arbol()) => buscarElementos(dentroDe, EnTarjeta).map((tarjeta) => tarjeta.props),
+    alertas: () => buscarPorProp(arbol(), "role", "alert"),
     pedidas: () => pedidas,
     lecturasDeVentas: () => lecturasDeVentas,
     aviso: (m: Mensaje) => buscarElementos(fila(m)?.children, EnAviso)[0]?.props,
@@ -317,11 +351,7 @@ async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, ele
     claveDelFormulario: () => (buscarElementos(arbol(), ElFormulario)[0] as { key?: string } | undefined)?.key,
     historial: () => propsDe(ElHistorial) as { open: boolean; alVolverAPedir: (op: ChatOperation) => Pedir | undefined; onRestoreFocus: () => void },
     selector: () => propsDe(Selector),
-    /** «Confirmar venta», en la cabecera. */
-    confirmarVenta: () => {
-      const [boton] = buscarPorProp(arbol(), "className", "boton-venta-vidrio shrink-0");
-      (boton?.onClick as (e: object) => void)({ currentTarget: null });
-    },
+    confirmarVenta: () => (enLaCabecera()?.onClick as (e: object) => void)({ currentTarget: null }),
     boton: (nombre: string) => buscarElementos(arbol(), "button").find((b) => (b.props?.["aria-label"] ?? textoDe(b)) === nombre)?.props?.onClick as (e?: object) => void,
     /** Lo que hace «Volver a pedir confirmación» en cada sitio; undefined donde no sale. */
     volver: {
@@ -347,6 +377,68 @@ test("desde la tarjeta, el aviso o el historial se abre el formulario de siempre
     formulario.onClose();
     assert.equal(chat.formulario(), undefined);
   }
+});
+
+test("con el chat cerrado, la venta por confirmar se cancela desde su mensaje, o al final si ese mensaje no se ve", async () => {
+  const pendiente = { status: "pending_confirmation", canReject: true } as const;
+  for (const [porCancelar, enSuMensaje] of [[venta(pendiente), 1], [otraVenta(pendiente), 0]] as const) {
+    const chat = await abrirChat({ porCancelar });
+    const [tarjeta, ...otras] = chat.tarjetas();
+    assert.equal(otras.length, 0, "una sola vez");
+    assert.equal(tarjeta?.operation, porCancelar);
+    assert.deepEqual([tarjeta?.sinConversacion, tarjeta?.disabled, tarjeta?.onVolverAPedir], [true, false, undefined]);
+    assert.equal(chat.tarjetas(chat.fila(PROPUESTA)?.children).length, enSuMensaje);
+    // Una venta que ya no se puede leer se queda como lo que dice su mensaje; el aviso, una vez y arriba.
+    assert.equal(textoDe(chat.fila(PROPUESTA)?.children).includes(PROPUESTA.texto), !enSuMensaje);
+    assert.equal(buscarElementos([chat.fila(PROPUESTA)?.children], "p").some((p) => textoDe(p).includes(CHAT_CERRADO)), false);
+    const alertas = chat.alertas();
+    assert.equal(alertas.length, 1);
+    assert.equal(textoDe(alertas[0]?.children).trim(), CHAT_CERRADO);
+    assert.equal(buscarElementos([alertas[0]?.children], "button").length, 0, "volver a pedirlas no serviría");
+  }
+});
+
+test("la venta que queda por cancelar en un chat cerrado no se ofrece pagarla ni volver a pedirla", async () => {
+  const porPagar = venta({ status: "pending_confirmation", canReject: true });
+  const [conChat] = (await abrirChat({ operaciones: [porPagar], pagos: "leídos", sePuedePagar: true })).tarjetas();
+  assert.deepEqual([conChat?.ofrecePago, !!conChat?.pago], [true, true]);
+  const [sinChat] = (await abrirChat({ porCancelar: porPagar, pagos: "leídos", sePuedePagar: true })).tarjetas();
+  assert.deepEqual([sinChat?.ofrecePago, sinChat?.pago], [false, undefined]);
+  // Venció mientras se veía.
+  const [vencida] = (await abrirChat({ porCancelar: venta() })).tarjetas();
+  assert.equal(vencida?.onVolverAPedir, undefined);
+});
+
+test("cuando el chat se cierra ya no se ofrece vender, ni se queda abierto lo que estaba a medias", async () => {
+  type Abierto = Awaited<ReturnType<typeof abrirChat>>;
+  const aLaVista = (chat: Abierto) => [
+    chat.enLaCabecera() && "Confirmar venta",
+    ...["Cambiar producto", "Cerrar selección"].filter((nombre) => chat.boton(nombre)),
+    chat.formulario() && "el formulario",
+    chat.selector() && "el selector",
+    ...SITIOS.filter((sitio) => chat.volver[sitio]()),
+    ...chat.estados().filter((texto) => texto.includes("Revisa la selección")),
+  ].filter(Boolean);
+  for (const [caso, escena, tocar, antes] of [
+    ["sin nada abierto", {}, nada, ["Confirmar venta", "Cambiar producto", ...SITIOS]],
+    ["con una venta por confirmar", { operaciones: [venta({ status: "pending_confirmation" })] }, nada, ["Confirmar venta", "Cambiar producto"]],
+    ["con el formulario", {}, (chat) => chat.confirmarVenta(), ["Confirmar venta", "Cambiar producto", "el formulario", ...SITIOS]],
+    ["con el selector", {}, (chat) => chat.boton("Cambiar producto")(), ["Confirmar venta", "Cerrar selección", "el selector", ...SITIOS]],
+  ] as Array<[string, Escena, (chat: Abierto) => void, string[]]>) {
+    const chat = await abrirChat(escena);
+    tocar(chat);
+    assert.deepEqual(aLaVista(chat), antes, caso);
+    chat.seCierra();
+    assert.deepEqual(aLaVista(chat), [], caso);
+    assert.deepEqual(chat.alertas().map((p) => textoDe(p.children).trim()), [CHAT_CERRADO], `${caso}: un solo aviso`);
+  }
+});
+
+test("con el chat abierto no se vuelve a pedir su página: se pide la siguiente, al salir", async () => {
+  const chat = await abrirChat();
+  assert.equal(chat.refrescos(), 0);
+  chat.salir();
+  assert.equal(chat.refrescos(), 1);
 });
 
 test("«Confirmar venta» se sigue abriendo sin datos de otra venta", async () => {
@@ -398,7 +490,7 @@ test("un corte se dice en español, sin hablar de un envío que no hubo", async 
   for (const [caso, elegir, esperado] of [
     ["sin red", () => Promise.reject(new TypeError("Failed to fetch")), /^No pudimos abrir la confirmación\. /],
     ["sin respuesta de la base", async () => ({ error: "No se pudo comprobar el resultado. Reintenta el mismo envío.", code: "UNAVAILABLE" }), /^No pudimos abrir la confirmación\. /],
-    ["página de otra versión", () => Promise.reject(Object.assign(new Error("Server Action was not found"), { name: "UnrecognizedActionError" })), /VICINO se actualizó/],
+    ["no contestó a tiempo", () => Promise.reject(new DOMException("signal is aborted without reason", "AbortError")), /^No pudimos abrir la confirmación\. /],
   ] as Array<[string, () => Promise<object>, RegExp]>) {
     const chat = await abrirChat({ producto: PLATO, elegir });
     const motivo = await chat.volver["la tarjeta"]()?.();
@@ -490,7 +582,8 @@ async function formularios() {
   const { SaleConfirmationForm } = await cargarReal<Formulario>("app/(marketplace)/chat/[id]/sale-confirmation-form.tsx", {
     stubs: {
       react,
-      "../actions": { createSaleConfirmation: async (datos: Record<string, unknown>) => { enviadas.push(datos); return { data: { id: OTRA_VENTA } }; } },
+      "@/lib/chat/proponer-venta": { proponerVenta: async (datos: Record<string, unknown>) => { enviadas.push(datos); return { confirmation: { id: OTRA_VENTA }, repeated: false }; } },
+      sonner: { toast: { error: (texto: string) => assert.fail(texto) } },
       "./sale-confirmation-form.module.css": { default: {} },
     },
   });

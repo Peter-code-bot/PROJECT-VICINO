@@ -15,7 +15,7 @@ const COMPRADOR = `chat-unread-buyer:${YO}`;
 const WHATSAPP = `chat-unread-whatsapp:${YO}`;
 const esperar = (ms: number) => new Promise((listo) => setTimeout(listo, ms));
 
-/** El hook y el gestor de canales reales; solo Supabase, React y el conteo son dobles. */
+/** El hook y el gestor de canales reales; solo Supabase, React y la ruta del conteo son dobles. */
 async function montar(bandera: string, redes = "0") {
   process.env.NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP = bandera;
   process.env.NEXT_PUBLIC_VICINO_BANDEJA_META = redes;
@@ -27,7 +27,7 @@ async function montar(bandera: string, redes = "0") {
   const supabase = {
     getChannels: () => [],
     removeChannel: async () => "ok",
-    realtime: { disconnect: () => {} },
+    realtime: { accessTokenValue: "pase", disconnect: () => {} },
     channel: (nombre: string) => {
       const datos: Canal = { escucha: {}, cambio: () => {}, estado: () => {} };
       canales.set(nombre, datos);
@@ -54,8 +54,8 @@ async function montar(bandera: string, redes = "0") {
       },
       "@/lib/supabase/client": { createClient: () => supabase },
       "@/lib/session-events": { invalidateSessionData: () => {} },
-      "@/app/(marketplace)/chat/actions": {
-        getTotalUnreadChats: async () => {
+      "@/lib/net/segundo-plano": {
+        enSegundoPlano: () => async () => {
           conteos++;
           return { count: 4, userId: YO, error: null };
         },

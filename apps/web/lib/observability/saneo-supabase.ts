@@ -69,6 +69,8 @@ export const COLUMNAS_REDACTADAS = {
   canjear_invitacion_comunidad: ["p_token"],
   vista_invitacion_comunidad: ["p_token"],
   invitacion_pide_aprobacion: ["p_token"],
+  // Lo que alguien busca puede decir donde vive o a que se dedica.
+  buscar_comunidades: ["p_texto"],
   buscar_comunidades_admin: ["p_texto"],
   // El cursor del directorio de comercios es el nombre visible del ultimo
   // comercio de la pagina: nombra a una persona o a su negocio.
@@ -148,6 +150,7 @@ export const COLUMNAS_REDACTADAS = {
   actualizar_presencia_panel: ["p_sesion_id"],
   registrar_interaccion_panel: ["p_sesion_id", "p_evento_id", "p_publicacion_id"],
   registrar_busqueda_categoria_panel: ["p_sesion_id", "p_categoria"],
+  registrar_categoria_inicio_panel: ["p_sesion_id", "p_evento_id", "p_categoria"],
   obtener_sesiones_cuenta_panel: ["p_usuario"],
   set_username: ["p_username"],
   // Las sugerencias salen del correo y del nombre de la persona.
@@ -199,6 +202,8 @@ export const COLUMNAS_REDACTADAS = {
   pagos_resolver_captura_fallida: ["p_nota"],
   pagos_resolver_disputa: ["p_nota"],
   pagos_atender_alerta: ["p_nota"],
+  pagos_pausar_todos: ["p_nota"],
+  pagos_reanudar_todos: ["p_nota"],
 
   // Conectar una red desde «Mis redes». Los pases no llegan a la base, solo sus
   // huellas; aun asi salen, porque con una se sigue un intento de punta a punta (y
@@ -236,6 +241,7 @@ export const COLUMNAS_REDACTADAS = {
   // que la integracion no adjunta. Quedan la red, la cuenta y lo que se anoto.
   leer_llave_de_red: ["p_negocio_id"],
   anotar_conexion_de_red: ["p_llave_id"],
+  anotar_numero_en_la_nube: ["p_llave_id"],
   recifrar_llave_de_red: ["p_llave_id", "p_anterior", "p_nueva"],
   // Los avisos de Meta sobre una persona: su numero para esta app es un dato personal.
   // El codigo es con el que ve como va su solicitud. Queda cuando lo firmo Meta.

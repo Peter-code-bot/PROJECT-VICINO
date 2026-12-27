@@ -64,7 +64,7 @@ export const TEXTOS_DE_ALERTA: Readonly<Record<string, TextoDeAlerta>> = {
   contracargo: {
     titulo: "Un comprador reclamó el cobro a su banco",
     paso: "El banco revisa el cobro y decide si le devuelve el dinero al comprador.",
-    hacer: "Entra al procesador. Si el banco aún no decide, envía las pruebas de la entrega antes de la fecha límite. La orden se actualiza sola cuando el banco decide.",
+    hacer: "Las pruebas de la entrega las manda el vendedor desde su panel de Stripe, no VICINO. Si el banco aún no decide, recuérdaselo antes de la fecha límite. La orden se actualiza sola cuando el banco decide.",
   },
   reclamo_abierto: {
     titulo: "Un comprador abrió un reclamo",
@@ -87,8 +87,8 @@ export const TEXTOS_DE_ALERTA: Readonly<Record<string, TextoDeAlerta>> = {
     hacer: "Compara los dos antes de mover dinero. Si no queda claro, pide ayuda a quien lleva el sistema.",
   },
   aviso_fallido: {
-    titulo: "Faltó un aviso en el chat",
-    paso: "El pago siguió su curso, pero el comprador y el vendedor no recibieron el mensaje. El sistema no lo vuelve a mandar.",
+    titulo: "Faltó un aviso de un pago",
+    paso: "El pago siguió su curso, pero uno de sus avisos no se pudo mandar. El sistema no lo vuelve a intentar.",
     hacer: "Busca la orden y avisa a las dos partes lo que pasó con su pago.",
   },
 };
@@ -100,18 +100,49 @@ const VENCIMIENTO_FALLIDO: TextoDeAlerta = {
   hacer: "Busca la orden. Si ya dice «Cancelado» o «Vencido», marca la alerta como atendida. Si no, avisa a quien lleva el sistema.",
 };
 
+/** Y otro: la comparación de cada día no ha podido con algún pago (pagos_revisar_latido). */
+const SIN_COMPARAR: TextoDeAlerta = {
+  titulo: "Faltan pagos por comparar con el procesador",
+  paso: "VICINO compara una vez al día, con el procesador, los pagos que todavía pueden cambiar, por si se perdió un aviso. Al menos uno lleva más de dos días sin compararse.",
+  hacer:
+    "Avisa a quien lleva el sistema. Mientras tanto, una devolución hecha por fuera o una disputa podrían no verse aquí. Márcala como atendida cuando lo revisen: si siguen faltando, sale otra al día siguiente.",
+};
+
+/** La misma, sin atrasos: la base le mantiene el número al día mientras siga abierta, y puede bajar a cero. */
+const SIN_ATRASOS: TextoDeAlerta = {
+  titulo: "Ya no hay pagos atrasados por comparar",
+  paso: "Esta alerta salió porque al menos uno pasó más de dos días sin compararse con el procesador. Ya no queda ninguno así.",
+  hacer: "Márcala como atendida, para que pueda salir otra si vuelve a pasar.",
+};
+
 function comoObjeto(detalle: unknown): Record<string, unknown> {
   return detalle && typeof detalle === "object" && !Array.isArray(detalle) ? (detalle as Record<string, unknown>) : {};
 }
 
 export function textoDeAlerta(tipo: string, detalle?: unknown): TextoDeAlerta {
-  if (tipo === "inconsistencia" && comoObjeto(detalle).motivo === "vencimiento_fallido") return VENCIMIENTO_FALLIDO;
+  const { motivo, ordenes } = comoObjeto(detalle);
+  if (tipo === "inconsistencia" && motivo === "vencimiento_fallido") return VENCIMIENTO_FALLIDO;
+  if (tipo === "inconsistencia" && motivo === "sin_comparar") return ordenes === "0" ? SIN_ATRASOS : SIN_COMPARAR;
   if (Object.hasOwn(TEXTOS_DE_ALERTA, tipo)) return TEXTOS_DE_ALERTA[tipo]!;
   return {
     titulo: `Alerta de pagos sin explicación: ${tipo}`,
     paso: "El sistema avisó de algo que esta página todavía no sabe explicar.",
     hacer: "Revisa la orden o la cuenta. Pide a quien lleva el sistema que te diga qué significa ese nombre.",
   };
+}
+
+/** Por qué una cuenta está detenida (`cuentas_vendedor.suspendida_motivo`), como se lee en «Vendedores del piloto». */
+const MOTIVOS_DE_DETENCION: Readonly<Record<string, string>> = {
+  codigos_fallidos: "demasiados códigos de entrega incorrectos",
+  fuera_de_banda: "un pago se movió por fuera de VICINO",
+  pausa_general: "pausa general",
+  // Sigue escrito después de atender la alerta: dice qué pasó, no qué falta.
+  pausa_con_alerta: "tenía una alerta abierta al terminar una pausa general",
+};
+
+/** Un motivo nuevo sale con su nombre técnico: mejor eso que esconder que está detenida. */
+export function textoDeDetencion(motivo: string): string {
+  return Object.hasOwn(MOTIVOS_DE_DETENCION, motivo) ? MOTIVOS_DE_DETENCION[motivo]! : motivo;
 }
 
 const MOVIMIENTOS: Record<string, string> = {
@@ -160,8 +191,17 @@ const DATOS: ReadonlyArray<{ clave: string; nombre: string; valores?: Record<str
   {
     clave: "motivo",
     nombre: "Motivo",
-    valores: { codigos_fallidos: "demasiados códigos de entrega incorrectos", vencimiento_fallido: "no se pudo cancelar al vencer" },
+    valores: {
+      codigos_fallidos: "demasiados códigos de entrega incorrectos",
+      vencimiento_fallido: "no se pudo cancelar al vencer",
+      sin_comparar: "más de dos días sin compararse",
+      otro_cobrado: "el monto cobrado es distinto",
+      otro_devuelto: "el monto devuelto es distinto",
+      sigue_apartado: "el monto sigue apartado aunque la orden ya se cerró",
+      otra_disputa: "el resultado de una disputa es distinto",
+    },
   },
+  { clave: "ordenes", nombre: "Pagos sin comparar" },
   {
     clave: "aviso",
     nombre: "Aviso que faltó",

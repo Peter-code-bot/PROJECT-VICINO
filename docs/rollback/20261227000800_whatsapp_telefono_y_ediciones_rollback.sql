@@ -8,13 +8,22 @@
 -- contesto desde el telefono y lo editado o eliminado se quedan como estan. Lo que llegue
 -- despues por esas vias se ignora, como antes. La web funciona igual: no hay orden.
 --
--- Antes va el regreso de 20261229000400, que cambio la primera. Para regresar tambien
+-- Antes va el regreso de 20261231001100, que cambio la primera. Para regresar tambien
 -- 20261227000700, esta va primero.
 -- Se corre a mano como postgres, entera. Se puede correr dos veces.
 
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';
+
+-- La de 20261231000600 cambio ingerir_webhook_whatsapp: se regresa antes, o se perderia lo suyo.
+DO $antes$
+BEGIN
+  IF to_regprocedure('public.whatsapp_ingerir_cuenta(jsonb,text)') IS NOT NULL THEN
+    RAISE EXCEPTION 'Antes va la reversion de 20261231000600_redes_whatsapp_al_dia.';
+  END IF;
+END
+$antes$;
 
 CREATE OR REPLACE FUNCTION public.ingerir_webhook_whatsapp(
   p_firma  TEXT,

@@ -32,7 +32,8 @@ const SIN_CUENTAS: Record<RedConectable, { titulo: string; texto: string }> = {
   },
 };
 
-export function finalSinConectar(motivo: MotivoDelViaje, red: RedConectable): { titulo: string; texto: string } {
+/** Quien termina un viaje puede conectar. Quien comprueba una que ya tenía, no siempre: ahí se dice con `sePuedeConectar`. */
+export function finalSinConectar(motivo: MotivoDelViaje, red: RedConectable, sePuedeConectar = true): { titulo: string; texto: string } {
   switch (motivo) {
     case "cancelada": {
       const texto = "Puedes intentarlo cuando quieras.";
@@ -48,7 +49,10 @@ export function finalSinConectar(motivo: MotivoDelViaje, red: RedConectable): { 
     case "falta_permiso":
       return { titulo: "Falta un permiso", texto: "Es el de leer y contestar mensajes. Vuelve a conectar y déjalo prendido." };
     case "cuenta_personal":
-      return { titulo: "Tu Instagram es personal", texto: "Cámbialo a cuenta profesional en la app de Instagram y vuelve a intentarlo." };
+      return {
+        titulo: "Tu Instagram es personal",
+        texto: `Cámbialo a cuenta profesional en la app de Instagram y ${sePuedeConectar ? "vuelve a intentarlo" : "escríbenos"}.`,
+      };
     case "sin_cuentas":
       return SIN_CUENTAS[red];
   }

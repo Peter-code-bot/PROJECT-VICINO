@@ -233,7 +233,7 @@ test("si su Instagram tiene los mensajes apagados o ya es personal, lee que hace
     [errorDeMeta(403, 200, "(#200) The account owner has disabled access to Instagram Direct Messaging Outside of Instagram App."), CODIGO_MENSAJES_APAGADOS,
       "Instagram tiene apagado el acceso a mensajes de tu cuenta. En Mis redes te decimos cómo prenderlo.", "mensajes_apagados"],
     [errorDeMeta(403, 10, "(#10) Access is denied because the instagram account type is not business or creator."), CODIGO_CUENTA_PERSONAL,
-      "Tu Instagram es personal. Cámbialo a cuenta profesional en su app y vuelve a conectarlo en Mis redes.", "reconectar"],
+      "Tu Instagram es personal. Cámbialo a cuenta profesional en su app y luego entra a Mis redes.", "reconectar"],
   ] as const) {
     const f = await deAna("instagram", { meta: [queja] });
     assert.deepEqual(await f.responder(), { ok: false, error: dice });
@@ -273,7 +273,7 @@ test("en una cuenta del equipo no se pide ninguna llave: se contesta con el toke
 
 test("sin llave no se prepara nada, no se le pide nada a Meta y la persona lee por que", async () => {
   for (const red of REDES) {
-    const reconectar = `Hay que volver a conectar tu ${NOMBRE[red]}. Hazlo en Mis redes.`;
+    const reconectar = `Tu ${NOMBRE[red]} dejó de funcionar en VICINO. En Mis redes te decimos qué hacer.`;
     const casos: Array<[string, Opciones, string | RegExp, number]> = [
       ["ya no hay llave", { sinLlave: true }, reconectar, 0],
       ["la base no contesta", { falloAlPedirLaLlave: CAIDA }, GENERICO, 1],
@@ -330,7 +330,7 @@ test("si la cuenta ya es otra al preparar el envio, con esa llave no sale nada",
 test("si Meta rechaza la llave dos veces, se anota una vez, y la siguiente respuesta ya no se prepara", async () => {
   for (const red of REDES) {
     const f = await deAna(red, { meta: [RECHAZADA(), RECHAZADA()] });
-    const reconectar = { ok: false, error: `Hay que volver a conectar tu ${NOMBRE[red]}. Hazlo en Mis redes.` };
+    const reconectar = { ok: false, error: `Tu ${NOMBRE[red]} dejó de funcionar en VICINO. En Mis redes te decimos qué hacer.` };
     assert.deepEqual(await f.responder(), reconectar);
     assert.deepEqual(f.rechazos(), [{ p_llave_id: FILA, p_conexion: "reconectar" }]);
     assert.deepEqual([f.meta.length, f.cierre()?.p_error_codigo], [2, CODIGO_HAY_QUE_RECONECTAR]);
@@ -409,13 +409,13 @@ test("la llave no aparece en lo que recibe el navegador, ni en la base, en Sentr
 });
 
 test("en una que su tienda solto no se contesta, y no se confunde con un fallo de la conexion", async () => {
-  for (const red of ["instagram", "messenger"] as const) {
+  for (const red of REDES) {
     const suelta = await deAna(red, { cuenta: { conexion: "desconectada" }, sinLlave: true });
     assert.deepEqual(await suelta.responder(), { ok: false, error: `Tu ${NOMBRE[red]} ya no está conectado a VICINO. Puedes leer esta conversación, pero no contestarla aquí.` });
     assert.deepEqual([suelta.pasos, suelta.avisos()], [["lee la cuenta"], []], "ni se pide la llave ni se prepara nada");
 
     const conFallo = await deAna(red, { cuenta: { conexion: "reconectar" }, sinLlave: true });
-    assert.deepEqual(await conFallo.responder(), { ok: false, error: `Hay que volver a conectar tu ${NOMBRE[red]}. Hazlo en Mis redes.` });
+    assert.deepEqual(await conFallo.responder(), { ok: false, error: `Tu ${NOMBRE[red]} dejó de funcionar en VICINO. En Mis redes te decimos qué hacer.` });
 
     const leida = await deAna(red, { cuenta: { conexion: "desconectada" }, sinLlave: true });
     assert.deepEqual([await leida.marcarLeida(), leida.meta, leida.avisos()], [{ ok: true }, [], []], "leerla si se puede");

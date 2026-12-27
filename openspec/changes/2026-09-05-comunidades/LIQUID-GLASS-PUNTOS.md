@@ -9,7 +9,7 @@ normales de `apps/web/app/globals.css` (`--card-2`, `--sidebar-bg`,
 
 Referencia viva del efecto que ya existe en la app: la barra inferior
 (`.liquid-nav`, `.liquid-nav-fab` en `globals.css`; spec en
-`openspec/changes/2026-08-27-liquid-navigation`). Cualquier punto de abajo
+`openspec/changes/archive/2026-08-27-liquid-navigation`). Cualquier punto de abajo
 deberia reutilizar ESA receta, no inventar otra.
 
 | # | Control | Archivo | Componente / elemento | Nota |

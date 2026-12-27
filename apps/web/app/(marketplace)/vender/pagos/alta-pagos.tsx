@@ -15,6 +15,16 @@ const boton =
   "inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold " +
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50";
 
+/** Lo que la pagina de Stripe le pide a una persona en Mexico: a quien le falta algo se le queda a medias. */
+const LO_QUE_PIDE_STRIPE = [
+  "Tu RFC.",
+  "La CLABE de la cuenta donde quieres recibir tu dinero.",
+  "Una foto de tu identificación oficial vigente.",
+  "A qué te dedicas y qué vendes.",
+  "Un teléfono que verán tus clientes: puede ser el de tu negocio.",
+  "Una página donde se vea lo que vendes. Si no tienes, puedes poner el enlace completo de tu perfil de Facebook o Instagram, si se ve sin contraseña.",
+] as const;
+
 function textoDeEstado(estado: DatosEstadoAlta): string {
   if (estado.estado === "activa" && estado.puedeCobrar) return "Listo: ya puedes recibir Pago al recibir en tus ventas.";
   switch (estado.estado) {
@@ -26,7 +36,9 @@ function textoDeEstado(estado: DatosEstadoAlta): string {
     case "restringida":
       return "El procesador de pagos pide más datos para activar tus cobros.";
     case "suspendida":
-      return "Tus cobros con tarjeta están pausados. Escríbenos para revisarlo.";
+      return estado.pausaGeneral
+        ? "Los cobros con tarjeta están en pausa en todo VICINO. Por ahora no tienes que hacer nada."
+        : "Tus cobros con tarjeta están pausados. Si no sabes por qué, escríbenos.";
     case "desconectada":
       return "Tu cuenta de cobro se desvinculó. Escríbenos para revisarlo.";
   }
@@ -155,10 +167,19 @@ export function AltaPagos({
       )}
 
       {!cargando && estado && puedeContinuarAlta(estado) && (
-        <button type="button" onClick={() => void activar()} disabled={abriendo} className={cn(boton, "bg-brand text-white")}>
-          {abriendo ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-          {estado.estado === null ? "Activar Pago al recibir" : "Continuar con el alta"}
-        </button>
+        <>
+          <div className="space-y-2 rounded-2xl bg-[color:var(--sidebar-bg)] p-4 text-sm text-[color:var(--fg)]">
+            <h2 className="font-semibold">Ten esto a la mano</h2>
+            <p>Al continuar se abre la página de Stripe, el procesador de pagos. Se llena en unos minutos y suele pedir:</p>
+            <ul className="list-disc space-y-1 pl-5">
+              {LO_QUE_PIDE_STRIPE.map((dato) => <li key={dato}>{dato}</li>)}
+            </ul>
+          </div>
+          <button type="button" onClick={() => void activar()} disabled={abriendo} className={cn(boton, "bg-brand text-white")}>
+            {abriendo ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+            {estado.estado === null ? "Activar Pago al recibir" : "Continuar con el alta"}
+          </button>
+        </>
       )}
       {!cargando && (error || estado?.estado === "pendiente" || estado?.estado === "restringida") && (
         <button

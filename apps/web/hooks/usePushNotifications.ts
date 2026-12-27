@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { FCM_TOKEN_DEEP_LINK_PREFIX } from "@/lib/auth/deep-link-constants";
 import { destinoSeguro } from "@/lib/auth/destino-seguro";
+import { rutaDeAvisoDePago } from "@/lib/notificaciones/destino";
 import { EVENTO_PUSH_REGISTRAR } from "@/lib/push/registro";
 import { pedirTokenAlIphone, traePluginDeAvisos } from "@/lib/push/token-iphone";
 
@@ -31,7 +32,10 @@ import { pedirTokenAlIphone, traePluginDeAvisos } from "@/lib/push/token-iphone"
  */
 function rutaInternaDePush(data: unknown): string | null {
   if (typeof data !== "object" || data === null) return null;
-  const url = (data as { url?: unknown }).url;
+  const { url, recordId } = data as { url?: unknown; recordId?: unknown };
+  // Los avisos de los pagos dicen aparte lo que abren: su enlace es el de una oferta.
+  const deUnPago = rutaDeAvisoDePago(recordId);
+  if (deUnPago !== null) return deUnPago;
   if (typeof url !== "string") return null;
   return destinoSeguro(url) === url ? url : null;
 }

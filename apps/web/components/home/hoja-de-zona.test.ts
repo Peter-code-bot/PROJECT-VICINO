@@ -122,7 +122,7 @@ test("Rankings y Solicitudes la ofrecen junto a «Activar ubicación»", async (
 test("Descubrir comunidades también, y dice que sirve cualquiera de las dos", async () => {
   const { ComunidadesFeed } = await cargarReal<typeof import("../comunidades/comunidades-feed")>("components/comunidades/comunidades-feed.tsx", {
     stubs: {
-      "@/app/(marketplace)/comunidades/actions": { cargarDescubrir: async () => ({ items: [] }), cancelarSolicitud: async () => ({}) },
+      "@/app/(marketplace)/comunidades/actions": { cancelarSolicitud: async () => ({}) },
       "@/components/home/hoja-de-zona": { ElegirZona },
       glisse: { Button: () => null },
       "./sub-tabs": { SubTabs: () => null },
@@ -139,5 +139,7 @@ test("Descubrir comunidades también, y dice que sirve cualquiera de las dos", a
   const sinZona = pintar(null, null);
   assert.match(sinZona, /Usar mi ubicación.*elegir-zona/);
   assert.match(sinZona, /Dinos dónde estás/);
+  // Por su nombre se busca aunque no se sepa dónde estás.
+  assert.match(sinZona, /Busca una comunidad por su nombre/);
   assert.doesNotMatch(pintar(19.05, -98.2), /elegir-zona/);
 });

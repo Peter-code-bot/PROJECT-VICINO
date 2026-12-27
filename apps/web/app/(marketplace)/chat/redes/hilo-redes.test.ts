@@ -25,6 +25,7 @@ const props = (red: Props["red"], cambios: Partial<Props> = {}): Props => ({
   anterioresDesde: null,
   viendoAnteriores: false,
   porLeer: null,
+  sePuedeBorrar: true,
   ...cambios,
 });
 

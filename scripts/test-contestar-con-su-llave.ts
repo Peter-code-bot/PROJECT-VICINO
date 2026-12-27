@@ -12,7 +12,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { contestarEnElChat } from "./lib/contestar-en-el-chat";
 import { aplicar } from "./lib/pglite-moderacion";
 import {
-  ADMIN, MIGRACION, SOLTAR, cargarCofre, crearBaseDeRedes, entorno, idDeMeta, llamar, nuevaLlave, nuevaTienda, pagina, pasosEn, telefono,
+  ADMIN, cargarCofre, crearBaseDeRedes, entorno, idDeMeta, lasQueSiguen, llamar, nuevaLlave, nuevaTienda, pagina, pasosEn, telefono,
   type Cuenta, type Fila, type Red,
 } from "./lib/pglite-redes";
 
@@ -24,7 +24,7 @@ const REDES = ["instagram", "messenger", "whatsapp"] as const;
 const TOKEN_DE_VICINO = nuevaLlave();
 const APP_SECRET = randomBytes(16).toString("hex");
 const NO_ESTA = { resultado: { ok: false, error: "No se encontró la conversación." }, pedidas: [], avisos: [] };
-const reconectar = (red: Red) => ({ ok: false, error: `Hay que volver a conectar tu ${NOMBRE[red]}. Hazlo en Mis redes.` });
+const reconectar = (red: Red) => ({ ok: false, error: `Tu ${NOMBRE[red]} dejó de funcionar en VICINO. En Mis redes te decimos qué hacer.` });
 const pruebaDe = (llave: string) => createHmac("sha256", APP_SECRET).update(llave).digest("hex");
 
 let db: PGlite;
@@ -113,7 +113,7 @@ before(async () => {
     assert.ok(resultado.ok, `${red}: se contesta sin la migracion`);
     equipo.push({ donde, antes });
   }
-  for (const migracion of [MIGRACION, SOLTAR]) await aplicar(db, migracion);
+  for (const migracion of lasQueSiguen()) await aplicar(db, migracion);
 });
 after(() => db?.close());
 
@@ -159,6 +159,8 @@ test("si la cuenta pasa a otra tienda cuando la llave ya se pidio, no sale nada"
     const quitar = red === "whatsapp" ? "eliminar_canal_whatsapp" : "eliminar_canal_meta";
     let deBeto: Awaited<ReturnType<typeof r.conectar>> | undefined;
     const intento = await contestar(ana.tienda, ana, async () => {
+      // El equipo solo la quita si ella ya la solto (20261231001100).
+      assert.equal(await r.desconectar(ana.tienda, red, ana.canal), true);
       await llamar(db, "authenticated", ADMIN, quitar, { p_canal_id: ana.canal });
       deBeto = await r.conectar(beto, red, ana.cuenta);
     });
@@ -207,7 +209,7 @@ test("si el vendedor vuelve a conectar mientras Meta rechaza la llave de antes, 
 });
 
 test("en la que su tienda solto no se contesta, y al volver a conectarla si", async () => {
-  for (const red of ["instagram", "messenger"] as const) {
+  for (const red of REDES) {
     const ana = await conectadaPorSuTienda(red);
     assert.equal(await llamar(db, "authenticated", ana.tienda, "desconectar_mi_red", { p_red: red, p_canal_id: ana.canal }), true);
     const error = `Tu ${NOMBRE[red]} ya no está conectado a VICINO. Puedes leer esta conversación, pero no contestarla aquí.`;

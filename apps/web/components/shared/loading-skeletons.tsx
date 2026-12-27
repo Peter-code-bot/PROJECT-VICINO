@@ -15,6 +15,7 @@
  * bloque que parpadea no comunica nada a quien no lo ve.
  */
 
+import { IrAlPunto } from "@/components/shared/ir-al-punto";
 import { SkeletonGrid } from "@/components/shared/skeleton-card";
 
 /**
@@ -37,6 +38,27 @@ function Envoltorio({ etiqueta, children }: { etiqueta: string; children: React.
   );
 }
 
+/**
+ * Sin JavaScript nadie cambia el esqueleto por la pantalla, que sí llegó: React la manda en un div escondido, al final.
+ * Aquí se ve ella y no el esqueleto, y hasta arriba. En la capa `theme` porque desde otra no le gana al [hidden] de Tailwind.
+ */
+const SIN_JAVASCRIPT = '.pantalla-en-camino{display:none}@layer theme{div[hidden][id^="S:"]{display:block!important;order:-1}}';
+
+/**
+ * Como el de arriba, para una pantalla entera: ocupa su lugar mientras llega. Su aviso lleva un h1 porque, si el título
+ * de la pantalla todavía no llega, Next lee el primer h1 para decir a dónde se llegó.
+ */
+export function PantallaEnCamino({ etiqueta, children }: { etiqueta: string; children: React.ReactNode }) {
+  return (
+    <div className="pantalla-en-camino">
+      <noscript><style>{SIN_JAVASCRIPT}</style></noscript>
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true"><h1>{etiqueta}</h1></div>
+      <div aria-hidden="true" className="esqueleto-demorado">{children}</div>
+      <IrAlPunto />
+    </div>
+  );
+}
+
 /** Filas de texto de ancho decreciente, como un parrafo real. */
 export function SkeletonLineas({ n = 3 }: { n?: number }) {
   const anchos = ["w-full", "w-11/12", "w-2/3", "w-3/4", "w-1/2"];
@@ -46,6 +68,30 @@ export function SkeletonLineas({ n = 3 }: { n?: number }) {
         <div key={i} className={`h-3 skeleton rounded-md ${anchos[i % anchos.length]}`} />
       ))}
     </div>
+  );
+}
+
+/**
+ * Titulo, fecha y secciones de texto: Acerca de, Terminos y Privacidad. `tituloLargo`: en el telefono ocupa dos
+ * renglones. `fecha`: el alto de lo que va debajo, 20 px por renglon.
+ */
+export function SkeletonTexto({ etiqueta, tituloLargo = false, fecha = "h-5" }: { etiqueta: string; tituloLargo?: boolean; fecha?: string }) {
+  return (
+    <PantallaEnCamino etiqueta={etiqueta}>
+      <div className="mx-auto max-w-3xl px-4 py-8 md:py-12">
+        <div className={`h-9 skeleton rounded-md ${tituloLargo ? "max-w-md" : "max-w-64"}`} />
+        {tituloLargo && <div className="mt-0.5 h-8 w-1/3 skeleton rounded-md sm:hidden" />}
+        <div className={`mb-8 mt-3 max-w-sm overflow-hidden ${fecha}`}><SkeletonLineas n={3} /></div>
+        <div className="space-y-6">
+          {Array.from({ length: 4 }, (_, i) => (
+            <div key={i} className="space-y-3">
+              <div className="h-5 w-1/2 skeleton rounded-md" />
+              <SkeletonLineas n={4} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </PantallaEnCamino>
   );
 }
 

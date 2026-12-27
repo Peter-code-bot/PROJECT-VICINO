@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { datosEstadoAltaSchema, type DatosEstadoAlta } from "../../../../lib/pagos/tipos";
 import { buscarElementos, cargarReal } from "../../../../lib/pruebas/cargar-real";
 
 type Modulo = typeof import("./alta-pagos");
@@ -12,10 +13,11 @@ type Enlace = { ok: true; datos: { url: string } } | { ok: false; error: string 
 
 const ENLACE = "https://connect.stripe.com/setup/e/sintetico";
 const VENCIDO = /El enlace para completar tus datos venció/;
+const PENDIENTE: DatosEstadoAlta = { habilitado: true, estado: "pendiente", puedeCobrar: false };
 const siguiente = () => new Promise((listo) => setImmediate(listo));
 
 /** La pantalla real, con un React que recuerda sus estados entre una pintada y la siguiente. */
-async function abrirPantalla(enlaceVencido: boolean, enlace: Enlace = { ok: true, datos: { url: ENLACE } }) {
+async function abrirPantalla(enlaceVencido: boolean, enlace: Enlace = { ok: true, datos: { url: ENLACE } }, alta = PENDIENTE) {
   const memoria: unknown[] = [];
   const abiertos: string[] = [];
   let turno = 0;
@@ -52,7 +54,7 @@ async function abrirPantalla(enlaceVencido: boolean, enlace: Enlace = { ok: true
       "@/lib/supabase/client": { createClient: () => ({}) },
       "@/lib/pagos/cliente": {
         crearClientePagos: () => ({
-          estadoAlta: async () => ({ ok: true, datos: { habilitado: true, estado: "pendiente", puedeCobrar: false } }),
+          estadoAlta: async () => ({ ok: true, datos: datosEstadoAltaSchema.parse(alta) }),
           iniciarAlta: async () => enlace,
         }),
       },
@@ -110,6 +112,40 @@ test("si el enlace nuevo no se pudo abrir, el aviso se queda junto al error", as
 
 test("le dice que acepte la compra antes de entregar: sin eso, a quien compra no le sale el boton para pagar", async () => {
   assert.match((await abrirPantalla(false)).texto(), /Acepta su compra en el chat antes de entregar/);
+});
+
+test("antes de mandar a Stripe dice lo que pide, y que ese teléfono lo verán sus clientes", async () => {
+  for (const [estado, boton] of [[null, "Activar Pago al recibir"], ["pendiente", "Continuar con el alta"], ["restringida", "Continuar con el alta"]] as const) {
+    const texto = (await abrirPantalla(false, undefined, { ...PENDIENTE, estado })).texto();
+    const lista = texto.slice(texto.indexOf("Ten esto a la mano"), texto.indexOf(boton));
+    for (const dato of [/Stripe/, /unos minutos/, /RFC/, /CLABE/, /identificación oficial/, /A qué te dedicas/, /teléfono que verán tus clientes/]) {
+      assert.match(lista, dato, `${estado}: antes de «${boton}»`);
+    }
+    assert.match(lista, /página donde se vea lo que vendes\. Si no tienes, .*perfil de Facebook o Instagram, si se ve sin contraseña/);
+  }
+});
+
+test("a quien ya no tiene nada que llenar no se le pide nada", async () => {
+  for (const alta of [
+    { habilitado: true, estado: "activa", puedeCobrar: true },
+    { habilitado: true, estado: "suspendida", puedeCobrar: false },
+    { habilitado: true, estado: "desconectada", puedeCobrar: false },
+    { habilitado: false, estado: null, puedeCobrar: false },
+  ] as const) {
+    const texto = (await abrirPantalla(false, undefined, alta)).texto();
+    assert.doesNotMatch(texto, /Ten esto a la mano|RFC|Activar Pago al recibir|Continuar con el alta/, String(alta.estado));
+  }
+});
+
+test("en la pausa de todos no se le habla de sus cobros ni se le pide que escriba; si solo es la suya, como siempre", async () => {
+  const detenida: DatosEstadoAlta = { habilitado: true, estado: "suspendida", puedeCobrar: false };
+  const deTodos = (await abrirPantalla(false, undefined, { ...detenida, pausaGeneral: true })).texto();
+  assert.match(deTodos, /Los cobros con tarjeta están en pausa en todo VICINO\. Por ahora no tienes que hacer nada\./);
+  assert.doesNotMatch(deTodos, /tus cobros|escríbenos/i);
+  // Sin ese dato no se sabe por qué está detenida.
+  for (const alta of [detenida, { ...detenida, pausaGeneral: false }]) {
+    assert.match((await abrirPantalla(false, undefined, alta)).texto(), /Tus cobros con tarjeta están pausados\. Si no sabes por qué, escríbenos\./);
+  }
 });
 
 test("sin un enlace vencido no se habla de vencimientos", async () => {

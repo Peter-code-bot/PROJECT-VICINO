@@ -98,6 +98,7 @@ test("la pregunta de un mensaje dice cual es, y su boton se oye con lo que dice 
   const pantalla = await montar("mensaje");
   const [boton] = buscarElementos(pantalla.arbol(), "button");
   assert.equal(boton?.props?.["aria-describedby"], "mensaje-1");
+  assert.match(String(boton?.props?.className), /(?:^| )h-11 w-11(?: |$)/, "el dedo le atina");
   assert.match(textoDe((await pantalla.preguntar())?.children), /¿Tienen conchas\?/);
 });
 

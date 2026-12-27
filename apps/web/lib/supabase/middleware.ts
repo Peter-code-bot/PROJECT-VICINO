@@ -6,7 +6,9 @@ import { destinoAutenticadoSeguro, esRutaAuth } from "../auth/destino-seguro";
 import { usuarioOInvitado } from "../session-auth";
 import { CABECERA_RUTA } from "../navigation/rutas-legales";
 import { requiereSesion, loginPara, COOKIE_DESTINO_ONBOARDING } from "../auth/acceso-invitado";
+import { cierreQueRecordar, COOKIE_CIERRE } from "../auth/aviso-de-cierre";
 import { exentaDeConfirmacionLegal, legalStateSchema, rutaConfirmacionCuenta } from "../auth/confirmacion-legal";
+import { hayCookieDeSesion } from "../auth/cookie-de-sesion";
 import { COOKIE_AGREGANDO_CUENTA, expulsarDePantallaDeEntrada } from "../cuentas/agregando-cuenta";
 import { marcarVistoHoy } from "../actividad/marcar-visto";
 import { paginaDeAviso } from "../pagina-de-aviso";
@@ -72,11 +74,17 @@ export async function updateSession(request: NextRequest, nonce?: string) {
   };
 
   // Refresh session — important for Server Components
+  // La cookie se mira antes: si la sesion ya no vale, preguntar por ella la borra.
+  const traiaSesion = hayCookieDeSesion(request.headers.get("cookie") ?? "");
   let user;
   try {
     user = await usuarioOInvitado(supabase);
   } catch {
     return noDisponible("No pudimos comprobar tu sesión");
+  }
+  const cierre = user ? null : cierreQueRecordar(traiaSesion, request.cookies.get(COOKIE_CIERRE)?.value);
+  if (cierre) {
+    supabaseResponse.cookies.set(COOKIE_CIERRE, cierre.valor, { sameSite: "lax", secure: request.nextUrl.protocol === "https:", path: "/", maxAge: cierre.segundos });
   }
 
   const pathname = request.nextUrl.pathname;
@@ -98,7 +106,10 @@ export async function updateSession(request: NextRequest, nonce?: string) {
     if (!legal.success || !legal.data.confirmed) {
       // El registro y el inicio de sesion no son destino: se vuelve a donde llevaban.
       const destino = destinoAutenticadoSeguro(esRutaAuth(pathname) ? request.nextUrl.searchParams.get("next") : pathname + request.nextUrl.search);
-      const response = NextResponse.redirect(new URL(rutaConfirmacionCuenta(destino), request.url));
+      // Con 307 el navegador repetiría allá lo que se mandó, y se guardaría sin confirmar: esa pantalla no lo exige, y
+      // también tiene las acciones (lib/net/acciones-en-todas.ts).
+      const estado = request.method === "GET" || request.method === "HEAD" ? 307 : 303;
+      const response = NextResponse.redirect(new URL(rutaConfirmacionCuenta(destino), request.url), estado);
       for (const cookie of supabaseResponse.cookies.getAll()) response.cookies.set(cookie);
       return conCacheAdmin(response);
     }

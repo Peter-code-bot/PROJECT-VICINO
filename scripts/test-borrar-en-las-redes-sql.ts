@@ -1,8 +1,9 @@
 // PostgreSQL en WASM, sin red, cuentas ni llaves reales.
 //
-// 20261229000400_borrar_en_las_redes: la tienda borra un mensaje, una conversacion o una cuenta con todo lo suyo, y lo
+// 20261231001100_borrar_en_las_redes: la tienda borra un mensaje, una conversacion o una cuenta con todo lo suyo, y lo
 // borrado no regresa aunque Meta repita sus avisos. Cada noche se va lo que ya no debe estar: las cuentas que su tienda solto
-// hace mas de 30 dias, las conversaciones vacias y lo de quien pidio en Meta que se borre lo suyo.
+// hace mas de 30 dias, las conversaciones vacias y lo de quien pidio en Meta que se borre lo suyo. Lo que pasa con los avisos
+// que se guardan de WhatsApp, y lo que borra el equipo a mano, en test-borrar-avisos-de-whatsapp-sql.ts.
 //
 //   pnpm exec tsx scripts/test-borrar-en-las-redes-sql.ts
 import assert from "node:assert/strict";
@@ -10,10 +11,12 @@ import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { CLIENTA, conversacionesEn, hace, nuevoId, tabla, unico, type Suceso, type Suya } from "./lib/conversaciones-de-redes";
+import { MOTIVOS, revisarLimpieza } from "./lib/limpieza-de-redes.mjs";
 import { aplicar, leerDelRepo, revertir } from "./lib/pglite-moderacion";
 import {
-  ADMIN, AVISOS, BORRAR, MIGRACION, PAPELES, REVERSION_DE_AVISOS, REVERSION_DE_BORRAR, SOLTAR, TEXTOS, avisoDeWhatsApp, cargarCofre,
-  crearBaseDeRedes, foto, idDeMeta, llamar, nuevaLlave, nuevaTienda, rechaza, type Fila, type Papel, type Red,
+  ADMIN, AL_DIA, AVISOS, A_TODOS, BORRAR, CON_CLAVE, MIGRACION, PAPELES, REVERSION_DE_AL_DIA, REVERSION_DE_AVISOS, REVERSION_DE_BORRAR, SOLTAR, TEXTOS,
+  avisoDeCuentaDeWhatsApp, avisoDeWhatsApp, cargarCofre, crearBaseDeRedes, foto, idDeMeta, lasQueSiguen, llamar, nuevaLlave, nuevaTienda,
+  rechaza, type Fila, type Papel, type Red,
 } from "./lib/pglite-redes";
 
 const LAS_TRES = ["whatsapp", "instagram", "messenger"] as const;
@@ -22,7 +25,11 @@ const SECRETO = nuevaLlave();
 const [MINUTO, HORA, DIA] = [60_000, 3_600_000, 86_400_000];
 const TAREA = "limpiar-mis-redes";
 const EN_CAMINO = "Ese mensaje se está enviando. Espera un momento.";
-const LA_CONECTO_SU_TIENDA = "Esta cuenta la conectó su tienda: solo ella la quita, desde «Mis redes». Aquí la puedes pausar.";
+const ESTA_CUENTA = "Esta cuenta la conectó su tienda: solo ella la desconecta, desde «Mis redes». Aquí la puedes pausar.";
+const LA_CONECTO_SU_TIENDA: Record<Red, string> = {
+  whatsapp: "Este número lo conectó su tienda: solo ella lo desconecta, desde «Mis redes». Aquí lo puedes pausar.",
+  instagram: ESTA_CUENTA, messenger: ESTA_CUENTA,
+};
 
 /** La base con todo, y la misma sin esta migracion: para comparar lo que hace cada una. */
 let db: PGlite;
@@ -33,8 +40,11 @@ let antes: Conversaciones;
 
 async function crear(): Promise<PGlite> {
   const base = await crearBaseDeRedes();
+  // El pg_cron de mentira no numera sus tareas ni guarda sus corridas, y la alarma de la limpieza las lee.
+  await base.exec(`alter table cron.job add column jobid bigint generated always as identity;
+    create table cron.job_run_details (jobid bigint, runid bigint generated always as identity, status text, start_time timestamptz)`);
   await base.query("insert into vault.secrets (name, secret) values ('meta_app_secret', $1), ('whatsapp_app_secret', $1)", [SECRETO]);
-  for (const migracion of [MIGRACION, SOLTAR, AVISOS]) await aplicar(base, migracion);
+  for (const migracion of [MIGRACION, SOLTAR, AVISOS, AL_DIA, A_TODOS, CON_CLAVE]) await aplicar(base, migracion);
   return base;
 }
 
@@ -42,6 +52,7 @@ before(async () => {
   const cofre = await cargarCofre();
   [db, deAntes] = [await crear(), await crear()];
   await aplicar(db, BORRAR);
+  for (const siguiente of lasQueSiguen(BORRAR)) await aplicar(db, siguiente);
   [r, antes] = [conversacionesEn(db, cofre, SECRETO), conversacionesEn(deAntes, cofre, SECRETO)];
 });
 after(async () => { await Promise.all([db?.close(), deAntes?.close()]); });
@@ -200,10 +211,12 @@ for (const red of LAS_TRES) {
     }
 
     // Lo que ella retire despues deja un hueco sin texto y no abre la conversacion. Ni el original, si llega detras.
-    assert.equal(await r.pasa(suya, { que: "retira", id: tres }), "eliminados");
-    await r.pasa(suya, llegaron.at(-1)!);
-    assert.deepEqual((await r.conversaciones(suya)).map(sinLaHoraDelCambio), vacia);
-    assert.deepEqual(await textos(suya), [null]);
+    for (const original of [llegaron.at(-1)!, llegaron[0]!]) {
+      assert.equal(await r.pasa(suya, { que: "retira", id: original.id }), "eliminados");
+      await r.pasa(suya, original);
+      assert.deepEqual((await r.conversaciones(suya)).map(sinLaHoraDelCambio), vacia, original.id);
+    }
+    assert.deepEqual(await textos(suya), [null, null]);
     for (const texto of [dijo, dijimos, corrigio]) assert.deepEqual(await r.dondeDice(texto), [], texto);
   });
 
@@ -303,7 +316,7 @@ test("instagram y messenger: lo que ella anule despues no regresa una conversaci
     const suceso: Suceso = { que: "escribe", id: nuevoId(), cuando: hace(20 * DIA) };
     await r.pasa(suya, suceso);
     await r.borrarConversacion(suya, (await r.laConversacion(suya)).id);
-    await limpiar();
+    await r.limpiar();
     assert.deepEqual(await r.conversaciones(suya), [], "de tan vieja, ni su fila hace falta");
     // Un mensaje se puede anular meses despues, y Meta lo avisa con la hora de ahora.
     for (let vez = 0; vez < 2; vez++) assert.equal(await r.pasa(suya, { que: "retira", id: suceso.id }), "eliminados");
@@ -491,9 +504,16 @@ test("whatsapp: si dos tiendas comparten cuenta y una la suelta, de su numero no
   assert.deepEqual(await r.dondeDice(dijo), []);
 });
 
+test("whatsapp: si su tienda quita la conexion desde su telefono, queda por reconectar y se cuenta", async () => {
+  const suya = await r.conCuenta("whatsapp");
+  const aviso = avisoDeCuentaDeWhatsApp(SECRETO, { event: "PARTNER_REMOVED", waba_info: { waba_id: suya.cuenta.waba_id } });
+  assert.equal(await r.recibir("whatsapp", aviso), "desconectados");
+  assert.equal((await canalDe(suya))!.conexion, "reconectar");
+});
+
 test("whatsapp: el aviso de un numero en uso se guarda como antes, tambien si ademas repite algo que ya se sabia", async () => {
-  for (const [base, en] of [[deAntes, antes], [db, r]] as const) {
-    const suya = await delEquipo(base, en, "whatsapp");
+  for (const en of [antes, r]) {
+    const suya = await en.delEquipo("whatsapp");
     const [id, dijo] = [nuevoId(), unico("Vivo en")];
     await en.pasa(suya, { que: "contesta", id });
     await en.pasa(suya, { que: "entregado", id });
@@ -512,8 +532,8 @@ test("lo que conecto el equipo recibe igual que antes, tambien en pausa", async 
       { que: "escribe", dice, cuando: haceUnAno }, { que: "escribe", id, dice, cuando: hace(MINUTO) }, { que: "contesta", dice, cuando: hace(2 * MINUTO) },
       { que: "edita", id, dice: `${dice} corregido`, cuando: hace(MINUTO) }, { que: "leyo", cuando: hace(MINUTO) }, { que: "retira", id, cuando: hace(MINUTO) },
     ];
-    const guarda = async (base: PGlite, en: Conversaciones) => {
-      const suya = await delEquipo(base, en, red);
+    const guarda = async (en: Conversaciones) => {
+      const suya = await en.delEquipo(red);
       const contados: string[] = [];
       for (const pausada of [false, true]) {
         if (pausada) await en.filas(`update ${tabla(red, "canales")} set estado = 'pausado' where id = $1`, [suya.canal]);
@@ -521,20 +541,11 @@ test("lo que conecto el equipo recibe igual que antes, tambien en pausa", async 
       }
       return { contados, ...(await en.comoSeVe(suya)) };
     };
-    const [ahora, como] = [await guarda(db, r), await guarda(deAntes, antes)];
+    const [ahora, como] = [await guarda(r), await guarda(antes)];
     assert.deepEqual(ahora, como, red);
     assert.ok(ahora.hilo.length === 6 && !ahora.contados.includes("sin_canal"), red);
   }
 });
-
-/** Una cuenta conectada por el equipo desde el panel: contesta con la llave de VICINO. */
-async function delEquipo(base: PGlite, en: Conversaciones, red: Red, tienda?: string): Promise<Suya> {
-  const [negocio, cuenta] = [tienda ?? await nuevaTienda(base), en.otraCuenta(red)];
-  const canal = await llamar<string>(base, "authenticated", ADMIN, red === "whatsapp" ? "conectar_canal_whatsapp" : "conectar_canal_meta", red === "whatsapp"
-    ? { p_negocio_id: negocio, p_phone_number_id: cuenta.cuenta_id, p_waba_id: cuenta.waba_id, p_numero_mostrado: "+52 222 000 0000" }
-    : { p_negocio_id: negocio, p_plataforma: red, p_cuenta_id: cuenta.cuenta_id, p_pagina_id: cuenta.pagina_id, p_nombre_mostrado: "Fonda Lupe" });
-  return { red, tienda: negocio, cuenta, canal, llave: "" };
-}
 
 /** Desde el panel del equipo. */
 const pausar = async ({ red, canal }: Suya, enPausa: boolean) =>
@@ -578,7 +589,7 @@ test("borrar y quitar es solo de su tienda: ni otra, ni el equipo, ni sin sesion
 
 test("una cuenta que conecto el equipo no la quita su tienda; sus conversaciones si las borra", async () => {
   for (const red of LAS_TRES) {
-    const suya = await delEquipo(db, r, red);
+    const suya = await r.delEquipo(red);
     await r.pasa(suya, { que: "escribe" });
     assert.equal(await r.quitar(suya), false);
     assert.equal((await r.mensajes(suya)).length, 1);
@@ -644,28 +655,19 @@ for (const red of LAS_TRES) {
 
 // --- La limpieza de cada noche ---
 
-const limpiar = (tope?: number) =>
-  tope === undefined ? r.filas("select redes_privadas.limpiar_mis_redes()") : r.filas("select redes_privadas.limpiar_mis_redes($1)", [tope]);
-const sueltaDesde = ({ red, canal }: Suya, dias: number) =>
-  r.filas(`update ${tabla(red, "canales")} set conexion_at = now() - make_interval(days => $2) where id = $1`, [canal, dias]);
-async function soltarHace(suya: Suya, dias: number): Promise<void> {
-  assert.equal(await r.soltar(suya), true);
-  await sueltaDesde(suya, dias);
-}
-
 for (const red of LAS_TRES) {
   test(`${red}: el dia 29 otra tienda no puede conectar la cuenta que alguien solto; el 31 si`, async () => {
     const suya = await r.conCuenta(red);
     const [otra, dijo] = [await nuevaTienda(db), unico("Vivo en")];
     await r.pasa(suya, { que: "escribe", dice: dijo });
-    await soltarHace(suya, 29);
-    await limpiar();
+    await r.soltarHace(suya, 29);
+    await r.limpiar();
     await rechaza(r.pasos.conectar(otra, red, suya.cuenta), "23505", TEXTOS.deOtraTienda);
     assert.deepEqual(await textos(suya), [dijo]);
 
-    await sueltaDesde(suya, 31);
+    await r.sueltaDesde(suya, 31);
     await rechaza(r.pasos.conectar(otra, red, suya.cuenta), "23505", TEXTOS.deOtraTienda);
-    await limpiar();
+    await r.limpiar();
     for (const algo of [dijo, suya.canal, suya.llave]) assert.deepEqual(await r.dondeDice(algo), [], algo);
     assert.ok(await r.pasos.conectar(otra, red, suya.cuenta));
   });
@@ -673,15 +675,15 @@ for (const red of LAS_TRES) {
   test(`${red}: volver a conectarla el dia 10 no pierde nada`, async () => {
     const suya = await r.conCuenta(red);
     await r.pasa(suya, { que: "escribe", dice: "Aqui sigo", cuando: hace(HORA) });
-    await soltarHace(suya, 10);
-    await limpiar();
+    await r.soltarHace(suya, 10);
+    await r.limpiar();
     const estaba = [await r.conversaciones(suya), await r.mensajes(suya)];
     assert.equal((await r.pasos.conectar(suya.tienda, red, suya.cuenta)).canal, suya.canal);
     // Aunque lleve meses como esta: cuentan los dias de estar suelta, no de estar conectada.
     for (const conexion of ["conectando", "bien", "reconectar", "falta_permiso", "mensajes_apagados"]) {
       await r.filas(`update ${tabla(red, "canales")} set conexion = $2 where id = $1`, [suya.canal, conexion]);
-      await sueltaDesde(suya, 90);
-      await limpiar();
+      await r.sueltaDesde(suya, 90);
+      await r.limpiar();
       assert.deepEqual([await r.conversaciones(suya), await r.mensajes(suya)], estaba, conexion);
     }
   });
@@ -690,19 +692,19 @@ for (const red of LAS_TRES) {
     const suya = await r.conCuenta(red);
     const persona = idDeMeta();
     await r.pasos.servidor("anotar_usuario_de_llave", { p_llave_id: suya.llave, p_usuario_meta_id: persona });
-    await soltarHace(suya, 20);
+    await r.soltarHace(suya, 20);
     const desde = (await canalDe(suya))!.conexion_at;
     assert.equal(await r.soltar(suya), true, "soltarla otra vez");
     assert.equal(await r.pasos.anotar(suya.llave, "bien"), false, "lo que Meta conteste tarde de su llave");
     await r.pasos.vencer();
     await r.pasos.servidor("quitar_permiso_de_meta", { p_usuario_meta_id: persona, p_firmada_at: new Date().toISOString() });
     for (const enPausa of [true, false]) await pausar(suya, enPausa);
-    await limpiar();
+    await r.limpiar();
     assert.deepEqual([(await canalDe(suya))!.conexion_at, (await canalDe(suya))!.conexion], [desde, "desconectada"]);
   });
 
   test(`${red}: una conversacion vacia dura 8 dias, tambien si la cuenta la conecto el equipo; si volvio a escribir, se queda`, async () => {
-    for (const suya of [await r.conCuenta(red), await delEquipo(db, r, red)]) {
+    for (const suya of [await r.conCuenta(red), await r.delEquipo(red)]) {
       const personas = [0, 1, 2].map((i) => `${CLIENTA[red].slice(0, -1)}${i}`);
       for (const de of personas) await r.pasa(suya, { que: "escribe", de, cuando: hace(HORA) });
       const ids = (await r.conversaciones(suya)).map(({ id }) => id as string);
@@ -711,22 +713,79 @@ for (const red of LAS_TRES) {
       for (const [i, dias] of [7, 9, 9].entries()) {
         await r.filas(`update ${tabla(red, "conversaciones")} set borrada_hasta = now() - make_interval(days => $2) where id = $1`, [ids[i], dias]);
       }
-      await limpiar();
+      await r.limpiar();
       assert.deepEqual((await r.conversaciones(suya)).map(({ id }) => id).sort(), [ids[0], ids[2]].sort());
       assert.deepEqual(await textos(suya), ["Volvi"]);
     }
   });
 }
 
+/** Como esta su cuenta y con que nombre. Nada, si ya no esta. */
+async function comoQuedo(suya: Suya): Promise<unknown[] | undefined> {
+  const canal = await canalDe(suya);
+  return canal && [canal.estado, canal.conexion, canal.conexion_at, canal[suya.red === "whatsapp" ? "numero_mostrado" : "nombre_mostrado"]];
+}
+
+for (const red of LAS_TRES) {
+  test(`${red}: la que el equipo puso en pausa se vacia pero se queda: al volver a conectarla sigue en pausa`, async () => {
+    for (const como of ["a los 30 dias", "lo pide en Meta"]) {
+      const suya = await r.conCuenta(red);
+      const [persona, dijo] = [idDeMeta(), unico("Vivo en")];
+      await r.deQuien(suya, persona);
+      for (const de of [CLIENTA[red], otraPersona(red)]) await r.pasa(suya, { que: "escribe", de, dice: dijo, nombre: dijo });
+      await pausar(suya, true);
+      const codigo = como === "lo pide en Meta" ? await r.pideElBorrado(persona) : null;
+      if (!codigo) await r.soltarHace(suya, 31);
+      // De a una por tanda: mientras le quede algo no se da por vacia.
+      await r.limpiar(1);
+      assert.equal((await r.conversaciones(suya)).length, 1, como);
+      assert.notEqual((await canalDe(suya))!.conexion_at, null, como);
+      for (let i = 0; i < 2; i++) await r.limpiar(1);
+      assert.deepEqual(await comoQuedo(suya), ["pausado", "desconectada", null, null], como);
+      assert.deepEqual([await r.conversaciones(suya), await r.dondeDice(dijo)], [[], []], como);
+      if (codigo) assert.deepEqual([await r.terminada(codigo), await r.dondeDice(persona)], [true, []]);
+
+      // Ya vacia no se vuelve a tocar, y sigue siendo de su tienda.
+      const estaba = await canalDe(suya);
+      await r.limpiar();
+      assert.deepEqual(await canalDe(suya), estaba, como);
+      await rechaza(r.pasos.conectar(await nuevaTienda(db), red, suya.cuenta), "23505", TEXTOS.deOtraTienda);
+      assert.equal((await r.pasos.conectar(suya.tienda, red, suya.cuenta)).canal, suya.canal);
+      const [estado, conexion, , nombre] = (await comoQuedo(suya))!;
+      assert.deepEqual([estado, conexion, nombre], ["pausado", "conectando", suya.cuenta.nombre], como);
+    }
+  });
+
+  test(`${red}: la que se vacio en pausa se va en cuanto el equipo le quita la pausa, o si la quita de su panel`, async () => {
+    for (const como of ["le quita la pausa", "la quita del panel"]) {
+      const suya = await r.conCuenta(red);
+      await pausar(suya, true);
+      await r.soltarHace(suya, 31);
+      await r.limpiar();
+      assert.deepEqual(await comoQuedo(suya), ["pausado", "desconectada", null, null], como);
+      if (como === "le quita la pausa") {
+        await pausar(suya, false);
+        await r.limpiar();
+      } else {
+        await r.quitaElEquipo(suya);
+      }
+      assert.equal(await comoQuedo(suya), undefined, como);
+      assert.ok(await r.pasos.conectar(await nuevaTienda(db), red, suya.cuenta), "queda libre");
+    }
+  });
+}
+
 test("la limpieza no toca lo que conecto el equipo, diga lo que diga su conexion", async () => {
-  const suyas = await Promise.all(LAS_TRES.map((red) => delEquipo(db, r, red)));
+  const suyas = await Promise.all(LAS_TRES.map((red) => r.delEquipo(red)));
   for (const suya of suyas) {
     await r.pasa(suya, { que: "escribe", cuando: hace(100 * DIA) });
     await r.filas(`update ${tabla(suya.red, "canales")} set conexion = 'desconectada', conexion_at = now() - interval '90 days' where id = $1`, [suya.canal]);
   }
+  // Ni sin fecha.
+  await r.filas(`update ${tabla(suyas[0]!.red, "canales")} set conexion_at = null where id = $1`, [suyas[0]!.canal]);
   const estaban = async () => Promise.all(suyas.map(async (suya) => [await canalDe(suya), await r.conversaciones(suya), await r.mensajes(suya)]));
   const todo = await estaban();
-  await limpiar();
+  await r.limpiar();
   assert.deepEqual(await estaban(), todo);
 });
 
@@ -747,62 +806,56 @@ test("se van los intentos y las llaves tiradas de hace mas de 30 dias; la ultima
     await r.filas("update redes_privadas.intentos set created_at = now() - make_interval(days => $2) where id = any($1)", [[viaje.intento, deNadie.intento], dias]);
   };
   await deHace(29);
-  await limpiar();
+  await r.limpiar();
   assert.deepEqual(await quedan(), { llaves: [true, true, true], intentos: 2 });
   await deHace(31);
-  await limpiar();
+  await r.limpiar();
   assert.deepEqual(await quedan(), { llaves: [false, true, false], intentos: 0 });
   assert.ok(await r.pasos.leer("instagram", suya.canal, suya.tienda), "la que esta en uso sigue sirviendo");
 
   await r.soltar(suya);
   await deHace(31);
-  await limpiar();
+  await r.limpiar();
   assert.equal(await hayLlave(segunda.id), true, "con ella se encuentra la cuenta de quien pida el borrado");
 });
 
 // --- Quien pide en Meta que se borre lo suyo ---
 
-const deQuien = (suya: Suya, persona: string) => r.pasos.servidor("anotar_usuario_de_llave", { p_llave_id: suya.llave, p_usuario_meta_id: persona });
-/** `cuando`: la hora en que Meta lo firmo. Llega ahora. */
-const pideElBorrado = async (persona: string, cuando = Date.now()) =>
-  (await r.pasos.servidor<{ codigo: string }>("pedir_borrado_de_meta", { p_usuario_meta_id: persona, p_firmada_at: new Date(cuando).toISOString() })).codigo;
-const terminada = async (codigo: string) => (await r.pasos.servidor<{ terminada: boolean }>("ver_solicitud_de_borrado", { p_codigo: codigo })).terminada;
-
 test("una solicitud de «borra mis datos» borra lo de sus cuentas y termina sin decir de quien era", async () => {
   const [persona, otra] = [idDeMeta(), idDeMeta()];
   const suyas = [await r.conCuenta("instagram"), await r.conCuenta("messenger"), await r.conCuenta("whatsapp")];
-  const [deOtra, delEquipoEnLaMisma] = [await r.conCuenta("messenger", { tienda: suyas[0]!.tienda }), await delEquipo(db, r, "whatsapp", suyas[0]!.tienda)];
+  const [deOtra, delEquipoEnLaMisma] = [await r.conCuenta("messenger", { tienda: suyas[0]!.tienda }), await r.delEquipo("whatsapp", suyas[0]!.tienda)];
   const dijo = unico("Vivo en");
-  for (const suya of suyas) await deQuien(suya, persona);
-  await deQuien(deOtra, otra);
+  for (const suya of suyas) await r.deQuien(suya, persona);
+  await r.deQuien(deOtra, otra);
   for (const suya of suyas) await r.pasa(suya, { que: "escribe", dice: dijo, nombre: dijo });
   for (const ajena of [deOtra, delEquipoEnLaMisma]) await r.pasa(ajena, { que: "escribe", dice: "De alguien mas" });
 
-  const codigo = await pideElBorrado(persona);
-  assert.equal(await terminada(codigo), false);
-  await limpiar();
-  assert.equal(await terminada(codigo), true);
+  const codigo = await r.pideElBorrado(persona);
+  assert.equal(await r.terminada(codigo), false);
+  await r.limpiar();
+  assert.equal(await r.terminada(codigo), true);
   for (const algo of [persona, dijo, ...suyas.flatMap(({ canal, llave }) => [canal, llave])]) assert.deepEqual(await r.dondeDice(algo), [], algo);
   assert.deepEqual([await textos(deOtra), await textos(delEquipoEnLaMisma)], [["De alguien mas"], ["De alguien mas"]]);
   assert.equal((await canalDe(deOtra))!.conexion, "conectando");
   // Terminada se queda como esta: lo que conecte despues no es de esa solicitud.
-  await limpiar();
-  assert.equal(await terminada(codigo), true);
+  await r.limpiar();
+  assert.equal(await r.terminada(codigo), true);
 });
 
 test("la de quien no se encontro sigue abierta; cuando el equipo anota cual era su cuenta y la repite, esa noche se borra", async () => {
   const [persona, dijo] = [idDeMeta(), unico("Vivo en")];
   const suya = await r.conCuenta("instagram");
   await r.pasa(suya, { que: "escribe", dice: dijo });
-  const codigo = await pideElBorrado(persona);
-  await limpiar();
-  assert.equal(await terminada(codigo), false);
+  const codigo = await r.pideElBorrado(persona);
+  await r.limpiar();
+  assert.equal(await r.terminada(codigo), false);
   assert.deepEqual(await textos(suya), [dijo]);
   // Como dice la guia: con el numero que guarda la solicitud.
   await r.filas("select public.anotar_usuario_de_llave($1, usuario_meta_id) from redes_privadas.solicitudes_de_borrado where codigo = $2", [suya.llave, codigo]);
   await r.filas("select public.pedir_borrado_de_meta(usuario_meta_id, now()) from redes_privadas.solicitudes_de_borrado where codigo = $1", [codigo]);
-  await limpiar();
-  assert.equal(await terminada(codigo), true);
+  await r.limpiar();
+  assert.equal(await r.terminada(codigo), true);
   for (const algo of [persona, dijo, suya.canal]) assert.deepEqual(await r.dondeDice(algo), [], algo);
 });
 
@@ -810,11 +863,11 @@ for (const red of LAS_TRES) {
   test(`${red}: si la volvieron a conectar despues de pedirlo, se va lo que habia hasta que se desconecto, y lo nuevo se queda`, async () => {
     const [persona, dijo] = [idDeMeta(), unico("Vivo en")];
     const suya = await r.conCuenta(red);
-    await deQuien(suya, persona);
+    await r.deQuien(suya, persona);
     await r.pasa(suya, { que: "escribe", dice: dijo, cuando: hace(3 * HORA), nombre: dijo });
     // Este entro despues de que lo pidio, mientras el aviso de Meta llegaba.
     await r.pasa(suya, { que: "escribe", dice: dijo, cuando: hace(100 * MINUTO), de: otraPersona(red), nombre: dijo });
-    const codigo = await pideElBorrado(persona, hace(2 * HORA));
+    const codigo = await r.pideElBorrado(persona, hace(2 * HORA));
     const { llave } = await r.pasos.conectar(suya.tienda, red, suya.cuenta);
     // Se desconecto hace hora y media, y hace una la volvieron a conectar.
     await r.filas("update redes_privadas.solicitudes_de_borrado set cortada_at = now() - interval '90 minutes' where codigo = $1", [codigo]);
@@ -822,8 +875,8 @@ for (const red of LAS_TRES) {
     await r.filas(`update ${tabla(red, "canales")} set conectada_at = now() - interval '1 hour' where id = $1`, [suya.canal]);
     await r.pasa(suya, { que: "escribe", dice: "De ahora", cuando: hace(MINUTO), nombre: "Lupe" });
 
-    await limpiar();
-    assert.equal(await terminada(codigo), true);
+    await r.limpiar();
+    assert.equal(await r.terminada(codigo), true);
     for (const algo of [persona, dijo, suya.llave]) assert.deepEqual(await r.dondeDice(algo), [], algo);
     assert.deepEqual(await textos(suya), ["De ahora"]);
     const [abierta] = (await r.conversaciones(suya)).filter(({ ultimo_mensaje_at }) => ultimo_mensaje_at !== null);
@@ -838,11 +891,11 @@ for (const red of LAS_TRES) {
     for (const cuando of ["despues de pedirlo", "antes de pedirlo"]) {
       for (const como of ["conectada", "conectada cuando ya estaba suelta", "por reconectar", "desconectada"]) {
         const suya = await r.conCuenta(red);
-        await deQuien(suya, ana);
+        await r.deQuien(suya, ana);
         await r.pasa(suya, { que: "escribe", dice: dijo, cuando: hace(90 * MINUTO), nombre: dijo });
         if (como === "conectada cuando ya estaba suelta") await r.soltar(suya);
         const { llave } = await r.pasos.conectar(suya.tienda, red, suya.cuenta);
-        await deQuien({ ...suya, llave: llave.id }, idDeMeta());
+        await r.deQuien({ ...suya, llave: llave.id }, idDeMeta());
         await r.filas("update redes_privadas.llaves set created_at = now() - interval '1 hour' where id = $1", [llave.id]);
         await r.filas(`update ${tabla(red, "canales")} set conectada_at = now() - interval '1 hour' where id = $1`, [suya.canal]);
         await r.pasa(suya, { que: "escribe", dice: deBeto, cuando: hace(MINUTO), de: otraPersona(red) });
@@ -851,9 +904,9 @@ for (const red of LAS_TRES) {
         // Dos a la vez pueden dejar al final la hora de la que se cambio, o se solto.
         await r.filas("update redes_privadas.llaves set updated_at = now() + interval '1 second' where id = $1", [suya.llave]);
 
-        const codigo = await pideElBorrado(ana, hace(cuando === "despues de pedirlo" ? 2 * HORA : 0));
-        await limpiar();
-        assert.equal(await terminada(codigo), true);
+        const codigo = await r.pideElBorrado(ana, hace(cuando === "despues de pedirlo" ? 2 * HORA : 0));
+        await r.limpiar();
+        assert.equal(await r.terminada(codigo), true);
         assert.deepEqual(await textos(suya), cuando === "despues de pedirlo" ? [deBeto] : [dijo, deBeto], `${cuando}, ${como}`);
       }
     }
@@ -863,16 +916,16 @@ for (const red of LAS_TRES) {
 test("va por tandas: lo que no cabe en una sigue en la siguiente, y la solicitud termina hasta el final", async () => {
   const persona = idDeMeta();
   const [suya, vencida] = [await r.conCuenta("messenger"), await r.conCuenta("whatsapp")];
-  await deQuien(suya, persona);
+  await r.deQuien(suya, persona);
   for (const cuenta of [suya, vencida]) {
     for (const i of [1, 2, 3]) await r.pasa(cuenta, { que: "escribe", de: `${CLIENTA[cuenta.red].slice(0, -1)}${i}` });
   }
-  await soltarHace(vencida, 31);
-  const codigo = await pideElBorrado(persona);
-  const quedan = async () => [await terminada(codigo), (await r.mensajes(suya)).length, (await r.mensajes(vencida)).length, Boolean(await canalDe(vencida))];
+  await r.soltarHace(vencida, 31);
+  const codigo = await r.pideElBorrado(persona);
+  const quedan = async () => [await r.terminada(codigo), (await r.mensajes(suya)).length, (await r.mensajes(vencida)).length, Boolean(await canalDe(vencida))];
   const pasos = [];
   for (let i = 0; i < 4; i++) {
-    await limpiar(2);
+    await r.limpiar(2);
     pasos.push(await quedan());
   }
   assert.deepEqual(pasos.map(([, deElla, sueltas]) => (deElla as number) + (sueltas as number)), [4, 2, 0, 0]);
@@ -880,21 +933,89 @@ test("va por tandas: lo que no cabe en una sigue en la siguiente, y la solicitud
   assert.deepEqual(pasos[0], [false, 1, 3, true], "primero lo que alguien pidio");
 });
 
+// --- Si la limpieza falla, alguien se entera: lo que pregunta scripts/check-limpieza-de-redes.mjs ---
+
+/** Lo que diria la alarma ahora mismo. */
+const avisa = (una: Conversaciones = r) => revisarLimpieza((sql) => una.filas(sql));
+
+test("la alarma dice si la limpieza fallo, si dejo de correr o si alguien la quito de pg_cron", async () => {
+  const corrio = (status: string) =>
+    r.filas("insert into cron.job_run_details (jobid, status, start_time) select jobid, $2, now() from cron.job where jobname = $1", [TAREA, status]);
+  const pasan = (horas: number) => r.filas("update cron.job_run_details set start_time = start_time - make_interval(hours => $1)", [horas]);
+
+  assert.equal(await avisa(antes), null, "sin la migracion no hay nada que mirar");
+  assert.deepEqual(await avisa(), [], "recien aplicada, todavia no le toca");
+  await corrio("succeeded");
+  await pasan(47);
+  assert.deepEqual(await avisa(), []);
+  await pasan(2);
+  assert.deepEqual(await avisa(), [MOTIVOS.parada]);
+  await corrio("failed");
+  assert.deepEqual(await avisa(), [MOTIVOS.fallo]);
+  await corrio("running");
+  assert.deepEqual(await avisa(), [MOTIVOS.fallo], "la que va a medias no dice que ya se arreglo");
+  await corrio("succeeded");
+  assert.deepEqual(await avisa(), []);
+
+  // La de otra tarea no cuenta.
+  await r.filas("select cron.schedule('otra', '* * * * *', 'select 1')");
+  await r.filas("insert into cron.job_run_details (jobid, status, start_time) select jobid, 'failed', now() from cron.job where jobname = 'otra'");
+  assert.deepEqual(await avisa(), []);
+  await r.filas("select cron.unschedule('otra')");
+
+  await db.exec("begin");
+  await r.filas("select cron.unschedule($1)", [TAREA]);
+  assert.deepEqual(await avisa(), [MOTIVOS.sinTarea]);
+  await db.exec("rollback");
+  assert.deepEqual(await avisa(), []);
+});
+
+test("la alarma dice si una solicitud lleva dos dias esperando a la limpieza; la que espera al equipo, no", async () => {
+  const persona = idDeMeta();
+  const suya = await r.conCuenta("instagram");
+  const codigo = await r.pideElBorrado(persona, hace(10 * DIA));
+  const pasan = (horas: number) => r.filas(
+    `update redes_privadas.solicitudes_de_borrado set recibida_at = recibida_at - make_interval(hours => $2), cortada_at = cortada_at - make_interval(hours => $2)
+      where codigo = $1`, [codigo, horas]);
+  // Nadie sabia que la cuenta era suya: la busca el equipo, tarde lo que tarde. Cuando repite la solicitud, le toca a la limpieza.
+  await pasan(240);
+  assert.deepEqual(await avisa(), []);
+  await r.deQuien(suya, persona);
+  await r.pideElBorrado(persona);
+  assert.deepEqual(await avisa(), []);
+  await pasan(47);
+  assert.deepEqual(await avisa(), []);
+  await pasan(2);
+  assert.deepEqual(await avisa(), [MOTIVOS.atrasada]);
+  await r.limpiar();
+  assert.equal(await r.terminada(codigo), true);
+  assert.deepEqual(await avisa(), []);
+});
+
 // --- El panel del equipo ---
 
-test("el equipo quita lo que conecto el equipo, no lo que conecto una tienda", async () => {
-  const quita = (canal: string) => llamar<Fila | null>(db, "authenticated", ADMIN, "eliminar_canal_meta", { p_canal_id: canal });
-  for (const red of LAS_DOS) {
-    const [suya, nuestra] = [await r.conCuenta(red), await delEquipo(db, r, red)];
-    await r.pasa(suya, { que: "escribe" });
-    for (const suelta of [false, true]) {
-      if (suelta) await r.soltar(suya);
-      await rechaza(quita(suya.canal), "22023", LA_CONECTO_SU_TIENDA);
-      assert.equal((await r.mensajes(suya)).length, 1);
+test("el equipo quita lo que conecto el equipo y lo que su tienda ya desconecto; lo que una tienda tiene conectado, no", async () => {
+  for (const red of LAS_TRES) {
+    const [suya, nuestra] = [await r.conCuenta(red), await r.delEquipo(red)];
+    for (const una of [suya, nuestra]) await r.pasa(una, { que: "escribe" });
+    // Aunque no este sirviendo: mientras no la suelte, es suya.
+    for (const conexion of ["conectando", "bien", "reconectar", "falta_permiso", "mensajes_apagados"]) {
+      await r.filas(`update ${tabla(red, "canales")} set conexion = $2 where id = $1`, [suya.canal, conexion]);
+      await rechaza(r.quitaElEquipo(suya), "22023", LA_CONECTO_SU_TIENDA[red]);
     }
-    assert.deepEqual(await quita(nuestra.canal), { pagina_id: nuestra.cuenta.pagina_id, quedan: false });
-    assert.equal(await quita(nuestra.canal), null);
-    await rechaza(llamar(db, "authenticated", suya.tienda, "eliminar_canal_meta", { p_canal_id: suya.canal }), "42501");
+    assert.equal((await r.mensajes(suya)).length, 1);
+
+    await r.soltar(suya);
+    for (const una of [suya, nuestra]) {
+      const nadieMas = llamar(db, "authenticated", una.tienda, `eliminar_canal_${red === "whatsapp" ? red : "meta"}`, { p_canal_id: una.canal });
+      await rechaza(nadieMas, "42501");
+      assert.deepEqual(await r.quitaElEquipo(una), red === "whatsapp" ? true : { pagina_id: una.cuenta.pagina_id, quedan: false });
+      assert.deepEqual([await canalDe(una), await r.mensajes(una)], [undefined, []]);
+      assert.equal(await r.quitaElEquipo(una), red === "whatsapp" ? false : null, "ya no esta");
+      // Lo de Instagram y Messenger lo anota la web.
+      const anotado = await r.filas("select actor_id, action, metadata from public.audit_log where target_id = $1 order by created_at desc limit 1", [una.canal]);
+      if (red === "whatsapp") assert.deepEqual(anotado, [{ actor_id: ADMIN, action: "disconnect_whatsapp_channel", metadata: { userId: una.tienda } }]);
+    }
   }
 });
 
@@ -903,9 +1024,13 @@ test("el equipo quita lo que conecto el equipo, no lo que conecto una tienda", a
 const NUEVAS = [
   "public.borrar_conversacion_de_red(text,uuid,timestamp with time zone)", "public.borrar_mensaje_de_red(text,uuid)", "public.quitar_mi_red(text,uuid)",
 ];
-const PRIVADAS = ["redes_privadas.limpiar_mis_redes(integer)", "redes_privadas.quitar_canal(text,uuid,integer)", "redes_privadas.vaciar_conversacion(text,uuid,timestamptz)"];
+const PRIVADAS = [
+  "redes_privadas.limpiar_mis_redes(integer)", "redes_privadas.quitar_canal(text,uuid,integer)", "redes_privadas.vaciar_avisos(uuid,timestamptz,text[])",
+  "redes_privadas.vaciar_conversacion(text,uuid,timestamptz)",
+];
 const CAMBIAN = [
-  "public.desconectar_mi_red(text,uuid)", "public.eliminar_canal_meta(uuid)", "public.guardar_perfil_conversacion_meta(uuid,text,text)",
+  "public.delete_user_data(uuid)", "public.desconectar_mi_red(text,uuid)", "public.eliminar_canal_meta(uuid)", "public.eliminar_canal_whatsapp(uuid)",
+  "public.guardar_perfil_conversacion_meta(uuid,text,text)",
   "public.ingerir_webhook_whatsapp(text,text)", "public.meta_anotar_saliente(uuid,text,text,text,timestamp with time zone)", "public.meta_ingerir_evento(text,text,jsonb)",
   "public.terminar_conexion_de_red(uuid,text,text)", "public.whatsapp_ingerir_mensaje(uuid,uuid,jsonb,jsonb,boolean)", "public.whatsapp_unir_conversaciones(uuid,uuid)",
 ];
@@ -914,7 +1039,7 @@ type Foto = Awaited<ReturnType<typeof foto>>;
 const sinCuerpos = ({ funciones, ...resto }: Foto) => ({ ...resto, funciones: funciones.map(({ cuerpo: _, ...ficha }) => ficha) });
 const cuerpos = ({ funciones }: Foto) => new Map(funciones.map(({ firma, cuerpo }) => [firma, cuerpo]));
 
-test("cambia nueve funciones por dentro y agrega tres; las columnas, y nada mas", async () => {
+test("cambia once funciones por dentro y agrega tres; las columnas, y nada mas", async () => {
   const [de, a] = [await foto(deAntes), await foto(db)];
   const [viejos, nuevos] = [cuerpos(de), cuerpos(a)];
   assert.deepEqual([...nuevos.keys()].filter((firma) => !viejos.has(firma)).sort(), NUEVAS);
@@ -926,7 +1051,7 @@ test("cambia nueve funciones por dentro y agrega tres; las columnas, y nada mas"
     funciones: a.funciones.filter(({ firma }) => !NUEVAS.includes(firma)),
     columnas: a.columnas.filter((linea) => !nueva(linea)),
     tareas: a.tareas.filter((linea) => !linea.startsWith(TAREA)),
-    ledger: a.ledger.filter((version) => version !== "20261229000400"),
+    ledger: a.ledger.filter((version) => version !== "20261231001100"),
   }), sinCuerpos(de));
   assert.deepEqual(a.tareas.filter((linea) => linea.startsWith(TAREA)), [`${TAREA} | */5 9 * * * | SELECT redes_privadas.limpiar_mis_redes()`]);
 });
@@ -955,7 +1080,7 @@ test("se puede aplicar otra vez, ya con cuentas y conversaciones borradas", asyn
 
 // Desde aqui se tocan las dos bases: van al final.
 
-test("si alguna de las nueve no es la que se reviso, o falta algo de lo que parte, no se aplica nada", async () => {
+test("si alguna de las once no es la que se reviso, o falta algo de lo que parte, no se aplica nada", async () => {
   const definicion = async (funcion: string) =>
     (await deAntes.query<{ def: string }>("select pg_get_functiondef($1::regprocedure) as def", [funcion])).rows[0]!.def;
   const como = await foto(deAntes);
@@ -980,7 +1105,7 @@ test("si alguna de las nueve no es la que se reviso, o falta algo de lo que part
   assert.deepEqual(await foto(deAntes), como);
 });
 
-test("la reversion devuelve las nueve y quita lo demas, se puede repetir, y la migracion vuelve a entrar", async () => {
+test("la reversion devuelve las once y quita lo demas, se puede repetir, y la migracion vuelve a entrar", async () => {
   const [como, original] = [await foto(db), await foto(deAntes)];
   const suya = await r.conCuenta("messenger");
   await r.pasa(suya, { que: "escribe" });
@@ -1000,9 +1125,11 @@ test("la reversion devuelve las nueve y quita lo demas, se puede repetir, y la m
   assert.deepEqual(await foto(db), como);
 });
 
-test("la reversion de los avisos de Meta espera a la de esta: la limpieza usa sus tablas", async () => {
-  await rechaza(revertir(db, REVERSION_DE_AVISOS), "P0001", /20261229000400/);
+test("las reversiones de lo que esta debajo esperan a la de esta", async () => {
+  await rechaza(revertir(db, REVERSION_DE_AVISOS), "P0001", /20261231001100/);
+  await rechaza(revertir(db, REVERSION_DE_AL_DIA), "P0001", /ingerir_webhook_whatsapp/);
   await revertir(db, REVERSION_DE_BORRAR);
+  assert.equal(await avisa(), null, "revertida, la alarma no tiene nada que mirar");
   await r.filas("update redes_privadas.solicitudes_de_borrado set terminada_at = now(), usuario_meta_id = null where terminada_at is null");
   await revertir(db, REVERSION_DE_AVISOS);
   assert.equal((await r.filas("select 1 from cron.job where jobname = $1", [TAREA])).length, 0);

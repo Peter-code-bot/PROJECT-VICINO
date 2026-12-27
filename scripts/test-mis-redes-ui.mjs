@@ -1,4 +1,4 @@
-// La página REAL «Mis redes» y su entrada en Configuración, en Chrome: los ocho
+// La página REAL «Mis redes» y su entrada en Configuración, en Chrome: todos los
 // estados de las tres redes y la pregunta con la que se confirma una cuenta, a 375 y
 // a 1280, en claro y en oscuro. Sesión, rutas y lo que contesta el servidor son de
 // mentira.
@@ -43,6 +43,7 @@ const dobles = {
     export const createClient=async()=>({
       auth:{getUser:async()=>({data:{user:{id:'ana',email:'ana@correo-de-prueba.example'}}})},
       from:()=>({select:()=>({eq:()=>({maybeSingle:leer,throwOnError:sinCuentas})})}),
+      rpc:async()=>({data:true,error:null}),
     });`,
   'server-only': `export {};`,
   './actions': `
@@ -72,10 +73,10 @@ const paquete = await build({
     const raiz=createRoot(document.getElementById('raiz'));
     let vez=0;
     const pintar=contenido=>{window.scrollTo(0,0);flushSync(()=>raiz.render(<main key={++vez} className="shell-relleno-inferior">{contenido}</main>));};
-    const pedir=accion=>red=>new Promise(contestar=>{window.pedidos.push([accion,red]);window.contestar=contestar;});
+    const pedir=accion=>(...datos)=>new Promise(contestar=>{window.pedidos.push([accion,...datos]);window.contestar=contestar;});
     const acciones={conectar:pedir('conectar'),comprobar:pedir('comprobar'),desconectar:pedir('desconectar'),quitar:pedir('quitar')};
     window.estados=ESTADOS_DE_CONEXION;
-    window.conexion=(red,estado)=>({red,estado,cuenta:estado==='no_conectado'?null:CUENTAS[red],permisos:PERMISOS[estado]??['ver_cuenta','mensajes'],...(estado==='desconectado'?{siguenHasta:'23 de septiembre de 2027'}:{})});
+    window.conexion=(red,estado)=>({red,estado,cuenta:estado==='no_conectado'?null:CUENTAS[red],permisos:PERMISOS[estado]??['ver_cuenta','mensajes'],...(estado==='no_conectado'?{}:{seBorra:true}),...(['no_conectado','en_pausa'].includes(estado)?{}:{paraQuitar:'la-de-'+red}),...(estado==='desconectado'?{siguenHasta:'23 de septiembre de 2027'}:{})});
     window.configuracion=async()=>pintar(await ConfiguracionPage({searchParams:Promise.resolve({})}));
     window.hoy=async()=>{window.pedidos=[];pintar(await MisRedesPage());};
     // Se carga con el comprobante en la dirección. Así no avisa a la pantalla del caso anterior.
@@ -297,7 +298,7 @@ const casos = {
     assert.equal((await pagina.evaluate(() => window.pedidos)).length, 1, 'decir que no conecta nada');
     await foto('no-conectar');
   },
-  async 'los ocho estados, en las tres redes, se pueda conectar o ya no'({ pagina, foto }) {
+  async 'todos los estados, en las tres redes, se pueda conectar o ya no'({ pagina, foto }) {
     const estados = await pagina.evaluate(() => window.estados);
     for (const [estado, sePuede] of estados.flatMap((uno) => [[uno, true], [uno, false]])) {
       const caso = `${estado}${sePuede ? '' : ' sin poder conectar'}`;
@@ -367,7 +368,7 @@ const casos = {
     await boton(pagina, 'Desconectar Messenger').press('Enter');
     const pregunta = pagina.getByRole('dialog', { name: '¿Desconectar Messenger?' });
     await pregunta.waitFor();
-    assert.match(await pregunta.textContent(), /Tus conversaciones se quedan en Mensajes 30 días; después se borran\./);
+    assert.match(await pregunta.textContent(), /Tus conversaciones se quedan en Mensajes hasta 30 días; después se borran\./);
     await conFoco(pagina, 'Cancelar', 'al preguntar');
     await seVeBien(pagina, 'la pregunta', PREGUNTA);
     await foto('confirmar', { fullPage: false });
@@ -412,9 +413,9 @@ const casos = {
       await pagina.evaluate((e) => window.conEstado(e), estado);
       if (estado === 'conectado') await boton(pagina, 'Opciones de Messenger').click();
       await boton(pagina, 'Quitar y borrar Messenger').press('Enter');
-      const pregunta = pagina.getByRole('dialog', { name: '¿Quitar Messenger y borrar sus conversaciones?' });
+      const pregunta = pagina.getByRole('dialog', { name: '¿Quitar Messenger (Panadería de Ejemplo de San Andrés Cholula) y borrar sus conversaciones?' });
       await pregunta.waitFor();
-      assert.match(await pregunta.textContent(), /Se borran ahora mismo de VICINO y no se pueden recuperar\. En la app de Messenger siguen\./);
+      assert.match(await pregunta.textContent(), /Se borran ahora mismo de VICINO y no se pueden recuperar\. En la app de Messenger no borramos nada\./);
       await conFoco(pagina, 'Cancelar', `al preguntar, ${estado}`);
       await seVeBien(pagina, `quitar, ${estado}`, PREGUNTA);
       await foto(`quitar-${estado}`, { fullPage: false });
@@ -433,7 +434,7 @@ const casos = {
         .catch(() => assert.fail('mientras se quita, un lector de pantalla no oye nada'));
       await contestarCon(pagina, 'messenger', 'no_conectado');
       await pregunta.waitFor({ state: 'detached' });
-      assert.deepEqual(await pagina.evaluate(() => window.pedidos), [['quitar', 'messenger']]);
+      assert.deepEqual(await pagina.evaluate(() => window.pedidos), [['quitar', 'messenger', 'la-de-messenger']]);
       assert.equal(await pagina.getByRole('status').filter({ hasText: 'Messenger: No conectado' }).count(), 1);
       await conFoco(pagina, 'Conectar Messenger', `ya quitada, ${estado}`);
     }

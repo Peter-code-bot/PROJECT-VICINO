@@ -26,7 +26,7 @@ const asentar = async () => {
   for (let i = 0; i < 5; i += 1) await new Promise((resolver) => setImmediate(resolver));
 };
 
-async function montar(guardar: Guardar, iniciales: Record<string, boolean> = {}, conectarRedes = false, sesionCerrada = false) {
+async function montar(guardar: Guardar, iniciales: Record<string, boolean> = {}, conectarRedes = false, sesionCerrada = false, pagos = false) {
   const pintor = pintorDeCliente();
   const avisos: Aviso[] = [];
   const guardados: Array<[string, boolean]> = [];
@@ -46,6 +46,7 @@ async function montar(guardar: Guardar, iniciales: Record<string, boolean> = {},
         react: pintor.react,
         sonner: { toast: Object.assign(anotar, { error: anotar, success: () => 0, dismiss: () => undefined }) },
         "@/lib/redes/bandera-conectar": { CONECTAR_REDES_ACTIVO: conectarRedes },
+        "@/lib/pagos/flag": { pagosHabilitado: () => pagos },
         "@/lib/auth/sesion-cerrada": { seCerroLaSesion: async () => sesionCerrada, irAEntrar: () => { entradas += 1; } },
         "@/hooks/usePushNotifications": {
           leerPermisoPush: async () => "no-nativo",
@@ -342,4 +343,11 @@ test("«Mensajes de chat» habla de las redes conectadas solo cuando ya se puede
     (await montar(async () => ({ success: true }), {}, conectarRedes)).interruptor("Mensajes de chat").texto;
   assert.doesNotMatch(await dice(false), /redes/);
   assert.match(await dice(true), /tus redes conectadas/);
+});
+
+test("«Ventas y citas» habla de los pagos con tarjeta solo cuando están encendidos", async () => {
+  const dice = async (pagos: boolean) =>
+    (await montar(async () => ({ success: true }), {}, false, false, pagos)).interruptor("Ventas y citas").texto;
+  assert.doesNotMatch(await dice(false), /pago|tarjeta/i);
+  assert.match(await dice(true), /\. También cuando cambia un pago con tarjeta\.$/);
 });

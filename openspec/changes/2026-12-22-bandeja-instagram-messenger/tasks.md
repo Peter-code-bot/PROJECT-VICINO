@@ -38,7 +38,8 @@
 
 Antes de abrirla a negocios de verdad:
 
-- [ ] 6.3 Borrar la conversación de una persona sin desconectar al negocio (solo administradores).
+- [x] 6.3 Borrar la conversación de una persona sin desconectar al negocio: la borra él, o el equipo con una sola
+      llamada (`20261231001100_borrar_en_las_redes.sql`).
 - [x] 6.4 Al darse de baja un negocio, quitar la suscripción de su página en Meta (`lib/redes/avisos.ts`).
 - [x] 6.5 Guardar una edición que llega antes que su mensaje (`20261223235800_redes_edicion_y_visto.sql`).
 - [x] 6.6 Que una cuenta suspendida no mande el «visto» (la misma migración).

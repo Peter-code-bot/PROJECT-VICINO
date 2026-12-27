@@ -30,12 +30,8 @@ export default async function ConversacionDeRedPage({ params, searchParams }: Pr
   } = await supabase.auth.getUser();
   if (!user) redirect(`/login?next=/chat/redes/${id}`);
 
-  // La RLS solo devuelve las del negocio con sesion: una ajena es un 404.
-  const { data: conversacion } = await supabase
-    .from("conversaciones_meta")
-    .select("id, canal_id, plataforma, nombre_perfil, usuario_perfil, ultimo_mensaje_at, ultimo_entrante_at, no_leidos, updated_at")
-    .eq("id", id)
-    .maybeSingle();
+  // La RLS solo devuelve las del negocio con sesion: una ajena es un 404. Con «*»: `borrada_hasta` llega con 20261231001100.
+  const { data: conversacion } = await supabase.from("conversaciones_meta").select("*").eq("id", id).maybeSingle();
   if (!conversacion) notFound();
   if (conversacion.ultimo_mensaje_at === null) redirect("/chat");
 
@@ -71,6 +67,7 @@ export default async function ConversacionDeRedPage({ params, searchParams }: Pr
       anterioresDesde={filas[MENSAJES_POR_HILO]?.marca_tiempo ?? null}
       viendoAnteriores={Boolean(antes)}
       porLeer={hayPorLeer ? conversacion.updated_at : null}
+      sePuedeBorrar={"borrada_hasta" in conversacion}
     />
   );
 }

@@ -77,12 +77,12 @@ test("terminada: dice que ya se borró y que no falta nada", async () => {
   assert.doesNotMatch(texto, /Falta/);
 });
 
-test("si no había nada suyo lo dice, en proceso o terminada: no se quitó ni se borró nada", async () => {
+test("si no queda nada suyo lo dice, en proceso o terminada, y no asegura que nunca hubo: pudo haberlo quitado antes", async () => {
   for (const terminada of [false, true]) {
     const { html, texto } = await abrir(sinNadaSuyo(terminada));
     assert.ok(html.includes(terminada ? "Tu solicitud está terminada</h1>" : "Recibimos tu solicitud</h1>"), html);
-    assert.ok(texto.includes("No encontramos ninguna cuenta que hayas conectado a VICINO, así que no quitamos ni borramos nada."), texto);
-    assert.doesNotMatch(texto, /Ya está hecho|Quitamos|desconectamos|Borramos|Falta/);
+    assert.ok(texto.includes("No encontramos ninguna cuenta tuya conectada a VICINO. Si antes quitaste alguna, lo que guardamos de ella ya se borró."), texto);
+    assert.doesNotMatch(texto, /Ya está hecho|Quitamos|desconectamos|Borramos|Falta|que hayas conectado/);
   }
 });
 
@@ -90,9 +90,53 @@ test("en todas dice que la cuenta de VICINO es aparte, y da el código y a dónd
   for (const base of [conLaSolicitud(false), conLaSolicitud(true), sinNadaSuyo(false), sinNadaSuyo(true)]) {
     const { html, texto } = await abrir(base);
     assert.match(html, /<a href="\/eliminar-cuenta"[^>]*>Eliminar tu cuenta<\/a>/);
-    assert.ok(texto.includes(`Escríbenos, también si en VICINO sigue conectada alguna de tus cuentas de Instagram o Messenger. Danos este código: ${CODIGO}`), texto);
+    assert.ok(texto.includes(`Escríbenos, también si en VICINO sigue conectada alguna de tus cuentas de Instagram, Messenger o WhatsApp. Danos este código: ${CODIGO}`), texto);
     assert.ok(html.includes(`href="mailto:admin@vicinomarket.com?subject=Solicitud%20de%20borrado%20${CODIGO}"`), html);
   }
+});
+
+test("quien solo le escribió a una tienda sabe que esto no borra lo suyo, y qué mandar para que se borre", async () => {
+  for (const base of [conLaSolicitud(false), conLaSolicitud(true), sinNadaSuyo(false), nadieLaTiene, () => Promise.reject(new TypeError("x"))]) {
+    const { texto } = await abrir(base);
+    assert.ok(texto.includes("¿Solo le escribiste a una tienda? Lo que le mandaste por Instagram, Messenger o WhatsApp no se borra con esta solicitud. " +
+      "Pídele que borre tu conversación de VICINO, o escríbenos y dinos a qué tienda, por cuál red y con qué usuario o número. " +
+      "Quizá te pidamos confirmar que esa cuenta es tuya. Después la borra nuestro equipo."), texto);
+  }
+});
+
+test("también en inglés, corta: lo mismo que arriba, y desde el principio se puede bajar a ella", async () => {
+  const casos: Array<[Parameters<typeof abrir>[0], RegExp, RegExp?]> = [
+    [conLaSolicitud(false), /We received your request\. We removed the access.*We still have to delete what VICINO saved from them\./, /complete/],
+    [conLaSolicitud(true), /Your request is complete\. We deleted what VICINO had saved/, /still have to/],
+    [sinNadaSuyo(false), /We received your request\. We found no account of yours.*already deleted\./, /We (?:removed|deleted|still)|complete/],
+    [sinNadaSuyo(true), /Your request is complete\. We found no account of yours.*already deleted\./, /We (?:removed|deleted|still)/],
+    [nadieLaTiene, /We couldn(?:'|&#x27;)t find this request\./, /We (?:received|removed|deleted)|request is complete/],
+    [() => Promise.reject(new TypeError("x")), /We couldn(?:'|&#x27;)t look up your request\./, /We (?:received|removed|deleted|found)|request is complete/],
+  ];
+  for (const [base, dice, noDice] of casos) {
+    const { html } = await abrir(base);
+    assert.match(html, /<a href="#english"/);
+    const [, seccion = ""] = /<section id="english" lang="en"[^>]*>([\s\S]*)<\/section>/.exec(html) ?? [];
+    const texto = textoDe(seccion);
+    assert.match(texto, dice);
+    if (noDice) assert.doesNotMatch(texto, noDice);
+    assert.match(texto, /If you only messaged a store on Instagram, Messenger or WhatsApp, ask it to delete your conversation from VICINO, or ask us at admin@vicinomarket\.com/);
+    assert.match(texto, /Tell us which store, which network, and your username or phone number\. We may ask you to confirm that the account is yours\. Then our team will delete it\./);
+    // Como en español: con una solicitud, tambien que hacer si algo suyo sigue conectado, y el correo ya lleva su codigo.
+    const conCodigo = html.includes(CODIGO);
+    assert.equal(texto.includes("If one of your accounts is still connected to VICINO, email us and include your request code."), conCodigo);
+    assert.equal(seccion.includes(`?subject=Solicitud%20de%20borrado%20${CODIGO}"`), conCodigo);
+    assert.match(seccion, /<a href="\/eliminar-cuenta"/);
+    assert.doesNotMatch(texto, /\bdays?\b|deadline/i);
+    assert.ok(texto.length < 750, `corta: ${texto.length} letras`);
+  }
+});
+
+test("el dedo le atina a cada enlace, también a los que van dentro de una frase", async () => {
+  const { html } = await abrir(conLaSolicitud(false));
+  const enlaces = html.match(/<a [^>]*>/g) ?? [];
+  assert.equal(enlaces.length, 6);
+  for (const enlace of enlaces) assert.match(enlace, /min-h-11|after:-inset-y-3\.5/);
 });
 
 test("no la encontramos: con un código que nadie tiene", async () => {

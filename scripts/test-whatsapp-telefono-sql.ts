@@ -6,10 +6,14 @@
 //   pnpm exec tsx scripts/test-whatsapp-telefono-sql.ts
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
-import { ANA, BASE, BETO, NUMERO_DE, crearBandeja, entrante, haceMinutos, migracion, reversion, texto, wamid, type Fila, type Persona } from "./lib/pglite-whatsapp";
+import {
+  ANA, BASE, BETO, HASTA_HOY, NUMERO_DE, crearBandeja, entrante, haceMinutos, migracion, reversion, sinCargar, texto, wamid, type Fila, type Persona,
+} from "./lib/pglite-whatsapp";
 
 const ANTERIOR = "20261227000700_whatsapp_sin_numero";
 const VERSION = "20261227000800_whatsapp_telefono_y_ediciones";
+/** Con las que siguieron: lo de aqui tiene que seguir valiendo con las funciones de hoy. */
+const TODAS = [...BASE, ANTERIOR, VERSION, ...HASTA_HOY];
 
 const CLARA: Persona = { numero: "5215512345678", bsuid: "MX.13491208655302741918", nombre: "Clara" };
 const TELEFONO_DE_ANA = "5212220000000";
@@ -17,7 +21,7 @@ const DIA = 24 * 60;
 
 let b: Awaited<ReturnType<typeof crearBandeja>>;
 
-before(async () => { b = await crearBandeja([...BASE, ANTERIOR, VERSION]); });
+before(async () => { b = await crearBandeja(TODAS); });
 after(() => b.db.close());
 beforeEach(() => b.empezar());
 
@@ -71,6 +75,10 @@ const cerrar = async (mensaje: string, id: string) => {
 /** Ana contesta desde VICINO. */
 const contesta = async (id: string, body = id) => { await cerrar(await preparar(body), id); };
 
+test("las funciones que se prueban son las de hoy", () => {
+  assert.deepEqual(sinCargar(TODAS), [], "van en HASTA_HOY, de scripts/lib/pglite-whatsapp.ts");
+});
+
 // ---------------------------------------------------------------------------
 // Lo que se contesta desde el telefono.
 // ---------------------------------------------------------------------------
@@ -85,7 +93,7 @@ test("lo que se contesta desde el telefono sale como propio, sin abrir las 24 ho
     { direccion: "saliente", tipo: "text", texto: "si, de nata", estado: "enviado", enviado_por: null, editado: false, eliminado: false, marca_tiempo: null });
   const despues = await conversacion();
   assert.equal(despues.ultimo_mensaje_texto, "si, de nata");
-  assert.deepEqual([despues.id, despues.ultimo_entrante_at, despues.no_leidos], [antes.id, antes.ultimo_entrante_at, 1]);
+  assert.deepEqual([despues.id, despues.ultimo_entrante_at, despues.no_leidos], [antes.id, antes.ultimo_entrante_at, 0]);
 });
 
 test("contestar desde el telefono no vuelve a abrir una ventana cerrada", async () => {
@@ -159,7 +167,7 @@ test("un celular de Mexico es la misma persona con el 1 o sin el, venga primero 
       const avisos = { cliente: () => manda("cliente", dice("hola", 9), { persona: cliente }), telefono: () => manda("telefono", dice("buenas", 8), { persona: telefono }) };
       await avisos[primero]();
       await avisos[primero === "cliente" ? "telefono" : "cliente"]();
-      assert.deepEqual([(await conversacion()).no_leidos, await textos()], [1, ["hola", "buenas"]], `${cliente.numero}, primero ${primero}`);
+      assert.deepEqual([(await conversacion()).no_leidos, await textos()], [primero === "cliente" ? 0 : 1, ["hola", "buenas"]], `${cliente.numero}, primero ${primero}`);
     }
   }
   // De otro pais, aunque termine igual, es otra persona.
@@ -390,7 +398,7 @@ test("un evento que la base no admite se cuenta y no tira a los demas; una caida
     const r = await b.avisarCambios([cambio("cliente", dice("hola", 9)), cambio("cliente", dice("no cabe", 8)), cambio("telefono", dice("buenas", 7))]);
     assert.deepEqual([r.nuevos, r.ecos, r.fallidos, r.codigo], [1, 1, 1, "23514"]);
     assert.deepEqual(await textos(), ["hola", "buenas"]);
-    assert.equal((await conversacion()).no_leidos, 1);
+    assert.equal((await conversacion()).no_leidos, 0);
 
     await assert.rejects(b.avisarCambios([cambio("cliente", dice("otro", 6)), cambio("cliente", dice("sin tiempo", 5))]), /57014/);
     assert.deepEqual(await textos(), ["hola", "buenas"], "no queda a medias");
@@ -417,8 +425,9 @@ test("un aviso que no dejo nada no conserva lo que traia; uno que si, lo conserv
 
 test("nadie llama a los ayudantes, y otro negocio no ve nada de esto", async () => {
   const rows = await b.filas(`SELECT oid::regprocedure::text AS firma FROM pg_proc WHERE pronamespace = 'public'::regnamespace
-    AND proname IN ('whatsapp_aviso_recortado', 'whatsapp_refrescar_conversacion', 'whatsapp_juntar_envio', 'whatsapp_ingerir_mensaje', 'whatsapp_ingerir_estado')`);
-  assert.equal(rows.length, 5);
+    AND proname IN ('whatsapp_aviso_recortado', 'whatsapp_refrescar_conversacion', 'whatsapp_juntar_envio', 'whatsapp_ingerir_mensaje', 'whatsapp_ingerir_estado',
+      'whatsapp_ingerir_cuenta')`);
+  assert.equal(rows.length, 6);
   for (const { firma } of rows) {
     for (const rol of ["anon", "authenticated"]) {
       const permiso = await b.filas("SELECT has_function_privilege($1, $2, 'EXECUTE') AS puede, (SELECT prosecdef FROM pg_proc WHERE oid = $2::regprocedure) AS definer", [rol, firma]);
@@ -442,6 +451,12 @@ test("nadie llama a los ayudantes, y otro negocio no ve nada de esto", async () 
   assert.deepEqual(await mensajes(), [antes]);
 });
 
+/** Repetirla y regresarla solo se puede mientras es la ultima. */
+const siendoLaUltima = async () => {
+  await b.db.close();
+  b = await crearBandeja([...BASE, ANTERIOR, VERSION]);
+  await b.empezar();
+};
 const HUELLA = "SELECT md5(replace(prosrc, chr(13), '')) AS h FROM pg_proc WHERE oid = to_regprocedure($1)";
 const huellas = async () => Promise.all(
   ["public.ingerir_webhook_whatsapp(text,text)", "public.preparar_envio_whatsapp(uuid,text)", "public.cerrar_envio_whatsapp(uuid,text,integer,text)"]
@@ -449,6 +464,7 @@ const huellas = async () => Promise.all(
 );
 
 test("se puede aplicar dos veces, y sobre una funcion que no es la conocida se detiene sin tocar nada", async () => {
+  await siendoLaUltima();
   await manda("cliente", dice("hola"));
   await manda("cliente", edita("hola", "hola!"));
   const sql = await migracion(VERSION);
@@ -463,6 +479,7 @@ test("se puede aplicar dos veces, y sobre una funcion que no es la conocida se d
 });
 
 test("la reversion devuelve las funciones de antes, no pierde mensajes y deja volver a aplicar", async () => {
+  await siendoLaUltima();
   await manda("cliente", dice("hola", 9));
   await manda("telefono", dice("buenas", 8));
   await manda("telefono", retira("buenas", 7));

@@ -8,7 +8,7 @@
 --
 -- Con una solicitud sin terminar se detiene sin quitar nada: se perdería a quién hay que borrarle lo suyo.
 --
--- Va después de la de 20261229000400, y antes que las de 20261228001000 y 20261228000000.
+-- Va después de la de 20261231001100, y antes que las de 20261228001000 y 20261228000000.
 -- Se corre a mano como postgres, entera: el BEGIN y el COMMIT la hacen una sola transacción. Se puede correr dos veces.
 
 BEGIN;
@@ -19,7 +19,7 @@ DO $antes$
 BEGIN
   -- La limpieza de la madrugada usa la tabla y la columna que se quitan aquí.
   IF to_regprocedure('redes_privadas.limpiar_mis_redes(integer)') IS NOT NULL THEN
-    RAISE EXCEPTION 'Antes va la reversión de 20261229000400_borrar_en_las_redes.sql.';
+    RAISE EXCEPTION 'Antes va la reversión de 20261231001100_borrar_en_las_redes.sql.';
   END IF;
   IF to_regclass('redes_privadas.solicitudes_de_borrado') IS NOT NULL THEN
     IF EXISTS (SELECT 1 FROM redes_privadas.solicitudes_de_borrado WHERE terminada_at IS NULL) THEN

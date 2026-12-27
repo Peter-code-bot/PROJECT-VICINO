@@ -6,11 +6,11 @@
  * disponible, pausada y eliminada. Se comprueba que:
  *   - la disponible sale como tarjeta normal, con enlace a su ficha;
  *   - la pausada y la eliminada salen como tarjeta inactiva SIN enlace (antes
- *     llevaban a un 404). OJO, hallazgo del 27-sep: la RLS de products_services
- *     solo deja ver `disponible` a quien no es el dueno, asi que al comprador la
- *     pausada le llega como fila nula y sale «Publicación no disponible», sin
- *     titulo ni foto; el motivo «Pausado por el vendedor» nunca se ve. La prueba
- *     registra que motivo sale en vez de exigir uno;
+ *     llevaban a un 404). La RLS de products_services solo deja ver `disponible`
+ *     a quien no es el dueno: su titulo y que paso los da
+ *     titulos_de_mis_guardados (20261229001600). En una base sin esa funcion salen
+ *     como «Publicación no disponible», asi que la prueba registra como se
+ *     anuncia cada una en vez de exigirlo;
  *   - la pausada no esta en el catalogo (/buscar) y su ficha no permite comprar;
  *   - «Quitar de favoritos» en una inactiva la retira de la base.
  *

@@ -1,17 +1,19 @@
 import Link from "next/link";
 
 import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
+import { PANEL_DE_REDES_ACTIVO } from "@/lib/redes/bandera-lista";
 import { cn } from "@/lib/utils";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 
 const PAGINAS = [
   ["/admin/whatsapp", "WhatsApp"],
-  ["/admin/redes", "Instagram y Messenger"],
+  // El mismo nombre que lleva la pagina.
+  ["/admin/redes", BANDEJA_META_ACTIVA ? "Instagram y Messenger" : "Mis redes"],
 ] as const;
 
 /** Las dos paginas comparten una entrada del menu (components/layout/admin-sidebar.tsx). */
 export function PestanasDeRedes({ activa }: { activa: (typeof PAGINAS)[number][0] }) {
-  if (!BANDEJA_WHATSAPP_ACTIVA || !BANDEJA_META_ACTIVA) return null;
+  if (!BANDEJA_WHATSAPP_ACTIVA || !PANEL_DE_REDES_ACTIVO) return null;
   return (
     <nav aria-label="Otras redes" className="flex gap-2">
       {PAGINAS.map(([href, nombre]) => (

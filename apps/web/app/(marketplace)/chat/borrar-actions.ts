@@ -2,7 +2,7 @@
 
 /**
  * Borrar un mensaje o una conversacion de WhatsApp, Instagram o Messenger. Solo en VICINO: en la
- * app de la otra persona sigue. Lo hace la base (20261229000400) con la sesion de la tienda, que
+ * app de la otra persona sigue. Lo hace la base (20261231001100) con la sesion de la tienda, que
  * solo alcanza lo suyo. Lo que ya no estaba cuenta como borrado: repetirlo no hace daño.
  */
 import { revalidatePath } from "next/cache";

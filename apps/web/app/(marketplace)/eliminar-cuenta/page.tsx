@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { loginPara } from "@/lib/auth/acceso-invitado";
+import { pagosHabilitado } from "@/lib/pagos/flag";
+import { PLAZOS_DE_PAGO } from "@/lib/pagos/plazos";
 import { faltaElPerfil } from "@/lib/sesion-sin-perfil";
 import { createClient } from "@/lib/supabase/server";
 import { DeleteAccountSection } from "../configuracion/delete-account-section";
 import { LogoutSection } from "../configuracion/logout-section";
+import { MensajesDeOtrasRedes } from "./mensajes-de-otras-redes";
 
 export const metadata: Metadata = {
   title: "Eliminar cuenta | Delete account",
@@ -33,6 +36,7 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
   } = await supabase.auth.getUser();
   const aMedias = user !== null && (await faltaElPerfil(supabase, user.id));
   const pendiente = typeof eliminar === "string" ? eliminar : aMedias ? user.id : undefined;
+  const conTarjeta = pagosHabilitado();
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-10 md:py-16">
@@ -83,7 +87,15 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
 
         <p className="mt-4 text-gray-700">
           En VICINO respetamos tu derecho a eliminar tu cuenta y los datos
-          asociados en cualquier momento. Tienes dos formas de hacerlo:
+          asociados en cualquier momento.{" "}
+          {conTarjeta && (
+            <>
+              Si compraste o vendiste con tarjeta, podrás hacerlo{" "}
+              {PLAZOS_DE_PAGO.borrarMiCuenta} después del último pago, aunque se
+              haya cancelado.{" "}
+            </>
+          )}
+          Tienes dos formas de hacerlo:
         </p>
 
         <h3 className="mt-6 text-lg font-semibold">
@@ -134,6 +146,8 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
           asunto <strong>&quot;Eliminar cuenta&quot;</strong>. Procesaremos tu
           solicitud en un máximo de <strong>30 días</strong>.
         </p>
+
+        <MensajesDeOtrasRedes idioma="es" />
 
         <h3 className="mt-6 text-lg font-semibold">Datos que se eliminan</h3>
         <ul className="mt-2 list-disc space-y-1 pl-6 text-gray-700">
@@ -206,7 +220,15 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
 
         <p className="mt-4 text-gray-700">
           At VICINO we respect your right to delete your account and
-          associated data at any time. You have two ways to do it:
+          associated data at any time.{" "}
+          {conTarjeta && (
+            <>
+              If you bought or sold by card, you can do it{" "}
+              {PLAZOS_DE_PAGO.borrarMiCuenta.replace("días", "days")} after the
+              last payment, even if it was canceled.{" "}
+            </>
+          )}
+          You have two ways to do it:
         </p>
 
         <h3 className="mt-6 text-lg font-semibold">
@@ -255,6 +277,8 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
           the subject <strong>&quot;Delete account&quot;</strong>. We will
           process your request within <strong>30 days</strong>.
         </p>
+
+        <MensajesDeOtrasRedes idioma="en" />
 
         <h3 className="mt-6 text-lg font-semibold">Data that is deleted</h3>
         <ul className="mt-2 list-disc space-y-1 pl-6 text-gray-700">

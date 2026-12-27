@@ -15,6 +15,7 @@ import {
   MENSAJE_DEMASIADO_LARGO,
   MENSAJE_SIN_CONFIRMAR,
   TEXTO_MAXIMO_WHATSAPP,
+  YA_NO_ESTA_CONECTADO,
   mensajeParaUsuario,
   textoDeMensaje,
 } from "@/lib/whatsapp/presentacion";
@@ -75,6 +76,8 @@ export interface PropsDeHilo {
   viendoAnteriores: boolean;
   /** Cambia con cada mensaje sin leer; null si no hay ninguno. */
   porLeer: string | null;
+  /** Si la base ya sabe borrar (20261231001100). Con la de antes no sale ningún botón para eso. */
+  sePuedeBorrar: boolean;
 }
 
 function EstadoEnvio({ estado }: { estado: string }) {
@@ -131,14 +134,14 @@ const WHATSAPP: CanalDeHilo = {
   mensajeParaUsuario,
   avisos: {
     pausado: "Tu número está pausado: no puedes responder hasta que el equipo de VICINO lo reactive. Los mensajes que te lleguen se siguen guardando.",
-    desconectado: "Tu WhatsApp ya no está conectado a VICINO. Puedes leer esta conversación, pero no contestarla aquí.",
+    desconectado: YA_NO_ESTA_CONECTADO,
     desconocido: "No se pudo comprobar el estado de tu número. Recarga la página; si sigue así, avisa al equipo de VICINO.",
   },
   burbuja: "bg-emerald-600",
 };
 
-/** El negocio escribió primero, desde su teléfono. */
-const SIN_ESCRIBIR = "Este cliente todavía no te ha escrito. Cuando lo haga, podrás contestarle desde aquí.";
+/** Del cliente no hay nada: el negocio escribió primero, desde su teléfono, o borró lo que tenía suyo. */
+const SIN_ESCRIBIR = "Cuando este cliente te escriba, podrás contestarle desde aquí.";
 
 const ENLACE = "inline-flex h-11 items-center self-center rounded-xl px-4 text-sm font-semibold text-brand-texto transition-colors hover:bg-[color:var(--brand-tint-strong)]";
 
@@ -153,6 +156,7 @@ export function HiloWhatsApp({
   anterioresDesde,
   viendoAnteriores,
   porLeer,
+  sePuedeBorrar,
   canal = WHATSAPP,
 }: PropsDeHilo & { canal?: CanalDeHilo }) {
   const router = useRouter();
@@ -318,9 +322,9 @@ export function HiloWhatsApp({
           <p className="text-xs text-[color:var(--fg-dim)] truncate">{numero}</p>
         </div>
         {/* Viendo los anteriores, o si no cargaron, no se ve lo que ha llegado: se borraria sin haberlo leido. */}
-        {ultimo && !viendoAnteriores ? <OpcionesDeConversacion red={canal.red} conversacionId={conversacionId} hasta={ultimo.marca_tiempo} /> : null}
+        {sePuedeBorrar && ultimo && !viendoAnteriores ? <OpcionesDeConversacion red={canal.red} conversacionId={conversacionId} hasta={ultimo.marca_tiempo} /> : null}
         {/* Con teclado: cada mensaje tiene su boton, y puede haber 300 antes de la caja. */}
-        {viendoAnteriores ? null : (
+        {viendoAnteriores || !sePuedeBorrar ? null : (
           <a href="#respuesta-whatsapp" className="sr-only text-sm font-semibold text-brand-texto focus:not-sr-only focus:shrink-0">
             Ir a la respuesta
           </a>
@@ -387,7 +391,7 @@ export function HiloWhatsApp({
                   <p className="mt-1 text-[11px] text-white/80">{MENSAJE_SIN_CONFIRMAR}</p>
                 ) : null}
               </div>
-              {!borrado && !(pendiente && haceMs < EN_CAMINO_MS) ? (
+              {sePuedeBorrar && !borrado && !(pendiente && haceMs < EN_CAMINO_MS) ? (
                 <BorrarMensaje red={canal.red} conversacionId={conversacionId} mensajeId={m.id} texto={canal.textoDeMensaje(m)} estado={m.estado} descritoPor={suTexto} />
               ) : null}
             </li>

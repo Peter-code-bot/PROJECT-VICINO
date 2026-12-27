@@ -8,6 +8,7 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 
+import { comprobarClaveDeSeguridad } from "@/lib/admin/clave-de-seguridad";
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 
@@ -21,15 +22,28 @@ type Supabase = Awaited<ReturnType<typeof requireAdmin>>["supabase"];
 
 const SOLO_ADMIN = "Solo un administrador puede hacer esto.";
 
-export async function sesionDeAdmin(): Promise<{ ok: true; supabase: Supabase } | Fallo> {
+/** Lo que escribio quien administra, y para que: queda en audit_log si se equivoca. */
+export interface ConClave {
+  clave: unknown;
+  accion: string;
+}
+
+/** `conClave`: lo que ademas pide la clave de seguridad del panel. Va antes que la cuota, como en los roles y las suspensiones. */
+export async function sesionDeAdmin(conClave?: ConClave): Promise<{ ok: true; supabase: Supabase; quien: string } | Fallo> {
   let sesion: Awaited<ReturnType<typeof requireAdmin>>;
   try {
     sesion = await requireAdmin();
   } catch {
     return { ok: false, mensaje: SOLO_ADMIN };
   }
-  const freno = await enforce(writeRateLimit, `write:${sesion.user.id}`);
-  return freno.ok ? { ok: true, supabase: sesion.supabase } : { ok: false, mensaje: freno.error };
+  const { supabase, user: { id: quien } } = sesion;
+  if (conClave) {
+    const { clave, accion } = conClave;
+    const buena = await comprobarClaveDeSeguridad(quien, typeof clave === "string" ? clave : null, { supabase, accion });
+    if (!buena.ok) return { ok: false, mensaje: buena.error };
+  }
+  const freno = await enforce(writeRateLimit, `write:${quien}`);
+  return freno.ok ? { ok: true, supabase, quien } : { ok: false, mensaje: freno.error };
 }
 
 /** Codigos cuyos mensajes escribimos nosotros en SQL (RAISE con texto para la persona). */

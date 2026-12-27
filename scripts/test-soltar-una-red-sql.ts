@@ -9,8 +9,8 @@ import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { aplicar, leerDelRepo, revertir } from "./lib/pglite-moderacion";
 import {
-  ADMIN, MIGRACION, REVERSION, REVERSION_DE_SOLTAR, SOLTAR, avisoDeMeta, cargarCofre, como, crearBaseDeRedes, foto, idDeMeta, llamar,
-  nuevaLlave, nuevaTienda, pagina, pasosEn, rechaza, type Cofre, type Fila,
+  ADMIN, MIGRACION, REVERSION, REVERSION_DE_SOLTAR, SOLTAR, avisoDeMeta, cargarCofre, como, crearBaseDeRedes, foto, idDeMeta,
+  lasQueSiguen, llamar, nuevaLlave, nuevaTienda, pagina, pasosEn, rechaza, type Cofre, type Fila,
 } from "./lib/pglite-redes";
 
 type RedDeMeta = "instagram" | "messenger";
@@ -24,9 +24,11 @@ const MINUTO = 60_000;
 const DIA = 24 * 60 * MINUTO;
 
 let cofre: Cofre;
-/** La base con todo, y la misma sin esta migracion: para comparar lo que contesta cada una. */
+/** La base con todo, hasta las que siguieron, y la misma sin esta migracion: para comparar lo que contesta cada una. */
 let db: PGlite;
 let deAntes: PGlite;
+/** La primera, recien puesta esta y sin las que siguieron: lo que cambia es solo de ella. */
+let recienPuesta: Awaited<ReturnType<typeof foto>>;
 
 async function crear(): Promise<PGlite> {
   const base = await crearBaseDeRedes();
@@ -39,6 +41,8 @@ before(async () => {
   cofre = await cargarCofre();
   [db, deAntes] = [await crear(), await crear()];
   await aplicar(db, SOLTAR);
+  recienPuesta = await foto(db);
+  for (const siguiente of lasQueSiguen(SOLTAR)) await aplicar(db, siguiente);
 });
 after(async () => { await Promise.all([db?.close(), deAntes?.close()]); });
 
@@ -84,13 +88,16 @@ async function guardado(tienda: string, base = db) {
 }
 const textos = async (tienda: string) => (await guardado(tienda)).mensajes.map(({ texto }) => texto);
 
-/** Uno de cada cosa que Meta avisa de una cuenta. `mid`: un mensaje que ya llego. */
-const deTodo = (cuenta: string, mid: string, hace?: number): Array<[que: string, evento: Fila]> => [
+/**
+ * Uno de cada cosa que Meta avisa de una cuenta. `mid`: un mensaje que ya llego. Lo que contesto va un segundo despues de lo
+ * que le escribieron: con la misma hora no se sabe quien fue el ultimo.
+ */
+const deTodo = (cuenta: string, mid: string, hace = -AHORITA): Array<[que: string, evento: Fila]> => [
   ["un mensaje", deLaClienta(cuenta, dice("¿Sigue disponible?"), hace)],
   ["un mensaje de alguien nuevo", deLaClienta(cuenta, dice("Buenas"), hace, OTRO_CLIENTE)],
   ["un boton", deLaClienta(cuenta, { postback: { mid: nuevoMid(), title: "Ver horarios" } }, hace)],
   ["una edicion", deLaClienta(cuenta, { message_edit: { mid, text: "Hola, buenas", num_edit: 1 } }, hace)],
-  ["lo que contesto desde su telefono", deLaTienda(cuenta, { message: { mid: nuevoMid(), text: "Sí", is_echo: true } }, hace)],
+  ["lo que contesto desde su telefono", deLaTienda(cuenta, { message: { mid: nuevoMid(), text: "Sí", is_echo: true } }, hace - AHORITA)],
   ["entregado", deLaClienta(cuenta, { delivery: { watermark: Date.now() } }, hace)],
   ["leido", deLaClienta(cuenta, { read: { watermark: Date.now() } }, hace)],
 ];
@@ -103,9 +110,10 @@ for (const red of LAS_DOS) {
     const { canal: id, cuenta } = await conectar(tienda, red);
     const mid = nuevoMid();
     assert.equal(await recibir(red, cuenta, deLaClienta(cuenta, dice("Hola", mid))), "nuevos");
-    assert.equal(await recibir(red, cuenta, deLaTienda(cuenta, { message: { mid: nuevoMid(), text: "Dime", is_echo: true } })), "ecos");
+    assert.equal(await recibir(red, cuenta, deLaTienda(cuenta, { message: { mid: nuevoMid(), text: "Dime", is_echo: true } }, -2 * AHORITA)), "ecos");
     const antes = await guardado(tienda);
-    assert.deepEqual([antes.conversaciones.length, antes.mensajes.length, antes.conversaciones[0]!.no_leidos], [1, 2, 1]);
+    // Contestar desde el telefono la deja leida desde 20261231001100.
+    assert.deepEqual([antes.conversaciones.length, antes.mensajes.length, antes.conversaciones[0]!.no_leidos], [1, 2, 0]);
 
     await soltar(tienda, red, id);
     const deNadie = idDeMeta();
@@ -246,7 +254,10 @@ test("las cuentas del equipo reciben igual que antes de esta migracion", async (
     ];
   }));
   const [ahora, antes] = [await enLaBase(db, mids, eventos, cuentas), await enLaBase(deAntes, mids, eventos, cuentas)];
-  assert.deepEqual(ahora, antes);
+  // Lo unico que cambio despues, y a proposito (20261231001100): contestar desde el telefono deja leido lo que le habian escrito
+  // hasta ahi, que son los 4 de la primera vuelta. Los de las otras dos llegan tarde, y siguen sin leer.
+  assert.deepEqual(antes.conversaciones.map(({ no_leidos }) => no_leidos), [12, 3, 12, 3]);
+  assert.deepEqual(ahora, { ...antes, conversaciones: antes.conversaciones.map((una) => (una.contacto_id === CLIENTA ? { ...una, no_leidos: 8 } : una)) });
   assert.deepEqual([...new Set(ahora.contados)].sort(), ["ecos", "editados", "eliminados", "estados", "nuevos"], "todo entro");
 });
 
@@ -258,7 +269,7 @@ const sinLaColumna = ({ columnas, ...resto }: Awaited<ReturnType<typeof foto>>) 
 const sinLedger = <T extends { ledger: string[] }>({ ledger: _, ...resto }: T) => resto;
 
 test("cambia dos funciones por dentro y agrega una columna: nada mas, ni un permiso", async () => {
-  const [ahora, antes] = [await foto(db), await foto(deAntes)];
+  const [ahora, antes] = [recienPuesta, await foto(deAntes)];
   assert.deepEqual(ahora.columnas.filter((linea) => !antes.columnas.includes(linea)), ["public canales_meta conectada_at timestamp with time zone YES"]);
   const cuerpos = (lista: typeof ahora.funciones) => new Map(lista.map(({ firma, cuerpo }) => [firma, cuerpo]));
   const [nuevos, viejos] = [cuerpos(ahora.funciones), cuerpos(antes.funciones)];
@@ -275,13 +286,19 @@ test("el texto no lleva ninguna orden de borrar", async () => {
 });
 
 test("se puede aplicar otra vez, ya con cuentas conectadas y soltadas", async () => {
-  const tienda = await nuevaTienda(db);
-  const { canal: id } = await conectar(tienda, "messenger");
-  await soltar(tienda, "messenger", id);
-  const todo = async () => ({ ...(await foto(db)), canales: await filas("select * from public.canales_meta order by id") });
-  const primera = await todo();
-  await aplicar(db, SOLTAR);
-  assert.deepEqual(await todo(), primera);
+  const base = await crear();
+  try {
+    await aplicar(base, SOLTAR);
+    const [tienda, pasos] = [await nuevaTienda(base), pasosEn(base, cofre)];
+    const { canal: id } = await pasos.conectar(tienda, "messenger", pagina());
+    assert.equal(await pasos.desconectar(tienda, "messenger", id), true);
+    const todo = async () => ({ ...(await foto(base)), canales: await filas("select * from public.canales_meta order by id", [], base) });
+    const primera = await todo();
+    await aplicar(base, SOLTAR);
+    assert.deepEqual(await todo(), primera);
+  } finally {
+    await base.close();
+  }
 });
 
 test("si alguna de las dos no es la que se reviso, o falta, no se aplica nada", async () => {

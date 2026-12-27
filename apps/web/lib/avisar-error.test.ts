@@ -40,7 +40,7 @@ async function abrir(
   const avisos: Aviso[] = [];
   let recargas = 0;
   const modulo = await cargarReal<Record<string, (p: Record<string, unknown>) => unknown>>(archivo, {
-    aislarEntrada: { reales: ["@/hooks/use-optimistic-mutation", "@/lib/avisar-error", "@/lib/sin-lanzar", "@/lib/utils"] },
+    aislarEntrada: { reales: ["@/hooks/use-optimistic-mutation", "@/lib/avisar-error", "@/lib/comunidades/al-dia", "@/lib/sin-lanzar", "@/lib/utils"] },
     stubs: {
       react: { ...pintor.react, useId: () => "id", useCallback: (f: unknown) => f },
       sonner: {

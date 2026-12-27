@@ -13,7 +13,14 @@ import type { FormaDeSoltar } from "../../../../../lib/redes/estados-de-conexion
 const hueco = () => () => null;
 const LAS_DOS = [["desconectar", "Desconectar"], ["quitar", "Quitar y borrar"]] as const;
 
-async function pintarPregunta({ como = "desconectar", sePuedeConectar = true }: { como?: FormaDeSoltar; sePuedeConectar?: boolean } = {}) {
+interface Escena {
+  como?: FormaDeSoltar;
+  sePuedeConectar?: boolean;
+  seBorra?: boolean;
+  cuenta?: string | null;
+}
+
+async function pintarPregunta({ como = "desconectar", sePuedeConectar = true, seBorra = true, cuenta = "@panaderia.ejemplo" }: Escena = {}) {
   const pintor = pintorDeCliente();
   const [Dialog, DialogContent, DialogDescription, DialogTitle] = [hueco(), hueco(), hueco(), hueco()];
   const reloj = { ahora: 0 };
@@ -30,7 +37,7 @@ async function pintarPregunta({ como = "desconectar", sePuedeConectar = true }: 
   });
   let soltando = false;
   const pregunta = pintor.montar(() => PreguntaDesconectar({
-    como, red: "instagram", abierta: true, soltando, sePuedeConectar, restaurarFoco: () => {},
+    como, red: "instagram", cuenta, abierta: true, soltando, sePuedeConectar, seBorra, restaurarFoco: () => {},
     onCerrar: () => { llamadas.push("cerrar"); },
     onConfirmar: () => { llamadas.push("confirmar"); },
   }), null);
@@ -78,11 +85,11 @@ test("dice qué se pierde y qué se queda, y si después no se va a poder volver
   const DICE: Record<FormaDeSoltar, [pregunta: string, dice: string]> = {
     desconectar: [
       "¿Desconectar Instagram?",
-      "Dejarás de recibir y contestar en VICINO los mensajes de Instagram. Tus conversaciones se quedan en Mensajes 30 días; después se borran.",
+      "Dejarás de recibir y contestar en VICINO los mensajes de Instagram. Tus conversaciones se quedan en Mensajes hasta 30 días; después se borran.",
     ],
     quitar: [
-      "¿Quitar Instagram y borrar sus conversaciones?",
-      "Se borran ahora mismo de VICINO y no se pueden recuperar. En la app de Instagram siguen.",
+      "¿Quitar Instagram (@panaderia.ejemplo) y borrar sus conversaciones?",
+      "Se borran ahora mismo de VICINO y no se pueden recuperar. En la app de Instagram no borramos nada.",
     ],
   };
   for (const [como] of LAS_DOS) {
@@ -91,6 +98,13 @@ test("dice qué se pierde y qué se queda, y si después no se va a poder volver
     assert.deepEqual([conPoder.pregunta(), conPoder.dice()], [pregunta, dice]);
     assert.equal((await pintarPregunta({ como, sePuedeConectar: false })).dice(), `${dice} Por ahora no podrás volver a conectarlo.`);
   }
+  // A un número, Meta puede no darle nombre.
+  assert.equal((await pintarPregunta({ como: "quitar", cuenta: null })).pregunta(), "¿Quitar Instagram y borrar sus conversaciones?");
+  // Con la base de antes nada se borra solo: no se le dice que sí.
+  assert.equal(
+    (await pintarPregunta({ seBorra: false })).dice(),
+    "Dejarás de recibir y contestar en VICINO los mensajes de Instagram. Tus conversaciones se quedan en Mensajes.",
+  );
 });
 
 test("Cancelar contesta desde el primer momento", async () => {

@@ -7,6 +7,8 @@
  */
 import "server-only";
 
+import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
+import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 import {
   configuracionWhatsApp,
   direccionDeGraph,
@@ -66,5 +68,17 @@ const VARIABLE_DE_LA_VENTANA: Record<RedConectable, string> = {
   whatsapp: "META_LOGIN_CONFIG_WHATSAPP",
 };
 
+/**
+ * Si esta encendida la bandeja donde se contesta esa red. Conectar con ella apagada no serviria:
+ * a Instagram y a Messenger se les contesta un 404, y a la hora Meta deja de avisar; lo de
+ * WhatsApp se guarda, pero en Mensajes no aparece.
+ */
+const CON_SU_BANDEJA: Record<RedConectable, boolean> = {
+  instagram: BANDEJA_META_ACTIVA,
+  messenger: BANDEJA_META_ACTIVA,
+  whatsapp: BANDEJA_WHATSAPP_ACTIVA,
+};
+
+/** Con la que se abre la ventana de esa red. `null`: todavia no se puede conectar. */
 export const configuracionDeLaVentana = (red: RedConectable, env: Entorno = process.env): string | null =>
-  idPuesto(env[VARIABLE_DE_LA_VENTANA[red]]);
+  CON_SU_BANDEJA[red] ? idPuesto(env[VARIABLE_DE_LA_VENTANA[red]]) : null;

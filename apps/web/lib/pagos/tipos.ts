@@ -111,6 +111,8 @@ export const datosEstadoAltaSchema = z.object({
   estado: estadoCuentaSchema.nullable(),
   puedeCobrar: z.boolean(),
   habilitado: z.boolean(),
+  // Solo si la detuvo la pausa de todos: de cualquier otro motivo no se dice nada.
+  pausaGeneral: z.boolean().optional(),
 });
 export type DatosEstadoAlta = z.infer<typeof datosEstadoAltaSchema>;
 

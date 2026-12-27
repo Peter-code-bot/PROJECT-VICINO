@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { SESION_CERRADA } from "../auth/aviso-de-cierre";
 import type { ChatOperation } from "../chat/operations";
 import { buscarElementos, buscarPorProp, cargarReal } from "../pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../pruebas/pintar-cliente";
@@ -21,6 +22,8 @@ const VENTA = "00000000-0000-4000-8000-000000000002";
 const ERROR = "No se pudo: la venta ya cambió.";
 const enlace = { default: (p: { href: string; children: ReactNode }) => createElement("a", { href: p.href }, p.children) };
 const nada = () => {};
+/** De $100 se devolvieron $25. */
+const EN_PARTE = { devuelto: 2_500, queda: 7_500 };
 
 function operacion(extra: Partial<ChatOperation> = {}): ChatOperation {
   return {
@@ -67,8 +70,8 @@ async function fallar(accion: "confirm" | "reject", alFallar: Estado, despues: E
   const { useChatOperations } = await cargarReal<Hook>("hooks/use-chat-operations.ts", {
     stubs: {
       react: { ...pintor.react, useCallback: (fn: unknown) => fn, useEffect: (efecto: () => unknown) => void efectos.push(efecto) },
-      "@/app/(marketplace)/chat/sales-actions": { getChatOperations: async () => ({ items: [operacion({ status })], nextCursor: null }) },
-      "@/app/(marketplace)/chat/actions": { confirmSale: rechazar, cancelSale: rechazar },
+      "@/lib/chat/leer-operaciones": { leerOperaciones: async () => ({ items: [operacion({ status })], nextCursor: null }) },
+      "@/lib/chat/responder-operacion": { responderOperacion: rechazar },
     },
     globales: { window: { addEventListener: nada, removeEventListener: nada } },
   });
@@ -109,15 +112,18 @@ async function tocarConfirmar(boton: string, mas: Partial<Parameters<Tarjeta["Ch
     stubs: { react: { ...pintor.react, useId: () => "detalle" }, "@/components/cuentas/confirmacion-cuenta": { ConfirmacionCuenta: () => null } },
   });
   const hechas: string[] = [];
-  const tarjeta = pintor.montar(ChatOperationCard, {
+  const lleva: Parameters<Tarjeta["ChatOperationCard"]>[0] = {
     operation: operacion(), currentUserId: COMPRADOR, expanded: false, onToggle: nada, busy: false,
     onAction: async (accion) => { hechas.push(accion); return true; }, ...mas,
-  });
+  };
+  const tarjeta = pintor.montar(ChatOperationCard, lleva);
   const clases = buscarElementos(tarjeta.arbol(), "button").find((b) => textoDe(b) === boton)?.props?.className;
   await tarjeta.tocar(boton);
   return {
     hechas,
     relleno: String(clases).split(" ").includes("bg-brand"),
+    /** Se deja de saber en qué quedó la venta, o se vuelve a saber. */
+    comprobada: (si: boolean) => { lleva.disabled = !si; tarjeta.arbol(); },
     pregunta: () => buscarPorProp(tarjeta.arbol(), "open", true)[0] as undefined | {
       titulo: string; descripcion: string; confirmar: string; onConfirmar: () => void; onClose: () => void;
     },
@@ -152,6 +158,18 @@ test("si la venta se puede pagar con tarjeta, confirmar la recepción va sin rel
   assert.equal(otra.pregunta(), undefined);
 });
 
+test("si se deja de saber en qué quedó la venta, la pregunta se cierra, y no se abre sola al volver la señal", async () => {
+  for (const [boton, titulo] of [["Confirmar recepción", /recibiste/], ["Rechazar venta", /Rechazar/]] as const) {
+    const { hechas, pregunta, comprobada } = await tocarConfirmar(boton, { ofrecePago: true });
+    assert.match(pregunta()?.titulo ?? "", titulo);
+    comprobada(false);
+    assert.equal(pregunta(), undefined, boton);
+    comprobada(true);
+    assert.equal(pregunta(), undefined, boton);
+    assert.deepEqual(hechas, []);
+  }
+});
+
 test("mientras no se sabe si se puede pagar con tarjeta, también pregunta", async () => {
   const { hechas, relleno, pregunta } = await tocarConfirmar("Confirmar recepción", { ofrecePago: null });
   assert.deepEqual(hechas, []);
@@ -181,10 +199,69 @@ test("el historial no ofrece confirmar ni cancelar una venta que ya tiene pago c
     open: true, onClose: nada, currentUserId: COMPRADOR, model, stateKey: "k", expanded: new Set(), onToggle: nada,
     onBeforeProduct: nada, onRestoreFocus: nada, tienePago: (op: ChatOperation) => op.saleId === VENTA,
     ofrecePago: (op: ChatOperation) => (op.saleId === VENTA ? false : null),
+    reembolso: (op: ChatOperation) => (op.saleId === VENTA ? EN_PARTE : null),
   });
   const tarjeta = (op: ChatOperation) => buscarPorProp(arbol, "operation", op)[0];
   assert.deepEqual([tarjeta(conPago)?.accionesDeVentaOcultas, tarjeta(conPago)?.ofrecePago], [true, false]);
   assert.deepEqual([tarjeta(sinPago)?.accionesDeVentaOcultas, tarjeta(sinPago)?.ofrecePago], [false, null]);
+  assert.deepEqual([tarjeta(conPago)?.reembolso, tarjeta(sinPago)?.reembolso], [EN_PARTE, null]);
+});
+
+test("una venta devuelta entera no se queda en «completada», y de una devuelta en parte se dice cuánto", async () => {
+  const hecha = operacion({ status: "completed" });
+  const entera = await leer(hecha, { reembolso: { devuelto: 10_000, queda: 0 } });
+  assert.match(entera, /Venta reembolsada/);
+  assert.doesNotMatch(entera, /Venta completada|Se reembolsaron/);
+  assert.match(await leer(hecha, { reembolso: EN_PARTE }), /Venta completada.*Se reembolsaron \$25\./);
+  assert.doesNotMatch(await leer(hecha, { reembolso: EN_PARTE, pago: "tarjeta" }), /Se reembolsaron/, "en la conversación lo dice la tarjeta de su pago");
+  assert.doesNotMatch(await leer(hecha), /[Rr]eembols/);
+});
+
+test("en el historial del chat, una venta devuelta entera va con las cerradas y no con las completadas", async () => {
+  const pintor = pintorDeCliente();
+  const { ChatSalesHistoryDrawer } = await cargarReal<Historial>("app/(marketplace)/chat/[id]/chat-sales-history-drawer.tsx", {
+    stubs: { react: pintor.react },
+    aislarEntrada: { reales: [] },
+  });
+  const devuelto: Record<string, typeof EN_PARTE> = { entera: { devuelto: 10_000, queda: 0 }, "en parte": EN_PARTE };
+  const history = ["entera", "en parte", "sin devolver", "cancelada"].map((id) => operacion({ id, status: id === "cancelada" ? "cancelled" : "completed" }));
+  const model = {
+    history, ready: true, error: null, nextCursor: null, isPending: () => false, errorFor: () => undefined,
+  } as unknown as Parameters<Historial["ChatSalesHistoryDrawer"]>[0]["model"];
+  const cajon = pintor.montar(ChatSalesHistoryDrawer, {
+    open: true, onClose: nada, currentUserId: COMPRADOR, model, stateKey: "k", expanded: new Set<string>(), onToggle: nada,
+    onBeforeProduct: nada, onRestoreFocus: nada, reembolso: (op: ChatOperation) => devuelto[op.id] ?? null,
+  });
+  const salen = async (filtro: string) => {
+    await cajon.tocar(filtro);
+    return history.filter((op) => buscarPorProp(cajon.arbol(), "operation", op).length > 0).map(({ id }) => id);
+  };
+  assert.deepEqual(await salen("Completadas"), ["en parte", "sin devolver"]);
+  assert.deepEqual(await salen("Rechazadas y cerradas"), ["entera", "cancelada"]);
+  assert.equal((await salen("Todas")).length, 4);
+});
+
+test("si el historial no se pudo leer ofrece reintentar, y con la sesión cerrada, entrar", async () => {
+  const tocados: string[] = [];
+  const { ChatSalesHistoryDrawer } = await cargarReal<Historial>("app/(marketplace)/chat/[id]/chat-sales-history-drawer.tsx", {
+    stubs: {
+      react: { useState: (crear: () => unknown) => [crear(), nada], useRef: (current: unknown) => ({ current }) },
+      "@/lib/auth/sesion-cerrada": { irAEntrar: () => tocados.push("Entrar") },
+    },
+    aislarEntrada: { reales: ["@/lib/auth/aviso-de-cierre"] },
+  });
+  for (const [error, boton] of [["No se pudo conectar.", "Reintentar"], [SESION_CERRADA, "Entrar"]] as const) {
+    const model = {
+      history: [], ready: false, error, nextCursor: null, loadingMore: false, actualizar: () => tocados.push("Reintentar"),
+    } as unknown as Parameters<Historial["ChatSalesHistoryDrawer"]>[0]["model"];
+    const [aviso] = buscarPorProp(ChatSalesHistoryDrawer({
+      open: true, onClose: nada, currentUserId: COMPRADOR, model, stateKey: "k", expanded: new Set(), onToggle: nada,
+      onBeforeProduct: nada, onRestoreFocus: nada,
+    }), "role", "alert");
+    assert.equal(textoDe(aviso?.children), error + boton);
+    (buscarElementos(aviso?.children, "button")[0]?.props?.onClick as () => void)();
+  }
+  assert.deepEqual(tocados, ["Reintentar", "Entrar"]);
 });
 
 test("sin sus botones y sin la tarjeta del pago a la vista, dice donde seguir", async () => {

@@ -22,6 +22,8 @@ import {
   respondPurchaseIntentSchema,
   type ChatAttachment,
 } from "@vicino/shared";
+import { SESION_CERRADA } from "@/lib/auth/aviso-de-cierre";
+import { esFaltaDeSesion } from "@/lib/auth/falta-de-sesion";
 import { enforce, writeRateLimit, chatReadRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
 import { esHintPagos, mensajePagos } from "@/lib/pagos/errores";
@@ -32,9 +34,10 @@ import {
 import { enviarMensaje, prevalidarTexto } from "@/lib/chat/nucleos/enviar";
 import { marcarLeido } from "@/lib/chat/nucleos/marcar-leido";
 import { ocultarChat } from "@/lib/chat/nucleos/ocultar";
-import { mensajesAnteriores, type ResultadoAnteriores } from "@/lib/chat/nucleos/anteriores";
+import { mensajesAnteriores, SIN_LOS_ANTERIORES, type ResultadoAnteriores } from "@/lib/chat/nucleos/anteriores";
 import { contarNoLeidos, type ResultadoNoLeidos } from "@/lib/chat/nucleos/no-leidos";
 import { avisarSolicitudRechazada, avisarVentaCerrada } from "@/lib/chat/avisar-venta-cerrada";
+import { hayBloqueoEntre } from "@/lib/chat/bloqueo-entre";
 import type { ContextoChat } from "@/lib/chat/contexto";
 import { LIMITE_POR_RED } from "@/lib/chat/fila-externa";
 
@@ -196,9 +199,13 @@ export async function getMessagesBefore(
 ): Promise<ResultadoAnteriores> {
   const supabase = await createClient();
   const {
-    data: { user },
+    data: { user }, error: authError,
   } = await supabase.auth.getUser();
-  if (!user) return { items: [], nextCursor: null, error: "No autenticado" };
+  if (!user) {
+    // El chat pinta tal cual lo que diga aqui. Si Auth no contesto, no se sabe que la sesion se haya cerrado.
+    const cerrada = !authError || esFaltaDeSesion(authError);
+    return { items: [], nextCursor: null, error: cerrada ? SESION_CERRADA : SIN_LOS_ANTERIORES };
+  }
 
   return mensajesAnteriores({ supabase, userId: user.id }, { chatId, cursor, limit });
 }
@@ -445,6 +452,11 @@ export async function confirmSale(saleConfirmationId: string) {
     if (!user) return { error: "Inicia sesión para continuar.", code: "UNAUTHENTICATED" };
     const rate = await enforce(writeRateLimit, `write:${user.id}`);
     if (!rate.ok) return { error: rate.error, code: "RATE_LIMITED" };
+    // Con un bloqueo ya solo se puede cancelar, y quien tenia el chat abierto todavia ve este boton.
+    const { data: venta, error: errorVenta } = await supabase.from("sale_confirmations")
+      .select("buyer_id, seller_id").eq("id", parsed.data.sale_confirmation_id).maybeSingle();
+    if (errorVenta) return chatContractError(null);
+    if (venta && await hayBloqueoEntre(venta.buyer_id, venta.seller_id)) return chatContractError({ code: "PT404" });
     const { data, error } = await supabase.rpc("confirmar_venta", { p_confirmacion_id: parsed.data.sale_confirmation_id });
     if (error) return chatContractError(error);
     const result = data as { success: boolean; alreadyConfirmed: boolean; chat_id: string | null } | null;
@@ -454,7 +466,9 @@ export async function confirmSale(saleConfirmationId: string) {
     // disparador; los pases de Wallet se actualizan ahora y no en el cron diario.
     if (!result.alreadyConfirmed) after(() => drenarColaWallet());
     return { success: true, alreadyConfirmed: result.alreadyConfirmed };
-  } catch {
+  } catch (error) {
+    // La integracion de Sentry no vigila los conteos, y uno que falla llega sin motivo: un aviso en blanco es el del bloqueo.
+    Sentry.captureException(error, { tags: { action: "confirmSale" } });
     return chatContractError(null);
   }
 }

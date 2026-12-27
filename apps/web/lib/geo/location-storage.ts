@@ -2,6 +2,9 @@
  * Módulo centralizado de persistencia de ubicación geográfica (P1-6).
  * La cookie `vicino_location` es la FUENTE DE VERDAD (leída por el servidor para el feed).
  * `localStorage` actúa como ESPEJO enriquecido en cliente (nombres, precisión, etc.).
+ *
+ * Nada de lo que se guarda lleva el punto exacto: tres decimales, unos 110 m, en la cookie,
+ * en el espejo y en los lugares recientes.
  */
 
 export interface GeoPosition {
@@ -17,6 +20,15 @@ export const STORAGE_KEY = "vicino_last_location";
 export const RECENT_LOCATIONS_KEY = "vicino_recent_locations";
 export const COOKIE_LOCATION = "vicino_location";
 export const COOKIE_RADIUS = "vicino_radius";
+
+/** Lo guardado: el punto redondeado y la marca de la elección que lo escribió. */
+type Espejo = GeoPosition & { marca?: string };
+
+/**
+ * Dos lugares vecinos quedan iguales al redondear. El punto exacto de la última elección se queda
+ * en la memoria de esta página, y la marca dice si lo guardado sigue siendo de esa elección.
+ */
+let ultimaEleccion: { lat: number; lng: number; marca: string } | null = null;
 
 export function isValidRadius(radius: number): boolean {
   return Number.isFinite(radius) && radius >= 500 && radius <= 50000;
@@ -35,6 +47,44 @@ export function parseCoordinates(val: string): { lat: number; lng: number } | nu
   return null;
 }
 
+/** Un punto sin dirección se llama por sus números: con los mismos decimales que se guardan. */
+export function nombreDePunto(lat: number, lng: number): string {
+  return `Punto del mapa (${lat.toFixed(3)}, ${lng.toFixed(3)})`;
+}
+
+const nombreRedondeado = (nombre: unknown): unknown =>
+  typeof nombre === "string" ? nombre.replace(/-?\d+\.\d{4,}/g, (numero) => Number(numero).toFixed(3)) : nombre;
+
+export function redondearPunto<T extends { lat: number; lng: number; name?: unknown; fullName?: unknown }>(punto: T): T {
+  return {
+    ...punto,
+    lat: Number(punto.lat.toFixed(3)),
+    lng: Number(punto.lng.toFixed(3)),
+    name: nombreRedondeado(punto.name),
+    fullName: nombreRedondeado(punto.fullName),
+  };
+}
+
+function sinPuntoExacto(guardado: unknown): unknown {
+  const punto = guardado as { lat?: unknown; lng?: unknown } | null;
+  return typeof punto?.lat === "number" && typeof punto.lng === "number"
+    ? redondearPunto(guardado as { lat: number; lng: number })
+    : guardado;
+}
+
+/** Lo guardado hasta diciembre de 2026 llevaba el punto exacto: se redondea al leerlo, con su nombre. */
+function redondearLoGuardado(): void {
+  for (const llave of [STORAGE_KEY, RECENT_LOCATIONS_KEY]) {
+    try {
+      const antes = localStorage.getItem(llave);
+      if (!antes) continue;
+      const guardado: unknown = JSON.parse(antes);
+      const despues = JSON.stringify(Array.isArray(guardado) ? guardado.map(sinPuntoExacto) : sinPuntoExacto(guardado));
+      if (despues !== antes) localStorage.setItem(llave, despues);
+    } catch { /* Ilegible o sin permiso: lo descarta quien lo lee. */ }
+  }
+}
+
 /**
  * Lee la ubicación actual.
  * Prioridad: Cookie `vicino_location` (servidor/fuente de verdad), enriquecida con `localStorage` (espejo).
@@ -42,6 +92,7 @@ export function parseCoordinates(val: string): { lat: number; lng: number } | nu
 export function readLocation(): GeoPosition | null {
   if (typeof document === "undefined") return null;
 
+  redondearLoGuardado();
   try {
     const cookies = document.cookie ? document.cookie.split(/;\s*/) : [];
     const locationCookie = cookies.find((c) => c.startsWith(`${COOKIE_LOCATION}=`));
@@ -56,7 +107,7 @@ export function readLocation(): GeoPosition | null {
       if (rawMirror) {
         const candidate = JSON.parse(rawMirror) as GeoPosition;
         if (candidate && Number.isFinite(candidate.lat) && Number.isFinite(candidate.lng) && Math.abs(candidate.lat) <= 90 && Math.abs(candidate.lng) <= 180) {
-          mirror = { ...candidate, name: typeof candidate.name === "string" ? candidate.name : undefined, fullName: typeof candidate.fullName === "string" ? candidate.fullName : undefined };
+          mirror = { lat: candidate.lat, lng: candidate.lng, accuracy: candidate.accuracy, name: typeof candidate.name === "string" ? candidate.name : undefined, fullName: typeof candidate.fullName === "string" ? candidate.fullName : undefined };
         }
       }
     } catch {
@@ -153,16 +204,19 @@ export function writeLocation(pos: GeoPosition): boolean {
   }
 
   // Mirror failure must not suppress a confirmed canonical update.
-  const mirror: GeoPosition = {
-    lat: Number(lat3),
-    lng: Number(lng3),
+  const mirror: GeoPosition = redondearPunto({
+    lat: pos.lat,
+    lng: pos.lng,
     radius,
     accuracy: pos.accuracy,
     name: pos.name,
     fullName: pos.fullName,
-  };
+  });
+  ultimaEleccion = null;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...mirror, lat: pos.lat, lng: pos.lng }));
+    const marca = Math.random().toString(36).slice(2);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...mirror, marca } satisfies Espejo));
+    ultimaEleccion = { lat: pos.lat, lng: pos.lng, marca };
   } catch { /* quota or private mode */ }
 
   // Listo can repeat the confirmed apply without refreshing the feed twice.
@@ -183,12 +237,14 @@ export function updateLocationLabel(
   if (!current || !Number.isFinite(expected.lat) || !Number.isFinite(expected.lng)
     || current.lat.toFixed(3) !== expected.lat.toFixed(3)
     || current.lng.toFixed(3) !== expected.lng.toFixed(3)) return false;
+  // A newer selection in the same cookie grid must also keep its own name.
+  if (ultimaEleccion?.lat !== expected.lat || ultimaEleccion.lng !== expected.lng) return false;
+  const { marca } = ultimaEleccion;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    const mirror = raw ? JSON.parse(raw) as GeoPosition : null;
-    // A newer selection in the same cookie grid must also keep its own name.
-    if (!mirror || mirror.lat !== expected.lat || mirror.lng !== expected.lng) return false;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...current, lat: mirror.lat, lng: mirror.lng, ...label }));
+    // Otra pestaña pudo elegir un vecino después.
+    if ((raw ? JSON.parse(raw) as Espejo : null)?.marca !== marca) return false;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...current, ...label, marca } satisfies Espejo));
   } catch { return false; }
   window.dispatchEvent(new CustomEvent("vicino_location_label_updated", { detail: { ...current, ...label } }));
   return true;
