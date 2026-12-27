@@ -41,7 +41,7 @@ async function verifyServerContract() {
           : {error:{code:'TEST_BOUNDARY',message:'No database writes in this test'}};
       }
     };}`,
-    "@/lib/rate-limit": "export const readHeavyRateLimit={},writeRateLimit={};export async function enforce(){return {ok:true};}",
+    "@/lib/rate-limit": "export const readHeavyRateLimit={},writeRateLimit={},profileUsernameLookupRateLimit={};export async function enforce(){return {ok:true};}",
     "@/lib/revalidate-session": "export async function revalidatePath(){}",
     "@sentry/nextjs": "export function captureException(){}",
     "next/headers": "export async function cookies(){return {get:()=>undefined};}",

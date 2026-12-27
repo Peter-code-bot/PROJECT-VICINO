@@ -143,6 +143,8 @@ export const COLUMNAS_REDACTADAS = {
   update_profile_and_pause_products: [
     "p_nombre", "p_bio", "p_foto", "p_ubicacion", "p_nombre_negocio", "p_descripcion_negocio",
   ],
+  // El parche incluye los valores personales y del negocio; se tacha completo.
+  guardar_edicion_perfil: ["p_cambios"],
   guardar_enlaces_negocio: ["p_enlaces"],
   // Estos argumentos vinculan la misma interacción de compra con una ficha o chat.
   registrar_toque_compra_panel: ["p_clave", "p_producto_id"],
