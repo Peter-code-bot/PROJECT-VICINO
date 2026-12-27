@@ -7,10 +7,12 @@ import { Loader2 } from "lucide-react";
 import { ProductCard } from "@/components/product/product-card";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
-import { getMoreFeedProducts } from "@/app/(marketplace)/actions";
 import { pideActualizar } from "@/lib/avisar-error";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { normalizeCardCategories, type TrustLevel } from "@vicino/shared";
+
+const getMoreFeedProducts = enSegundoPlano("getMoreFeedProducts");
 
 /**
  * A5.2: flat "Mas productos" infinite-scroll section. Mounted at the

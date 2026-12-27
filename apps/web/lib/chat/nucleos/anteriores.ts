@@ -23,6 +23,9 @@ export interface MensajeDelChat {
 
 export type ResultadoAnteriores = { items: MensajeDelChat[]; nextCursor: string | null; error?: string };
 
+/** Lo que se lee cuando fallan y se pueden volver a pedir. */
+export const SIN_LOS_ANTERIORES = "No se pudieron cargar los mensajes anteriores. Intenta de nuevo.";
+
 /**
  * A5.1: cursor-based load-older for chat history, con el cliente de la cuenta
  * de `ctx`. En el servidor lo llama getMessagesBefore
@@ -95,7 +98,7 @@ export async function mensajesAnteriores(
 
   if (error) {
     // Isomorfo: por eso reportarError y no Sentry directo.
-    const aviso = traducirError(error, "No se pudieron cargar los mensajes anteriores. Intenta de nuevo.", (e) => reportarError(e, { tags: { action: "mensajesAnteriores" } }));
+    const aviso = traducirError(error, SIN_LOS_ANTERIORES, (e) => reportarError(e, { tags: { action: "mensajesAnteriores" } }));
     return { items: [], nextCursor: null, error: aviso };
   }
 

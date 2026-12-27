@@ -275,10 +275,7 @@ async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, ele
     stubs: {
       react,
       "next/navigation": { useRouter: () => router },
-      "../actions": {
-        sendMessage: () => assert.fail("mandó un mensaje"),
-        getMessagesBefore: nada,
-      },
+      "../actions": { sendMessage: () => assert.fail("mandó un mensaje") },
       "@/lib/chat/producto-del-chat": {
         elegirProducto: (entrada: object) => {
           assert.ok(elegir, "no hacía falta cambiar el producto del chat");

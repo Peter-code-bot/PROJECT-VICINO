@@ -24,6 +24,7 @@ const REALES = [
   "@/lib/sin-lanzar",
   "@/lib/net/fallo-de-red",
   "@/lib/nuevo-uuid",
+  "@/lib/comunidades/al-dia",
   "@/lib/comunidades/borrador-descripcion",
   "@/lib/comunidades/borrador-muro",
   "@/lib/comunidades/errores",
@@ -71,6 +72,9 @@ export async function pantalla<P>(
   const avisos: Array<["bien" | "mal" | "nota", string] | ["mal", string, string]> = [];
   const rutas: string[] = [];
   const pintor = pintorDeCliente();
+  /** Lo que la pantalla pide sola va por una ruta: contesta el doble de esa accion, venga del modulo que venga. */
+  const dobles = new Map([acciones, ...Object.values(stubs)].flatMap((modulo) => Object.entries(modulo)));
+  const enSegundoPlano = (accion: string) => (...datos: unknown[]) => (dobles.get(accion) as (...datos: unknown[]) => unknown)(...datos);
   // El pintor no corre efectos: solo se corren al montar, y solo en la pantalla que los necesita para verse.
   let montando = primerEfecto;
   const modulo = await cargarReal<Record<string, (props: P) => unknown>>(`components/comunidades/${archivo}`, {
@@ -103,6 +107,7 @@ export async function pantalla<P>(
         }),
       },
       [ACCIONES]: acciones,
+      "@/lib/net/segundo-plano": { enSegundoPlano },
       ...stubs,
     },
   });

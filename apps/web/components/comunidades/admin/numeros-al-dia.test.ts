@@ -97,7 +97,7 @@ async function abrirNumeros(props: () => PropsDeSeccion) {
             previo.current = { deps, limpiar: efecto() };
           },
         },
-        [ACCIONES_MIEMBROS]: { cargarNumeros: () => new Promise((listo) => lecturas.push(listo)) },
+        "@/lib/net/segundo-plano": { enSegundoPlano: () => () => new Promise((listo) => lecturas.push(listo)) },
       },
     },
   );

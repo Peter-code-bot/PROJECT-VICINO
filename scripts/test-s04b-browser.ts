@@ -38,10 +38,7 @@ async function main() {
     // El de verdad arrastra el router viejo de Next, que no se puede empaquetar para el navegador.
     "@sentry/nextjs": "module.exports=new Proxy({},{get:()=>()=>{}});",
     "@/hooks/use-chat-operations": "export const useChatOperations=()=>({operations:[],history:[],ready:true,error:null,nextCursor:null,loadingMore:false,refresh:async()=>true,loadMore:async()=>{},anotarCambio:()=>{},mutate:async()=>false,isPending:()=>false,errorFor:()=>undefined});",
-    "../actions": `
-      export const sendMessage=async()=>({error:'Sending is outside this S04-B fixture'});
-      export const getMessagesBefore=async()=>({items:[],nextCursor:null});
-    `,
+    "../actions": "export const sendMessage=async()=>({error:'Sending is outside this S04-B fixture'});",
     "@/lib/chat/producto-del-chat": `
       export async function leerCatalogo(input){window.s04b.listCalls.push(input);return {data:window.s04b.products,sellers:[{id:'seller',nombre:'Vendedor sintético',foto:null}],sellerId:'seller'};}
       export async function elegirProducto(input){const f=window.s04b;f.selectCalls.push(input);

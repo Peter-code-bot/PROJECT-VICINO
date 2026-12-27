@@ -1,6 +1,7 @@
 /** El producto de un chat, por su ruta: se buscan y se elige con las mismas acciones, y solo desde nuestra página. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { NextRequest } from "next/server";
 import { cargarReal } from "../../../../lib/pruebas/cargar-real";
 
 const SITIO = "https://vicinomarket.test";
@@ -10,9 +11,12 @@ async function pedir(metodo: "POST" | "PATCH", { origin = SITIO, body = "{}" } =
   const pedidos: unknown[] = [];
   const anotar = (cual: string) => async (...datos: unknown[]) => { pedidos.push([cual, ...datos]); return RESPUESTA; };
   const ruta = await cargarReal<typeof import("./route")>("app/api/chat/producto/route.ts", {
-    stubs: { "@/app/(marketplace)/chat/actions": { getChatProducts: anotar("getChatProducts"), selectChatProduct: anotar("selectChatProduct") } },
+    stubs: {
+      "@/lib/net/anotar-sin-proxy": { anotarSinProxy: async () => {} },
+      "@/app/(marketplace)/chat/actions": { getChatProducts: anotar("getChatProducts"), selectChatProduct: anotar("selectChatProduct") },
+    },
   });
-  const respuesta = await ruta[metodo](new Request(`${SITIO}/api/chat/producto`, { method: metodo, headers: { origin }, body }));
+  const respuesta = await ruta[metodo](new NextRequest(`${SITIO}/api/chat/producto`, { method: metodo, headers: { origin }, body }));
   return { pedidos, estado: respuesta.status, guardar: respuesta.headers.get("cache-control"), dice: await respuesta.json() as unknown };
 }
 

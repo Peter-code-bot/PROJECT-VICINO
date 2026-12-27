@@ -59,7 +59,7 @@ for (const [caso, fallo, texto, botones] of [
     const { MasProductos } = await cargarReal<{ MasProductos: (props: object) => unknown }>("components/home/mas-productos.tsx", {
       stubs: {
         react: { ...react, useRef: (inicial: unknown) => useRef(inicial ?? {}) },
-        "@/app/(marketplace)/actions": { getMoreFeedProducts: () => Promise.reject(fallo) },
+        "@/lib/net/segundo-plano": { enSegundoPlano: () => () => Promise.reject(fallo) },
         "@/components/product/product-card": { ProductCard: () => null },
       },
       globales: { IntersectionObserver },

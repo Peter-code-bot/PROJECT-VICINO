@@ -29,3 +29,11 @@ export function esFalloDeRed(error: unknown): boolean {
   if (error.name === "AbortError") return !DEL_CERROJO.test(error.message);
   return MENSAJES_DE_RED.test(error.message.trim());
 }
+
+/** Lo que se dice si una lectura no llego. La que se corto por tardar pudo detenerla el servidor: ahi no se culpa a la red. */
+export function avisoDeRed(error: unknown): string | null {
+  if (!esFalloDeRed(error)) return null;
+  return (error as Error).name === "AbortError"
+    ? "Está tardando más de lo normal. Inténtalo de nuevo."
+    : "Sin conexión. Revisa tu red e inténtalo de nuevo.";
+}

@@ -1,6 +1,7 @@
 /** Las ventas de un chat, por su ruta: se leen, se proponen y se contestan con las mismas acciones, y solo desde nuestra página. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { NextRequest } from "next/server";
 import { cargarReal } from "../../../../lib/pruebas/cargar-real";
 
 const SITIO = "https://vicinomarket.test";
@@ -12,6 +13,7 @@ async function pedir({ metodo = "POST" as "POST" | "PATCH" | "PUT", origin = SIT
   const anotar = (cual?: string) => async (...datos: unknown[]) => { pedidos.push(cual ? [cual, ...datos] : datos[0]); return RESPUESTA; };
   const ruta = await cargarReal<typeof import("./route")>("app/api/chat/operaciones/route.ts", {
     stubs: {
+      "@/lib/net/anotar-sin-proxy": { anotarSinProxy: async () => {} },
       "@/app/(marketplace)/chat/sales-actions": { getChatOperations: anotar() },
       "@/app/(marketplace)/chat/actions": {
         confirmSale: anotar("confirmSale"), cancelSale: anotar("cancelSale"), respondPurchaseIntent: anotar("respondPurchaseIntent"),
@@ -19,7 +21,7 @@ async function pedir({ metodo = "POST" as "POST" | "PATCH" | "PUT", origin = SIT
       },
     },
   });
-  const respuesta = await ruta[metodo](new Request(`${SITIO}/api/chat/operaciones`, { method: metodo, headers: { origin }, body }));
+  const respuesta = await ruta[metodo](new NextRequest(`${SITIO}/api/chat/operaciones`, { method: metodo, headers: { origin }, body }));
   return { pedidos, estado: respuesta.status, guardar: respuesta.headers.get("cache-control"), dice: await respuesta.json() as unknown };
 }
 

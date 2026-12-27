@@ -11,10 +11,12 @@ import {
   type EnlaceNegocioListo,
   type EnlacesNegocio as DatosEnlaces,
 } from "@vicino/shared";
-import { registrarClicEnlaceNegocio } from "@/app/actions/enlaces-negocio";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { cargaDentroDelWebView } from "@/lib/perfil/abrir-enlace-externo";
 import { urlPerfilVendedor } from "@/lib/navigation/url-perfil-vendedor";
 import { IconoRed, tieneIconoDeMarca } from "./iconos-redes";
+
+const registrarClicEnlaceNegocio = enSegundoPlano("registrarClicEnlaceNegocio");
 
 interface EnlacesNegocioProps {
   vendedorId: string;

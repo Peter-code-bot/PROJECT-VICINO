@@ -122,8 +122,7 @@ test("Rankings y Solicitudes la ofrecen junto a «Activar ubicación»", async (
 test("Descubrir comunidades también, y dice que sirve cualquiera de las dos", async () => {
   const { ComunidadesFeed } = await cargarReal<typeof import("../comunidades/comunidades-feed")>("components/comunidades/comunidades-feed.tsx", {
     stubs: {
-      "@/app/(marketplace)/comunidades/actions": { cargarDescubrir: async () => ({ items: [] }), cancelarSolicitud: async () => ({}) },
-      "@/app/(marketplace)/comunidades/acciones-buscar": { buscarComunidades: async () => ({ data: [] }) },
+      "@/app/(marketplace)/comunidades/actions": { cancelarSolicitud: async () => ({}) },
       "@/components/home/hoja-de-zona": { ElegirZona },
       glisse: { Button: () => null },
       "./sub-tabs": { SubTabs: () => null },

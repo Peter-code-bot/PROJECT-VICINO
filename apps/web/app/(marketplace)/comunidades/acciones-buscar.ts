@@ -14,6 +14,7 @@ import { enforce, readHeavyRateLimit } from "@/lib/rate-limit";
 import { TOPE_BUSCAR, textoABuscar } from "@/lib/comunidades/buscar";
 import { CODIGO_ARGUMENTO, CODIGO_PERMISO, traducirErrorComunidad } from "@/lib/comunidades/errores";
 import { withCommunityPhotos } from "@/lib/comunidades/group-photo";
+import { porQueNoHayUsuario } from "@/lib/comunidades/sin-usuario";
 import type { ComunidadCercana } from "@/lib/comunidades/tipos";
 
 const TAGS = { action: "buscar_comunidades", area: "comunidades" } as const;
@@ -34,8 +35,9 @@ export async function buscarComunidades(input: {
   const supabase = await createClient();
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
-  if (!user) return { error: "Inicia sesión para continuar." };
+  if (!user) return { error: porQueNoHayUsuario(authError) };
   // Por persona y no por red: quienes estan en el mismo lugar salen por la misma, y cada palabra gasta varias.
   const freno = await enforce(readHeavyRateLimit, `com-buscar:${user.id}`);
   if (!freno.ok) return { error: freno.error };

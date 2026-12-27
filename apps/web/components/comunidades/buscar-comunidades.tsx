@@ -155,7 +155,8 @@ function lineaDeEstado(texto: string, buscado: string | null, items: ComunidadCe
   return items.length === 1 ? "1 comunidad" : `${items.length} comunidades`;
 }
 
-function Fallo({ error, onReintentar }: { error: string; onReintentar: () => void }) {
+/** Una lista de Descubrir que no se pudo leer: por qué, y cómo pedirla otra vez. */
+export function Fallo({ error, onReintentar }: { error: string; onReintentar: () => void }) {
   return (
     <div className="space-y-3 py-10 text-center">
       <p role="alert" className="text-sm text-[color:var(--fg-muted)]">{error}</p>
