@@ -61,6 +61,12 @@ export function HojaDeFicha({ ficha, nombre }: { ficha: FichaDelChat; nombre: st
 function Formulario({ ficha }: { ficha: FichaDelChat }) {
   const id = useId();
   const [borrador, setBorrador] = useState<FichaDeCliente>(ficha.ficha);
+  // Al guardar puede resultar que ya habia cambiado en otro telefono: se enseña lo nuevo, que es lo que hay que revisar.
+  const [leida, setLeida] = useState(ficha.ficha);
+  if (leida !== ficha.ficha) {
+    setLeida(ficha.ficha);
+    setBorrador(ficha.ficha);
+  }
   const [nueva, setNueva] = useState("");
   const [aviso, setAviso] = useState("");
   const { etiquetas, recordarEl, recordarQue } = borrador;

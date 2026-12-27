@@ -253,8 +253,30 @@ const ENTRADA = `
     const vista = await prepareProductImage(archivo);
     raiz.render(<Publicar medio={{ archivo, src: URL.createObjectURL(vista), esVideo: false }} />);
   };
+  /** Si el navegador lee el archivo, cuadro incluido. No tiene plazo: el de la prueba corta si no contesta. */
+  const seLee = (archivo) => new Promise((listo) => {
+    const video = document.createElement("video");
+    const direccion = URL.createObjectURL(archivo);
+    const acabar = (si) => {
+      video.onloadeddata = video.onerror = null;
+      // Se suelta antes de quitarle la direccion: si siguiera leyendo, dejaria un error en la consola.
+      video.removeAttribute("src");
+      video.load();
+      URL.revokeObjectURL(direccion);
+      listo(si);
+    };
+    video.onloadeddata = () => acabar(true);
+    video.onerror = () => acabar(false);
+    video.muted = true;
+    video.preload = "auto";
+    video.src = direccion;
+  });
+
   ensayo.abrirPublicarVideo = async (dibujo, paleta) => {
-    const archivo = await grabarVideo(dibujo, paleta);
+    // El recortador se cierra solo si en 6 s no lee el video. Con la maquina cargada, preparar con que
+    // leer el primero tarda mas, y a veces la grabadora entrega uno sin cuadros: se arregla antes de abrirlo.
+    let archivo = await grabarVideo(dibujo, paleta);
+    for (let otras = 2; otras > 0 && !(await seLee(archivo)); otras--) archivo = await grabarVideo(dibujo, paleta);
     ensayo.videoOriginal = archivo;
     raiz.render(<Publicar medio={{ archivo, src: URL.createObjectURL(archivo), esVideo: true }} />);
   };

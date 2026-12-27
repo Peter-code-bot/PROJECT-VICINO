@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { inspect } from "node:util";
 import { cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
 
 // Ruta del minimapa (GEO-PUB-EXACT). Autoriza con la RLS del usuario y SOLO
@@ -20,6 +21,8 @@ interface Opciones {
   ubicacion?: Record<string, unknown> | null;
   errorRpc?: { code: string; message: string } | null;
   errorRpcTrasLeer?: { code: string; message: string };
+  sinCupo?: boolean;
+  errorDelMapa?: Error;
 }
 
 async function cargar(o: Opciones = {}) {
@@ -49,31 +52,71 @@ async function cargar(o: Opciones = {}) {
       return error ? { data: null, error } : { data: (rpc.length > 1 ? o.ubicacionTrasLeer : undefined) ?? o.ubicacion ?? null, error: null };
     },
   };
+  const sentry = sentryEspia();
   const ruta = await cargarReal<Ruta>("app/api/products/[id]/location-map/route.ts", {
     stubs: {
       "@/lib/supabase/server": { createClient: async () => ({ from: () => consultaUsuario }) },
       "@/lib/supabase/admin": { createAdminClient: () => admin },
       "@/lib/session-auth": { usuarioOInvitado: async () => (o.sesion === false ? null : { id: "00000000-0000-4000-8000-000000000002" }) },
-      "@/lib/rate-limit": { productMapRateLimit: null, enforce: async () => ({ ok: true }), getClientIp: () => "203.0.113.9" },
+      "@/lib/rate-limit": { productMapRateLimit: null, enforce: async () => ({ ok: !o.sinCupo }), getClientIp: () => "203.0.113.9" },
       "@/lib/geo/product-map-snapshot": {
         ENCUADRE_ZONA: "0.025,0.09", ENCUADRE_CERCANO: "0.006,0.0216",
         productMapSnapshot: async (zona: { lat: number; lng: number }, oscuro: boolean, encuadre?: string) => {
           snapshots.push({ zona, oscuro, encuadre });
+          if (o.errorDelMapa) throw o.errorDelMapa;
           return BYTES;
         },
       },
-      "@sentry/nextjs": sentryEspia(),
+      "@sentry/nextjs": sentry,
     },
   });
-  return { ruta, rpc, snapshots };
+  return { ruta, rpc, snapshots, sentry, lecturas: () => lecturasVisibilidad };
 }
 
-const pedir = (ruta: Ruta, cabeceras: Record<string, string> = {}, tema = "light") =>
-  ruta.GET(new Request(`https://vicinomarket.com/api/products/${ID}/location-map?theme=${tema}&v=r3`, { headers: cabeceras }),
-    { params: Promise.resolve({ id: ID }) });
+const pedir = (ruta: Ruta, cabeceras: Record<string, string> = {}, tema = "light", id = ID) =>
+  ruta.GET(new Request(`https://vicinomarket.com/api/products/${id}/location-map?theme=${tema}&v=r3`, { headers: cabeceras }),
+    { params: Promise.resolve({ id }) });
 
 const EXACTA = { disponible: true, precision: "exacta", revision: 3, decimales: 2, lat: 19.04138, lng: -98.20637 };
 const APROXIMADA = { disponible: true, precision: "aproximada", revision: 0, decimales: 2, lat: 19.04, lng: -98.21 };
+
+test("con un id que no es de una publicacion: 404 sin leer la base", async () => {
+  const f = await cargar({ ubicacion: EXACTA });
+  const r = await pedir(f.ruta, {}, "light", "no-es-un-id");
+  assert.equal(r.status, 404);
+  assert.deepEqual(await r.json(), { code: "not_available" });
+  assert.equal(f.lecturas(), 0);
+});
+
+test("sin cupo en el limite compartido: 429 con la espera, sin leer la base ni pedir imagen", async () => {
+  const f = await cargar({ sinCupo: true, ubicacion: EXACTA });
+  const r = await pedir(f.ruta);
+  assert.equal(r.status, 429);
+  assert.deepEqual(await r.json(), { code: "rate_limited" });
+  assert.equal(r.headers.get("Retry-After"), "60");
+  assert.equal(r.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(f.lecturas(), 0);
+  assert.equal(f.snapshots.length, 0);
+});
+
+test("aunque el limite compartido deje pasar todo, una conexion no pide mas de 20 imagenes por minuto", async () => {
+  const f = await cargar({ ubicacion: EXACTA });
+  for (let vuelta = 0; vuelta < 20; vuelta++) assert.equal((await pedir(f.ruta)).status, 200);
+  const r = await pedir(f.ruta);
+  assert.equal(r.status, 429);
+  assert.equal(r.headers.get("Retry-After"), "60");
+  assert.equal(f.snapshots.length, 20);
+});
+
+test("si falla quien dibuja el mapa: 503, y lo que decia su error no llega a nadie", async () => {
+  const f = await cargar({ ubicacion: EXACTA, errorDelMapa: new Error("https://mapa.invalid/?firma=SECRETA") });
+  const r = await pedir(f.ruta);
+  assert.equal(r.status, 503);
+  assert.equal(r.headers.get("Cache-Control"), "private, no-store");
+  assert.deepEqual(await r.json(), { code: "temporarily_unavailable" });
+  assert.equal(f.sentry.captureException.llamadas.length, 1);
+  assert.ok(!inspect(f.sentry.captureException.llamadas, { depth: 6 }).includes("SECRETA"));
+});
 
 test("sin sesion: 401 y no se lee nada privilegiado", async () => {
   const f = await cargar({ sesion: false, ubicacion: EXACTA });

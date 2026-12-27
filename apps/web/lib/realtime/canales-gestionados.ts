@@ -1,19 +1,27 @@
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database.types";
+import { conTope } from "../auth/con-tope";
+import { reintentoSolo } from "../net/reintento-solo";
 
 type Client = Pick<SupabaseClient<Database>, "removeChannel" | "getChannels" | "realtime">;
 export type Vigencia = { vigente: () => boolean };
 type Factory = (scope: Vigencia) => RealtimeChannel;
 type Entry = { topic: string; create: Factory; channel?: RealtimeChannel; closing?: Promise<unknown>; generation: number; removed: boolean; failed?: boolean; pending?: () => void };
+/** Lo que se espera a la sesion antes de decir que los canales estan pendientes. */
+const ESPERA_DEL_PASE_MS = 5_000;
 
 /** Un propietario por cliente. La generacion invalida tambien consultas en vuelo.
  * Solo APIs publicas: retirar antes de disconnect, nunca reutilizar un canal.
+ * Ninguno se abre sin el pase de la sesion: el servidor lo dejaria entrar como
+ * visita, y se quedaria mudo sin avisar porque a una visita no le cuenta nada.
  */
 export class CanalesGestionados {
   private entries = new Set<Entry>();
   private active: boolean;
   private running = false;
   private requested = false;
+  private pidiendoPase = false;
+  private reintentoDelPase = reintentoSolo(() => this.schedule());
   private initializationTimer?: ReturnType<typeof setTimeout>;
   pausaDeshabilitada = false;
 
@@ -89,6 +97,30 @@ export class CanalesGestionados {
     });
   }
 
+  /** La llave publica no es un pase: es lo que pone supabase-js cuando no hay sesion. */
+  private tienePase() {
+    const { accessTokenValue, apiKey } = this.client.realtime;
+    return !!accessTokenValue && accessTokenValue !== apiKey;
+  }
+
+  /** Una lectura a la vez. Si no sale o tarda, lo que falta queda pendiente y se
+   * intenta otra vez; si la que tardaba acaba llegando, se abre en ese momento. */
+  private pedirPase() {
+    if (this.pidiendoPase) return;
+    this.pidiendoPase = true;
+    const lectura = this.client.realtime.setAuth().then(() => {
+      if (!this.tienePase()) return;
+      this.reintentoDelPase.exito();
+      this.schedule();
+    });
+    void conTope(lectura, ESPERA_DEL_PASE_MS).catch(() => {}).then(() => {
+      this.pidiendoPase = false;
+      if (this.tienePase()) return;
+      for (const entry of this.entries) if (!entry.removed && !entry.channel) entry.pending?.();
+      this.reintentoDelPase.fallo();
+    });
+  }
+
   private async remove(entry: Entry) {
     const channel = entry.channel!;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -124,6 +156,10 @@ export class CanalesGestionados {
       if (!this.active || ![...this.entries].some((e) => !e.removed)) {
         // Nunca desmontar canales ajenos. Un cierre sin confirmar queda degradado.
         if (this.client.getChannels().length === 0) this.client.realtime.disconnect();
+        continue;
+      }
+      if (!this.tienePase()) {
+        this.pedirPase();
         continue;
       }
       for (const entry of this.entries) {

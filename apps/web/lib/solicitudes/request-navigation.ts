@@ -26,3 +26,16 @@ export function requestCollectionURL(pathname: string, search: URLSearchParams, 
   if (!overview) { next.set("request_collection", "1"); if (category) next.set("request_cat", category); }
   return `${pathname}?${next}`;
 }
+
+/** Las dos caras de la pantalla. `tab=mias`, como en Comunidades: sin sesión, esa dirección pide entrar. */
+export type VistaDeSolicitudes = "cerca" | "mias";
+export const MIS_SOLICITUDES = "/?feed=solicitudes&tab=mias";
+export function leerVista(search: URLSearchParams): VistaDeSolicitudes {
+  return search.get("tab") === "mias" ? "mias" : "cerca";
+}
+export function vistaURL(pathname: string, search: URLSearchParams, vista: VistaDeSolicitudes): string {
+  const next = new URLSearchParams(requestCollectionURL(pathname, search, null, true).split("?")[1]);
+  next.delete("pedir"); next.delete("tab");
+  if (vista === "mias") next.set("tab", "mias");
+  return `${pathname}?${next}`;
+}

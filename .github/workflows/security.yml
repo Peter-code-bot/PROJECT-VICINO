@@ -145,14 +145,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # La misma que paquetes.yml corre una vez al dia.
       - name: Run security audit
-        # pnpm 9 sigue fijado para install/build. Su endpoint de audit fue
-        # retirado por npm; usar el cliente oficial 11 solo para esta lectura.
-        # "with current" impide volver automaticamente al packageManager 9.
-        run: |
-          npx --yes --package=pnpm@11.0.0 pnpm with current --version
-          npx --yes --package=pnpm@11.0.0 pnpm with current audit --audit-level=high
-          git diff --exit-code -- pnpm-lock.yaml package.json pnpm-workspace.yaml
+        run: bash scripts/revisar-paquetes.sh
 
   type-check:
     name: TypeScript type check
@@ -395,9 +390,12 @@ jobs:
       # Metricas de comportamiento (metricas_privadas), apagadas en produccion:
       # a quien se captura y a quien no, supresion de grupos chicos, reportes
       # congelados, lista de oposicion, purga y las dos reversiones. Hasta
-      # 20261221200000 estos casos solo se corrian a mano.
+      # 20261221200000 estos casos solo se corrian a mano. Lo que contesta la base se
+      # lee despues con el mismo esquema que usa la pantalla.
       - name: Metricas de comportamiento privadas
-        run: node scripts/test-metricas-sql.mjs
+        run: |
+          node scripts/test-metricas-sql.mjs --contract-output "$RUNNER_TEMP/metricas.json"
+          pnpm exec tsx scripts/validate-metricas-contract.ts "$RUNNER_TEMP/metricas.json"
 
       # PGlite tiene una sola conexion y no puede ver quien espera a quien. La misma base, en el PostgreSQL
       # que ya trae el corredor, con dos conexiones a la vez.
@@ -597,6 +595,11 @@ jobs:
       - name: Diagnostico del token de Supabase
         run: node --test scripts/test-token-supabase.mjs scripts/test-gen-types.mjs
 
+      # La alarma de fallos-silenciosos.yml corre cada hora: avisa de lo nuevo y
+      # no repite la misma falla. Se corren sus pasos como estan en el YAML.
+      - name: La alarma no repite la misma falla
+        run: node --test scripts/test-avisar-de-lo-nuevo.mjs
+
       # Largo y ritmo de mensajes (20261214004500): un INSERT directo no mete
       # mas de 2000 caracteres ni pasa de 30 mensajes por minuto o 300 por
       # hora; los RPC SECURITY DEFINER y service_role no pasan por el limite.
@@ -773,6 +776,11 @@ jobs:
       # solicitud, y los demas ven cuantas hay.
       - name: Ofertas de una solicitud por sus dos lados
         run: pnpm exec tsx scripts/test-ofertas-de-sus-dos-lados-sql.ts
+
+      # Una solicitud cerrada o vencida (20261231000100): la sigue viendo quien oferto, con su oferta y nada mas; al
+      # cerrarla recibe un solo aviso, y quien la pidio recupera su zona.
+      - name: Solicitudes propias y ofertadas
+        run: pnpm exec tsx scripts/test-solicitudes-propias-y-ofertadas-sql.ts
 
       # Recordatorios de los eventos de comunidades (20261229000200): la vispera y dos horas antes, una vez por fecha,
       # solo a quien marco «Asistire» y todavia puede abrir el evento.
@@ -1038,6 +1046,83 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node scripts/check-legal-versions.mjs
+
+  # Guiones de scripts/ que prueban la app con lo de fuera sustituido, sin base y
+  # sin navegador: a donde se manda a la gente al entrar, los archivos del chat, la
+  # privacidad de la ubicacion, el mapa, el alta y la recuperacion de la cuenta.
+  # Hasta el 26-dic-2026 solo corrian si alguien se acordaba.
+  #
+  # En su propio trabajo para no alargar type-check. Entre todos tardan un minuto.
+  # Fuera a proposito: test-adversarial-challenger1 y test-nombre-tienda, que todavia
+  # no son de fiar, y test-s05-map-server, que prueba la ruta del mapa como era antes;
+  # lo que cuidaba esta en app/api/products/location-map.route.test.ts.
+  guiones:
+    name: Guiones sin navegador
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      # Corren todos aunque falle uno, para ver todos los rojos de una vez.
+      - name: Correr los guiones
+        env:
+          GUIONES: |
+            scripts/staging/fixtures.test.mjs
+            scripts/test-adjuntos-chat.ts
+            scripts/test-catalogo-chat.ts
+            scripts/test-destino-seguro.ts
+            scripts/test-frontend-lifecycle.ts
+            scripts/test-frontend-realtime.ts
+            scripts/test-frontend-reconcile.ts
+            scripts/test-frontend-sdk.ts
+            scripts/test-frontend-sentry.ts
+            scripts/test-frontend-timeout.ts
+            scripts/test-historial-data.ts
+            scripts/test-home-guest-auth.ts
+            scripts/test-mcs-geo-privacy.ts
+            scripts/test-navigation-metrics.ts
+            scripts/test-nombre-tienda-search.ts
+            scripts/test-onboarding-flow.ts
+            scripts/test-onboarding-journal.ts
+            scripts/test-onboarding-username-format.ts
+            scripts/test-opentelemetry-upgrade.mjs
+            scripts/test-otp.ts
+            scripts/test-preview-recarga.ts
+            scripts/test-redirect-www.mjs
+            scripts/test-request-action.ts
+            scripts/test-request-behavior.ts
+            scripts/test-retorno-comunidad.ts
+            scripts/test-retorno-vender.ts
+            scripts/test-s03-favoritos-catalogo.ts
+            scripts/test-s04a-recuperacion.ts
+            scripts/test-s10-map-api.ts
+            scripts/test-s10-map-contract.ts
+            scripts/test-s11-map-api.ts
+            scripts/test-s11-map-cache.ts
+            scripts/test-s11-preview.ts
+            scripts/test-s12-map-clusters.ts
+            scripts/test-s12-map-markers.ts
+            scripts/test-vicino-phases.ts
+        run: |
+          rojo=0
+          while read -r guion; do
+            [ -n "$guion" ] || continue
+            echo "##### $guion"
+            if timeout 120 pnpm exec tsx --tsconfig apps/web/tsconfig.json "$guion" < /dev/null; then estado=PASA; else estado=ROJO; rojo=1; echo "::error title=Guion en rojo::$guion"; fi
+            echo "----- $estado $guion"
+          done <<< "$GUIONES"
+          exit $rojo
 
   # Las pruebas unitarias de apps/web (node:test + tsx). Hasta el 8-nov-2026
   # nadie las ejecutaba en CI: solo corrian si alguien se acordaba antes del

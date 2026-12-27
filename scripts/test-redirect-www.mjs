@@ -82,6 +82,8 @@ const CASOS_WWW = [
   ["/?feed=solicitudes", `https://${APEX}/?feed=solicitudes`],
   // Bajo /.well-known/ solo se quedan los dos archivos, y exactos.
   ["/.well-known/otra-cosa", `https://${APEX}/.well-known/otra-cosa`],
+  // Quien lo lee sigue la redireccion.
+  ["/.well-known/security.txt", `https://${APEX}/.well-known/security.txt`],
   ["/.well-known/assetlinks.json.bak", `https://${APEX}/.well-known/assetlinks.json.bak`],
 ];
 

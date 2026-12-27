@@ -150,6 +150,14 @@ test("los recordatorios de un evento también suenan, y se encienden en «Comuni
   assert.doesNotMatch(respuesta("no-suenan-los-avisos"), /todavía no suenan/);
 });
 
+test("de lo que se cancela o se vuelve a pedir dice lo que de verdad pasa", () => {
+  // Con un bloqueo, o con la otra cuenta suspendida, la venta se cancela sin avisarle a nadie.
+  assert.match(respuesta("cancelar-una-venta"), /Se le avisa a la otra persona, salvo que haya un bloqueo entre ustedes o su conversación ya no esté disponible\./);
+  assert.match(respuesta("bloquear-y-desbloquear"), /una venta por confirmar, la puedes cancelar en el chat que tenían\./);
+  // El botón ya viene en la lista: no hace falta abrirla, y así no se lee junto a «ya no se puede volver a abrir».
+  assert.match(respuesta("cerrar-una-solicitud"), /toca «Volver a pedir» en «Mis solicitudes»\./);
+});
+
 test("los textos se leen también dentro de la app de iPhone: no nombran otra plataforma", () => {
   assert.doesNotMatch(TODO, /Android|Google Play|App Store/);
 });

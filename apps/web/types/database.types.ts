@@ -8416,6 +8416,7 @@ export type Database = {
         Args: { p_queda: string; p_sobra: string }
         Returns: undefined
       }
+      zona_de_mi_solicitud: { Args: { p_solicitud: string }; Returns: Json }
     }
     Enums: {
       app_role: "admin" | "moderator" | "user"

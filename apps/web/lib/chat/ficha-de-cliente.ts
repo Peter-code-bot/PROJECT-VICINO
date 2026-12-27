@@ -71,21 +71,41 @@ function fallo(error: unknown, generico: string, op: string): { ok: false; error
   return { ok: false, error: traducirError(error, generico, (limpio) => reportarError(limpio, { tags: { feature: "chat", op } })) };
 }
 
-export async function leerFicha({ supabase, userId }: ContextoChat, clienteId: string): Promise<Resultado<FichaDeCliente>> {
+const NO_CARGARON = "No pudimos cargar tus etiquetas. Inténtalo de nuevo.";
+const NO_SE_GUARDARON = "No pudimos guardar tus cambios. Inténtalo de nuevo.";
+/** Sin decir donde: tambien la cambia la base, al llegar la hora del recordatorio. */
+export const YA_HABIA_CAMBIADO = "No se guardó porque esto ya había cambiado. Aquí está lo más nuevo: revísalo y guarda otra vez.";
+
+export async function leerFicha({ supabase, userId }: ContextoChat, clienteId: string, siFalla = NO_CARGARON): Promise<Resultado<FichaDeCliente>> {
   const { data, error } = await supabase.from("fichas_de_cliente").select(COLUMNAS)
     .eq("user_id", userId).eq("cliente_id", clienteId).maybeSingle();
-  if (error) return fallo(error, "No pudimos cargar tus etiquetas. Inténtalo de nuevo.", "leer_ficha_de_cliente");
+  if (error) return fallo(error, siFalla, "leer_ficha_de_cliente");
   return { ok: true, datos: data ? deFila(data) : FICHA_VACIA };
 }
 
 /** Todas las propias, por cliente. */
 export async function leerFichas({ supabase, userId }: ContextoChat): Promise<Resultado<Map<string, FichaDeCliente>>> {
   const { data, error } = await supabase.from("fichas_de_cliente").select(COLUMNAS).eq("user_id", userId);
-  if (error) return fallo(error, "No pudimos cargar tus etiquetas. Inténtalo de nuevo.", "leer_fichas_de_cliente");
+  if (error) return fallo(error, NO_CARGARON, "leer_fichas_de_cliente");
   return { ok: true, datos: new Map(data.map((f) => [f.cliente_id, deFila(f)])) };
 }
 
-export async function guardarFicha({ supabase, userId }: ContextoChat, clienteId: string, ficha: FichaDeCliente): Promise<Resultado<null>> {
+/** Para saber si dos fichas dicen lo mismo: la base devuelve la hora escrita de otra forma, y la nota sin espacios. */
+const loQueDice = ({ etiquetas, recordarEl, recordarQue }: FichaDeCliente) =>
+  JSON.stringify([etiquetas, recordarEl && Date.parse(recordarEl), recordarEl && recordarQue.trim()]);
+
+/**
+ * Se escribe la ficha entera, asi que antes se mira si sigue como esta persona la leyo. Si no, la cambiaron en otro
+ * telefono: no se escribe encima y se devuelve lo que hay en `ahora`. Se compara el contenido porque la tabla no guarda
+ * cuando cambio, y aqui y no en el filtro de la escritura porque ahi las notas irian en la direccion de la peticion.
+ */
+export async function guardarFicha(contexto: ContextoChat, clienteId: string, ficha: FichaDeCliente, leida: FichaDeCliente): Promise<Resultado<null> & { ahora?: FichaDeCliente }> {
+  const { supabase, userId } = contexto;
+  const hay = await leerFicha(contexto, clienteId, NO_SE_GUARDARON);
+  if (!hay.ok) return hay;
+  // Ya dice lo que se quiere guardar: el intento de antes si llego y lo que se perdio fue la respuesta.
+  if (loQueDice(hay.datos) === loQueDice(ficha)) return { ok: true, datos: null };
+  if (loQueDice(hay.datos) !== loQueDice(leida)) return { ok: false, error: YA_HABIA_CAMBIADO, ahora: hay.datos };
   const tabla = supabase.from("fichas_de_cliente");
   const vacia = ficha.etiquetas.length === 0 && ficha.recordarEl === null;
   // user_id no viaja: lo pone la base con la sesion, y nadie lo puede escribir.
@@ -97,6 +117,6 @@ export async function guardarFicha({ supabase, userId }: ContextoChat, clienteId
         recordar_el: ficha.recordarEl,
         recordar_que: ficha.recordarEl ? ficha.recordarQue.trim() || null : null,
       }, { onConflict: "user_id,cliente_id" });
-  if (error) return fallo(error, "No pudimos guardar tus cambios. Inténtalo de nuevo.", "guardar_ficha_de_cliente");
+  if (error) return fallo(error, NO_SE_GUARDARON, "guardar_ficha_de_cliente");
   return { ok: true, datos: null };
 }

@@ -112,7 +112,8 @@ test("la pregunta dice qué pasa y dónde se deshace", async () => {
   const dicho = menu.pregunta()?.descripcion ?? "";
   assert.match(dicho, /No podrán escribirse/);
   assert.match(dicho, /ninguno verá el perfil ni las publicaciones del otro/);
-  assert.match(dicho, /Configuración, «Personas bloqueadas»/);
+  assert.match(dicho, /una venta por confirmar, podrás cancelarla en su chat/);
+  assert.match(dicho, /deshacer el bloqueo en Configuración, «Personas bloqueadas»/);
 });
 
 test("al confirmar se bloquea a esa persona, y la pregunta se cierra", async () => {

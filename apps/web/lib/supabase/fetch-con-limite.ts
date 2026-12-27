@@ -34,7 +34,7 @@ function vigilarSuspension(): { huboSuspension: () => boolean; parar: () => void
 // unidades_de_precio es la de 20261228000200: un SELECT. buscar_publicaciones,
 // la de 20261229000100: STABLE y solo SELECT; contar_seguidores, la de 20261229000500, y
 // contar_ofertas, la de 20261229000700: igual. titulos_de_mis_guardados, la de
-// 20261229001600: STABLE y un SELECT.
+// 20261229001600: STABLE y un SELECT. zona_de_mi_solicitud, la de 20261231000100: igual.
 // ver_solicitud_de_borrado, la de 20261229000300: STABLE y un SELECT; sin el corte,
 // su pagina no llega a decir que no pudo consultarla.
 // avisos_legales_pendientes, la de 20260826380000: STABLE y un SELECT. La esperan en
@@ -43,11 +43,12 @@ const RPC_CONFIRMACION = "/rest/v1/rpc/estado_confirmacion_legal";
 const RPC_UNIDADES = "/rest/v1/rpc/unidades_de_precio";
 const RPC_GUARDADOS = "/rest/v1/rpc/titulos_de_mis_guardados";
 const RPC_AVISOS_LEGALES = "/rest/v1/rpc/avisos_legales_pendientes";
+const RPC_ZONA = "/rest/v1/rpc/zona_de_mi_solicitud";
 const LIMITE_PROPIO_MS = new Map([
   [RPC_CONFIRMACION, LIMITE_CONFIRMACION_MS], [RPC_UNIDADES, LIMITE_DE_LO_QUE_ACOMPANA_MS], [RPC_GUARDADOS, LIMITE_DE_LO_QUE_ACOMPANA_MS],
-  [RPC_AVISOS_LEGALES, LIMITE_DE_LO_QUE_ACOMPANA_MS],
+  [RPC_ZONA, LIMITE_DE_LO_QUE_ACOMPANA_MS], [RPC_AVISOS_LEGALES, LIMITE_DE_LO_QUE_ACOMPANA_MS],
 ]);
-const RPC_LECTURA = new Set([RPC_CONFIRMACION, RPC_UNIDADES, RPC_GUARDADOS, RPC_AVISOS_LEGALES, "/rest/v1/rpc/buscar_publicaciones", "/rest/v1/rpc/contar_ofertas", "/rest/v1/rpc/contar_seguidores", "/rest/v1/rpc/search_nearby_products_v4", "/rest/v1/rpc/search_map_publications_v1", "/rest/v1/rpc/search_map_publications_v2", "/rest/v1/rpc/registration_email_exists", "/rest/v1/rpc/home_guest_requests_preview", "/rest/v1/rpc/home_guest_communities_preview", "/rest/v1/rpc/home_guest_posts_preview", "/rest/v1/rpc/mi_perfil", "/rest/v1/rpc/mis_chats", "/rest/v1/rpc/mis_chats_sin_leer", "/rest/v1/rpc/ver_solicitud_de_borrado"]);
+const RPC_LECTURA = new Set([RPC_CONFIRMACION, RPC_UNIDADES, RPC_GUARDADOS, RPC_ZONA, RPC_AVISOS_LEGALES, "/rest/v1/rpc/buscar_publicaciones", "/rest/v1/rpc/contar_ofertas", "/rest/v1/rpc/contar_seguidores", "/rest/v1/rpc/search_nearby_products_v4", "/rest/v1/rpc/search_map_publications_v1", "/rest/v1/rpc/search_map_publications_v2", "/rest/v1/rpc/registration_email_exists", "/rest/v1/rpc/home_guest_requests_preview", "/rest/v1/rpc/home_guest_communities_preview", "/rest/v1/rpc/home_guest_posts_preview", "/rest/v1/rpc/mi_perfil", "/rest/v1/rpc/mis_chats", "/rest/v1/rpc/mis_chats_sin_leer", "/rest/v1/rpc/ver_solicitud_de_borrado"]);
 
 /** Adaptador PostgREST: bufferiza JSON, no sirve para Storage ni streaming.
  * El presupuesto incluye cuerpo y cabeceras, pero no la obtencion previa del

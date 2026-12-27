@@ -26,7 +26,7 @@ interface Opciones {
   /** La sesión no se pudo comprobar. */
   sinSesion?: boolean;
   /** Con qué falla Supabase al registrar, al reenviar o al comprobar el código. */
-  falla?: { status: number; message: string };
+  falla?: { status: number; message: string; code?: string };
   /** Hace cuántos segundos salió el código que se espera. */
   enviadoHace?: number;
   /** A dónde va al terminar. */
@@ -178,6 +178,8 @@ for (const [caso, opciones, mensaje] of SE_ATORA) {
 for (const [caso, opciones, mensaje] of [
   ["no se puede comprobar la sesión", { sinSesion: true }, "No pudimos comprobar tu sesión. Intenta de nuevo."],
   ["Supabase falla por otra cosa", { falla: { status: 500, message: "unexpected_failure" } }, "Error al crear la cuenta. Intenta de nuevo."],
+  // Lo mismo que se lee al recuperarla: sin esto, la persona no sabe que lo que tiene que cambiar es su contraseña.
+  ["la contraseña es débil", { falla: { status: 422, message: "Password should be at least 8 characters.", code: "weak_password" } }, "Esa contraseña es muy débil. Prueba con una más larga."],
 ] satisfies Array<[string, Opciones, string]>) {
   test(`crear cuenta: si ${caso}, los botones se quedan en su sitio`, async () => {
     const pantalla = await abrir("registro", opciones);

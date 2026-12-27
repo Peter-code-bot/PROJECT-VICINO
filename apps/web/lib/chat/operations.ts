@@ -21,6 +21,9 @@ export type OperationCursor = z.infer<typeof operationCursorSchema>;
 export type OperationProposal = { price: number; quantity: number; notes?: string };
 export type OperationAction = "accept" | "confirm" | "reject";
 
+/** Ya no se puede leer ese chat (un bloqueo, una cuenta oculta). Es lo mismo que se lee al querer escribir en él. */
+export const CHAT_CERRADO = "Esta conversación ya no está disponible.";
+
 /** Ya no hay nada que responder en ella. */
 export function operacionCerrada(status: ChatOperation["status"]): boolean {
   return ["completed", "rejected", "cancelled", "expired", "legacy"].includes(status);

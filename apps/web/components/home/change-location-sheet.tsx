@@ -18,7 +18,7 @@ import { useReglaCobertura } from "@/lib/geo/cobertura";
 import { mismoPunto } from "@/lib/geo/cambios-ubicacion";
 import { hapticSelection } from "@/lib/haptics";
 import { reverseGeocodeWithApple } from "@/lib/geo/apple-geocoder";
-import { isValidRadius, RECENT_LOCATIONS_KEY, updateLocationLabel, type GeoPosition } from "@/lib/geo/location-storage";
+import { isValidRadius, nombreDePunto, RECENT_LOCATIONS_KEY, redondearPunto, updateLocationLabel, type GeoPosition } from "@/lib/geo/location-storage";
 
 const ChangeLocationMap = dynamic(() => import("./change-location-map"), {
   ssr: false,
@@ -80,7 +80,7 @@ function readRecents(): SavedLocation[] {
 
 function writeRecents(items: SavedLocation[]) {
   try {
-    localStorage.setItem(RECENT_LOCATIONS_KEY, JSON.stringify(items.slice(0, MAX_RECENTS)));
+    localStorage.setItem(RECENT_LOCATIONS_KEY, JSON.stringify(items.slice(0, MAX_RECENTS).map(redondearPunto)));
   } catch {
     // quota o modo privado — ignorar
   }
@@ -565,7 +565,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
                 lat={center.lat}
                 lng={center.lng}
                 view={view}
-                onMove={(lat, lng) => selectLocation({ lat, lng, name: `Punto del mapa (${lat.toFixed(4)}, ${lng.toFixed(4)})`, fullName: `Punto del mapa (${lat.toFixed(4)}, ${lng.toFixed(4)})`, timestamp: Date.now() }, false)}
+                onMove={(lat, lng) => selectLocation({ lat, lng, name: nombreDePunto(lat, lng), fullName: nombreDePunto(lat, lng), timestamp: Date.now() }, false)}
                 zoneLabel={centerLabels.zone}
                 cityLabel={centerLabels.city}
               />

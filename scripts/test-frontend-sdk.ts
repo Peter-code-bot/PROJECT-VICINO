@@ -29,7 +29,7 @@ test('SDK Realtime 2.99.3: cuatro canales, 30 ciclos, todos vuelven a SUBSCRIBED
   }
   const realtime = new RealtimeClient('wss://synthetic.invalid/realtime/v1', {
     params: { apikey: 'synthetic' }, transport: FakeSocket as unknown as typeof WebSocket,
-    vsn: '1.0.0',
+    vsn: '1.0.0', accessToken: async () => 'synthetic-session',
   });
   const controller = new CanalesGestionados({ realtime, getChannels: () => realtime.getChannels(), removeChannel: (channel) => realtime.removeChannel(channel) } as ConstructorParameters<typeof CanalesGestionados>[0]);
   let subscribed = 0;
