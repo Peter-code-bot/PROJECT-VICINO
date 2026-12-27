@@ -1,8 +1,11 @@
 import { z } from "zod";
+import type { DocumentoLegal } from "@vicino/shared";
 import { destinoAutenticadoSeguro } from "./destino-seguro";
 import { esRutaLegal } from "../navigation/rutas-legales";
+import { textosQueFaltan } from "../legal/textos-que-faltan";
 
-export const legalStateSchema = z.object({
+/** Lo que contesta estado_confirmacion_legal, tal cual: qué vale hoy y qué ha confirmado la persona. */
+export const estadoEnLaBaseSchema = z.object({
   confirmed: z.boolean(),
   documents: z.array(z.object({ documento: z.enum(["terminos", "aviso"]), version: z.string().min(1), confirmada: z.boolean() })).length(2),
 }).superRefine((state, ctx) => {
@@ -11,7 +14,24 @@ export const legalStateSchema = z.object({
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Estado de confirmación legal inválido." });
   }
 });
-export type LegalState = z.infer<typeof legalStateSchema>;
+export type EstadoEnLaBase = z.infer<typeof estadoEnLaBaseSchema>;
+
+/**
+ * Lo mismo, para decidir si alguien pasa.
+ *
+ * Si la base pide un texto que esta web no tiene, no se detiene a nadie: no hay qué
+ * enseñarle. Tampoco se guarda nada, porque la base solo recibe las versiones vigentes y
+ * esa no la ha visto. Se le pide cuando la web la traiga.
+ */
+export const legalStateSchema = estadoEnLaBaseSchema.transform((estado) =>
+  textosQueFaltan(estado.documents, "vigente").length > 0 ? { ...estado, confirmed: true } : estado);
+
+/** La versión que hay que enseñar de cada documento, o null si esta web no tiene alguna. */
+export function versionesPorConfirmar(estado: EstadoEnLaBase): Record<DocumentoLegal, string> | null {
+  if (textosQueFaltan(estado.documents, "vigente").length > 0) return null;
+  const version = (documento: DocumentoLegal) => estado.documents.find((doc) => doc.documento === documento)?.version ?? "";
+  return { terminos: version("terminos"), aviso: version("aviso") };
+}
 
 export function rutaConfirmacionCuenta(next: unknown): string {
   const destino = destinoAutenticadoSeguro(next);

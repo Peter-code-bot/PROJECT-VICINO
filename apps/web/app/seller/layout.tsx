@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { SellerSidebar } from "@/components/layout/seller-sidebar";
 import { SellerMobileDrawer } from "@/components/layout/seller-mobile-drawer";
+import { CambioLegalEnPantalla } from "@/components/legal/cambio-legal-en-pantalla";
 import { SellerBadge } from "@/components/shared/seller-badge";
 import type { TrustLevel } from "@vicino/shared";
 import Link from "next/link";
@@ -21,11 +22,16 @@ export default async function SellerLayout({
 
   if (!user) redirect("/login?next=/seller");
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("nombre_negocio, nombre, trust_level, es_vendedor, seller_type").throwOnError()
-    .eq("id", user.id)
-    .single();
+  const [{ data: profile }, { data: avisosLegales }] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("nombre_negocio, nombre, trust_level, es_vendedor, seller_type").throwOnError()
+      .eq("id", user.id)
+      .single(),
+    // Los cambios legales anunciados. Si no se pueden leer, el cambio se pide igual
+    // al entrar a otra pagina.
+    supabase.rpc("avisos_legales_pendientes"),
+  ]);
 
   // Phase 9 defense-in-depth: middleware already gates this route on
   // es_vendedor, but the layout-level redirect is a backstop in case
@@ -39,6 +45,11 @@ export default async function SellerLayout({
     publicProfileName(profile, "Mi Tienda Local");
 
   return (
+    <>
+    {/* Fuera del envoltorio: con su animacion, el aviso quedaria debajo de una ventana abierta. */}
+    {avisosLegales && avisosLegales.length > 0 && (
+      <CambioLegalEnPantalla key={user.id} userId={user.id} avisos={avisosLegales} />
+    )}
     <div className="w-full px-4 sm:px-6 md:px-8 lg:px-12 py-8 md:py-10 animate-fade-in">
       {/* Header. En movil flota en vidrio y queda fijo bajo el area segura
           (antes eran pastillas blancas sin safe-area, bajo la barra de estado).
@@ -88,5 +99,6 @@ export default async function SellerLayout({
         </main>
       </div>
     </div>
+    </>
   );
 }

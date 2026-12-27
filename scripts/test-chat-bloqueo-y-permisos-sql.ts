@@ -391,6 +391,28 @@ async function main() {
     assert.equal(await scalar(
       "SELECT count(*)::int FROM messages WHERE sale_confirmation_id=$1 AND message_type='sale_confirmed'", [venta]), 1);
   });
+  // Con un bloqueo de por medio cualquiera de las dos la puede cancelar: sin eso se quedaba atorada hasta vencer.
+  for (const [papel, quien, otra] of [["quien compra", A, B], ["quien vende", B, A]] as const) {
+    await caso(`con bloqueo, ${papel} puede leer y cancelar la venta pendiente; un tercero no, y no se escribe nada en el chat`, async () => {
+      const venta = aceptado(await iniciarVenta(A), "A inicia la confirmacion de venta").confirmation.id as string;
+      await bloquear(otra, quien);
+      rechazado(await como(quien, "SELECT get_chat_operations($1)", [chat]), "PT404", "el chat con bloqueo dio sus ventas");
+      const leer = "SELECT id FROM sale_confirmations WHERE chat_id=$1 AND status='pending_confirmation'";
+      assert.equal(aceptado(await como(quien, leer, [chat]), "leer la venta pendiente con bloqueo"), venta);
+      assert.equal(aceptado(await como(C, leer, [chat]), "C busca la venta"), undefined, "C leyo una venta ajena");
+
+      // Lo que manda cancelSale, con la sesion de la persona.
+      const cancelar = (actor: string) => como(actor,
+        `UPDATE sale_confirmations SET status='cancelled', cancelled_at=now(), cancelled_by=$2, cancel_reason='Prueba'
+          WHERE id=$1 AND status='pending_confirmation' RETURNING id`, [venta, actor]);
+      const mensajes = () => scalar("SELECT count(*)::int FROM messages WHERE chat_id=$1", [chat]);
+      const antes = await mensajes();
+      assert.equal(aceptado(await cancelar(C), "C intenta cancelar"), undefined, "C cancelo una venta ajena");
+      assert.equal(aceptado(await cancelar(quien), "cancelar con bloqueo"), venta);
+      assert.equal(await scalar("SELECT status::text FROM sale_confirmations WHERE id=$1", [venta]), "cancelled");
+      assert.equal(await mensajes(), antes);
+    });
+  }
   await caso("control: con bloqueo, iniciar_conversacion sigue rechazando", async () => {
     await bloquear(B, A);
     const mensaje = rechazado(await como(A, "SELECT iniciar_conversacion($1,$2,'compra',gen_random_uuid())", [B, pb]),
@@ -553,7 +575,7 @@ async function main() {
   if (lectura) await db.exec(lectura);
   await caso("lectura: authenticated lee messages por columnas, sin la interna de metricas", async () => {
     assert.equal(await scalar("SELECT has_table_privilege('authenticated','public.messages','SELECT')"), false);
-    assert.deepEqual(await columnasCon("messages", "SELECT"), leidasAntes.filter((columna) => columna !== "metricas_contexto_id"));
+    assert.deepEqual(await columnasCon("messages", "SELECT"), leidasAntes.filter((columna: string) => columna !== "metricas_contexto_id"));
     for (const quien of [A, B]) {
       rechazado(await como(quien, "SELECT metricas_contexto_id FROM messages LIMIT 1"), "42501", "leyo la columna interna");
       rechazado(await como(quien, "SELECT * FROM messages LIMIT 1"), "42501", "leyo la tabla entera");

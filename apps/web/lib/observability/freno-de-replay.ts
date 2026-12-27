@@ -22,13 +22,14 @@ export function recordarGrabacion(nueva: Grabacion): void {
 
 /** Ni en una ruta que no se graba, ni de camino a una. */
 export function sePuedeGrabar(): boolean {
-  return !vaSinReplay && !rutaSinReplay(window.location.pathname);
+  return !vaSinReplay && !rutaSinReplay(window.location.pathname, window.location.search);
 }
 
 /** `direccion` llega como la da Next: relativa o completa, con parametros. */
 export function frenarReplayHacia(direccion: string): void {
   try {
-    vaSinReplay = rutaSinReplay(new URL(direccion, window.location.href).pathname);
+    const { pathname, search } = new URL(direccion, window.location.href);
+    vaSinReplay = rutaSinReplay(pathname, search);
     if (vaSinReplay) void grabacion?.stop()?.catch(() => {});
   } catch {
     // Una direccion que no se entiende no es /pagar; y si la grabacion fallo al detenerse, /pagar lo intenta otra vez al montar.

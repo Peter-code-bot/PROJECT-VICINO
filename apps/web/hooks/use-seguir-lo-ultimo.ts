@@ -10,9 +10,12 @@ const CERCA_DEL_FINAL = 120;
 export const enLoUltimo = ({ scrollHeight, scrollTop, clientHeight }: HTMLElement) => scrollHeight - scrollTop - clientHeight < CERCA;
 
 /** Pone la lista en su meta. A donde se quedo la vez pasada solo llega cuando ya cargo lo suficiente para que quepa. */
-function acomodar(lista: HTMLElement | null, metaRef: RefObject<number | null>) {
+function acomodar(lista: HTMLElement | null, metaRef: RefObject<number | null>, alturaRef: RefObject<number>) {
   if (!lista || metaRef.current === null) return;
   lista.scrollTop = Math.min(metaRef.current, lista.scrollHeight);
+  // El navegador avisa despues. Sin anotarlo ya, no se nota que alguien subio de un salto: con Inicio, con la barra
+  // o con el lector de pantalla.
+  alturaRef.current = lista.scrollTop;
   // Con holgura: el navegador puede redondear lo que se le pide.
   if (lista.scrollTop > metaRef.current - 1) metaRef.current = null;
 }
@@ -40,7 +43,7 @@ export function useSeguirLoUltimo({ listaRef, contenidoRef, mensajes, dondeSeQue
 
   useLayoutEffect(() => { mensajesRef.current = mensajes; }, [mensajes]);
   // Antes de pintar, y antes de que se mire si toca traer mensajes anteriores.
-  useLayoutEffect(() => acomodar(listaRef.current, metaRef), [listaRef]);
+  useLayoutEffect(() => acomodar(listaRef.current, metaRef, alturaRef), [listaRef]);
   useEffect(() => {
     if (typeof ResizeObserver === "undefined") return;
     let medidos = mensajesRef.current;
@@ -48,7 +51,7 @@ export function useSeguirLoUltimo({ listaRef, contenidoRef, mensajes, dondeSeQue
       const hayNuevo = mensajesRef.current > medidos;
       medidos = mensajesRef.current;
       // Un mensaje nuevo baja con su propia animacion: moverla de golpe la cortaria.
-      if (!hayNuevo) acomodar(listaRef.current, metaRef);
+      if (!hayNuevo) acomodar(listaRef.current, metaRef, alturaRef);
     });
     if (listaRef.current) observador.observe(listaRef.current);
     if (contenidoRef.current) observador.observe(contenidoRef.current);

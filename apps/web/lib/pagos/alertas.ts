@@ -64,7 +64,7 @@ export const TEXTOS_DE_ALERTA: Readonly<Record<string, TextoDeAlerta>> = {
   contracargo: {
     titulo: "Un comprador reclamó el cobro a su banco",
     paso: "El banco revisa el cobro y decide si le devuelve el dinero al comprador.",
-    hacer: "Entra al procesador. Si el banco aún no decide, envía las pruebas de la entrega antes de la fecha límite. La orden se actualiza sola cuando el banco decide.",
+    hacer: "Las pruebas de la entrega las manda el vendedor desde su panel de Stripe, no VICINO. Si el banco aún no decide, recuérdaselo antes de la fecha límite. La orden se actualiza sola cuando el banco decide.",
   },
   reclamo_abierto: {
     titulo: "Un comprador abrió un reclamo",
@@ -87,8 +87,8 @@ export const TEXTOS_DE_ALERTA: Readonly<Record<string, TextoDeAlerta>> = {
     hacer: "Compara los dos antes de mover dinero. Si no queda claro, pide ayuda a quien lleva el sistema.",
   },
   aviso_fallido: {
-    titulo: "Faltó un aviso en el chat",
-    paso: "El pago siguió su curso, pero el comprador y el vendedor no recibieron el mensaje. El sistema no lo vuelve a mandar.",
+    titulo: "Faltó un aviso de un pago",
+    paso: "El pago siguió su curso, pero uno de sus avisos no se pudo mandar. El sistema no lo vuelve a intentar.",
     hacer: "Busca la orden y avisa a las dos partes lo que pasó con su pago.",
   },
 };
@@ -112,6 +112,20 @@ export function textoDeAlerta(tipo: string, detalle?: unknown): TextoDeAlerta {
     paso: "El sistema avisó de algo que esta página todavía no sabe explicar.",
     hacer: "Revisa la orden o la cuenta. Pide a quien lleva el sistema que te diga qué significa ese nombre.",
   };
+}
+
+/** Por qué una cuenta está detenida (`cuentas_vendedor.suspendida_motivo`), como se lee en «Vendedores del piloto». */
+const MOTIVOS_DE_DETENCION: Readonly<Record<string, string>> = {
+  codigos_fallidos: "demasiados códigos de entrega incorrectos",
+  fuera_de_banda: "un pago se movió por fuera de VICINO",
+  pausa_general: "pausa general",
+  // Sigue escrito después de atender la alerta: dice qué pasó, no qué falta.
+  pausa_con_alerta: "tenía una alerta abierta al terminar una pausa general",
+};
+
+/** Un motivo nuevo sale con su nombre técnico: mejor eso que esconder que está detenida. */
+export function textoDeDetencion(motivo: string): string {
+  return Object.hasOwn(MOTIVOS_DE_DETENCION, motivo) ? MOTIVOS_DE_DETENCION[motivo]! : motivo;
 }
 
 const MOVIMIENTOS: Record<string, string> = {

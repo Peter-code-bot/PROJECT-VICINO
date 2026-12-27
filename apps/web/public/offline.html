@@ -18,6 +18,8 @@
   - Quita el splash tambien en Android: servida por el SW en el origen de la app, el
     puente de Capacitor SI esta inyectado. La de dist/ solo puede hacerlo en iPhone.
   - noindex: esta en el sitio publico y no debe salir en buscadores.
+  - Pregunta sola, a ratos, si VICINO ya contesta. La de dist/ no: va dentro de la app
+    instalada, y cambiarla pide publicar otra version en las tiendas.
 
   - Autocontenida: sin fuentes, scripts ni imagenes externas, ni chunks de Next, porque
     se muestra justo cuando no hay red y tiene que sobrevivir a cualquier deploy.
@@ -69,6 +71,10 @@
       var mensaje = document.getElementById("mensaje");
       var TEXTO = mensaje.textContent;
       var restaurar = null;
+      var PAUSAS = [4000, 10000, 20000, 30000];
+      var CLAVE = "vicino:preguntas-sin-red";
+      var preguntas = 0;
+      var espera = null;
       // En la app el splash nativo sigue encima: la web que lo quita (capacitor-init)
       // no llego a cargar. nativePromise es del puente que Capacitor inyecta en el
       // origen de la app; en un navegador no existe y esto no hace nada. Si falla, el
@@ -81,6 +87,8 @@
       } catch (e) {}
       function reintentar() {
         if (boton.disabled) return;
+        // Desde aqui ya no se pregunta: otra recarga cortaria a la mitad una carga lenta.
+        clearTimeout(espera);
         boton.disabled = true;
         mensaje.textContent = "Conectando…";
         // Si la navegacion se cuelga (portal cautivo, red que no responde) y nunca
@@ -99,6 +107,33 @@
           window.location.reload();
         }
       }
+      // Con poca señal el telefono nunca deja de creerse conectado y online no llega. Se
+      // pregunta como lib/hay-conexion.ts, y solo si contesta se recarga: a ciegas, la
+      // pagina parpadearia. Si aun asi la recarga falla, la cuenta sigue donde iba.
+      function preguntar() {
+        if (document.visibilityState === "hidden") { espera = setTimeout(preguntar, PAUSAS[0]); return; }
+        var corte = new AbortController();
+        var tope = setTimeout(function () { corte.abort(); }, 8000);
+        fetch("/manifest.json", { method: "HEAD", cache: "no-store", signal: corte.signal }).then(
+          function () {
+            clearTimeout(tope);
+            try { sessionStorage.setItem(CLAVE, preguntas + " " + Date.now()); } catch (e) {}
+            reintentar();
+          },
+          function () { clearTimeout(tope); if (!boton.disabled) esperar(); }
+        );
+      }
+      function esperar() {
+        espera = setTimeout(preguntar, PAUSAS[Math.min(preguntas, PAUSAS.length - 1)]);
+        preguntas += 1;
+      }
+      try {
+        // Solo si acaba de recargar: la cuenta de hace rato es de otro corte.
+        var cuenta = (sessionStorage.getItem(CLAVE) || "").split(" ");
+        if (Date.now() - cuenta[1] < 120000) preguntas = Number(cuenta[0]) || 0;
+        sessionStorage.removeItem(CLAVE);
+      } catch (e) {}
+      esperar();
       boton.addEventListener("click", reintentar);
       // Al volver la red se reintenta solo. Si la red "vuelve" pero no funciona, la
       // navegacion falla, el SW trae de nuevo esta pagina y no hay bucle: el evento

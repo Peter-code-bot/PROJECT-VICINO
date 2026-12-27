@@ -3,7 +3,7 @@ import test from "node:test";
 import { esRutaLegal } from "./rutas-legales";
 
 test("las cuatro paginas legales y sus subrutas", () => {
-  for (const r of ["/terminos", "/privacidad", "/eliminar-cuenta", "/terminos/v2", `/borrado-de-datos/${"0a".repeat(16)}`]) assert.equal(esRutaLegal(r), true, r);
+  for (const r of ["/terminos", "/privacidad", "/eliminar-cuenta", "/terminos/proximos", "/privacidad/proxima", `/borrado-de-datos/${"0a".repeat(16)}`]) assert.equal(esRutaLegal(r), true, r);
 });
 
 test("nada mas: ni prefijos parecidos ni rutas normales ni vacio", () => {

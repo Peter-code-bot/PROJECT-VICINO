@@ -58,6 +58,9 @@ import {
 // correo va resumido (cubetaPorCorreo), nunca en claro. Los numeros y su porque
 // estan en lib/rate-limit.ts.
 
+/** Al crear la cuenta y al recuperar la contraseña se dice igual. */
+const CONTRASENA_DEBIL = "Esa contraseña es muy débil. Prueba con una más larga.";
+
 type AlTope = { error: string; segundos?: number };
 
 /** Los minutos que faltan, hacia arriba; si el contador no lo dijo, `siNo`. */
@@ -185,6 +188,7 @@ export async function signUp(email: string, password: string, fullName: string, 
       terminado = error.name !== "AuthRetryableFetchError" && Boolean(error.status);
       // Defensive handling for account creation outside VICINO's reservation.
       if (error.code === "user_already_exists" || error.code === "email_exists" || error.message.toLowerCase().includes("already registered")) return { estado: "existente", hasSession: false };
+      if (error.code === "weak_password") return { estado: "error", error: CONTRASENA_DEBIL, invalidInput: true };
       console.error("[signUp] GoTrue error:", error.status, error.message);
       return { estado: "error", error: error.message };
     }
@@ -400,7 +404,7 @@ export async function cambiarPasswordRecuperada(password: string, next: unknown)
   if (!rate.ok) return { error: textoDeTope(rate) };
   const { error } = await supabase.auth.updateUser({ password });
   if (error?.code === "same_password") return { error: "Esa ya es tu contraseña. Escribe una distinta o entra con ella." };
-  if (error?.code === "weak_password") return { error: "Esa contraseña es muy débil. Prueba con una más larga." };
+  if (error?.code === "weak_password") return { error: CONTRASENA_DEBIL };
   if (error) return { error: "No pudimos cambiar tu contraseña. Intenta de nuevo." };
   return { success: true, destino: destinoAutenticadoSeguro(next) };
 }

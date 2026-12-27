@@ -260,6 +260,8 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     dejar: { p_actor_id: ID_FILA, p_orden_id: ID_FILA, p_resultado: "reembolso_parcial", p_monto_reembolso: 15050 },
   },
   pagos_atender_alerta: { tachar: { p_nota: TEXTO_LIBRE }, dejar: { p_actor_id: ID_FILA, p_alerta_id: ID_FILA } },
+  pagos_pausar_todos: { tachar: { p_nota: TEXTO_LIBRE }, dejar: { p_actor_id: ID_FILA } },
+  pagos_reanudar_todos: { tachar: { p_nota: TEXTO_LIBRE }, dejar: { p_actor_id: ID_FILA } },
   // Bandeja de WhatsApp: lo que escriben el cliente y el negocio, y los numeros.
   ingerir_webhook_whatsapp: {
     tachar: { p_cuerpo: `{"object":"whatsapp_business_account","entry":[{"changes":[{"value":{"messages":[{"from":"0000000000","text":{"body":"${TEXTO_LIBRE}"}}]}}]}]}` },

@@ -63,18 +63,22 @@ async function abrirApp(leerSesion: () => Lectura, telefono: Telefono = {}) {
   const consola: string[] = [];
   const anotar = (...partes: unknown[]) => { consola.push(partes.join(" ")); };
   const reloj = { ahora: 1_766_000_000_000 };
-  const ventana = new EventTarget();
+  const navegar = espia<[string]>();
+  const toast = espia<[string, { description?: string; action?: { label: string; onClick: () => void } }]>();
+  const ventana = Object.assign(new EventTarget(), { location: { pathname: "/" } });
   let entregarToken: (token: { value: string }) => Promise<void> = async () => assert.fail("el hook no escucha el token");
   let abrirEnlace: (enlace: { url: string }) => Promise<void> = async () => assert.fail("el hook no escucha el puente");
   let cambiarEstado: (estado: { isActive: boolean }) => void = () => assert.fail("el hook no escucha el primer plano");
   let fallarRegistro: (error: { error: string }) => void = () => assert.fail("el hook no escucha el fallo del registro");
+  let recibirAviso: (aviso: object) => void = () => assert.fail("el hook no escucha los avisos con la app abierta");
+  let tocarAviso: (toque: object) => void = () => assert.fail("el hook no escucha el toque de un aviso");
   const listener = { remove: async () => {} };
 
   const { usePushNotifications: montar, pedirPermisoPush } = await cargarReal<Modulo>("hooks/usePushNotifications.ts", {
     stubs: {
       react: { useRef: (current: unknown) => ({ current }), useEffect: (efecto: () => void) => { efecto(); } },
-      "next/navigation": { useRouter: () => ({}) },
-      sonner: { toast: () => {} },
+      "next/navigation": { useRouter: () => ({ push: navegar, refresh: () => {} }) },
+      sonner: { toast },
       "@capacitor/core": {
         Capacitor: {
           isNativePlatform: () => true,
@@ -113,6 +117,8 @@ async function abrirApp(leerSesion: () => Lectura, telefono: Telefono = {}) {
           addListener: async (evento: string, oyente: never) => {
             if (evento === "registration") entregarToken = oyente;
             if (evento === "registrationError") fallarRegistro = oyente;
+            if (evento === "pushNotificationReceived") recibirAviso = oyente;
+            if (evento === "pushNotificationActionPerformed") tocarAviso = oyente;
             return listener;
           },
         },
@@ -145,10 +151,12 @@ async function abrirApp(leerSesion: () => Lectura, telefono: Telefono = {}) {
   montar();
   await asentar();
   return {
-    reportarError, reportarMensaje, register, pedirToken, guardados, consola, reloj, ventana, pedirPermisoPush,
+    reportarError, reportarMensaje, register, pedirToken, guardados, consola, reloj, ventana, pedirPermisoPush, navegar, toast,
     entregarToken: (value: string) => entregarToken({ value }),
     entregarPorElPuente: (token: string) => abrirEnlace(porElPuente(token)),
     fallarRegistro: () => fallarRegistro({ error: "sin conexion con APNs" }),
+    recibirAviso: (data: object) => recibirAviso({ title: "Pago al recibir de $1,250.00", body: "Se acabó el plazo.", data }),
+    tocarAviso: (data: object) => tocarAviso({ notification: { data } }),
     salir: () => cambiarEstado({ isActive: false }),
     volver: async () => { cambiarEstado({ isActive: true }); await asentar(); },
   };
@@ -421,6 +429,37 @@ test("en iPhone con el plugin, sin sesion no se registra ni se pide el token", a
   assert.equal(app.register.llamadas.length, 0);
   assert.equal(app.pedirToken.llamadas.length, 0);
   assert.deepEqual(app.guardados, []);
+});
+
+const CHAT = "11111111-1111-4111-8111-111111111111";
+/** Lo que trae al teléfono un aviso de pagos: el enlace de una oferta, y en el id lo que abre de verdad. */
+const deUnPago = (recordId: string) => ({ tipo: "solicitud_oferta", url: "/?feed=solicitudes", recordId });
+
+test("tocar un aviso de pagos abre su chat, o donde se atienden las alertas; los demás siguen con su enlace", async () => {
+  const app = await abrirApp(() => conSesion("u1"));
+  app.tocarAviso(deUnPago(`pago-chat:${CHAT}:0a1b2c3d4e5f`));
+  app.tocarAviso(deUnPago("pago-alerta:0a1b2c3d4e5f"));
+  app.tocarAviso({ url: `/solicitudes/${CHAT}`, recordId: CHAT });
+  app.tocarAviso({ url: "/?feed=solicitudes" });
+  // Un enlace de fuera no mueve a nadie.
+  app.tocarAviso({ url: "https://otro.example/", recordId: CHAT });
+  assert.deepEqual(app.navegar.llamadas, [[`/chat/${CHAT}`], ["/admin/pagos"], [`/solicitudes/${CHAT}`], ["/?feed=solicitudes"]]);
+});
+
+test("con la app abierta, un aviso de pagos sale arriba con un botón que abre su chat, salvo si ya está ahí", async () => {
+  const app = await abrirApp(() => conSesion("u1"));
+  const aviso = deUnPago(`pago-chat:${CHAT}:0a1b2c3d4e5f`);
+  app.recibirAviso(aviso);
+  assert.equal(app.toast.llamadas.length, 1);
+  const [titulo, dice] = app.toast.llamadas[0]!;
+  assert.deepEqual([titulo, dice.description, dice.action?.label], ["Pago al recibir de $1,250.00", "Se acabó el plazo.", "Ver"]);
+  assert.deepEqual(app.navegar.llamadas, [], "solo con el toque");
+  dice.action?.onClick();
+  assert.deepEqual(app.navegar.llamadas, [[`/chat/${CHAT}`]]);
+
+  app.ventana.location.pathname = `/chat/${CHAT}`;
+  app.recibirAviso(aviso);
+  assert.equal(app.toast.llamadas.length, 1);
 });
 
 test("en Android el plugin de avisos de iPhone no se consulta", async () => {

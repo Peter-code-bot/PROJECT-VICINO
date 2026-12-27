@@ -19,6 +19,8 @@ const INDICE = [
 ];
 
 function Respuesta({ pasos, texto, enlace, tiendas }: Pregunta) {
+  // A otro tema de esta página va como los del índice: así el teclado y el lector siguen desde ahí.
+  const Enlace = enlace?.href.startsWith("#") ? "a" : AuthLink;
   return (
     <div className="space-y-2 px-4 pb-4 text-sm leading-relaxed text-[color:var(--fg)]">
       {pasos && (
@@ -28,9 +30,9 @@ function Respuesta({ pasos, texto, enlace, tiendas }: Pregunta) {
       )}
       {texto && <p>{texto}</p>}
       {enlace && (
-        <AuthLink href={enlace.href} className="inline-flex min-h-11 items-center font-semibold text-brand-texto underline underline-offset-4">
+        <Enlace href={enlace.href} className="inline-flex min-h-11 items-center font-semibold text-brand-texto underline underline-offset-4">
           {enlace.texto}
-        </AuthLink>
+        </Enlace>
       )}
       {tiendas && <BajarLaApp />}
     </div>

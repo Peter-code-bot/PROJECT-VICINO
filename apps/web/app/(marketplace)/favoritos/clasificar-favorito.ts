@@ -1,4 +1,7 @@
-export type MotivoInactivo = "eliminado" | "pausado" | "no_disponible";
+/** El nombre de la regla en la base: lo dice al rechazar que se guarde algo que ya no se puede ver. */
+export const REGLA_DE_GUARDAR = "Se guarda lo que se ve";
+
+export type MotivoInactivo = "eliminado" | "pausado" | "agotado" | "no_disponible";
 
 export type ClasificacionFavorito =
   | { disponible: true; motivo?: never }
@@ -33,11 +36,16 @@ export function clasificarFavorito(
     return { disponible: false, motivo: "pausado" };
   }
 
-  // 4. Cualquier otro estado no disponible
+  // 4. Producto agotado, marcado por el vendedor
+  if (product.estatus === "agotado") {
+    return { disponible: false, motivo: "agotado" };
+  }
+
+  // 5. Cualquier otro estado no disponible
   if (product.estatus !== "disponible") {
     return { disponible: false, motivo: "no_disponible" };
   }
 
-  // 5. Producto disponible
+  // 6. Producto disponible
   return { disponible: true };
 }

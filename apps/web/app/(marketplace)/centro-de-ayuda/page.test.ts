@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CONSEJOS_DE_SEGURIDAD, TEMAS_DE_AYUDA } from "../../../lib/ayuda/preguntas";
+import { CONSEJOS_DE_SEGURIDAD, temasDeAyuda } from "../../../lib/ayuda/preguntas";
 import { cargarReal } from "../../../lib/pruebas/cargar-real";
 
 const Enlace = ({ href, children, ...resto }: { href: string; children?: unknown }) => createElement("a", { href, ...resto }, children as string);
@@ -16,17 +16,35 @@ async function pintar(ademas: Record<string, unknown> = {}) {
   return renderToStaticMarkup(createElement(Pagina as () => null));
 }
 
+const conPagos = (encendidos: boolean) => pintar({ "@/lib/pagos/flag": { pagosHabilitado: () => encendidos } });
+
 test("pinta cada pregunta con su respuesta, plegada y con su propio enlace", async () => {
-  const html = await pintar();
-  const preguntas = TEMAS_DE_AYUDA.flatMap((t) => t.preguntas);
-  assert.equal(html.match(/<details/g)?.length, preguntas.length);
-  assert.doesNotMatch(html, /<details[^>]*\sopen/);
-  const texto = plano(html);
-  for (const p of preguntas) {
-    assert.ok(html.includes(`id="${p.id}"`), p.id);
-    for (const parte of [p.pregunta, ...(p.pasos ?? []), ...(p.texto ? [p.texto] : [])]) assert.ok(texto.includes(parte), `${p.id}: ${parte}`);
-    if (p.enlace) assert.ok(html.includes(`href="${p.enlace.href.replaceAll("&", "&amp;")}"`), p.enlace.href);
+  for (const encendidos of [false, true]) {
+    const html = await conPagos(encendidos);
+    const preguntas = temasDeAyuda(encendidos).flatMap((t) => t.preguntas);
+    assert.equal(html.match(/<details/g)?.length, preguntas.length);
+    assert.doesNotMatch(html, /<details[^>]*\sopen/);
+    const texto = plano(html);
+    for (const p of preguntas) {
+      assert.ok(html.includes(`id="${p.id}"`), p.id);
+      for (const parte of [p.pregunta, ...(p.pasos ?? []), ...(p.texto ? [p.texto] : [])]) assert.ok(texto.includes(parte), `${p.id}: ${parte}`);
+      if (p.enlace) assert.ok(html.includes(`href="${p.enlace.href.replaceAll("&", "&amp;")}"`), p.enlace.href);
+    }
   }
+});
+
+test("el pago con tarjeta solo se explica con los pagos encendidos", async () => {
+  const [apagado, encendido] = [await conPagos(false), await conPagos(true)];
+  assert.doesNotMatch(apagado, /pago-con-tarjeta|«Pagar al recibir»|Stripe/);
+  assert.match(plano(apagado), /VICINO no procesa pagos ni cobra comisión por las ventas/);
+  assert.match(encendido, /<h2 id="pago-con-tarjeta-titulo"[^>]*>Pago con tarjeta<\/h2>/);
+  assert.doesNotMatch(plano(encendido), /VICINO no procesa pagos/);
+});
+
+test("el enlace a otro tema de la ayuda lo sigue el navegador, que lleva también el foco", async () => {
+  const html = await pintar({ "@/lib/pagos/flag": { pagosHabilitado: () => true }, "@/components/auth/auth-link": { default: () => "[otra pantalla]" } });
+  assert.match(html, /<a href="#pago-con-tarjeta" class="inline-flex min-h-11 [^"]*">Más sobre el pago con tarjeta<\/a>/);
+  assert.ok(html.includes("[otra pantalla]"), "los demás siguen pasando por la entrada de siempre");
 });
 
 test("quien pregunta por la app encuentra ahí dónde bajarla", async () => {
@@ -48,12 +66,14 @@ test("los consejos de seguridad se leen sin abrir nada", async () => {
 });
 
 test("el índice de temas lleva a cada tema y al final se puede escribir a soporte", async () => {
-  const html = await pintar();
-  const indice = html.match(/<nav[\s\S]*?<\/nav>/)?.[0] ?? "";
-  const destinos = [...indice.matchAll(/href="#([^"]+)"/g)].map(([, id]) => id);
-  assert.deepEqual(destinos, ["seguridad", ...TEMAS_DE_AYUDA.map((t) => t.id), "contacto"]);
-  for (const id of destinos) assert.ok(html.includes(`id="${id}"`), id);
-  assert.match(html.slice(html.indexOf('id="contacto"')), /href="mailto:admin@vicinomarket\.com"/);
+  for (const encendidos of [false, true]) {
+    const html = await conPagos(encendidos);
+    const indice = html.match(/<nav[\s\S]*?<\/nav>/)?.[0] ?? "";
+    const destinos = [...indice.matchAll(/href="#([^"]+)"/g)].map(([, id]) => id);
+    assert.deepEqual(destinos, ["seguridad", ...temasDeAyuda(encendidos).map((t) => t.id), "contacto"]);
+    for (const id of destinos) assert.ok(html.includes(`id="${id}"`), id);
+    assert.match(html.slice(html.indexOf('id="contacto"')), /href="mailto:admin@vicinomarket\.com"/);
+  }
 });
 
 test("se llega desde la publicación, con los consejos a la vista", async () => {

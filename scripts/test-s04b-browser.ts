@@ -94,7 +94,7 @@ async function main() {
         };channels.push(channel);return channel;},
         getChannels:()=>channels,
         removeChannel:async channel=>{const i=channels.indexOf(channel);if(i>=0)channels.splice(i,1);return 'ok';},
-        realtime:{disconnect:()=>{}},
+        realtime:{accessTokenValue:'synthetic-session',disconnect:()=>{}},
       };
       fixture.remoteProduct=(index=1,revision=5)=>{fixture.serverActive={product:fixture.products[index],revision};for(const c of channels)c.emit('chats');};
       function Harness(){const f=window.s04b;const [active,setActive]=useState({product:f.products[f.initialIndex],revision:4});

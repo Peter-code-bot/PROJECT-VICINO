@@ -8,7 +8,7 @@ import { hayConexion } from "@/lib/hay-conexion";
 const REPASO_MS = 10_000;
 
 /** Tocar el aviso no es tocar fuera: ni cierra la hoja abierta ni quita el cursor de donde se escribe. */
-function sinTocarLoDeAbajo(aviso: HTMLElement | null) {
+export function sinTocarLoDeAbajo(aviso: HTMLElement | null) {
   aviso?.addEventListener("pointerdown", (evento) => evento.stopPropagation());
   aviso?.addEventListener("mousedown", (evento) => { evento.stopPropagation(); evento.preventDefault(); });
 }

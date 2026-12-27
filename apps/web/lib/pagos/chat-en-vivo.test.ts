@@ -4,7 +4,9 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { SESION_CERRADA } from "../auth/aviso-de-cierre";
 import { buscarElementos, buscarPorProp, cargarReal } from "../pruebas/cargar-real";
+import { textoDe } from "../pruebas/pintar-cliente";
 import { MENSAJE_OTRA_VERSION } from "../sin-lanzar";
 
 type Modulo = typeof import("../../app/(marketplace)/chat/[id]/chat-window");
@@ -30,6 +32,7 @@ const mensaje = (message_type: string, texto: string): Mensaje => ({
 async function abrirChat(iniciales: Mensaje[] = [], ventas: { error: string | null; operations?: object[] } = { error: null }, porVenta = new Map<string, object>(), anteriores: { error?: string } = {}, bandera = false) {
   const oyentes: Array<{ evento: string; tabla: string; cb: (cambio: Cambio) => void }> = [];
   const lecturas = { pagos: 0, operaciones: 0 };
+  const tocados: string[] = [];
   const memoria: unknown[] = [];
   let turno = 0;
   let efectos: Array<() => unknown> = [];
@@ -66,7 +69,8 @@ async function abrirChat(iniciales: Mensaje[] = [], ventas: { error: string | nu
       "@/hooks/use-respuestas-rapidas": { useRespuestasRapidas: () => ({ sugeridas: [], indice: 0 }) },
       "@/hooks/use-infinite-cursor": { useInfiniteCursor: () => ({ items: iniciales, appendLive: nada, removeItem: nada, setItems: nada, loadMore: nada, ...anteriores }) },
       "@/hooks/use-deferred-sales": { useDeferredSales: () => ({ sales: [], status: "ready", updateLive: nada, applySnapshot: nada, failed: nada }) },
-      "@/hooks/use-chat-operations": { useChatOperations: () => ({ operations: [], history: [], nextCursor: null, ready: true, isPending: () => false, errorFor: nada, ...ventas, refresh: () => { lecturas.operaciones++; } }) },
+      "@/hooks/use-chat-operations": { useChatOperations: () => ({ operations: [], history: [], nextCursor: null, ready: true, isPending: () => false, errorFor: nada, ...ventas, refresh: () => { lecturas.operaciones++; }, actualizar: () => { tocados.push("actualizar"); } }) },
+      "@/lib/auth/sesion-cerrada": { irAEntrar: () => { tocados.push("entrar"); } },
       "@/hooks/use-pagos-de-operaciones": { usePagosDeOperaciones: () => ({ porVenta, vuelta: 7, refrescar: () => { lecturas.pagos++; } }) },
       "@/components/pagos/pagos-sin-ventas": { PagosSinVentas },
       "./chat-sales-history-drawer": { ChatSalesHistoryDrawer: Historial },
@@ -87,10 +91,11 @@ async function abrirChat(iniciales: Mensaje[] = [], ventas: { error: string | nu
       "@/lib/realtime/recuperacion-conexion": {
         recuperacionConexion: () => ({ esperando: nada, estado: nada, pausar: nada, reintentar: nada, confirmada: nada, falloConsulta: nada, cancelar: nada }),
       },
+      "@/lib/net/reintento-solo": { reintentoSolo: () => ({ fallo: nada, exito: nada, parar: nada }) },
       // La primera reconciliacion se queda en camino: aqui solo interesa lo que llega en vivo.
       "@/lib/realtime/reconciliar-chat": { reconciliarChat: () => new Promise(nada), recuperarVentasChat: async () => [], fusionarMensajes: (previos: unknown) => previos, ultimoConfirmado: () => null },
     },
-    aislarEntrada: { reales: ["@/lib/pagos/oferta", "@/lib/pagos/flag", "@/components/pagos/aviso-de-pago", "@/lib/chat/envio-sin-confirmar", "@/lib/perfil/confianza", "@/lib/utils", "@/hooks/use-seguir-lo-ultimo", "@/lib/chat/operations", "@/lib/chat/venta-vencida"] },
+    aislarEntrada: { reales: ["@/lib/auth/aviso-de-cierre", "@/lib/pagos/oferta", "@/lib/pagos/flag", "@/components/pagos/aviso-de-pago", "@/lib/chat/envio-sin-confirmar", "@/lib/perfil/confianza", "@/lib/utils", "@/hooks/use-seguir-lo-ultimo", "@/lib/chat/operations", "@/lib/chat/venta-vencida"] },
   });
   const pintar = () => {
     turno = 0;
@@ -104,6 +109,7 @@ async function abrirChat(iniciales: Mensaje[] = [], ventas: { error: string | nu
   return {
     pintar,
     lecturas,
+    tocados,
     llega: async (tabla: string, evento: string, cambio: Omit<Cambio, "eventType">) => {
       const oyente = oyentes.find((o) => o.tabla === tabla && (o.evento === evento || o.evento === "*"));
       assert.ok(oyente, `el chat no escucha ${evento} de ${tabla}`);
@@ -123,6 +129,19 @@ test("si los mensajes anteriores no cargan porque VICINO se actualizó, el chat 
   const chat = await abrirChat([], { error: null }, new Map(), { error: MENSAJE_OTRA_VERSION });
   assert.equal(buscarPorProp(chat.pintar(), "mensaje", MENSAJE_OTRA_VERSION).length, 1);
   assert.deepEqual(buscarPorProp((await abrirChat()).pintar(), "mensaje", MENSAJE_OTRA_VERSION), []);
+});
+
+test("si las ventas no se pudieron leer, arriba se ofrece actualizarlas; si fue porque la sesión se cerró, entrar", async () => {
+  for (const [error, boton, hace] of [
+    ["No se pudo comprobar el estado. Reintenta.", "Actualizar operaciones", "actualizar"],
+    [SESION_CERRADA, "Entrar", "entrar"],
+  ] as const) {
+    const chat = await abrirChat([], { error });
+    const aviso = buscarPorProp(chat.pintar(), "role", "alert").find(({ children }) => textoDe(children).startsWith(error));
+    assert.equal(textoDe(aviso?.children), `${error} ${boton}`);
+    (buscarElementos(aviso?.children, "button")[0]?.props?.onClick as () => void)();
+    assert.deepEqual(chat.tocados, [hace]);
+  }
 });
 
 test("cualquier aviso de pago vuelve a leer la tarjeta; un mensaje de una persona no", async () => {

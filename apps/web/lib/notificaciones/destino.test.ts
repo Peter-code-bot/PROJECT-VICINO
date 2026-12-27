@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getNotificationHref } from "./destino";
+import { getNotificationHref, rutaDeAvisoDePago } from "./destino";
 
 const C = "11111111-1111-4111-8111-111111111111";
 const E = "22222222-2222-4222-8222-222222222222";
@@ -59,4 +59,23 @@ test("solicitud_oferta lleva a la solicitud que recibio la oferta", () => {
   assert.equal(getNotificationHref("solicitud_oferta", { request_id: P }), `/solicitudes/${P}`);
   assert.equal(getNotificationHref("solicitud_oferta", { request_id: "no-es-uuid" }), "/?feed=solicitudes");
   assert.equal(getNotificationHref("solicitud_oferta", {}), "/?feed=solicitudes");
+});
+
+test("un pago que cambió abre el chat de esa venta; una alerta de pagos, donde se atiende", () => {
+  assert.equal(getNotificationHref("aviso_de_pago", { chat_id: C, orden_id: P, aviso: "pago_vencido" }), `/chat/${C}`);
+  assert.equal(getNotificationHref("aviso_de_pago", { chat_id: "../admin" }), "/chat");
+  assert.equal(getNotificationHref("aviso_de_pago", {}), "/chat");
+  assert.equal(getNotificationHref("alerta_de_pago", { alerta_id: P, tipo: "contracargo" }), "/admin/pagos");
+  assert.equal(getNotificationHref("alerta_de_pago", {}), "/admin/pagos");
+});
+
+test("en el teléfono, lo que abre un aviso de pagos viaja en su id; los demás avisos siguen con su enlace", () => {
+  assert.equal(rutaDeAvisoDePago(`pago-chat:${C}:0a1b2c3d4e5f`), `/chat/${C}`);
+  for (const roto of ["pago-chat::0a1b2c3d4e5f", "pago-chat:../../admin:0a1b2c3d4e5f", "pago-chat"]) {
+    assert.equal(rutaDeAvisoDePago(roto), "/chat", roto);
+  }
+  assert.equal(rutaDeAvisoDePago("pago-alerta:0a1b2c3d4e5f"), "/admin/pagos");
+  for (const otro of [C, "", "pago", `chat:${C}`, null, undefined, 7, {}]) {
+    assert.equal(rutaDeAvisoDePago(otro), null, String(otro));
+  }
 });

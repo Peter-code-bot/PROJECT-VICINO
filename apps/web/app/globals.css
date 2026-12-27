@@ -123,6 +123,8 @@
   --fg-dim:        #666C69;
   --border:        #1A1A2E;
   --border-strong: #1A1A2E;
+  /* La franja que pasa sobre los cuadros de carga: apenas mas oscura que ellos. En oscuro, apenas mas clara. */
+  --brillo-esqueleto: #E2DED5;
 
   /* Auth custom colors */
   --auth-card: #F4ECE0;
@@ -185,6 +187,7 @@
   --brand-texto:   #4AB59F;
   --border:        #FFF8F0;
   --border-strong: #FFF8F0;
+  --brillo-esqueleto: #252E2C;
   --auth-card: #0D0D1A;
   --auth-page-bg: transparent;
   --auth-input: #000000;
@@ -890,7 +893,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .skeleton {
-  background: linear-gradient(90deg, var(--muted) 25%, var(--border) 50%, var(--muted) 75%);
+  background: linear-gradient(90deg, var(--muted) 25%, var(--brillo-esqueleto) 50%, var(--muted) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s ease-in-out infinite;
   border-radius: 10px;

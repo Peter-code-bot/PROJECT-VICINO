@@ -9,6 +9,7 @@ import { Header } from "@/components/layout/header";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { ConditionalFooter } from "@/components/layout/conditional-footer";
 import { Sidebar } from "@/components/layout/sidebar";
+import { HuecoDePantalla } from "@/components/layout/hueco-de-pantalla";
 import { PageSwipeWrapper } from "@/components/layout/page-swipe-wrapper";
 import { PullToRefreshWrapper } from "@/components/layout/pull-to-refresh-wrapper";
 import { ChatUnreadProvider } from "@/components/layout/chat-unread-provider";
@@ -23,6 +24,8 @@ import { contarNoLeidos } from "@/lib/chat/nucleos/no-leidos";
 import { MainWrapper } from "@/components/layout/main-wrapper";
 import { exentaDeConfirmacionLegal, legalStateSchema, rutaConfirmacionCuenta } from "@/lib/auth/confirmacion-legal";
 import { BannerCambioLegal, type AvisoLegal } from "@/components/legal/banner-cambio-legal";
+import { CambioLegalEnPantalla } from "@/components/legal/cambio-legal-en-pantalla";
+import { textosQueFaltan } from "@/lib/legal/textos-que-faltan";
 import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 
@@ -128,7 +131,9 @@ export default async function MarketplaceLayout({
   // Avisos del §18: versiones sustanciales publicadas que aun no entran en
   // vigor. Si la consulta falla, la lista queda vacia y no se anuncia nada: un
   // fallo de lectura no puede tumbar el marketplace entero.
-  const avisosLegales = await avisosPendientes;
+  const avisosLegales = ((await avisosPendientes) ?? []) as AvisoLegal[];
+  // Si la web todavia no trae uno de esos textos, el equipo se entera con tiempo.
+  textosQueFaltan(avisosLegales, "anunciado");
 
   const isVendedor = profile?.es_vendedor ?? false;
 
@@ -226,10 +231,13 @@ export default async function MarketplaceLayout({
                 }
               />
             </div>
-            <BannerCambioLegal avisos={(avisosLegales ?? []) as AvisoLegal[]} />
+            <BannerCambioLegal avisos={avisosLegales} />
+            {user && avisosLegales.length > 0 && <CambioLegalEnPantalla key={user.id} userId={user.id} avisos={avisosLegales} />}
             <MainWrapper>
               <PullToRefreshWrapper>
-                <PageSwipeWrapper isVendedor={isVendedor}>{children}</PageSwipeWrapper>
+                <PageSwipeWrapper isVendedor={isVendedor}>
+                  <HuecoDePantalla>{children}</HuecoDePantalla>
+                </PageSwipeWrapper>
               </PullToRefreshWrapper>
             </MainWrapper>
             <div className="shell-pie-escritorio">

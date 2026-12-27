@@ -23,6 +23,8 @@ import {
   Users,
   Shield,
   CalendarDays,
+  CreditCard,
+  ShieldAlert,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getNotificationHref } from "@/lib/notificaciones/destino";
@@ -135,12 +137,30 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     tag: null,
     accent: false,
   },
-  // Oferta recibida en una solicitud propia (20261222190000).
+  // Oferta recibida en una solicitud propia (20261222190000), o que se cerró una en la que ofertaste (20261231000100).
   solicitud_oferta: {
     icon: Handshake,
     iconBg: "bg-[color:var(--fg)]",
     iconColor: "text-[color:var(--bg)]",
     tag: null,
+    accent: false,
+  },
+  // Un pago con tarjeta que cambió (20261231000300).
+  aviso_de_pago: {
+    icon: CreditCard,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: null,
+    accent: false,
+  },
+  // Una alerta de los pagos, solo para administración (20261231000500). La etiqueta la separa de sus propias ventas.
+  alerta_de_pago: {
+    icon: ShieldAlert,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: "Administración",
+    tagBg: "bg-[color:var(--brand-tint)]",
+    tagColor: "text-brand-texto",
     accent: false,
   },
   // Comunidades (20260912200000 y 20260912230000). Basta el badge de la campana

@@ -17,6 +17,8 @@
  *
  * Modulo puro: lo importan proxy.ts y lib/comunidades/limite-invitacion.test.ts.
  */
+import { sinEscapesDeMas } from "@/lib/navigation/direccion-normal";
+
 export type PrefijoDeLimite = "pagina" | "unirse";
 
 /**
@@ -34,19 +36,6 @@ export type PrefijoDeLimite = "pagina" | "unirse";
 const PAGINA_DE_INVITACION = /^\/+comunidades\/+unirse\/+[^/]+?(?:\.rsc|\.segments\/.*)?\/*$/i;
 /** La de una solicitud de borrado, con las mismas formas. */
 const PAGINA_DE_BORRADO = /^\/+borrado-de-datos\/+[^/]+?(?:\.rsc|\.segments\/.*)?\/*$/i;
-
-/**
- * Letras, digitos y `-._~` codificados (%65) son el mismo caracter
- * (RFC 3986, 6.2.2.2). Una barra codificada (%2F) no se toca: no separa
- * segmentos, es otra ruta.
- */
-function sinEscapesDeMas(ruta: string): string {
-  if (!ruta.includes("%")) return ruta;
-  return ruta.replace(/%([\da-f]{2})/gi, (escape: string, hex: string) => {
-    const caracter = String.fromCharCode(Number.parseInt(hex, 16));
-    return /[\w.~-]/.test(caracter) ? caracter : escape;
-  });
-}
 
 /** El prefijo del cubo de `ruta`, o null si esa ruta no tiene limite de pagina. */
 export function paginaConLimite(ruta: string): PrefijoDeLimite | null {

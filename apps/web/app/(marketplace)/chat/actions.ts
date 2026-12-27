@@ -35,6 +35,7 @@ import { ocultarChat } from "@/lib/chat/nucleos/ocultar";
 import { mensajesAnteriores, type ResultadoAnteriores } from "@/lib/chat/nucleos/anteriores";
 import { contarNoLeidos, type ResultadoNoLeidos } from "@/lib/chat/nucleos/no-leidos";
 import { avisarSolicitudRechazada, avisarVentaCerrada } from "@/lib/chat/avisar-venta-cerrada";
+import { hayBloqueoEntre } from "@/lib/chat/bloqueo-entre";
 import type { ContextoChat } from "@/lib/chat/contexto";
 import { LIMITE_POR_RED } from "@/lib/chat/fila-externa";
 
@@ -445,6 +446,11 @@ export async function confirmSale(saleConfirmationId: string) {
     if (!user) return { error: "Inicia sesión para continuar.", code: "UNAUTHENTICATED" };
     const rate = await enforce(writeRateLimit, `write:${user.id}`);
     if (!rate.ok) return { error: rate.error, code: "RATE_LIMITED" };
+    // Con un bloqueo ya solo se puede cancelar, y quien tenia el chat abierto todavia ve este boton.
+    const { data: venta, error: errorVenta } = await supabase.from("sale_confirmations")
+      .select("buyer_id, seller_id").eq("id", parsed.data.sale_confirmation_id).maybeSingle();
+    if (errorVenta) return chatContractError(null);
+    if (venta && await hayBloqueoEntre(venta.buyer_id, venta.seller_id)) return chatContractError({ code: "PT404" });
     const { data, error } = await supabase.rpc("confirmar_venta", { p_confirmacion_id: parsed.data.sale_confirmation_id });
     if (error) return chatContractError(error);
     const result = data as { success: boolean; alreadyConfirmed: boolean; chat_id: string | null } | null;
@@ -454,7 +460,9 @@ export async function confirmSale(saleConfirmationId: string) {
     // disparador; los pases de Wallet se actualizan ahora y no en el cron diario.
     if (!result.alreadyConfirmed) after(() => drenarColaWallet());
     return { success: true, alreadyConfirmed: result.alreadyConfirmed };
-  } catch {
+  } catch (error) {
+    // La integracion de Sentry no vigila los conteos, y uno que falla llega sin motivo: un aviso en blanco es el del bloqueo.
+    Sentry.captureException(error, { tags: { action: "confirmSale" } });
     return chatContractError(null);
   }
 }

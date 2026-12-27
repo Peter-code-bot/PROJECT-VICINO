@@ -17,11 +17,12 @@ import {
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 
 type ErrorPostgrest = { code?: string; message?: string };
-/** `yaResuelto`: el reporte se cerró antes de llegar aquí y no se cambió nada. */
+/** `yaResuelto`: alguien del equipo lo hizo antes de llegar aquí y no se cambió nada. */
 type ResultadoModeracion = { error?: string; success?: boolean; yaResuelto?: true };
 
 const NO_EXISTE = "El elemento no existe o ya fue procesado.";
 const YA_RESUELTO = "Este reporte ya estaba cerrado.";
+const YA_DENUNCIADO = "Esta denuncia ya estaba registrada. No se cambió nada.";
 
 const MODERATION_TARGET: Record<ReportTargetType, string> = {
   listing: "product",
@@ -426,7 +427,7 @@ export async function markAuthorityNotified(
   reference: string,
   notes?: string,
   claveDeSeguridad?: string,
-) {
+): Promise<ResultadoModeracion> {
   const ctx = await requireAdminSafe();
   if (!ctx) return { error: "Solo admin" };
   const { supabase, user: admin } = ctx;
@@ -453,6 +454,7 @@ export async function markAuthorityNotified(
   // mexicana competente (FGR / Policía Cibernética), con retención mínima de 5
   // años según docs/moderation-setup.md. La escribe la base en la misma
   // transacción que este UPDATE (20261221220500): se guardan los dos o ninguno.
+  // Solo la primera vez: después, la base no deja cambiar ni la fecha ni el folio.
   const { data: guardados, error } = await supabase
     .from("critical_reports")
     .update({
@@ -461,6 +463,7 @@ export async function markAuthorityNotified(
       notes: parsed.data.notes ?? null,
     })
     .eq("id", parsed.data.critical_report_id)
+    .is("authority_notified_at", null)
     .select("id");
 
   if (error) {
@@ -473,8 +476,15 @@ export async function markAuthorityNotified(
     };
   }
 
-  // Sin fila no se guardó ningún aviso, y no puede darse por registrado.
-  if (guardados.length === 0) return { error: NO_EXISTE };
+  // Sin fila no se guardó este aviso: otra persona del equipo lo registró antes, o no existe.
+  if (guardados.length === 0) {
+    const { data: anterior } = await supabase
+      .from("critical_reports")
+      .select("authority_notified_at")
+      .eq("id", parsed.data.critical_report_id)
+      .maybeSingle();
+    return anterior?.authority_notified_at ? { error: YA_DENUNCIADO, yaResuelto: true } : { error: NO_EXISTE };
+  }
 
   await revalidatePath("/admin/moderation/critical");
   return { success: true };

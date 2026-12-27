@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ArrowUpRight, Check, ChevronDown, Clock, X } from "lucide-react";
 import { formatPrice, TRUST_POINTS } from "@vicino/shared";
 import { ConfirmacionCuenta } from "@/components/cuentas/confirmacion-cuenta";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
+import { RESPUESTA_GUARDADA } from "@/lib/chat/intento-de-respuesta";
 import { operacionCerrada, type ChatOperation, type OperationAction, type OperationProposal } from "@/lib/chat/operations";
 import { diaYHora } from "@/lib/citas/dia-y-hora";
 import { partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
@@ -23,6 +25,8 @@ export interface ChatOperationCardProps {
   ofrecePago?: boolean | null;
   /** Abre el formulario con los datos de una venta vencida. Sin esto, la tarjeta no lo ofrece. */
   onVolverAPedir?: () => Promise<string | null>;
+  /** El chat se cerró (un bloqueo, una cuenta oculta): la venta solo se puede cancelar, y a la otra persona no se le avisa. */
+  sinConversacion?: boolean;
 }
 const labels: Record<ChatOperation["status"], string> = {
   requested: "Solicitud de compra", accepted: "Compra aceptada", pending_confirmation: "Pendiente",
@@ -33,7 +37,7 @@ const CERRADA_POR_SU_PAGO = "pago_al_recibir";
 const control = "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50";
 
 /** Va despues de lo que se espera. La base cierra la venta hasta unas horas despues de vencida. */
-function PlazoParaConfirmar({ hasta, meToca }: { hasta: string; meToca: boolean }) {
+function PlazoParaConfirmar({ hasta, meToca, sinConversacion }: { hasta: string; meToca: boolean; sinConversacion: boolean }) {
   const [ahora, setAhora] = useState(() => Date.now());
   useEffect(() => {
     const intervalo = setInterval(() => setAhora(Date.now()), 30_000);
@@ -41,25 +45,32 @@ function PlazoParaConfirmar({ hasta, meToca }: { hasta: string; meToca: boolean 
   }, []);
   const { fecha, hora } = partesEnPuebla(hasta);
   const cuando = diaYHora(fecha, hora);
-  if (ahora >= Date.parse(hasta)) return ` El plazo para confirmar terminó el ${cuando}.`;
+  const termino = ahora >= Date.parse(hasta);
+  if (sinConversacion) {
+    return termino
+      ? ` Su plazo terminó el ${cuando}: puedes cancelarla o esperar a que se cierre sola.`
+      : ` Puedes cancelarla o dejar que venza: su plazo termina el ${cuando}.`;
+  }
+  if (termino) return ` El plazo para confirmar terminó el ${cuando}.`;
   return meToca ? ` Tienes hasta el ${cuando}.` : ` Tiene hasta el ${cuando} para confirmar.`;
 }
 
 /** Lo que se pregunta antes de cerrarla. Los puntos los resta handle_sale_cancellation, y solo si ya hay venta. */
-function preguntaDeCierre(op: ChatOperation, currentUserId: string) {
+function preguntaDeCierre(op: ChatOperation, currentUserId: string, sinConversacion: boolean) {
   const isBuyer = currentUserId === op.buyerId;
-  const cancela = op.saleId !== null && currentUserId === op.initiatedBy;
+  const cancela = sinConversacion || (op.saleId !== null && currentUserId === op.initiatedBy);
   const verbo = cancela ? "Cancelar" : "Rechazar";
   const puntos = -(isBuyer ? TRUST_POINTS.cancelSaleBuyer : TRUST_POINTS.cancelSaleSeller);
+  const loQuePasa = sinConversacion ? "Se cierra y no se puede deshacer." : `Se cierra y le avisamos ${isBuyer ? "al vendedor" : "al comprador"}. No se puede deshacer.`;
   return {
-    boton: cancela ? "Cancelar confirmación" : "Rechazar venta",
+    boton: sinConversacion ? "Cancelar venta" : cancela ? "Cancelar confirmación" : "Rechazar venta",
     titulo: `¿${verbo} la venta?`,
-    descripcion: `Se cierra y le avisamos ${isBuyer ? "al vendedor" : "al comprador"}. No se puede deshacer.${op.saleId ? ` ${verbo} resta ${puntos} puntos de confianza.` : ""}`,
+    descripcion: `${loQuePasa}${op.saleId ? ` ${verbo} resta ${puntos} puntos de confianza.` : ""}`,
     confirmar: `Sí, ${verbo.toLowerCase()}`,
   };
 }
 
-export function ChatOperationCard({ operation: op, currentUserId, expanded, onToggle, busy, disabled, error, onAction, onBeforeProduct, pago, accionesDeVentaOcultas = false, ofrecePago = false, onVolverAPedir }: ChatOperationCardProps) {
+export function ChatOperationCard({ operation: op, currentUserId, expanded, onToggle, busy, disabled, error, onAction, onBeforeProduct, pago, accionesDeVentaOcultas = false, ofrecePago = false, onVolverAPedir, sinConversacion = false }: ChatOperationCardProps) {
   const detailId = useId();
   const [proposing, setProposing] = useState(false);
   const [price, setPrice] = useState(op.price?.toString() ?? "");
@@ -76,9 +87,13 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
   const canConfirm = op.canConfirm && !accionesDeVentaOcultas;
   const canReject = op.canReject && !accionesDeVentaOcultas;
   const cerradaPorSuPago = op.cancelReason === CERRADA_POR_SU_PAGO;
+  const guardada = error === RESPUESTA_GUARDADA;
   const detailTitle = op.kind === "service" ? "Servicio" : "Producto";
   const confirmLabel = isBuyer ? (op.kind === "service" ? "Confirmar servicio recibido" : "Confirmar recepción") : "Confirmar venta";
-  const cierre = preguntaDeCierre(op, currentUserId);
+  const cierre = preguntaDeCierre(op, currentUserId, sinConversacion);
+  // Sin saber en qué quedó la venta, o con un pago en medio, no hay nada que contestar: la pregunta se cierra de verdad
+  // y no solo deja de verse, para que no salga sola cuando el botón vuelve.
+  if ((closing && (disabled || !canReject)) || (confirming && (disabled || !canConfirm))) { setClosing(false); setConfirming(false); }
   const productHref = op.product?.slug ? `/${encodeURIComponent(op.product.categoria)}/${encodeURIComponent(op.product.slug)}` : null;
   async function submitProposal(event: React.FormEvent) {
     event.preventDefault();
@@ -99,12 +114,13 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
       </div>
       {op.status === "legacy" && <p className="text-sm text-fg-muted">Solicitud anterior sin condiciones verificables.</p>}
       {!terminal && !accionesDeVentaOcultas && <p className="text-sm text-fg-muted">
-        {op.canRespond ? "Acepta la compra; el comprador confirmará la recepción."
+        {sinConversacion ? "Por ahora no se puede confirmar."
+          : op.canRespond ? "Acepta la compra; el comprador confirmará la recepción."
           : op.status === "requested" ? "Esperando respuesta del vendedor."
             : op.canConfirm ? !isBuyer ? "Confirma tras entregar el producto o servicio."
               : ofrecePago ? "Si no pagas con tarjeta, confirma tras recibir y revisar lo acordado." : "Confirma tras recibir y revisar lo acordado."
             : isBuyer ? "Esperando al vendedor." : "Esperando al comprador."}
-        {op.confirmBy && <PlazoParaConfirmar hasta={op.confirmBy} meToca={op.canConfirm} />}
+        {op.confirmBy && <PlazoParaConfirmar hasta={op.confirmBy} meToca={op.canConfirm} sinConversacion={sinConversacion} />}
       </p>}
       {!terminal && accionesDeVentaOcultas && !pago && <p className="text-sm text-fg-muted">Se paga con tarjeta: sigue el pago en la conversación.</p>}
       <div className="flex flex-wrap items-center justify-between gap-1">
@@ -113,7 +129,7 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
         </button>
         {productHref ? <Link href={productHref} onNavigate={onBeforeProduct} className={cn(control, "text-brand-texto")}>
           Ver producto <ArrowUpRight size={16} aria-hidden />
-        </Link> : <span className="text-sm text-fg-muted">Producto no disponible</span>}
+        </Link> : !sinConversacion && <span className="text-sm text-fg-muted">Producto no disponible</span>}
       </div>
       <div id={detailId} hidden={!expanded} className="space-y-2 rounded-xl bg-card-2 p-3 text-sm break-words">
         <p><strong>{detailTitle}:</strong> {op.title}</p>
@@ -127,8 +143,9 @@ export function ChatOperationCard({ operation: op, currentUserId, expanded, onTo
         {op.cancelReason && !cerradaPorSuPago && <p>Motivo: {op.cancelReason}</p>}
         <p>{op.buyerConfirmed ? "Comprador confirmado" : "Comprador pendiente"} · {op.sellerConfirmed ? "Vendedor confirmado" : "Vendedor pendiente"}</p>
       </div>
-      {error && <p role="alert" className="rounded-lg bg-card-2 p-2 text-sm text-danger">{error}</p>}
-      {busy && <p role="status" className="text-sm text-fg-muted">Guardando respuesta…</p>}
+      {error && <p role={guardada ? "status" : "alert"} className={cn("rounded-lg bg-card-2 p-2 text-sm", !guardada && "text-danger")}>{error}</p>}
+      {error && <BotonActualizar mensaje={error} />}
+      {busy && !error && <p role="status" className="text-sm text-fg-muted">Guardando respuesta…</p>}
       {canRespond && <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy || disabled} onClick={() => op.price === null ? setProposing(true) : void onAction("accept")}
           data-interaccion-control={op.price !== null ? "aceptar_intencion_venta" : !proposing ? "proponer_condiciones_venta" : undefined}

@@ -1,45 +1,15 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useEffect, useRef, type ReactElement } from "react";
 import { X } from "lucide-react";
+import { AvisoPrivacidadCuerpo } from "@/components/legal/aviso-privacidad-cuerpo";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
-
-/**
- * El cuerpo del aviso sale del MISMO modulo que pinta /privacidad, no de una
- * copia.
- *
- * Copiar aqui el texto legal es el fallo que esto evita: el dia que cambie una
- * clausula, una de las dos copias se queda vieja y la persona acepta un
- * documento distinto del publicado, mientras el consentimiento se registra con
- * la version del otro. Un aviso desincronizado no acredita nada.
- *
- * Se importa el COMPONENTE del cuerpo y no la pagina: la pagina exporta
- * `metadata`, y ese export no puede cruzar a un grafo de cliente. Ademas la
- * pagina trae su propio h1, que aqui saldria debajo de la cabecera del modal
- * repitiendo el titulo.
- *
- * Diferido y sin SSR a proposito: son ~30 KB de texto legal que no tienen que
- * viajar con la pantalla de verificacion hasta que alguien toque el enlace, y
- * el modal solo existe en el cliente.
- */
-const CuerpoDelAviso = dynamic(
-  () =>
-    import("@/components/legal/aviso-privacidad-cuerpo").then(
-      (m) => m.AvisoPrivacidadCuerpo,
-    ),
-  {
-    ssr: false,
-    loading: () => (
-      <p className="px-4 py-10 text-center text-sm text-[color:var(--fg-dim)]">
-        Cargando el Aviso de Privacidad…
-      </p>
-    ),
-  },
-);
+import { rutaDelTexto } from "@/lib/legal/documentos";
 
 interface AvisoPrivacidadModalProps {
   open: boolean;
+  /** La versión que se está aceptando: la que se lee aquí y la que se registra son la misma. */
+  version: string;
   onClose: () => void;
 }
 
@@ -58,6 +28,7 @@ interface AvisoPrivacidadModalProps {
  */
 export function AvisoPrivacidadModal({
   open,
+  version,
   onClose,
 }: AvisoPrivacidadModalProps): ReactElement | null {
   const cerrarRef = useRef<HTMLButtonElement>(null);
@@ -127,7 +98,7 @@ export function AvisoPrivacidadModal({
             en su propio contenedor con max-w-3xl, y el cuerpo extraido ya no
             trae ninguno. Sin esto el texto legal toca los dos bordes. */}
         <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-5">
-          <CuerpoDelAviso />
+          <AvisoPrivacidadCuerpo version={version} />
         </div>
 
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:pb-3">
@@ -135,7 +106,7 @@ export function AvisoPrivacidadModal({
               llega a cargarse (red caida a mitad, o la app dentro del WebView),
               el modal se quedaria con el texto de carga y sin aviso que leer. */}
           <a
-            href="/privacidad"
+            href={rutaDelTexto("aviso", version)}
             target="_blank"
             rel="noopener noreferrer"
             className="text-xs text-[color:var(--fg-dim)] underline"

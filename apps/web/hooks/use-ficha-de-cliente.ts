@@ -34,10 +34,11 @@ export function useFichaDeCliente({ supabase, userId, clienteId }: ContextoChat 
     enCurso.current = true;
     setGuardando(true);
     setError("");
-    const r = await guardarFicha(contexto, clienteId, nueva).catch(() => null);
+    const r = await guardarFicha(contexto, clienteId, nueva, ficha ?? FICHA_VACIA).catch(() => null);
     enCurso.current = false;
     setGuardando(false);
     if (!r?.ok) {
+      if (r?.ahora) setFicha(r.ahora);
       setError(r?.error ?? "No pudimos guardar tus cambios. Inténtalo de nuevo.");
       return false;
     }
