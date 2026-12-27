@@ -1,12 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { buscarComunidades } from "@/app/(marketplace)/comunidades/acciones-buscar";
+import { alDia } from "@/lib/comunidades/al-dia";
 import { conRelacion } from "@/lib/comunidades/relacion";
 import type { ComunidadCercana } from "@/lib/comunidades/tipos";
-import { esFalloDeRed } from "@/lib/net/fallo-de-red";
+import { avisoDeRed } from "@/lib/net/fallo-de-red";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { avisoDeCorte } from "@/lib/sin-lanzar";
 import type { EstadoRelacion } from "./join-button";
+
+const buscarComunidades = enSegundoPlano("buscarComunidades");
 
 /** Sin escribir durante este rato, se busca. */
 const PAUSA_MS = 350;
@@ -24,8 +27,8 @@ interface Busqueda {
 }
 
 /**
- * Busca `texto` cuando se deja de escribir. De una en una: Next manda las acciones en fila, y con mala señal la última
- * esperaría a todas las de antes. Mientras una viene, lo que se siga escribiendo espera, y después solo sale lo último.
+ * Busca `texto` cuando se deja de escribir. De una en una: con mala señal, la última competiría con todas las de antes.
+ * Mientras una viene, lo que se siga escribiendo espera, y después solo sale lo último.
  */
 export function useBuscarComunidades(texto: string | null, lat: number | null, lng: number | null): Busqueda {
   const [respuesta, setRespuesta] = useState<Respuesta | null>(null);
@@ -41,16 +44,14 @@ export function useBuscarComunidades(texto: string | null, lat: number | null, l
     if (!falta || enCamino || texto === null || clave === null) return;
     const reloj = setTimeout(() => {
       setEnCamino(true);
-      buscarComunidades({ texto, lat, lng })
+      alDia(() => buscarComunidades({ texto, lat, lng }))
         .then(
           (r) => {
             if ("sinBuscador" in r) setSinBuscador(true);
             else setRespuesta("error" in r ? { de: clave, error: r.error } : { de: clave, items: r.data });
           },
           (error: unknown) => {
-            const mensaje = esFalloDeRed(error)
-              ? "Sin conexión. Revisa tu red e inténtalo de nuevo."
-              : avisoDeCorte(error, "No se pudo buscar. Inténtalo de nuevo.");
+            const mensaje = avisoDeRed(error) ?? avisoDeCorte(error, "No se pudo buscar. Inténtalo de nuevo.");
             setRespuesta({ de: clave, error: mensaje });
           },
         )

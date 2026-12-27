@@ -14,7 +14,7 @@ const postcss=createRequire(req.resolve('@tailwindcss/postcss'))('postcss');
 const out=resolve(web,'test-results/venta-chat-01');await mkdir(out,{recursive:true});
 const mocks={
 "@/lib/chat/leer-operaciones":`export const leerOperaciones=async input=>window.fixture.read(input);`,
-"../actions":`export const sendMessage=async(...a)=>await window.fixture.send?.(...a)??{error:'Outside fixture'};export const getMessagesBefore=async()=>({items:[],nextCursor:null});export const confirmSale=async id=>window.fixture.mutate('confirm',id);export const cancelSale=async id=>window.fixture.mutate('reject',id);export const respondPurchaseIntent=async input=>window.fixture.mutate(input.action==='aceptar'?'accept':'reject',input.messageId,input);`,
+"../actions":`export const sendMessage=async(...a)=>await window.fixture.send?.(...a)??{error:'Outside fixture'};export const confirmSale=async id=>window.fixture.mutate('confirm',id);export const cancelSale=async id=>window.fixture.mutate('reject',id);export const respondPurchaseIntent=async input=>window.fixture.mutate(input.action==='aceptar'?'accept':'reject',input.messageId,input);`,
 "@/lib/chat/proponer-venta":`export const proponerVenta=async input=>window.fixture.create(input);`,
 "@/lib/chat/producto-del-chat":`export const leerCatalogo=async()=>window.fixture.catalogo?.()??{data:[],sellers:[]};export const elegirProducto=async input=>window.fixture.elegir?.(input)??{error:'Outside fixture'};`,
 "@/lib/chat/responder-operacion":`export const responderOperacion=async(op,action,proposal)=>window.fixture.mutate(action,action==='accept'?op.intentMessageId:op.saleId??op.intentMessageId,proposal);`,

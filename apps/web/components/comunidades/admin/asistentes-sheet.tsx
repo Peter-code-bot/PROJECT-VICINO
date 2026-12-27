@@ -6,11 +6,13 @@ import { BottomSheet } from "@/components/product/bottom-sheet";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { avisarError } from "@/lib/avisar-error";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { avisoDeCorte } from "@/lib/sin-lanzar";
 import { MENSAJE_LISTA_SIN_CONEXION } from "@/lib/comunidades/errores";
 import { unirPorPersona, type CursorPersona } from "@/lib/comunidades/cursor-persona";
 import { textoCupo, type AsistenteLeido, type EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
-import { cargarAsistentes } from "@/app/(marketplace)/comunidades/acciones-eventos";
+
+const cargarAsistentes = enSegundoPlano("cargarAsistentes");
 
 interface AsistentesSheetProps {
   /** El evento cuya lista se ve; se conserva al cerrar para que la hoja salga con su contenido. */

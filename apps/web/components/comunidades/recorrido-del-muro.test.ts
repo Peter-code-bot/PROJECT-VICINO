@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buscarElementos, buscarPorProp, cargarReal } from "../../lib/pruebas/cargar-real";
-import { textoDe } from "../../lib/pruebas/pintar-cliente";
+import { conEfectos, pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
 import { COMUNIDAD, cortada, pantalla, pestana, reposo, type Props } from "../../lib/pruebas/pantalla-de-comunidad";
 import type { EnvioDeMuro } from "./post-composer";
 
@@ -170,6 +170,56 @@ test("el muro de todas mis comunidades pide los eventos de lo que enseña", asyn
   assert.deepEqual(m.uno("post", POST).evento, evento);
 });
 
+test("si los eventos no llegan por la señal no se reporta un fallo de la app; si truena otra cosa, sí", async () => {
+  for (const [lanza, cuantos] of [[cortada, 0], [async () => { throw new Error("truena"); }, 1]] as const) {
+    const reportados: unknown[] = [];
+    await muro({}, {
+      [ACCIONES_MURO]: { cargarEventosDePublicaciones: lanza },
+      "@/lib/observability/reportar": { reportarError: (fallo: unknown) => void reportados.push(fallo) },
+    });
+    await reposo();
+    assert.equal(reportados.length, cuantos);
+  }
+});
+
+test("sin señal, lo que sigue del muro no se vuelve a pedir hasta que se toca «Reintentar»", async () => {
+  const pintor = pintorDeCliente();
+  const { react, correr } = conEfectos(pintor.react);
+  const useRef = pintor.react.useRef as (inicial: unknown) => unknown;
+  let mirar = () => {};
+  /** El final del muro sigue a la vista: el navegador avisa cada vez que se empieza a mirar. */
+  class IntersectionObserver {
+    constructor(avisar: (entradas: object[]) => void) { mirar = () => avisar([{ isIntersecting: true }]); }
+    observe() { mirar(); }
+    disconnect() {}
+  }
+  let pedidas = 0;
+  const { MuroComunidad } = await cargarReal<{ MuroComunidad: (props: object) => unknown }>("components/comunidades/muro-comunidad.tsx", {
+    aislarEntrada: { reales: ["@/hooks/use-infinite-cursor"] },
+    globales: { IntersectionObserver },
+    stubs: {
+      react: { ...react, useMemo: (crear: () => unknown) => crear(), useRef: (inicial: unknown) => useRef(inicial ?? {}) },
+      "@/lib/net/segundo-plano": { enSegundoPlano: () => () => { pedidas += 1; return cortada(); } },
+      "@/lib/avisar-error": { pideActualizar: () => false },
+    },
+  });
+  const m = pintor.montar(MuroComunidad, { communityId: COMUNIDAD, initialPosts: [POST], initialCursor: { time: HOY, id: "p1" }, currentUser: YO, puedoPublicar: false });
+  /** Pinta, corre lo que haya cambiado y espera, varias veces, como React. */
+  const asentar = async () => {
+    for (let vuelta = 0; vuelta < 4; vuelta++) {
+      m.arbol();
+      correr();
+      await reposo();
+    }
+  };
+  await asentar();
+  assert.equal(pedidas, 1);
+  assert.deepEqual(m.botones(), ["Reintentar"]);
+  await m.tocar("Reintentar");
+  await asentar();
+  assert.equal(pedidas, 2);
+});
+
 test("repetir una publicacion que si se habia guardado no la pone dos veces", async () => {
   const m = await muro({ communityId: COMUNIDAD }, {}, { publicarEnComunidad: async () => ({ data: { id: "p1", created_at: HOY } }) });
   const { onEnviar } = m.uno("accionInteraccion", "publicar_post_comunidad") as unknown as { onEnviar: (e: EnvioDeMuro) => Promise<unknown> };
@@ -238,15 +288,41 @@ async function inicio(props: object, acciones: Record<string, unknown>) {
   }, acciones, { primerEfecto: true, stubs: { "@/hooks/useGeolocation": { useGeolocation: () => ({ state: { status: "idle" }, request() {} }) } } });
 }
 
-test("sin conexion, los avisos van con acentos", async () => {
+test("sin conexion, el aviso va con acentos", async () => {
   const mias = await inicio({ misSolicitudes: [{ id: "s1", community_id: COMUNIDAD, community_nombre: "Vecinos", status: "pendiente", created_at: HOY }] }, { cancelarSolicitud: cortada });
   await mias.tocar("Cancelar");
   await reposo();
   assert.deepEqual(mias.avisos, [["mal", "Sin conexión. No se canceló la solicitud."]]);
+});
 
-  const descubrir = await inicio({ initialTab: "descubrir" }, { cargarDescubrir: cortada });
-  await reposo();
-  assert.match(textoDe(descubrir.arbol()), /Sin conexión\. Revisa tu red e inténtalo de nuevo\./);
+test("si las comunidades de cerca no llegan se dice por qué, y «Reintentar» las vuelve a pedir", async () => {
+  // La segunda se corta por tardar: ahí el lento puede ser el servidor, y no se dice que falta la conexión.
+  const cortes = [new TypeError("Failed to fetch"), new DOMException("signal is aborted without reason", "AbortError")];
+  let pedidas = 0;
+  const pintor = pintorDeCliente();
+  const { react, correr } = conEfectos(pintor.react);
+  const { ComunidadesFeed } = await cargarReal<{ ComunidadesFeed: (props: object) => unknown }>("components/comunidades/comunidades-feed.tsx", {
+    aislarEntrada: { reales: ["@/lib/comunidades/al-dia", "@/lib/net/fallo-de-red"] },
+    stubs: {
+      react,
+      "@/hooks/useGeolocation": { useGeolocation: () => ({ state: { status: "idle" }, request() {} }) },
+      "@/lib/net/segundo-plano": { enSegundoPlano: () => async () => { throw cortes[pedidas++]; } },
+    },
+  });
+  const descubrir = pintor.montar(ComunidadesFeed, {
+    user: YO, userLat: 19, userLng: -98, initialTab: "descubrir", muro: { posts: [], cursor: null }, mias: [], misSolicitudes: [], cercanas: null,
+    cuota: { puede_fundar: true, siguiente_en: null, motivo: null },
+  });
+  for (const dice of ["Sin conexión. Revisa tu red e inténtalo de nuevo.", "Está tardando más de lo normal. Inténtalo de nuevo."]) {
+    descubrir.arbol();
+    correr();
+    await reposo();
+    const [aviso] = buscarPorProp(descubrir.arbol(), "error", dice);
+    assert.ok(aviso, dice);
+    (aviso as { onReintentar: () => void }).onReintentar();
+    assert.equal(buscarPorProp(descubrir.arbol(), "error", dice).length, 0);
+  }
+  assert.equal(pedidas, 2);
 });
 
 for (const [cuantas, dice] of [[30, /las 30 comunidades más cercanas/], [29, /a menos de 5 km de tu zona/]] as const) {

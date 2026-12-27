@@ -115,17 +115,15 @@ const SUSTITUTOS: Record<string, string> = {
     };
   };`,
   "@/app/(marketplace)/comunidades/actions": moduloDeAcciones("nombrarModerador", "quitarModerador"),
-  "@/app/(marketplace)/comunidades/acciones-miembros": moduloDeAcciones(
-    "cargarVetados",
-    "expulsarMiembro",
-    "quitarVeto",
-  ),
+  "@/app/(marketplace)/comunidades/acciones-miembros": moduloDeAcciones("expulsarMiembro", "quitarVeto"),
   "@/app/(marketplace)/comunidades/acciones-invitaciones": moduloDeAcciones(
     "cargarInvitaciones",
     "crearInvitacion",
     "revocarInvitacion",
   ),
-  "@/app/(marketplace)/comunidades/acciones-eventos": moduloDeAcciones("crearEvento", "editarEvento", "cargarAsistentes"),
+  "@/app/(marketplace)/comunidades/acciones-eventos": moduloDeAcciones("crearEvento", "editarEvento"),
+  // cargarVetados y cargarAsistentes van por su ruta y contestan, o se rompen, igual que una accion.
+  "@/lib/net/segundo-plano": "export const enSegundoPlano = (accion) => (...args) => window.llamar(accion, args);",
   "@sentry/nextjs": `
     export const getClient = () => undefined;
     export const captureException = () => {};

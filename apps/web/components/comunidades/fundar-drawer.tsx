@@ -17,15 +17,18 @@ import {
   COMMUNITY_DESCRIPCION_MAX,
   COMMUNITY_CATEGORIES,
 } from "@vicino/shared";
-import { fundarComunidad, estadoCuotaFundacion, editarIdentidad } from "@/app/(marketplace)/comunidades/actions";
+import { fundarComunidad, editarIdentidad } from "@/app/(marketplace)/comunidades/actions";
 import { createClient } from "@/lib/supabase/client";
 import { uploadCommunityPhoto, removeCommunityPhoto, cleanupUnreferencedCommunityPhoto } from "@/lib/comunidades/group-photo";
 import { CommunityPhotoInput } from "./community-photo-input";
 import { creacionYaGuardada, tiempoQueFalta } from "@/lib/comunidades/errores";
 import { borrarFundacion, guardarFundacion, leerFundacion } from "@/lib/comunidades/fundacion-en-duda";
 import { esAccionDeOtraVersion } from "@/lib/accion-de-otra-version";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { avisoDeCorte } from "@/lib/sin-lanzar";
 import type { EstadoCuotaFundacion } from "@/lib/comunidades/tipos";
+
+const estadoCuotaFundacion = enSegundoPlano("estadoCuotaFundacion");
 
 interface FundarDrawerProps {
   /** La cuenta que funda: un envío sin respuesta solo se le recupera a ella. */

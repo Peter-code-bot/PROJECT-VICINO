@@ -79,6 +79,26 @@ test("updateSession redirige a /confirmar-cuenta cuando confirmed es false sin e
   assert.match(res.headers.get("set-cookie") ?? "", /sb-refreshed=token-renovado/);
 });
 
+test("lo que se manda desde una pantalla abierta no se repite en /confirmar-cuenta: se guardaría sin confirmar", async () => {
+  const { updateSession } = await cargarUpdateSession({
+    data: {
+      confirmed: false,
+      documents: [
+        { documento: "terminos", version: "1.1", confirmada: false },
+        { documento: "aviso", version: "2.3", confirmada: true },
+      ],
+    },
+    error: null,
+  });
+  // Con 307 el navegador repite la misma petición en la otra dirección; con 303 solo la abre.
+  for (const [method, estado] of [["GET", 307], ["HEAD", 307], ["POST", 303]] as const) {
+    const res = await updateSession(new NextRequest("https://vicinomarket.com/chat/c1", { method }));
+    assert.equal(res.status, estado, method);
+    assert.equal(new URL(res.headers.get("location") ?? "").pathname, "/confirmar-cuenta", method);
+    assert.match(res.headers.get("set-cookie") ?? "", /sb-refreshed=token-renovado/, method);
+  }
+});
+
 test("updateSession continua con x-vicino-legal-confirmed cuando confirmed es true", async () => {
   const { updateSession } = await cargarUpdateSession({
     data: {

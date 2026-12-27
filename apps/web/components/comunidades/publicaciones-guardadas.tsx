@@ -2,13 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Bookmark, ChevronRight, Loader2 } from "lucide-react";
-import { cargarPublicacionesGuardadas } from "@/app/(marketplace)/comunidades/acciones-muro";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
 import { pideActualizar } from "@/lib/avisar-error";
+import { alDia } from "@/lib/comunidades/al-dia";
 import type { CursorComunidad, PostComunidad } from "@/lib/comunidades/tipos";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { avisoDeCorte } from "@/lib/sin-lanzar";
 import { PostCard } from "./post-card";
+
+const cargarPublicacionesGuardadas = enSegundoPlano("cargarPublicacionesGuardadas");
 
 type Pagina = Awaited<ReturnType<typeof cargarPublicacionesGuardadas>>;
 
@@ -18,7 +21,7 @@ function usePrimeraPagina(limit: number) {
 
   useEffect(() => {
     let vigente = true;
-    cargarPublicacionesGuardadas({ cursor: null, limit }).then(
+    alDia(() => cargarPublicacionesGuardadas({ cursor: null, limit })).then(
       (resultado) => { if (vigente) setPagina(resultado); },
       (fallo: unknown) => {
         if (vigente) setPagina({ items: [], nextCursor: null, total: 0, error: avisoDeCorte(fallo, "No se pudieron cargar las publicaciones guardadas.") });

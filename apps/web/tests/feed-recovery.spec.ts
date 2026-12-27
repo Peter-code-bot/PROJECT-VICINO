@@ -43,11 +43,11 @@ test.beforeAll(async () => {
         onResolve: (options: { filter: RegExp }, callback: (args: { path: string }) => object | null) => void;
         onLoad: (options: { filter: RegExp; namespace: string }, callback: (args: { path: string }) => object) => void;
       }) {
-        build.onResolve({ filter: /^@\/app\/\(marketplace\)\/actions$|^@\/components\/product\/product-card$|^@vicino\/shared$/ },
+        build.onResolve({ filter: /^@\/lib\/net\/segundo-plano$|^@\/components\/product\/product-card$|^@vicino\/shared$/ },
           ({ path: file }) => ({ path: file, namespace: "test-stub" }));
         build.onLoad({ filter: /.*/, namespace: "test-stub" }, ({ path: file }) => ({
-          contents: file.includes("actions")
-            ? "export const getMoreFeedProducts = async (cursor) => window.testCall(cursor);"
+          contents: file.includes("segundo-plano")
+            ? "export const enSegundoPlano = () => async (cursor) => window.testCall(cursor);"
             : file.includes("product-card")
               ? "import React from 'react'; export const ProductCard = (p) => React.createElement('article', {'data-id': p.id}, p.titulo);"
               : "export const normalizeCardCategories = () => []; export const publicProfileName = (_perfil, respaldo) => respaldo;",

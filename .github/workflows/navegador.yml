@@ -247,6 +247,11 @@ jobs:
       - name: Se puede leer en un iPhone viejo
         run: node scripts/test-navegadores-viejos.mjs
 
+      # Un mensaje que sale cuando ya se cambio de pantalla se pierde si Next se lo
+      # pasa a una ruta de /api.
+      - name: Las acciones llegan desde cualquier pantalla
+        run: node scripts/test-acciones-en-todas.mjs
+
       - name: Medir y probar
         working-directory: apps/web
         env:

@@ -6,14 +6,19 @@ import { reportarError } from "@/lib/observability/reportar";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
 import { pideActualizar } from "@/lib/avisar-error";
-import { cargarMuro, cargarMuroUnificado, publicarEnComunidad } from "@/app/(marketplace)/comunidades/actions";
-import { cargarEventosDePublicaciones } from "@/app/(marketplace)/comunidades/acciones-muro";
+import { esFalloDeRed } from "@/lib/net/fallo-de-red";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
+import { publicarEnComunidad } from "@/app/(marketplace)/comunidades/actions";
 import type { PostComunidad, CursorComunidad, PublicacionFijada } from "@/lib/comunidades/tipos";
 import type { EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 import { Fijadas } from "./fijadas";
 import { PostCard } from "./post-card";
 import { PostComposer, type EnvioDeMuro } from "./post-composer";
 import { useVolverAlMuro } from "./use-volver-al-muro";
+
+const cargarMuro = enSegundoPlano("cargarMuro");
+const cargarMuroUnificado = enSegundoPlano("cargarMuroUnificado");
+const cargarEventosDePublicaciones = enSegundoPlano("cargarEventosDePublicaciones");
 
 const PAGINA = 30;
 
@@ -109,15 +114,15 @@ export function MuroComunidad({
    * Los eventos de una pagina nueva. Si la lectura falla, esas publicaciones
    * se ven como cualquier otra (con su titulo): la tarjeta es un extra y no
    * puede volver error una pagina del muro que si llego. Un `{ error }` ya lo
-   * reporto la accion si era inesperado; lo que se lanza (la red, el
-   * servidor) va a Sentry desde aqui.
+   * reporto la accion si era inesperado; lo que se lanza va a Sentry desde
+   * aqui, menos un corte de la red, que no es un fallo de la app.
    */
   async function sumarEventos(postIds: string[]): Promise<void> {
     try {
       const r = await cargarEventosDePublicaciones(postIds);
       if ("data" in r) setEventos((prev) => conEventos(prev, r.data));
     } catch (fallo) {
-      reportarError(fallo, { tags: TAGS_EVENTOS });
+      if (!esFalloDeRed(fallo)) reportarError(fallo, { tags: TAGS_EVENTOS });
     }
   }
 
@@ -157,7 +162,8 @@ export function MuroComunidad({
 
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el || !hasMore) return;
+    // Si fallo, el final sigue a la vista y se volveria a pedir sin parar: ahi esta «Reintentar».
+    if (!el || !hasMore || error) return;
     const obs = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) void loadMore();
@@ -166,7 +172,7 @@ export function MuroComunidad({
     );
     obs.observe(el);
     return () => obs.disconnect();
-  }, [hasMore, loadMore]);
+  }, [error, hasMore, loadMore]);
 
   /**
    * Un like (o un conteo nuevo) en una copia se refleja en la otra: la del
