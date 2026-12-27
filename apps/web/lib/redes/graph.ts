@@ -40,8 +40,9 @@ import "server-only";
 
 import { leerError, pedirAGraph, type ClienteDeTienda, type ClienteGraph, type PeticionGraph } from "@/lib/whatsapp/graph";
 import { CODIGO_LLAVE_EN_DUDA, MENSAJE_SIN_CONFIRMAR } from "@/lib/whatsapp/presentacion";
+import { SIN_PERMISO, motivoDeMeta, numeroQueExplica } from "./clasificar";
 import { Llave } from "./cofre";
-import { codigoPorElTexto, mensajeParaUsuarioDeRed, motivoDeMeta, type Red } from "./presentacion";
+import { codigoPorElTexto, mensajeParaUsuarioDeRed, type Red } from "./presentacion";
 
 export interface FalloDeMeta {
   ok: false;
@@ -95,11 +96,11 @@ async function pedir(cliente: ClienteGraph, peticion: PeticionGraph, { red, cont
   if (r.red !== undefined) return { ok: false, status: 0, codigo: null, detalle: r.red };
   if (r.status >= 200 && r.status < 300) return { ok: true, json: (r.json ?? {}) as Record<string, unknown> };
   const { codigo, subcodigo, detalle } = leerError(r.json, cliente.token);
-  const propio = r.conexion ?? (cliente.tienda && red ? codigoPorElTexto(red, detalle) : null);
+  const propio = r.conexion ?? (cliente.tienda && red ? codigoPorElTexto(red, detalle, subcodigo) : null);
   return {
     ok: false,
     status: r.status,
-    codigo: propio ?? (subcodigo !== null && motivoDeMeta(subcodigo) !== "otro" ? subcodigo : codigo),
+    codigo: propio ?? numeroQueExplica(codigo, subcodigo),
     detalle: `HTTP ${r.status}: ${contactoId ? detalle.replaceAll(contactoId, "[persona]") : detalle}`,
   };
 }
@@ -117,7 +118,7 @@ export async function clienteDePagina(cliente: ClienteGraph, paginaId: string): 
   const r = await pedir(cliente, { metodo: "GET", ruta: `${paginaId}?fields=access_token` });
   if (!r.ok) return r;
   const token = texto(r.json.access_token);
-  if (!token) return { ok: false, codigo: 10, detalle: "Meta no dio el token de la pagina: falta asignarla al usuario del sistema" };
+  if (!token) return { ok: false, codigo: SIN_PERMISO, detalle: "Meta no dio el token de la pagina: falta asignarla al usuario del sistema" };
   return { ok: true, cliente: comoPagina(cliente, token) };
 }
 
@@ -201,7 +202,7 @@ export async function leerPagina(
   const r = await pedir(cliente, { metodo: "GET", ruta: `${paginaId}?fields=name,access_token,instagram_business_account` });
   if (!r.ok) return r;
   const token = texto(r.json.access_token);
-  if (!token) return { ok: false, codigo: 10, detalle: "Meta no dio el token de la pagina: falta asignarla al usuario del sistema" };
+  if (!token) return { ok: false, codigo: SIN_PERMISO, detalle: "Meta no dio el token de la pagina: falta asignarla al usuario del sistema" };
 
   const suCliente = comoPagina(cliente, token);
   const nombre = texto(r.json.name);

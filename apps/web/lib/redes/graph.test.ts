@@ -273,7 +273,7 @@ test("si Meta rechaza dos veces la llave de la tienda, o el token de su pagina, 
   const r = await g.enviarTextoDeRed(pagina.cliente, envio);
   assert.ok(!r.ok);
   assert.deepEqual([r.codigo, r.sinConfirmar, alMandar.visto.rechazos], [CODIGO_HAY_QUE_RECONECTAR, false, 1]);
-  assert.equal(r.mensajeUsuario, "Hay que volver a conectar tu Instagram. Hazlo en Mis redes.");
+  assert.equal(r.mensajeUsuario, "Tu Instagram dejó de funcionar en VICINO. En Mis redes te decimos qué hacer.");
 });
 
 test("un 190 suelto, un 5xx o quedarse sin respuesta no dan por perdida la llave de la tienda", async () => {
@@ -446,11 +446,13 @@ test("en un Instagram sin pagina, que Meta rechace la llave al pedir el visto o 
 
 test("en el Instagram de una tienda, los mensajes apagados y la cuenta personal tienen su codigo; en los demas sigue el de Meta", async () => {
   const g = await cargar();
-  for (const [numero, texto, propio, dice] of [
-    [200, "(#200) The account owner has disabled access to Instagram Direct Messaging Outside of Instagram App.", CODIGO_MENSAJES_APAGADOS, /tiene apagado el acceso a mensajes/],
-    [10, "(#10) Access is denied because the instagram account type is not business or creator.", CODIGO_CUENTA_PERSONAL, /es personal/],
+  for (const [codigo, subcodigo, texto, propio, dice] of [
+    [200, undefined, "(#200) The account owner has disabled access to Instagram Direct Messaging Outside of Instagram App.", CODIGO_MENSAJES_APAGADOS, /tiene apagado el acceso a mensajes/],
+    [200, 2534041, "(#200) otras palabras", CODIGO_MENSAJES_APAGADOS, /tiene apagado el acceso a mensajes/],
+    [10, undefined, "(#10) Access is denied because the instagram account type is not business or creator.", CODIGO_CUENTA_PERSONAL, /es personal/],
   ] as const) {
-    const respuesta = { status: 403, json: errorDeMeta(numero, undefined, texto) };
+    const respuesta = { status: 403, json: errorDeMeta(codigo, subcodigo, texto) };
+    const numero = subcodigo ?? codigo;
     const t = await deUnaTienda(respuesta);
     const suya = await g.enviarTextoDeRed(t.cliente, { ...envio, paginaId: IG });
     assert.ok(!suya.ok);

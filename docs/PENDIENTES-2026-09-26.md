@@ -146,9 +146,13 @@ PT09 es conciliación de antecedentes; PT10 no bloquea.
       - `chats?select=producto_revision` responde 200 (antes 400); las RPC dan 401 sin sesión.
 - [ ] Probar en producción con una cuenta de prueba dedicada (no real) el
       recorrido de chat y venta en la app.
-- [ ] 🟡 Decisión de Pedro/Javier: (1) si A bloquea a B con una venta ya
-      pendiente, B aún puede confirmarla; (2) confirmar no revisa si el
-      producto se pausó o eliminó después de iniciar.
+- [x] Los dos puntos que faltaba decidir: (1) con un bloqueo entre las dos
+      personas una venta pendiente ya solo se puede cancelar, en la app y en
+      `confirmar_venta` (`20261231001000`); (2) confirmar no revisa si el
+      producto se pausó o eliminó después de iniciar, y se queda así: cuando se
+      inicia la venta las dos personas ya se pusieron de acuerdo, y pausar o
+      borrar la publicación no deshace ese trato. Mientras siga pendiente,
+      cualquiera de las dos la puede cancelar.
 
 ## PT04 — Auth y correo
 - [ ] Cuenta nueva/existente, OTP incorrecto/vencido, reenvío, recuperación, sesión activa.

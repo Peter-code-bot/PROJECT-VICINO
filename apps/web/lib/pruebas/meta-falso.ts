@@ -108,7 +108,7 @@ export function errorDeMeta(code: number, { subcodigo, status = 400, mensaje = "
   return Response.json({ error }, { status });
 }
 
-/** Con los mensajes apagados y con una cuenta personal contesta el número de un permiso que falta: solo cambia el texto. */
+/** Con los mensajes apagados y con una cuenta personal contesta el número de un permiso que falta. Aquí, sin subcódigo: solo cambia el texto. */
 export const conMensajesApagados = (): Response =>
   errorDeMeta(200, { status: 403, mensaje: "(#200) The account owner has disabled access to Instagram Direct Messaging Outside of Instagram App." });
 export const deCuentaPersonal = (): Response =>

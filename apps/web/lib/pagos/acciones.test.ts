@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accionesDeOrden, etiquetaDeEstado, rutaDePago } from "./acciones";
+import { accionesDeOrden, etiquetaDeEstado, reclamoEnPausa, rutaDePago } from "./acciones";
 import { ESTADOS_ORDEN, type EstadoOrden, type OrdenPagoVista, type ReclamoVista } from "./tipos";
 
 const AHORA = new Date("2026-12-10T12:00:00.000Z");
@@ -82,6 +82,15 @@ test("acciones: tabla de comprador y vendedor", () => {
   }
   assert.deepEqual(comprador(orden("en_disputa"), reclamo()), [], "comprador en_disputa");
   assert.deepEqual(vendedor(orden("captura_fallida")), [], "vendedor captura_fallida");
+});
+
+test("acciones: un reclamo espera solo mientras se cobra, y solo el de quien compra si no tiene otro abierto", () => {
+  const espera = (rol: "comprador" | "vendedor", r: ReclamoVista | null) => ESTADOS_ORDEN.filter((estado) => reclamoEnPausa({ orden: orden(estado), rol, reclamo: r }));
+  assert.deepEqual(espera("comprador", null), ["captura_pendiente"]);
+  assert.deepEqual(espera("comprador", reclamo({ estado: "resuelto" })), ["captura_pendiente"], "el de antes ya se cerró");
+  assert.deepEqual(espera("comprador", reclamo()), []);
+  assert.deepEqual(espera("vendedor", null), []);
+  assert.deepEqual(comprador(orden("captura_pendiente")), [], "la base no recibe reclamos en ese estado");
 });
 
 test("acciones: etiquetas de cada estado", () => {

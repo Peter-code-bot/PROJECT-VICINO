@@ -1,6 +1,6 @@
-// Las conexiones de «Mis redes» (20261228000000, 20261228001000, 20261229000300 y 20261231000600) cuando dos cosas pasan a la vez: abrir,
-// confirmar, cancelar, desconectar, revisar, vencer y lo que Meta avisa. La primera hace lo suyo y todavia no guarda; la segunda tiene que
-// esperarla y decidir con lo que quedo.
+// Las conexiones de «Mis redes», con las funciones de hoy, cuando dos cosas pasan a la vez: abrir, confirmar, cancelar, desconectar,
+// revisar, vencer y lo que Meta avisa. La primera hace lo suyo y todavia no guarda; la segunda tiene que esperarla y decidir con lo que
+// quedo.
 //
 // Corre en un PostgreSQL de verdad. Con un servidor encendido, una base vacia y las variables PG* puestas:
 //   pnpm exec tsx scripts/test-redes-dos-conexiones.ts
@@ -8,8 +8,8 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { Conexion, correrGuion } from "./lib/conexion-psql";
 import {
-  AL_DIA, AVISOS, MIGRACION, SOLTAR, TEXTOS, avisoDeCuentaDeWhatsApp, cargarCofre, idDeMeta, leerMigracion, nuevaLlave, nuevaTienda, pagina,
-  pasosDeLaBase, pasosEn, rechaza, telefono, type Cofre, type Cuenta, type Fila, type Red,
+  TEXTOS, avisoDeCuentaDeWhatsApp, cargarCofre, idDeMeta, lasQueSiguen, leerMigracion, nuevaLlave, nuevaTienda, pagina, pasosDeLaBase,
+  pasosEn, rechaza, telefono, type Cofre, type Cuenta, type Fila, type Red,
 } from "./lib/pglite-redes";
 
 type Pasos = ReturnType<typeof pasosEn>;
@@ -22,7 +22,7 @@ let otra: Conexion;
 let r: Pasos;
 
 before(async () => {
-  const migraciones = await Promise.all([MIGRACION, SOLTAR, AVISOS, AL_DIA].map(leerMigracion));
+  const migraciones = await Promise.all(lasQueSiguen().map(leerMigracion));
   correrGuion([...(await pasosDeLaBase()), ...migraciones, `insert into vault.secrets (name, secret) values ('whatsapp_app_secret', '${SECRETO}');`].join("\n"));
   cofre = await cargarCofre();
   [vigia, una, otra] = [new Conexion("vigia"), new Conexion("una"), new Conexion("otra")];

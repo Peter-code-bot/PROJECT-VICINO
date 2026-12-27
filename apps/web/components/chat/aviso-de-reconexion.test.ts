@@ -8,6 +8,8 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { cargarReal } from "../../lib/pruebas/cargar-real";
+import { mensajeParaUsuarioDeRed } from "../../lib/redes/presentacion";
+import { CODIGO_HAY_QUE_RECONECTAR, mensajeParaUsuario } from "../../lib/whatsapp/presentacion";
 
 type Pantalla = { AvisoDeReconexion: (props: { caidas: string[] }) => ReturnType<typeof createElement> | null };
 
@@ -24,6 +26,18 @@ test("dice que red dejo de funcionar y lleva a «Mis redes»", async () => {
   assert.equal(textoDe(html), "Tu Instagram dejó de funcionar en VICINO. Ir a «Mis redes»");
   assert.match(html, /^<div role="status"/);
   assert.match(html, /<a [^>]*class="[^"]*\bmin-h-11\b[^"]*"[^>]*href="\/vender\/redes"/);
+});
+
+test("quien contesta un chat de esa red lee lo mismo, y que hacer tambien se lo dice «Mis redes»", async () => {
+  const alContestar = {
+    instagram: mensajeParaUsuarioDeRed("instagram", CODIGO_HAY_QUE_RECONECTAR),
+    messenger: mensajeParaUsuarioDeRed("messenger", CODIGO_HAY_QUE_RECONECTAR),
+    whatsapp: mensajeParaUsuario(CODIGO_HAY_QUE_RECONECTAR),
+  };
+  for (const [red, lee] of Object.entries(alContestar)) {
+    const aviso = textoDe(await pintar(red)).replace(" Ir a «Mis redes»", "");
+    assert.equal(lee, `${aviso} En Mis redes te decimos qué hacer.`);
+  }
 });
 
 test("si se cayeron varias, las dice todas en la misma linea", async () => {

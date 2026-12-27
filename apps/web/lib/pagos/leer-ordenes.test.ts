@@ -4,8 +4,9 @@
  * su codigo, cancelar o reclamar, y quien vende necesita teclear el codigo.
  */
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { afterEach, beforeEach, mock } from "node:test";
 import { buscarElementos, cargarReal } from "../pruebas/cargar-real";
+import { conEfectos, pintorDeCliente } from "../pruebas/pintar-cliente";
 import type { ChatOperation } from "../chat/operations";
 import type { ResultadoPagos } from "./cliente";
 import type { OrdenPagoVista, ReclamoVista } from "./tipos";
@@ -38,35 +39,24 @@ const operacion = (n: number): ChatOperation => ({
   saleId: venta(n), status: "accepted", kind: "product", buyerId: COMPRADOR, sellerConfirmed: true, buyerConfirmed: false,
 }) as unknown as ChatOperation;
 
+// Lo que no se pudo leer se vuelve a pedir solo: el reloj lo mueve la prueba.
+beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
+afterEach(() => mock.timers.reset());
+
+const contesta = () => new Promise((listo) => setImmediate(listo));
+
 /** Un React minimo y una base que contesta `filas[tabla]`, para montar el archivo real. */
 function banco(filas: Record<string, Respuesta>) {
   const consultas: Array<{ tabla: string; pasos: string }> = [];
-  const memoria: unknown[] = [];
-  let turno = 0;
-  let efectos: Array<() => unknown> = [];
-  const recordar = (crear: () => unknown) => {
-    const n = turno++;
-    if (!(n in memoria)) memoria[n] = crear();
-    return n;
-  };
+  const pintor = pintorDeCliente();
+  const { react, correr, salir } = conEfectos(pintor.react);
   return {
     consultas,
+    /** Cuantas veces se han pedido las ordenes. */
+    lecturas: () => consultas.filter(({ tabla }) => tabla === "ordenes_pago").length,
+    globales: { document: Object.assign(new EventTarget(), { visibilityState: "visible" }) },
     stubs: {
-      react: {
-        useState: (inicial: unknown) => {
-          const n = recordar(() => inicial);
-          return [memoria[n], (v: unknown) => { memoria[n] = typeof v === "function" ? v(memoria[n]) : v; }];
-        },
-        useRef: (inicial: unknown) => memoria[recordar(() => ({ current: inicial }))],
-        useMemo: (calcular: () => unknown) => calcular(),
-        useCallback: (fn: unknown) => fn,
-        useEffect: (efecto: () => unknown, deps: unknown[]) => {
-          const n = turno++;
-          const previas = memoria[n] as unknown[] | undefined;
-          if (!previas || deps.some((d, i) => !Object.is(d, previas[i]))) efectos.push(efecto);
-          memoria[n] = deps;
-        },
-      },
+      react: { ...react, useMemo: (calcular: () => unknown) => calcular() },
       "@/lib/supabase/client": {
         createClient: () => ({
           from: (tabla: string) => {
@@ -84,27 +74,29 @@ function banco(filas: Record<string, Respuesta>) {
     },
     /** Pinta, corre los efectos que toquen y vuelve a pintar con lo que leyeron. */
     asentar: async <T>(pintar: () => T): Promise<T> => {
-      const dibujar = () => {
-        turno = 0;
-        efectos = [];
-        return pintar();
-      };
-      dibujar();
-      for (const efecto of efectos) efecto();
-      await new Promise((listo) => setTimeout(listo, 5));
-      return dibujar();
+      const pantalla = pintor.montar(pintar, undefined);
+      pantalla.arbol();
+      correr();
+      await contesta();
+      return pantalla.arbol() as T;
     },
+    pasan: async (segundos: number) => {
+      mock.timers.tick(segundos * 1_000);
+      await contesta();
+    },
+    salir,
   };
 }
 
-async function montarSinVentas(filas: Record<string, Respuesta>, userId = COMPRADOR) {
-  const { consultas, stubs, asentar } = banco(filas);
+async function montarSinVentas(filas: Record<string, Respuesta>, userId = COMPRADOR, encendidos = true) {
+  const { stubs, globales, asentar, ...chat } = banco(filas);
   const { PagosSinVentas } = await cargarReal<ModuloSinVentas>("components/pagos/pagos-sin-ventas.tsx", {
-    stubs: { ...stubs, "./orden-pago-card": { OrdenPagoCard: Tarjeta } },
+    stubs: { ...stubs, "./orden-pago-card": { OrdenPagoCard: Tarjeta }, "@/lib/pagos/flag": { pagosHabilitado: () => encendidos } },
+    globales,
   });
   const onCambio = () => {};
   return {
-    consultas,
+    ...chat,
     onCambio,
     pintar: (vuelta = 0) => asentar(() => PagosSinVentas({ chatId: CHAT, userId, vuelta, onCambio })),
   };
@@ -113,7 +105,7 @@ const tarjetas = (arbol: unknown) =>
   buscarElementos(arbol, Tarjeta).map((t) => t.props as unknown as { orden: OrdenPagoVista; reclamo: ReclamoVista | null; disputaDelBanco: boolean; rol: string; chatCerrado?: boolean; onCambio: unknown });
 
 async function montarHook(filas: Record<string, Respuesta>, habilitado = true) {
-  const { consultas, stubs, asentar } = banco(filas);
+  const { stubs, globales, asentar, ...chat } = banco(filas);
   const preguntadas: string[] = [];
   /** Lo que contesta la base cuando se le pregunta si se puede ofrecer el boton. */
   const oferta: { respuesta: ResultadoPagos<boolean> } = { respuesta: { ok: true, datos: true } };
@@ -125,9 +117,10 @@ async function montarHook(filas: Record<string, Respuesta>, habilitado = true) {
         crearClientePagos: () => ({ puedeOfrecer: async (v: string) => { preguntadas.push(v); return oferta.respuesta; } }),
       },
     },
+    globales,
   });
   const operaciones = [operacion(1), operacion(2)];
-  return { consultas, preguntadas, oferta, pintar: () => asentar(() => usePagosDeOperaciones({ operaciones, userId: COMPRADOR, habilitado })) };
+  return { ...chat, preguntadas, oferta, pintar: () => asentar(() => usePagosDeOperaciones({ operaciones, userId: COMPRADOR, habilitado })) };
 }
 
 test("sin ventas: quien pago ve sus pagos del chat, el mas nuevo al final y con su reclamo", async () => {
@@ -163,6 +156,17 @@ test("sin ventas: al pedir otra vuelta se vuelve a leer; si esa lectura falla, e
   assert.deepEqual(tarjetas(await chat.pintar(1)).map((v) => v.orden.estado), ["cobrada"]);
   filas.ordenes_pago = SIN_RED;
   assert.deepEqual(tarjetas(await chat.pintar(2)).map((v) => v.orden.estado), ["cobrada"]);
+});
+
+test("sin ventas: lo que no se pudo leer se vuelve a pedir solo; con la bandera apagada se pregunta una vez, como siempre", async () => {
+  for (const [encendidos, lecturas] of [[true, 2], [false, 1]] as const) {
+    const filas: Record<string, Respuesta> = { ordenes_pago: SIN_RED };
+    const chat = await montarSinVentas(filas, COMPRADOR, encendidos);
+    assert.equal(await chat.pintar(), null);
+    filas.ordenes_pago = { data: [orden(1, "autorizada")], error: null };
+    await chat.pasan(4);
+    assert.deepEqual([chat.lecturas(), tarjetas(await chat.pintar()).length], [lecturas, lecturas - 1]);
+  }
 });
 
 test("por venta: cada una con su orden y su reclamo abierto, y solo se pregunta si se puede ofrecer por la que no tiene", async () => {
@@ -236,6 +240,33 @@ test("por venta: si falla la lectura de ordenes o la de reclamos, se queda lo qu
     assert.equal(despues.vuelta, antes.vuelta + 1);
     assert.equal(despues.porVenta.get(venta(1))?.orden?.estado, "autorizada", tabla);
   }
+});
+
+test("por venta: lo que no se pudo leer se vuelve a pedir solo, cada vez mas espaciado, hasta saber como va el pago", async () => {
+  const filas: Record<string, Respuesta> = { ordenes_pago: SIN_RED };
+  const chat = await montarHook(filas);
+  assert.equal((await chat.pintar()).porVenta.size, 0);
+  await chat.pasan(4);
+  await chat.pasan(9);
+  assert.equal(chat.lecturas(), 2, "la segunda pausa es mas larga");
+  filas.ordenes_pago = { data: [orden(1, "reembolsada")], error: null };
+  await chat.pasan(1);
+  assert.equal((await chat.pintar()).porVenta.get(venta(1))?.orden?.estado, "reembolsada");
+  await chat.pasan(300);
+  assert.equal(chat.lecturas(), 3, "ya se sabe: no se pide mas");
+});
+
+test("al salir del chat, o si ya se volvio a leer, no queda otro intento puesto", async () => {
+  const chat = await montarHook({ ordenes_pago: SIN_RED });
+  (await chat.pintar()).refrescar();
+  await chat.pintar();
+  await chat.pasan(4);
+  assert.equal(chat.lecturas(), 3, "el intento de la lectura anterior ya no cuenta");
+  const sinVentas = await montarSinVentas({ ordenes_pago: SIN_RED });
+  await sinVentas.pintar();
+  for (const abierto of [chat, sinVentas]) abierto.salir();
+  await chat.pasan(300);
+  assert.deepEqual([chat.lecturas(), sinVentas.lecturas()], [3, 1]);
 });
 
 test("por venta: si falla la pregunta de la oferta se queda lo que ya decia; con el boton se iria su aviso", async () => {

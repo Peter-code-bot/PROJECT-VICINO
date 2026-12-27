@@ -69,7 +69,7 @@ async function codigoALaVista() {
       "@/lib/pagos/cliente": { crearClientePagos: () => ({ revelarCodigo: async () => ({ ok: true, datos: { codigo: "123456", vence_at: FECHA } }) }) },
     },
   });
-  const pantalla = pintor.montar(CodigoEntrega, { ordenId: "o1", onCambio: () => {} });
+  const pantalla = pintor.montar(CodigoEntrega, { ordenId: "o1", alPedirlo: () => {}, onCambio: () => {} });
   await pantalla.tocar("Ya estoy con el vendedor");
   const texto = textoDe(pantalla.arbol());
   assert.match(texto, /123456/);
@@ -142,7 +142,8 @@ async function guiaDelFormulario(i: { bandera?: boolean; cuenta?: object | null;
         useRef: (inicial: unknown) => memoria[casilla(() => ({ current: inicial }))],
         useEffect: (efecto: () => unknown) => void efectos.push(efecto),
       },
-      "../actions": { createSaleConfirmation: async () => ({}) },
+      "@/lib/chat/proponer-venta": { proponerVenta: async () => ({}) },
+      sonner: {},
       "./sale-confirmation-form.module.css": { default: {} },
       "@/lib/pagos/flag": { pagosHabilitado: () => i.bandera ?? true },
       "@/lib/supabase/client": { createClient: () => cliente },

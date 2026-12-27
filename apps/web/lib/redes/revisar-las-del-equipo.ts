@@ -13,10 +13,10 @@ import * as Sentry from "@sentry/nextjs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ClienteGraph } from "@/lib/whatsapp/graph";
 import { BANDEJA_META_ACTIVA } from "./bandera";
+import { sePasaSolo } from "./clasificar";
 import { esDelEquipo } from "./conexiones";
 import { configuracionMeta, idDeAppMeta } from "./config";
 import { clienteDePagina, estanSusAvisos, type FalloDeMeta } from "./graph";
-import { motivoDeMeta } from "./presentacion";
 import { fetchHasta } from "./topes";
 
 const A_LA_VEZ = 5;
@@ -41,7 +41,7 @@ const SIN_SABER = "sin_saber";
 
 /** Lo que se pasa solo: Meta no contestó o falló por dentro, o vamos muy rápido. */
 const esTropiezo = ({ codigo, status }: FalloDeMeta): boolean =>
-  (status !== undefined && (status === 0 || status >= 500)) || ["ritmo", "temporal"].includes(motivoDeMeta(codigo));
+  (status !== undefined && (status === 0 || status >= 500)) || sePasaSolo(codigo);
 
 /** `recibe`, `sin_saber`, `sin_avisos` o el número con que Meta no dejó verla. Nunca su texto. */
 async function comoVa(cliente: ClienteGraph, pagina: string, app: string): Promise<string> {

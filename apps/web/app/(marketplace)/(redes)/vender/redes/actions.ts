@@ -22,6 +22,7 @@ import { finalSinConectar } from "@/lib/redes/finales-del-viaje";
 import { NOMBRE_DE_RED, REDES_CONECTABLES, todaviaNoSePuede, whatsappSinMeta, type ConexionDeRed, type RedConectable } from "@/lib/redes/estados-de-conexion";
 import { RE_PASE, cookieDeInicio } from "@/lib/redes/pases-del-viaje";
 import { prenderAvisos } from "@/lib/redes/prender-avisos";
+import { SIN_VINCULAR } from "@/lib/redes/presentacion";
 import {
   NO_LA_ENCONTRAMOS, empezarViaje, reportarPaso, soltarCuenta, terminarViaje, verConexionPorConfirmar, type ConexionPorConfirmar, type Superficie,
 } from "@/lib/redes/viaje";
@@ -121,9 +122,10 @@ async function ponerAlDia(quien: Quien, red: RedConectable): Promise<{ conexion:
   const quedo = await prenderAvisos(suya, red, quien.user.id);
   if (quedo === "fallo") return NO_SE_PUDO;
   if (quedo === "sin_respuesta") return { error: "Meta no contestó. Inténtalo de nuevo en un momento." };
+  if (quedo === "sin_vincular") return { error: SIN_VINCULAR };
   if (quedo === "fuera_de_la_nube") return { error: whatsappSinMeta(conexionDe(suya).estado, await puedeConectar(quien.supabase)) };
   if (quedo === "cuenta_personal") {
-    const { titulo, texto } = finalSinConectar(quedo, red);
+    const { titulo, texto } = finalSinConectar(quedo, red, await puedeConectar(quien.supabase));
     return { conexion: { ...conexionDe({ ...suya, conexion: "reconectar" }), aviso: `${titulo}. ${texto}` } };
   }
   // Se acaba de comprobar: si su número había salido de la nube de Meta, ya volvió.

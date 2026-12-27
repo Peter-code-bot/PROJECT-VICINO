@@ -224,7 +224,7 @@ test("si Meta contesta algo que no se entiende la cuenta se queda como estaba, y
   for (const vez of [1, 2]) {
     assert.deepEqual(await corrida(ana.vicino), { ...CEROS, pendientes: 1 });
     // Es lo mismo cada dia: siempre va al mismo problema.
-    assert.deepEqual(enSentry(ana.vicino), { avisos: Array.from({ length: vez }, () => noSePudo({ sinRevisar: { 100: 1 } })), fallos: [] });
+    assert.deepEqual(enSentry(ana.vicino), { avisos: Array.from({ length: vez }, () => noSePudo({ sinRevisar: { 33: 1 } })), fallos: [] });
   }
   assert.deepEqual(await comoEsta(ana.tienda), { conexion: "bien", ...VIVA, hoy: false });
 
@@ -256,7 +256,7 @@ test("si un número no está conectado con Meta, o Meta no lo dice, su cuenta se
     ["dice que no", () => Response.json({ platform_type: "NOT_APPLICABLE" }), "fuera_de_la_nube"],
     ["no lo dice", () => Response.json({ id: "1" }), "sin_codigo"],
     // Que contesta Meta de un numero que su tienda desconecto desde el telefono no esta en su documentacion.
-    ["dice que no existe", () => errorDeMeta(100, { subcodigo: 33 }), "100"],
+    ["dice que no existe", () => errorDeMeta(100, { subcodigo: 33 }), "33"],
   ] as const) {
     const ana = await deHaceDias({ red: "whatsapp" });
     ana.enVivo.enSuLugar = responde;
@@ -331,6 +331,18 @@ test("«Comprobar» un WhatsApp que no está con Meta manda a conectarlo otra ve
   assert.equal(await queHace(), "escríbenos.");
 });
 
+test("«Comprobar» un Instagram que ya es personal dice cómo cambiarlo: quien puede conectar vuelve a intentarlo; quien ya no puede, nos escribe", async () => {
+  for (const [puede, luego] of [[true, "vuelve a intentarlo"], [false, "escríbenos"]] as const) {
+    const ana = await deHaceDias({ red: "instagram" });
+    ana.meta.personales.add(ana.cuenta);
+    if (!puede) await llamar(db, "authenticated", ADMIN, "habilitar_redes_de_vendedor", { p_negocio_id: ana.tienda, p_habilitado: false });
+    const comprobado = await ana.comprobar();
+    assert.ok("conexion" in comprobado, JSON.stringify(comprobado));
+    const { estado, aviso } = comprobado.conexion;
+    assert.deepEqual([estado, aviso], ["reconectar", `Tu Instagram es personal. Cámbialo a cuenta profesional en la app de Instagram y ${luego}.`]);
+  }
+});
+
 test("con la base de antes, que no guarda desde cuándo salió de la nube, la revisión y la pantalla siguen como siempre", async () => {
   const sinFuncion = (funcion: string) => {
     if (funcion === "anotar_numero_en_la_nube") throw Object.assign(new Error("Could not find the function"), { code: "PGRST202" });
@@ -343,12 +355,16 @@ test("con la base de antes, que no guarda desde cuándo salió de la nube, la re
 });
 
 test("si Meta no admite la pregunta por los mensajes de un Instagram, eso no arregla ni descompone nada", async () => {
-  const noLaAdmite: EnSuLugar = ({ url }) => (url.pathname.endsWith("/conversations") ? errorDeMeta(100) : undefined);
-  const ana = await deHaceDias({ red: "instagram" });
-  ana.enVivo.enSuLugar = noLaAdmite;
-  assert.deepEqual(await corrida(ana.vicino), { ...CEROS, revisadas: 1 });
-  assert.deepEqual(await comoEsta(ana.tienda), { conexion: "bien", ...VIVA, hoy: true });
-  assert.deepEqual(enSentry(ana.vicino), NADA);
+  const alPreguntar = (contesta: () => Response): EnSuLugar => ({ url }) => (url.pathname.endsWith("/conversations") ? contesta() : undefined);
+  const noLaAdmite = alPreguntar(() => errorDeMeta(100));
+  // Tampoco si dice que la llave no vale, que acaba de prender los avisos, ni si son las reglas de Europa y Japon.
+  for (const enSuLugar of [noLaAdmite, alPreguntar(() => errorDeMeta(102)), alPreguntar(() => errorDeMeta(10, { status: 403, subcodigo: 2018336 }))]) {
+    const ana = await deHaceDias({ red: "instagram" });
+    ana.enVivo.enSuLugar = enSuLugar;
+    assert.deepEqual(await corrida(ana.vicino), { ...CEROS, revisadas: 1 });
+    assert.deepEqual(await comoEsta(ana.tienda), { conexion: "bien", ...VIVA, hoy: true });
+    assert.deepEqual(enSentry(ana.vicino), NADA);
+  }
 
   // Con los mensajes apagados, o sin permiso, no se sabe si ya lo arreglo.
   for (const [mal, pasa] of [
@@ -366,6 +382,17 @@ test("si Meta no admite la pregunta por los mensajes de un Instagram, eso no arr
     assert.deepEqual(await comoEsta(beto.tienda), { conexion: mal, ...VIVA, hoy: false }, mal);
     assert.deepEqual(enSentry(beto.vicino), { avisos: [noSePudo({ sinRevisar: { 100: 1 } })], fallos: [] }, mal);
   }
+});
+
+test("si Meta no ve vinculados su Instagram y su página, la cuenta se queda como estaba, el equipo se entera y «Comprobar» dice qué revisar", async () => {
+  const ana = await deHaceDias({ red: "instagram" });
+  ana.enVivo.enSuLugar = () => errorDeMeta(10, { status: 403, subcodigo: 2534077 });
+  assert.deepEqual(await corrida(ana.vicino), { ...CEROS, pendientes: 1 });
+  assert.deepEqual(enSentry(ana.vicino), { avisos: [noSePudo({ sinRevisar: { 2534077: 1 } })], fallos: [] });
+  assert.deepEqual(await ana.comprobar(), {
+    error: "Meta no pudo comprobar que tu Instagram y tu página de Facebook estén vinculados. Revisa que lo estén y que tengas activada la verificación en dos pasos.",
+  });
+  assert.deepEqual([await comoEsta(ana.tienda), (await ana.enPantalla()).estado], [{ conexion: "bien", ...VIVA, hoy: false }, "conectado"]);
 });
 
 test("la que se quedó en «Conectando…» se termina de conectar", async () => {

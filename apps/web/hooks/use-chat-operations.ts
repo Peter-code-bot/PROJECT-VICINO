@@ -15,7 +15,7 @@ import { reintentoSolo, type ReintentoSolo } from "@/lib/net/reintento-solo";
 type Restoration = { ids: string[]; cursor: OperationCursor | null } | null;
 const keyFor = (op: ChatOperation) => op.intentMessageId ?? op.saleId ?? op.id;
 
-/** `alSalir`: contestó algo y ya salió del chat; la pantalla a la que llegó todavía enseña lo de antes. */
+/** `alSalir`: cambió algo y ya salió del chat; la pantalla a la que llegó todavía enseña lo de antes. */
 export function useChatOperations(
   chatId: string, messageIds: string[], restoration: Restoration = null, enabled = true, alSalir?: () => void,
 ) {
@@ -40,7 +40,7 @@ export function useChatOperations(
   const cambiarCerrada = useCallback((op: ChatOperation | null) => { cerrada.current = op; setPorCancelar(op); }, []);
   const conocida = useCallback((key: string) => [cerrada.current, ...known.current].find(op => op && keyFor(op) === key), []);
   const mounted = useRef(false);
-  /** Contestó algo, y las demás pantallas no lo saben. */
+  /** Cambió algo por una de nuestras rutas, y las demás pantallas no lo saben. */
   const respondio = useRef(false);
   /** Lo último que pidió no llegó. */
   const sinSenal = useRef(false);
@@ -50,6 +50,11 @@ export function useChatOperations(
   const avisarSiSalio = useCallback(() => {
     if (!mounted.current && respondio.current && !sinSenal.current) avisarAlSalir.current?.();
   }, []);
+  /** Se mandó algo que cambia el chat. `llego`: contestaron; si no, puede que también haya cambiado. */
+  const anotarCambio = useCallback((llego: boolean) => {
+    respondio.current = true; sinSenal.current = !llego;
+    avisarSiSalio();
+  }, [avisarSiSalio]);
   const allowed = useRef(enabled);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const refreshing = useRef<Promise<boolean> | null>(null);
@@ -222,8 +227,7 @@ export function useChatOperations(
     setPending(new Set(mutationLocks.current)); anotar();
     try {
       const result = await responderOperacion(op, action, proposal);
-      respondio.current = true; sinSenal.current = false;
-      avisarSiSalio();
+      anotarCambio(true);
       if (!result.error) {
         const checked = await refresh();
         if (!checked) anotar({ paso: "guardado" });
@@ -232,10 +236,10 @@ export function useChatOperations(
       // UNAVAILABLE: el servidor tampoco supo si se guardo.
       return await noSalio(result.code === "UNAVAILABLE" ? null : traducirError(result.error, "No se pudo guardar tu respuesta. Vuelve a intentarlo."));
     } catch {
-      respondio.current = true; sinSenal.current = true;
+      anotarCambio(false);
       return await noSalio(null);
     } finally { mutationLocks.current.delete(key); if (mounted.current) setPending(new Set(mutationLocks.current)); }
-  }, [refresh, conocida, avisarSiSalio]);
+  }, [refresh, conocida, anotarCambio]);
 
   const chatCerrado = enabled && error === CHAT_CERRADO;
   const errorFor = (op: ChatOperation): string | undefined => avisoDelIntento(intentos[keyFor(op)], op, op === porCancelar ? chatCerrado : ready);
@@ -244,7 +248,7 @@ export function useChatOperations(
   return { operations: enabled ? operations : [],
     history: !enabled ? [] : porCancelar ? [porCancelar, ...history.filter(op => keyFor(op) !== keyFor(porCancelar))] : history,
     porCancelar: enabled ? porCancelar : null, chatCerrado,
-    ready: enabled && ready, error, nextCursor: enabled ? nextCursor : null, loadingMore, refresh, actualizar, loadMore, mutate,
+    ready: enabled && ready, error, nextCursor: enabled ? nextCursor : null, loadingMore, refresh, actualizar, loadMore, mutate, anotarCambio,
     reveal: (op: ChatOperation) => setHistoryIds(previous => [...new Set([...previous, keyFor(op)])]),
     isPending: (op: ChatOperation) => pending.has(keyFor(op)), errorFor };
 }

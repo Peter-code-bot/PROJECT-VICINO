@@ -1,9 +1,11 @@
 // pagos-trabajador: lo llama pg_cron cada minuto (design sec. 8). En este orden:
 // eventos pendientes del buzon, relectura de los pagos por vencer, vencer_ordenes,
-// operaciones pendientes, purga y latido. Con `Authorization: Bearer
-// <PAGOS_TRABAJADOR_SECRET>` (verify_jwt = false). Deja de tomar trabajo nuevo al
-// pasar el presupuesto; lo que tomo y no alcanzo vuelve solo al vencer el arriendo
-// de 2 min. Sigue con PAGOS_HABILITADO apagado.
+// operaciones pendientes, purga y latido; y al final, unas cuantas de la comparacion
+// de cada dia. Con `Authorization: Bearer <PAGOS_TRABAJADOR_SECRET>` (verify_jwt =
+// false). Deja de tomar trabajo nuevo al pasar el presupuesto; lo que tomo y no
+// alcanzo vuelve solo al vencer el arriendo de 2 min. Sigue con PAGOS_HABILITADO
+// apagado.
+import { compararPagos } from "../_shared/pagos/comparar-pagos.ts";
 import { soloIdsInternos } from "../_shared/pagos/contrato.ts";
 import { ejecutarOperacion } from "../_shared/pagos/ejecutar-operacion.ts";
 import { ErrorPagos, manejador } from "../_shared/pagos/errores.ts";
@@ -20,6 +22,8 @@ export const LIMITE_POR_VENCER = 100;
 export interface DepsTrabajador extends DepsBase {
   ahora: () => number;
   presupuestoMs: number;
+  /** El de la comparacion de cada dia, aparte: no le quita tiempo a lo demas. */
+  presupuestoCompararMs: number;
 }
 
 interface Vencidas {
@@ -114,6 +118,10 @@ export function crearManejadorTrabajador(deps: DepsTrabajador): (req: Request) =
     if (fallo !== null) throw fallo;
     const resumen = { eventos, operaciones, vencidas };
     await rpc.llamar<null>("pagos_registrar_latido", { p_detalle: resumen });
-    return respuestaOk(resumen);
+
+    // 6. La comparacion de cada dia: con lo de arriba ya hecho y anotado. Nunca lanza.
+    const inicioComparar = deps.ahora();
+    const comparadas = await compararPagos(base, () => deps.ahora() - inicioComparar < deps.presupuestoCompararMs);
+    return respuestaOk({ ...resumen, comparadas });
   });
 }

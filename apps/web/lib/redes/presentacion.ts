@@ -1,7 +1,7 @@
 /**
  * Lo que comparten servidor y cliente de la bandeja de Instagram y Messenger, sin
- * dependencias de servidor. Los codigos y los topes salen de la documentacion de la
- * plataforma de Messenger, consultada el 22-dic-2026.
+ * dependencias de servidor. Los topes salen de la documentacion de la plataforma de
+ * Messenger, consultada el 22-dic-2026; que quiere decir cada error, de ./clasificar.ts.
  */
 import { cleanDisplayName } from "@vicino/shared";
 
@@ -14,6 +14,7 @@ import {
   CODIGO_SIN_CONFIGURAR,
 } from "@/lib/whatsapp/presentacion";
 import { duracionCorta, type EstadoVentana } from "@/lib/whatsapp/ventana";
+import { motivoDeMeta, sonLosMensajesApagados } from "./clasificar";
 
 export type Red = "instagram" | "messenger";
 
@@ -81,41 +82,28 @@ export function etiquetaVentanaDeRed(red: Red, ventana: EstadoVentana): string {
 export const yaNoEstaConectada = (red: Red): string =>
   `Tu ${NOMBRE_DE_RED[red]} ya no está conectado a VICINO. Puedes leer esta conversación, pero no contestarla aquí.`;
 
-export type MotivoDeMeta = "ventana" | "persona" | "otra_app" | "permiso" | "ritmo" | "temporal" | "sancion" | "otro";
-
-/** Codigos y subcodigos de Meta. El subcodigo importa: 10 y 100 solos juntan causas distintas. */
-const MOTIVOS: ReadonlyMap<number, MotivoDeMeta> = new Map<number, MotivoDeMeta>([
-  [2534022, "ventana"], [2018278, "ventana"], [2018065, "ventana"],
-  [551, "persona"], [1545041, "persona"], [2018108, "persona"], [2018001, "persona"], [230, "persona"],
-  [2018300, "otra_app"], [2534037, "otra_app"],
-  [0, "permiso"], [3, "permiso"], [10, "permiso"], [190, "permiso"], [2018028, "permiso"],
-  [4, "ritmo"], [17, "ritmo"], [32, "ritmo"], [341, "ritmo"], [613, "ritmo"], [2534040, "ritmo"],
-  // Los de una página, los de Instagram y los de Messenger (docs/graph-api/overview/rate-limiting, 23-dic-2026).
-  // El último es el de una cuenta de WhatsApp, que también se revisa cada día.
-  [80001, "ritmo"], [80002, "ritmo"], [80006, "ritmo"], [80007, "ritmo"],
-  [1, "temporal"], [2, "temporal"], [1200, "temporal"],
-  [368, "sancion"],
-]);
-
-export function motivoDeMeta(codigo: number | null): MotivoDeMeta {
-  if (codigo === null) return "otro";
-  return MOTIVOS.get(codigo) ?? (codigo >= 200 && codigo <= 299 ? "permiso" : "otro");
-}
+/** Tambien la dice «Mis redes» al comprobar la cuenta: ahi no es un permiso que falte. */
+export const SIN_VINCULAR =
+  "Meta no pudo comprobar que tu Instagram y tu página de Facebook estén vinculados. Revisa que lo estén y que tengas activada la verificación en dos pasos.";
 
 /**
- * Dos rechazos de Instagram que llegan con el numero de un permiso que falta (200 y 10) y sin un
- * subcodigo que los distinga: solo se reconocen por el texto de Meta, que se mira para esto y nada mas
- * (documentation/instagram-platform/instagram-api-with-unified-login/eligibility-and-troubleshooting,
- * 23-dic-2026).
+ * Dos rechazos de Instagram que llegan con el numero de un permiso que falta (200 y 10). El de los
+ * mensajes apagados lo publica Meta con dos textos, y solo a uno le da subcodigo; el de la cuenta
+ * personal no tiene. Por eso se mira tambien el texto, para esto y nada mas (docs/messenger-platform/
+ * error-codes y documentation/instagram-platform/instagram-api-with-unified-login/
+ * eligibility-and-troubleshooting, 27-dic-2026).
  */
 const POR_SU_TEXTO: ReadonlyArray<readonly [texto: RegExp, codigo: number]> = [
-  [/disabled access to Instagram Direct Messaging/i, CODIGO_MENSAJES_APAGADOS],
+  [/disabled access to Instagram Direct Messag(?:ing|es)/i, CODIGO_MENSAJES_APAGADOS],
   [/account type is not business or creator/i, CODIGO_CUENTA_PERSONAL],
 ];
 
-/** El codigo propio de ese rechazo, o null si es otro. En las demas redes esas palabras no dicen nada de la cuenta. */
-export const codigoPorElTexto = (red: Red | "whatsapp", texto: string): number | null =>
-  red === "instagram" ? (POR_SU_TEXTO.find(([este]) => este.test(texto))?.[1] ?? null) : null;
+/** El codigo propio de ese rechazo, o null si es otro. En las demas redes nada de esto habla de la cuenta. */
+export function codigoPorElTexto(red: Red | "whatsapp", texto: string, subcodigo: number | null = null): number | null {
+  if (red !== "instagram") return null;
+  if (sonLosMensajesApagados(subcodigo)) return CODIGO_MENSAJES_APAGADOS;
+  return POR_SU_TEXTO.find(([este]) => este.test(texto))?.[1] ?? null;
+}
 
 /**
  * Por que no salio un mensaje, dicho para la persona. Es lo UNICO de un fallo que
@@ -125,17 +113,21 @@ export function mensajeParaUsuarioDeRed(red: Red, codigo: number | null): string
   const nombre = NOMBRE_DE_RED[red];
   if (codigo === CODIGO_SIN_CONFIGURAR) return `Contestar por ${nombre} aún no está configurado en el servidor. Avisa al equipo de VICINO.`;
   if (codigo === CODIGO_RESPUESTA_INESPERADA) return "No se pudo enviar por un error interno de VICINO. Avisa al equipo.";
-  if (codigo === CODIGO_HAY_QUE_RECONECTAR) return `Hay que volver a conectar tu ${nombre}. Hazlo en Mis redes.`;
+  // Como el aviso de arriba de Mensajes: si esa tienda todavia puede conectar, lo sabe «Mis redes».
+  if (codigo === CODIGO_HAY_QUE_RECONECTAR) return `Tu ${nombre} dejó de funcionar en VICINO. En Mis redes te decimos qué hacer.`;
   if (codigo === CODIGO_LLAVE_EN_DUDA) return `${nombre} no reconoció tu conexión esta vez. Intenta de nuevo en un momento.`;
   if (codigo === CODIGO_MENSAJES_APAGADOS) return `${nombre} tiene apagado el acceso a mensajes de tu cuenta. En Mis redes te decimos cómo prenderlo.`;
-  if (codigo === CODIGO_CUENTA_PERSONAL) return `Tu ${nombre} es personal. Cámbialo a cuenta profesional en su app y vuelve a conectarlo en Mis redes.`;
+  if (codigo === CODIGO_CUENTA_PERSONAL) return `Tu ${nombre} es personal. Cámbialo a cuenta profesional en su app y luego entra a Mis redes.`;
   switch (motivoDeMeta(codigo)) {
     case "ventana":
       return `Pasaron más de 24 horas desde el último mensaje del cliente; ${nombre} ya no permite responder.`;
     case "persona":
       return `${nombre} no puede entregarle mensajes a esa persona: quizá te bloqueó o cerró su cuenta.`;
+    case "su_pais":
+      return `Por las reglas de privacidad de Europa y Japón, Meta no dejó salir este mensaje. Intenta contestarle desde ${nombre}.`;
     case "otra_app":
       return `Otra herramienta conectada a tu cuenta está atendiendo esta conversación. Contesta desde ahí o desde ${nombre}.`;
+    case "llave":
     case "permiso":
       return `VICINO no tiene permiso para contestar en tu cuenta de ${nombre}. Avisa al equipo de VICINO.`;
     case "ritmo":
@@ -143,8 +135,12 @@ export function mensajeParaUsuarioDeRed(red: Red, codigo: number | null): string
     case "temporal":
       return `${nombre} tuvo un problema temporal. Intenta de nuevo en un momento.`;
     case "sancion":
-      return `Meta frenó por un tiempo los mensajes de tu cuenta. Revisa los avisos en ${nombre}.`;
-    case "otro":
+      return `Meta frenó los mensajes de tu cuenta. Revisa los avisos en ${nombre}.`;
+    case "sin_cuenta":
+      return `Meta no encuentra tu cuenta de ${nombre}, o VICINO ya no tiene permiso para usarla. Avisa al equipo de VICINO.`;
+    case "sin_vincular":
+      return SIN_VINCULAR;
+    default:
       return codigo === null
         ? `No hubo respuesta de ${nombre}. Intenta de nuevo en un momento.`
         : `${nombre} no aceptó el mensaje (código ${codigo}).`;

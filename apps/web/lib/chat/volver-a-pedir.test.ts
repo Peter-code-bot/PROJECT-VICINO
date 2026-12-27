@@ -237,7 +237,7 @@ const VENCIDA = mensaje("vencida", "venta_vencida", 'La venta de "Taza" venció 
 interface Escena {
   operaciones?: ChatOperation[];
   producto?: Producto;
-  /** Lo que contesta selectChatProduct. Sin decirlo, el chat no debería cambiar de producto. */
+  /** Lo que contesta el servidor al cambiar el producto del chat. Sin decirlo, no debería cambiarse. */
   elegir?: () => Promise<object>;
   ventas?: "ready" | "loading" | "error";
   /** Falso mientras se comprueban las operaciones del chat. */
@@ -278,7 +278,9 @@ async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, ele
       "../actions": {
         sendMessage: () => assert.fail("mandó un mensaje"),
         getMessagesBefore: nada,
-        selectChatProduct: (entrada: object) => {
+      },
+      "@/lib/chat/producto-del-chat": {
+        elegirProducto: (entrada: object) => {
           assert.ok(elegir, "no hacía falta cambiar el producto del chat");
           elegidas.push(entrada);
           return elegir();
@@ -286,7 +288,7 @@ async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, ele
       },
       "./chat-operation-card": { ChatOperationCard: EnTarjeta },
       "./venta-vencida": { AvisoDeVenta: EnAviso, BotonVolverAPedir: Boton },
-      "./sale-confirmation-form": { SaleConfirmationForm: ElFormulario },
+      "./sale-confirmation-form": { SaleConfirmationForm: ElFormulario, olvidarVentasEnDuda: nada },
       "./chat-sales-history-drawer": { ChatSalesHistoryDrawer: ElHistorial },
       "./chat-product-selector": { ChatProductSelector: Selector },
       "@/components/chat/cuenta-del-chat": { useCuentaDelChat: () => (deOtraCuenta ? cuenta : null) },
@@ -297,7 +299,7 @@ async function abrirChat({ operaciones = [venta()], producto: activo = TAZA, ele
         useChatOperations: (_chat: string, ids: string[], _restaurar: unknown, _permitido: boolean, aviso: () => void) => {
           pedidas = ids;
           alSalir = aviso;
-          const abierto = { operations: operaciones, history: operaciones, ready: listas, nextCursor: null, error: null, refresh: nada, isPending: () => false, errorFor: () => undefined };
+          const abierto = { operations: operaciones, history: operaciones, ready: listas, nextCursor: null, error: null, refresh: nada, anotarCambio: nada, isPending: () => false, errorFor: () => undefined };
           const cerrado = (seCerro || porCancelar) && { chatCerrado: true, ready: false, error: CHAT_CERRADO };
           return { ...abierto, ...cerrado, ...(porCancelar && { operations: [], history: [porCancelar], porCancelar }) };
         },
@@ -491,7 +493,7 @@ test("un corte se dice en español, sin hablar de un envío que no hubo", async 
   for (const [caso, elegir, esperado] of [
     ["sin red", () => Promise.reject(new TypeError("Failed to fetch")), /^No pudimos abrir la confirmación\. /],
     ["sin respuesta de la base", async () => ({ error: "No se pudo comprobar el resultado. Reintenta el mismo envío.", code: "UNAVAILABLE" }), /^No pudimos abrir la confirmación\. /],
-    ["página de otra versión", () => Promise.reject(Object.assign(new Error("Server Action was not found"), { name: "UnrecognizedActionError" })), /VICINO se actualizó/],
+    ["no contestó a tiempo", () => Promise.reject(new DOMException("signal is aborted without reason", "AbortError")), /^No pudimos abrir la confirmación\. /],
   ] as Array<[string, () => Promise<object>, RegExp]>) {
     const chat = await abrirChat({ producto: PLATO, elegir });
     const motivo = await chat.volver["la tarjeta"]()?.();
@@ -583,7 +585,8 @@ async function formularios() {
   const { SaleConfirmationForm } = await cargarReal<Formulario>("app/(marketplace)/chat/[id]/sale-confirmation-form.tsx", {
     stubs: {
       react,
-      "../actions": { createSaleConfirmation: async (datos: Record<string, unknown>) => { enviadas.push(datos); return { data: { id: OTRA_VENTA } }; } },
+      "@/lib/chat/proponer-venta": { proponerVenta: async (datos: Record<string, unknown>) => { enviadas.push(datos); return { confirmation: { id: OTRA_VENTA }, repeated: false }; } },
+      sonner: { toast: { error: (texto: string) => assert.fail(texto) } },
       "./sale-confirmation-form.module.css": { default: {} },
     },
   });

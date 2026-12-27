@@ -1,4 +1,4 @@
-/** Real S04-B React components in Chrome, server actions replaced at the boundary.
+/** Real S04-B React components in Chrome, server actions and our own routes replaced at the boundary.
  * This verifies browser behavior, not a deployed SQL/RLS/Realtime installation. */
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -37,16 +37,20 @@ async function main() {
   const mocks: Record<string, string> = {
     // El de verdad arrastra el router viejo de Next, que no se puede empaquetar para el navegador.
     "@sentry/nextjs": "module.exports=new Proxy({},{get:()=>()=>{}});",
-    "@/hooks/use-chat-operations": "export const useChatOperations=()=>({operations:[],history:[],ready:true,error:null,nextCursor:null,loadingMore:false,refresh:async()=>true,loadMore:async()=>{},mutate:async()=>false,isPending:()=>false,errorFor:()=>undefined});",
+    "@/hooks/use-chat-operations": "export const useChatOperations=()=>({operations:[],history:[],ready:true,error:null,nextCursor:null,loadingMore:false,refresh:async()=>true,loadMore:async()=>{},anotarCambio:()=>{},mutate:async()=>false,isPending:()=>false,errorFor:()=>undefined});",
     "../actions": `
       export const sendMessage=async()=>({error:'Sending is outside this S04-B fixture'});
       export const getMessagesBefore=async()=>({items:[],nextCursor:null});
-      export async function getChatProducts(input){window.s04b.listCalls.push(input);return {data:window.s04b.products,sellers:[{id:'seller',nombre:'Vendedor sintético',foto:null}],sellerId:'seller'};}
-      export async function selectChatProduct(input){const f=window.s04b;f.selectCalls.push(input);
+    `,
+    "@/lib/chat/producto-del-chat": `
+      export async function leerCatalogo(input){window.s04b.listCalls.push(input);return {data:window.s04b.products,sellers:[{id:'seller',nombre:'Vendedor sintético',foto:null}],sellerId:'seller'};}
+      export async function elegirProducto(input){const f=window.s04b;f.selectCalls.push(input);
         if(f.holdSelect)return new Promise(resolve=>{f.finishSelect=resolve;});
         return f.selectResult;
       }
-      export async function createSaleConfirmation(input){
+    `,
+    "@/lib/chat/proponer-venta": `
+      export async function proponerVenta(input){
         const f=window.s04b;f.saleCalls.push(input);
         if(f.holdSale)return new Promise(resolve=>{f.finishSale=resolve;});
         const result=f.saleResults.shift()??{data:{id:'synthetic-sale'}};

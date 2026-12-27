@@ -90,8 +90,9 @@ async function main() {
     "@/lib/supabase/client": "export const createClient=()=>window.s04.client;",
     "../actions": `export const sendMessage=(_chat,text)=>window.s04.send(text);
       export const getMessagesBefore=async()=>{const f=window.s04;if(!f.blockOlder)return {items:[],nextCursor:null};f.olderRequested=true;await new Promise(resolve=>{f.releaseOlder=resolve;});return {items:[{...f.rows[0],id:"late-older",texto:"Historial tardio descartado"}],nextCursor:null};};
-      export const getChatProducts=async()=>({data:window.s04.catalogProducts??[],sellers:[{id:'seller',nombre:'Vendedor sintético',foto:null}],sellerId:'seller'});
-      export const selectChatProduct=async()=>{
+`,
+    "@/lib/chat/producto-del-chat": `export const leerCatalogo=async()=>({data:window.s04.catalogProducts??[],sellers:[{id:'seller',nombre:'Vendedor sintético',foto:null}],sellerId:'seller'});
+      export const elegirProducto=async()=>{
         const f=window.s04;f.product=f.catalogProducts[0];f.productRevision++;
         return {data:{product:f.product,revision:f.productRevision}};
       };`,
@@ -103,14 +104,14 @@ async function main() {
     "@/hooks/use-firmas-adjuntos": "export const useFirmasAdjuntos=()=>new Map();",
     // S04-A owns message/sales transport. The operation store and drawer have
     // separate actual-component coverage in test-venta-chat-ui.ts.
-    "@/hooks/use-chat-operations": `const refresh=async()=>true,loadMore=async()=>{},reveal=()=>{};
+    "@/hooks/use-chat-operations": `const refresh=async()=>true,loadMore=async()=>{},reveal=()=>{},anotarCambio=()=>{};
       export function useChatOperations(_chat,_ids,_restoration,enabled=true){
         // Only mirror sale IDs actually delivered by ChatWindow's real sales
         // reconciler. Reading all fixture rows would hide lost/late snapshots.
         const delivered=new Set(_ids);
         const rows=enabled?window.s04.sales.filter(s=>delivered.has(s.id)).map(s=>({...s,intentMessageId:null,saleId:s.id})):[];
         return {operations:rows,history:rows,ready:enabled,error:null,nextCursor:null,loadingMore:false,
-          refresh,loadMore,reveal,mutate:async()=>false,isPending:()=>false,errorFor:()=>undefined};
+          refresh,loadMore,reveal,anotarCambio,mutate:async()=>false,isPending:()=>false,errorFor:()=>undefined};
       }`,
     "@/components/moderation/report-menu-button": "export const ReportMenuButton=()=>null;",
     "@/components/ui/user-avatar": "export const UserAvatar=()=>null;",
@@ -118,7 +119,7 @@ async function main() {
       React.createElement('div',{'data-transport-history':true},
         React.createElement('button',{onClick:p.onClose},'Cerrar historial'),
         ...p.model.history.map(s=>React.createElement('div',{key:s.id,'data-sale-id':s.id},'Venta '+s.id))):null;`,
-    "./sale-confirmation-form": `import React from 'react';export const SaleConfirmationForm=p=>React.createElement('button',{
+    "./sale-confirmation-form": `import React from 'react';export const olvidarVentasEnDuda=()=>{};export const SaleConfirmationForm=p=>React.createElement('button',{
       onClick:()=>{window.s04.sales=[{id:'created-sale',status:'pending_confirmation',created_at:'2026-09-25T10:00:01Z'}];p.onCreated();p.onClose();}
     },'Crear venta sintética');`,
     "./message-photos": "export const MessagePhotos=()=>null;",

@@ -37,6 +37,7 @@ lista de chats de VICINO, junto a los de WhatsApp, y lo contesta desde ahí.
 | Lista y conversación | `/chat` y `/chat/redes/<id>` |
 | Conectar, pausar y desconectar cuentas | `/admin/redes` |
 | Lo que se le pide a Meta | `apps/web/lib/redes/graph.ts` |
+| Qué quiere decir cada error de Meta | `apps/web/lib/redes/clasificar.ts`; en corto, más abajo |
 | Mandar un mensaje inventado, firmado | `scripts/meta-simular-webhook.mjs` |
 | Decisiones y su porqué | `openspec/changes/2026-12-22-bandeja-instagram-messenger/design.md` |
 
@@ -183,6 +184,53 @@ tienda solo la desconecta desde «Mis redes», se quedan.
 En los tres casos se le pide a Meta que deje de avisar de la página. Si Meta no lo hace, la cuenta se borra o
 se desconecta igual, y Sentry recibe el identificador de la página, para quitar los avisos a mano. También lo
 recibe si una baja se corta sin saberse si terminó. Lo que siga llegando no se guarda.
+
+## Qué quiere decir el número de un error de Meta
+
+Sale en el aviso de Sentry y en `error_codigo` de cada mensaje que no salió. La lista es una sola para
+Instagram, Messenger y WhatsApp, `apps/web/lib/redes/clasificar.ts`: de ahí sale lo que hace VICINO y lo que
+lee la tienda. En corto:
+
+| Número | Qué pasó | Qué hacer |
+| --- | --- | --- |
+| 1, 2, 1200, 131000, 131016, 133004 | Meta falló por dentro | nada: se pasa solo. Si se repite, leer `detalle`: el 1 también sale si la petición va mal armada |
+| 4, 17, 32, 341, 613, 80001, 80002, 80006, 80007, 80008, 130429, 2534040 | Meta frenó: vamos muy rápido | nada: se pasa solo |
+| 131057 | la cuenta de WhatsApp está en mantenimiento, por ejemplo mientras Meta la prepara para mandar más rápido | nada: se pasa solo. Si es por eso, tarda hasta un minuto |
+| 131056 | muchos mensajes seguidos a la misma persona | esperar unos segundos |
+| 0, 102, 190 | la llave ya no sirve | la de una tienda: que vuelva a conectar en «Mis redes». La del equipo: otro token, con el paso 7 o, si es de WhatsApp, el 8 de su guía |
+| 3, 10, 131005 y de 200 a 299 (menos el 230) | a la llave le falta un permiso | la de una tienda: que vuelva a conectar y lo deje prendido. La del equipo: los mismos pasos, con todos sus permisos |
+| 2534041 | ese Instagram tiene apagado el acceso a mensajes. A veces llega solo el 200, y lo dice `detalle` | prenderlo en su app: paso 3 |
+| 2018028 | Meta todavía no aprueba la app: solo deja escribirle a quien tenga un rol en ella | **App Review**: paso 17 |
+| 2018065, 2018278, 2534022, 131047 | pasaron las 24 horas para contestar | esperar a que la persona vuelva a escribir |
+| 230, 551, 1545041, 2018001, 2018108, 2534014 | a esa persona no se le puede escribir: bloqueó la cuenta, cerró la suya o no dio permiso | nada |
+| 130497 | WhatsApp no deja que esa cuenta le escriba, ni le conteste, a personas de ese país | nada desde VICINO. Si parece un error, reclamarlo a Meta |
+| 2018336 | las reglas de privacidad de Europa y Japón no dejaron salir el mensaje | que la tienda conteste desde la app de esa red |
+| 131026 | ese número no tiene WhatsApp, o su versión es muy vieja | nada |
+| 131062 | el cliente no enseña su número | nada |
+| 131021 | es el propio número de la tienda | nada |
+| 131030 | el número de prueba de Meta solo escribe a los autorizados | autorizarlo: paso 4 de la guía de WhatsApp |
+| 131048, 131049 | WhatsApp frenó por la calidad de los mensajes | esperar, y ver la calidad del número en WhatsApp Manager |
+| 368, 131031, 1893063, 2534029 | Meta sancionó la cuenta | leer los avisos de Meta en esa cuenta |
+| 131042 | Meta no pudo cobrar | revisar el pago en WhatsApp Manager |
+| 33 | Meta no encuentra lo que se le pidió, o esa llave no lo puede ver | ver que la cuenta siga existiendo. Si es del equipo, que su token la tenga asignada: paso 6 |
+| 133010 | ese número no está registrado con Meta | el de una tienda: que toque «Comprobar de nuevo» en «Mis redes». El del equipo: registrarlo otra vez en Meta |
+| 131037 | es un número de los que da Meta (555), y el nombre que muestra no está aprobado | cambiar ese nombre en WhatsApp Manager |
+| 2534077 | Meta no pudo comprobar que ese Instagram y su página estén vinculados | que lo estén, y que quien los administra tenga la verificación en dos pasos |
+| 2018300, 2534037 | otra herramienta conectada a la cuenta atiende esa conversación | quitarla en la configuración de la página |
+| 100 | un dato no vale. Al conectar, es que el código ya se usó o venció | al conectar, empezar de nuevo. En lo demás, leer `detalle` en el aviso |
+| 36008 | la dirección de regreso no es la que tiene la app de Meta | que ahí esté `https://conectar.vicinomarket.com/api/redes/vuelta` |
+| otro | no está en la lista | leer `detalle`. Si se repite, sumarlo a la lista con lo que diga la documentación de Meta |
+
+- **Si salen dos**, como `100/36008`, el segundo dice más, pero solo si está en la lista. El 33, solo junto al 100;
+  en WhatsApp también llega sin otro, y es que ese número ya no existe.
+- **De los números de Meta, solo el 190 tira la llave de una tienda**, y solo si Meta lo repite al momento. Lo
+  que no está en la lista no tira ninguna ni le pide a nadie que vuelva a conectar.
+- **También se tira sin un 190**: si su Instagram resulta personal (-6), si la tienda quita a VICINO desde su
+  WhatsApp Business, y si quien la conectó le quita el permiso en Meta.
+- **Los negativos son de VICINO**: -1, falta el token en el servidor; -2, un error interno; -3, la tienda tiene
+  que volver a conectar; -4, Meta no reconoció su llave, pero no basta para tirarla; -5, su Instagram tiene
+  apagado el acceso a mensajes; -6, su Instagram es personal.
+- **La ventana donde se conecta un WhatsApp** da otros números: `apps/web/lib/redes/pagina-de-whatsapp.ts`.
 
 ## Si Sentry avisa «Alguien pidió en Meta que se borre lo suyo»
 

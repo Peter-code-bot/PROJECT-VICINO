@@ -10,7 +10,12 @@
 // de la funcion va que operacion fallo y el id de la peticion, para buscarla en Stripe.
 import Stripe from "npm:stripe@23.3.0";
 
-import { normalizarContracargoStripe, normalizarCuentaStripe, normalizarPagoStripe } from "./eventos.ts";
+import {
+  normalizarContracargosStripe,
+  normalizarContracargoStripe,
+  normalizarCuentaStripe,
+  normalizarPagoStripe,
+} from "./eventos.ts";
 import { parametrosDeMonto } from "./montos.ts";
 import { clasificarErrorStripe, describirErrorStripe } from "./stripe-errores.ts";
 import {
@@ -209,6 +214,17 @@ export function crearProveedorStripe(c: {
         return normalizarContracargoStripe(await stripe.disputes.retrieve(contracargoId, {}, { stripeAccount: cuentaId }));
       } catch (e) {
         anotar("consultar_contracargo", e);
+        throw caido();
+      }
+    },
+
+    async listarContracargos({ pagoId, cuentaId }): Promise<ContracargoNormalizado[]> {
+      try {
+        // 100 es lo mas que da por pagina; un pago con mas disputas no se lee a medias.
+        const lista = await stripe.disputes.list({ payment_intent: pagoId, limit: 100 }, { stripeAccount: cuentaId });
+        return normalizarContracargosStripe(lista, pagoId);
+      } catch (e) {
+        anotar("listar_contracargos", e);
         throw caido();
       }
     },

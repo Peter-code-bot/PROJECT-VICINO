@@ -222,9 +222,9 @@ test("lo que le escriben a ese Instagram llega a su tienda, y se contesta por la
 
   // Y si la vuelve personal, ahi puede volver a conectarla.
   ana.meta.personales.add(cuenta);
-  assert.deepEqual((await contestar(ana.tienda)).resultado, { ok: false, error: "Tu Instagram es personal. Cámbialo a cuenta profesional en su app y vuelve a conectarlo en Mis redes." });
+  assert.deepEqual((await contestar(ana.tienda)).resultado, { ok: false, error: "Tu Instagram es personal. Cámbialo a cuenta profesional en su app y luego entra a Mis redes." });
   assert.deepEqual([(await ana.enPantalla()).estado, (await llavesDe(ana.tienda)).map(({ estado: guardada }) => guardada)], ["reconectar", ["retirada"]]);
-  assert.deepEqual((await contestar(ana.tienda)).resultado, { ok: false, error: "Hay que volver a conectar tu Instagram. Hazlo en Mis redes." });
+  assert.deepEqual((await contestar(ana.tienda)).resultado, { ok: false, error: "Tu Instagram dejó de funcionar en VICINO. En Mis redes te decimos qué hacer." });
   assert.equal(ana.meta.enviados.length, 2);
   ana.sinRastro();
 });

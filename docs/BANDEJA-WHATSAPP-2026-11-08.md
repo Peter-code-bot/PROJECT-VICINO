@@ -80,12 +80,13 @@ Negocio abre /seller/bandeja
 | Pieza | Archivo |
 | --- | --- |
 | Migracion (5 tablas, RLS, 7 RPC, realtime, 4 purgas) | `supabase/migrations/20261217100000_bandeja_whatsapp.sql` |
-| Arnes que la ejecuta en un Postgres embebido (168 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
+| Arnes que la ejecuta en un Postgres embebido, con las que la cambian despues (177 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
 | Pruebas de base de lo que vino despues | `scripts/test-whatsapp-sin-numero-sql.ts`, `scripts/test-whatsapp-telefono-sql.ts` |
 | Webhook (GET verificacion, POST avisos) | `apps/web/app/api/webhooks/whatsapp/route.ts` |
 | Revision diaria: avisa si Meta, o un numero, deja de mandar durante 24 h | `apps/web/app/api/cron/whatsapp-latido/route.ts` (Vercel Cron, `apps/web/vercel.json`) |
 | Cliente de Graph (enviar texto, marcar leido; `server-only`) | `apps/web/lib/whatsapp/graph.ts` |
 | Frases para la persona, etiquetas y constantes compartidas | `apps/web/lib/whatsapp/presentacion.ts` |
+| Que quiere decir cada error de Meta | `apps/web/lib/redes/clasificar.ts`, tambien para Instagram y Messenger |
 | Firma HMAC y comparacion en tiempo constante | `apps/web/lib/whatsapp/firma.ts` |
 | Ventana de 24 h (calculo y etiquetas) | `apps/web/lib/whatsapp/ventana.ts` |
 | Configuracion del servidor (token, version, verify token, app secret) | `apps/web/lib/whatsapp/config.ts` |
@@ -362,10 +363,13 @@ siguen entrando (el webhook no usa el token), pero el cliente no ve las palomita
 mas probable es que **responder tambien falle**, porque usa el mismo token y el mismo
 endpoint. En `detalle` viene lo que contesto Meta.
 
+Si el aviso es «WhatsApp rechazo un envio (codigo)» puede ser cualquier otro numero: estan todos en
+`docs/BANDEJA-INSTAGRAM-MESSENGER-2026-12-22.md`, en «Qué quiere decir el número de un error de Meta».
+
 | Codigo | Que significa segun Meta | Que hacer |
 | --- | --- | --- |
-| 3, 10, 200 a 299, 131005 | el token no tiene el permiso, o se lo quitaron | abrir el token en el [depurador de Meta](https://developers.facebook.com/tools/debug/accesstoken): tiene que listar `whatsapp_business_messaging`. Si falta, repetir el paso 8 con ese permiso marcado |
-| 0, 190 | el token caduco o se invalido | repetir el paso 8 con caducidad **Never** (el token de «API Setup» dura horas) |
+| 3, 10, 200 a 299 (menos 230), 131005 | el token no tiene el permiso, o se lo quitaron | abrir el token en el [depurador de Meta](https://developers.facebook.com/tools/debug/accesstoken): tiene que listar `whatsapp_business_messaging`. Si falta, repetir el paso 8 con ese permiso marcado |
+| 0, 102, 190 | el token caduco o se invalido | repetir el paso 8 con caducidad **Never** (el token de «API Setup» dura horas) |
 
 Si ya no tienes el token a la mano no lo busques, porque Meta no lo vuelve a mostrar: genera
 otro con el paso 8. Va solo al depurador de Meta y a Vercel, nunca a un chat ni al repo.
@@ -435,11 +439,11 @@ base (va a Sentry y Meta reintenta).
 
 `scripts/db-probe.mjs` no acepta PL/pgSQL (rechaza la palabra END) y el `--dry-run` de
 `apply-migration.mjs` solo imprime. Por eso existe `scripts/sql/arnes-bandeja-whatsapp/`:
-ejecuta la migracion completa en un **PostgreSQL embebido** (PGlite,
+ejecuta la migracion completa, y las que la cambian despues, en un **PostgreSQL embebido** (PGlite,
 `@electric-sql/pglite` con pgcrypto, devDependency de la raiz; hasta el 16-dic-2026 era
 `embedded-postgres`) imitando lo minimo de Supabase (roles
 anon/authenticated, `auth.uid()`, `vault.decrypted_secrets`, `has_role`, `profiles`,
-`user_roles`, publicacion realtime) y ejercita los RPC bajo roles reales. Hoy (23-dic-2026) son 168
+`user_roles`, `audit_log`, `cron.job`, publicacion realtime) y ejercita los RPC bajo roles reales. Hoy (27-dic-2026) son 177
 comprobaciones en verde, y CI las corre en el job de pruebas unitarias: privilegios y RLS, firma valida/invalida/mal formada (P0401),
 cuerpo no JSON, con U+0000 y con medio emoji, duplicados por cuerpo y por wamid, contactos que no son array,
 timestamps del futuro, avisos fuera de orden, numero no conectado (evento recortado),

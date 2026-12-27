@@ -36,12 +36,13 @@ import "server-only";
 import { z } from "zod";
 import { pedirAGraph, type ClienteDeTienda } from "@/lib/whatsapp/graph";
 import { CODIGO_CUENTA_PERSONAL, CODIGO_LLAVE_EN_DUDA } from "@/lib/whatsapp/presentacion";
+import { motivoDeMeta, numeroQueExplica } from "./clasificar";
 import { Llave, pruebaDelAppSecret } from "./cofre";
 import { RE_ID_DE_META } from "./config";
 import type { RedConectable } from "./estados-de-conexion";
 import type { MotivoDelViaje } from "./finales-del-viaje";
 import { EN_LA_NUBE } from "./graph";
-import { codigoPorElTexto, motivoDeMeta } from "./presentacion";
+import { codigoPorElTexto } from "./presentacion";
 import { reportarPaso, type Paso } from "./viaje";
 
 /** La app de Meta de VICINO, y por dónde se le habla. */
@@ -77,11 +78,6 @@ const MAXIMO_DE_VUELTAS = 10;
 /** De WhatsApp se pregunta por cada número: con más no daría tiempo. */
 const MAXIMO_DE_WHATSAPPS = 5;
 const MAXIMO_DE_NUMEROS = 20;
-
-/** Un código que ya no vale: 100. Que ese mismo número sea de la dirección de regreso lo dice un subcódigo sin documentar. */
-const PARAMETRO_QUE_NO_VALE = 100;
-const OTRO_REGRESO = 36008;
-const LLAVE_RECHAZADA = 190;
 
 const errorSchema = z.looseObject({
   error: z.looseObject({
@@ -160,7 +156,8 @@ export async function cambiarCodigo(
   }
   const { motivo } = sinEntender("canjear", numerosDe(r));
   const error = errorDe(r);
-  const yaNoVale = r !== null && r.status < 500 && error?.code === PARAMETRO_QUE_NO_VALE && error.error_subcode !== OTRO_REGRESO;
+  // El dato que Meta no aceptó es el código. Si es la dirección de regreso, lo dice con un subcódigo.
+  const yaNoVale = r !== null && r.status < 500 && error !== null && motivoDeMeta(numeroQueExplica(error.code, error.error_subcode)) === "dato";
   return { motivo: yaNoVale ? "codigo_vencido" : motivo };
 }
 
@@ -311,8 +308,7 @@ async function losQueSirven(cliente: ClienteDeTienda, waba: string, caben: numbe
 function noSeLeyo(r: Contestado | null, red: RedConectable): { motivo: MotivoDelViaje } {
   if (codigoPorElTexto(red, errorDe(r)?.message ?? "") === CODIGO_CUENTA_PERSONAL) return { motivo: "cuenta_personal" };
   const { motivo } = sinEntender("cuentas", numerosDe(r));
-  const codigo = errorDe(r)?.code;
-  const deUnPermiso = codigo !== undefined && codigo !== LLAVE_RECHAZADA && motivoDeMeta(codigo) === "permiso";
+  const deUnPermiso = motivoDeMeta(errorDe(r)?.code ?? null) === "permiso";
   return { motivo: deUnPermiso ? "falta_permiso" : motivo };
 }
 

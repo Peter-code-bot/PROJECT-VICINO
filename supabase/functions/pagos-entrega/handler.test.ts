@@ -70,6 +70,26 @@ test("entrega: codigo incorrecto -> 409 codigo_incorrecto con intentos", async (
   assert.deepEqual(b, { status: 409, cuerpo: { ok: false, error: "codigo_bloqueado" } });
 });
 
+test("entrega: con los cobros en pausa dice si es la de todos, y nada mas de por que", async () => {
+  /** Lo que contesta si la base rechaza el codigo con ese hint, y de quien se pregunto por la pausa. */
+  const rechazada = async (hint: string, enPausaGeneral: () => Promise<boolean>) => {
+    const preguntas: string[] = [];
+    const deps = depsDePrueba({
+      usuarios: { [UUID_VENDEDOR]: { validar_codigo_entrega: () => { throw traducirErrorRpc({ code: "PT409", hint }); } } },
+      enPausaGeneral: (vendedorId) => { preguntas.push(vendedorId); return enPausaGeneral(); },
+    });
+    const { status, cuerpo: contesta } = await leer(await crearManejadorEntrega(deps)(peticion(cuerpo, { usuario: UUID_VENDEDOR })));
+    assert.deepEqual([status, deps.proveedor.llamadas.length], [409, 0], "no se cobra nada");
+    return [contesta, preguntas];
+  };
+  const deLaSuya = { ok: false, error: "cobro_suspendido" };
+  assert.deepEqual(await rechazada("cobro_suspendido", async () => true), [{ ...deLaSuya, datos: { pausaGeneral: true } }, [UUID_VENDEDOR]]);
+  assert.deepEqual(await rechazada("cobro_suspendido", async () => false), [deLaSuya, [UUID_VENDEDOR]]);
+  // Si no se pudo averiguar, se contesta igual: el rechazo no cambia.
+  assert.deepEqual(await rechazada("cobro_suspendido", async () => { throw new Error("sin base"); }), [deLaSuya, [UUID_VENDEDOR]]);
+  assert.deepEqual(await rechazada("orden_no_autorizada", async () => true), [{ ok: false, error: "orden_no_autorizada" }, []], "solo se pregunta si hay pausa");
+});
+
 test("entrega: proveedor sin respuesta -> 200 captura_pendiente", async () => {
   const { deps, op } = escenario();
   deps.proveedor.programar("capturar", "desconocido");

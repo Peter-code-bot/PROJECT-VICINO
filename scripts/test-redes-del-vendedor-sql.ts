@@ -2,7 +2,8 @@
 //
 // 20261228000000_redes_del_vendedor: la base de «Mis redes», donde quien vende conecta su Instagram, su Messenger o su
 // WhatsApp. Que cada paso lo de solo quien debe, que una cuenta sea de una sola tienda, que la llave entre siempre
-// cifrada y se tire en cuanto sobra, y que lo que el equipo ya conecto siga igual.
+// cifrada y se tire en cuanto sobra, y que lo que el equipo ya conecto siga igual. Con las que siguieron puestas: lo que
+// se prueba son las funciones de hoy.
 //
 //   pnpm exec tsx scripts/test-redes-del-vendedor-sql.ts
 import assert from "node:assert/strict";
@@ -11,8 +12,8 @@ import { after, before, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { aplicar, revertir } from "./lib/pglite-moderacion";
 import {
-  ADMIN, MIGRACION, REVERSION, TEXTOS, avisoDeInstagram, cargarCofre, como, crearBaseDeRedes, entorno, foto, idDeMeta, llamar,
-  nuevaLlave, nuevaTienda, pagina, pasosEn, rechaza, telefono, usuarioDe,
+  ADMIN, MIGRACION, REVERSION, TEXTOS, avisoDeInstagram, cargarCofre, como, crearBaseDeRedes, entorno, foto, idDeMeta, lasQueSiguen,
+  llamar, nuevaLlave, nuevaTienda, pagina, pasosEn, rechaza, telefono, usuarioDe,
   type Cofre, type Fila, type Papel, type Red, type Viaje,
 } from "./lib/pglite-redes";
 
@@ -45,6 +46,8 @@ let r: ReturnType<typeof pasosEn>;
 /** La tienda que el equipo ya tenia conectada antes de la migracion, y la base de ese momento. */
 let delEquipo: Awaited<ReturnType<typeof conectarPorElEquipo>>;
 let antes: { foto: Awaited<ReturnType<typeof foto>>; canales: Fila[] };
+/** Y la de recien puesta la migracion, sin las que siguieron. */
+let recienPuesta: Awaited<ReturnType<typeof foto>>;
 
 const filas = async <T = Fila>(sql: string, valores: unknown[] = [], base = db) => (await base.query<T>(sql, valores)).rows;
 async function sola<T = Fila>(sql: string, valores: unknown[] = []): Promise<T> {
@@ -71,11 +74,12 @@ const suspender = (tienda: string, si = true) => filas("update public.profiles s
 const vencido = (viaje: Viaje) => filas("update redes_privadas.intentos set vence_at = now() - interval '1 minute' where id = $1", [viaje.intento]);
 const delAdmin = <T>(funcion: string, argumentos: Fila) => llamar<T>(db, "authenticated", ADMIN, funcion, argumentos);
 
-/** Las dos bandejas de una tienda, sin las columnas de esta migracion. */
+/** Las dos bandejas de una tienda, sin las columnas de esta migracion ni las de las que siguieron. */
 const canalesDe = (tienda: string, base = db) => filas(`
-  select to_jsonb(w) - 'origen' - 'conexion' - 'conexion_at' - 'convive_con_telefono' as canal from public.canales_whatsapp w where negocio_id = $1
+  select to_jsonb(w) - array['origen', 'conexion', 'conexion_at', 'convive_con_telefono', 'fuera_de_la_nube_desde', 'fuera_de_la_nube_hasta'] as canal
+    from public.canales_whatsapp w where negocio_id = $1
   union all
-  select to_jsonb(m) - 'origen' - 'conexion' - 'conexion_at' from public.canales_meta m where negocio_id = $1`, [tienda], base);
+  select to_jsonb(m) - array['origen', 'conexion', 'conexion_at', 'conectada_at'] from public.canales_meta m where negocio_id = $1`, [tienda], base);
 
 async function conectarPorElEquipo(base: PGlite) {
   const tienda = await nuevaTienda(base, { negocio: "Fonda Lupe", piloto: false });
@@ -98,6 +102,8 @@ before(async () => {
   delEquipo = await conectarPorElEquipo(db);
   antes = { foto: await foto(db), canales: await canalesDe(delEquipo.tienda) };
   await aplicar(db, MIGRACION);
+  recienPuesta = await foto(db);
+  for (const siguiente of lasQueSiguen(MIGRACION)) await aplicar(db, siguiente);
 });
 after(() => db?.close());
 
@@ -136,13 +142,12 @@ test("el equipo puede quitar un canal como hoy; si lo conecto la tienda, su llav
   assert.ok(await r.conectar(tienda, "whatsapp", telefono()), "y ya puede conectar otro numero");
 });
 
-test("ninguna funcion de hoy cambia, y las nuevas son estas, cada una para un solo papel", async () => {
-  const ahora = await foto(db);
+test("ninguna funcion que ya habia cambia, y las nuevas son estas, cada una para un solo papel", async () => {
   const deAntes = new Set(antes.foto.funciones.map(({ firma }) => firma));
-  assert.deepEqual(ahora.funciones.filter(({ firma }) => deAntes.has(firma)), antes.foto.funciones);
-  assert.deepEqual(ahora.permisos, antes.foto.permisos, "ni un permiso, una politica o un disparador de hoy");
+  assert.deepEqual(recienPuesta.funciones.filter(({ firma }) => deAntes.has(firma)), antes.foto.funciones);
+  assert.deepEqual(recienPuesta.permisos, antes.foto.permisos, "ni un permiso, una politica o un disparador de los que habia");
 
-  const nuevas = ahora.funciones.filter(({ firma }) => !deAntes.has(firma));
+  const nuevas = recienPuesta.funciones.filter(({ firma }) => !deAntes.has(firma));
   assert.deepEqual(
     Object.fromEntries(nuevas.map(({ firma, permisos }) => [firma, permisos])),
     Object.fromEntries(Object.entries(FUNCIONES).map(([firma, papel]) => [firma, [`${papel}:EXECUTE`, "postgres:EXECUTE"].sort().join(" ")])));
@@ -257,8 +262,9 @@ test("en la web el boleto lo abre una vez, y solo, el navegador que empezo; dice
     p_estado_hash: cofre.huellaDePase(viaje.boleto), p_navegador_hash: null, p_inicio_hash: cofre.huellaDePase(viaje.inicio!),
   }), null, "sin decir que navegador");
 
-  const { desde, ...abierto } = (await r.abrir(viaje))!;
+  const { desde, segundos, ...abierto } = (await r.abrir(viaje))!;
   assert.deepEqual(abierto, { red: "messenger", tienda: "Fonda Lupe", usuario: usuarioDe(tienda) }, "nada de eso lo gasto");
+  assert.ok(Number(segundos) > 840 && Number(segundos) <= 900, `lo que le queda: ${segundos}`);
   assert.equal(new Date(desde as string).toISOString(), "2026-05-04T18:30:00.000Z");
   assert.equal(await r.abrir({ ...viaje, navegador: cofre.generarPase() }), null, "ya abierto, no se abre en otro");
 });
@@ -641,8 +647,10 @@ test("los avisos de Meta entran como hoy a la cuenta que conecto la tienda", asy
   const recibir = async ({ firma, cuerpo }: { firma: string; cuerpo: string }) =>
     (await como<{ r: Fila }>(db, "anon", null, "select public.ingerir_webhook_meta($1, $2) as r", [firma, cuerpo]))[0]!.r;
 
-  const aviso = avisoDeInstagram(secreto, cuenta, "mid_prueba_0001");
-  await rechaza(recibir({ ...aviso, firma: avisoDeInstagram(nuevaLlave(), cuenta, "mid_prueba_0001").firma }), "P0401");
+  // Un segundo adelante: es de despues de conectarla, sin depender del milisegundo.
+  const cuando = Date.now() + 1000;
+  const aviso = avisoDeInstagram(secreto, cuenta, "mid_prueba_0001", cuando);
+  await rechaza(recibir({ ...aviso, firma: avisoDeInstagram(nuevaLlave(), cuenta, "mid_prueba_0001", cuando).firma }), "P0401");
   await rechaza(recibir({ ...aviso, cuerpo: aviso.cuerpo.replace("Hola", "Hoy") }), "P0401");
   assert.equal((await recibir(aviso)).nuevos, 1);
   await recibir(aviso);
@@ -660,9 +668,9 @@ test("los avisos de Meta entran como hoy a la cuenta que conecto la tienda", asy
   assert.equal((await contestar(tienda)).pagina_id, cuenta);
   for (const quien of [otra, ADMIN]) await rechaza(contestar(quien), "P0002");
 
-  // Guardar o no lo que llega despues de desconectar es de otra entrega: esta no cambia lo que se recibe.
+  // Lo que llega despues de desconectarla ya no se guarda (20261228001000).
   assert.equal(await r.desconectar(tienda, "instagram", canal), true);
-  assert.equal((await recibir(avisoDeInstagram(secreto, cuenta, "mid_prueba_0003"))).nuevos, 1);
+  assert.equal((await recibir(avisoDeInstagram(secreto, cuenta, "mid_prueba_0003", cuando))).sin_canal, 1);
 });
 
 // --- Lo que se limpia solo ---
@@ -741,12 +749,21 @@ const todo = async (base: PGlite) => ({
 });
 
 test("aplicarla otra vez, ya con cuentas conectadas, no cambia nada", async () => {
-  await r.conectar(await nuevaTienda(db), "messenger", pagina());
-  await r.hastaConfirmar(await nuevaTienda(db), "whatsapp", [telefono()]);
-  const primera = await todo(db);
-  assert.ok(primera.guardado.every((tabla) => tabla.length > 0));
-  await aplicar(db, MIGRACION);
-  assert.deepEqual(await todo(db), primera);
+  // Aparte: con las que siguieron puestas ya no se repite, y se detiene sola.
+  const base = await crearBaseDeRedes();
+  try {
+    await conectarPorElEquipo(base);
+    await aplicar(base, MIGRACION);
+    const pasos = pasosEn(base, cofre);
+    await pasos.conectar(await nuevaTienda(base), "messenger", pagina());
+    await pasos.hastaConfirmar(await nuevaTienda(base), "whatsapp", [telefono()]);
+    const primera = await todo(base);
+    assert.ok(primera.guardado.every((tabla) => tabla.length > 0));
+    await aplicar(base, MIGRACION);
+    assert.deepEqual(await todo(base), primera);
+  } finally {
+    await base.close();
+  }
 });
 
 test("sin las bandejas, o si la tarea que vence los viajes no queda programada, no se aplica nada", async () => {

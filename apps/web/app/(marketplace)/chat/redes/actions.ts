@@ -16,6 +16,7 @@ import { z } from "zod";
 
 import { enforce, metaEnvioRateLimit, readHeavyRateLimit } from "@/lib/rate-limit";
 import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
+import { esDeLaLlave, motivoDeMeta, type MotivoDeMeta } from "@/lib/redes/clasificar";
 import { configuracionMeta } from "@/lib/redes/config";
 import {
   clienteDeCuenta,
@@ -25,7 +26,7 @@ import {
   type ResultadoEnvioDeRed,
 } from "@/lib/redes/graph";
 import { llaveDeCanal, type LlaveDeCanal } from "@/lib/redes/llave-de-canal";
-import { LARGO_DE_RED, NOMBRE_DE_RED, mensajeParaUsuarioDeRed, motivoDeMeta, redDe, yaNoEstaConectada } from "@/lib/redes/presentacion";
+import { LARGO_DE_RED, NOMBRE_DE_RED, mensajeParaUsuarioDeRed, redDe, yaNoEstaConectada } from "@/lib/redes/presentacion";
 import { createClient } from "@/lib/supabase/server";
 import {
   CODIGO_CUENTA_PERSONAL,
@@ -52,7 +53,7 @@ const preparadoSchema = z.looseObject({ mensaje_id: z.uuid(), texto: z.string() 
 /** Errores que preparar_envio_meta escribe para la persona. */
 const CON_MENSAJE_PROPIO = new Set(["22023", "55000", "P0002"]);
 /** Del dia a dia: no hay nada que arreglar. */
-const SIN_AVISO = new Set(["ventana", "persona", "ritmo"]);
+const SIN_AVISO = new Set<MotivoDeMeta>(["ventana", "persona", "ritmo"]);
 /**
  * Rechazos que son de la cuenta y no de ese mensaje, y como se anotan: los arregla la tienda, y «Mis
  * redes» le dice como. A una cuenta personal no le sirve su llave ni al volverla profesional.
@@ -204,11 +205,11 @@ export async function marcarLeidaRedes(input: unknown): Promise<{ ok: boolean }>
   return { ok: true };
 }
 
-/** Mejor esfuerzo: solo se avisa si falta un permiso, que tampoco dejaria contestar. */
+/** Mejor esfuerzo: solo se avisa si es de la llave o de un permiso, que tampoco dejaria contestar. */
 async function avisarVisto(destino: DestinoDeRed, con: ConQueContestar): Promise<void> {
   const pagina = await comoPagina(destino, con);
   const visto = pagina.ok ? await marcarVistoEnRed(pagina.cliente, destino) : pagina;
-  if (visto.ok || motivoDeMeta(visto.codigo) !== "permiso") return;
+  if (visto.ok || !esDeLaLlave(visto.codigo)) return;
   Sentry.captureMessage(`${NOMBRE_DE_RED[destino.red]} rechazo la confirmacion de lectura (${visto.codigo})`, {
     level: "warning",
     tags: { action: "marcarLeidaRedes", codigo: String(visto.codigo) },

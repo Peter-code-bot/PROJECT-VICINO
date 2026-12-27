@@ -9,9 +9,11 @@
  */
 import assert from "node:assert/strict";
 import { createHmac, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { basename } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { cargarReal } from "../../apps/web/lib/pruebas/cargar-real";
+import { funcionesQueEscribe, sinCargar } from "./migraciones.mjs";
 import { extraerFuncion } from "./pglite-comunidades";
 import { estado, leerDelRepo } from "./pglite-moderacion";
 
@@ -145,6 +147,21 @@ export async function crearBaseDeRedes(): Promise<PGlite> {
   const db = await PGlite.create({ extensions: { pgcrypto } });
   for (const paso of await pasosDeLaBase()) await db.exec(paso);
   return db;
+}
+
+/** Las de «Mis redes», en su orden: con la ultima quedan las funciones de hoy. */
+const HASTA_HOY: readonly string[] = [MIGRACION, SOLTAR, AVISOS, AL_DIA, A_TODOS];
+
+/**
+ * Las que le faltan a una base para tener las funciones de hoy: todas, o las que van despues de esa. Se detiene si otra migracion
+ * escribe una de esas funciones y no esta en la lista: se estaria probando la de antes.
+ */
+export function lasQueSiguen(desde?: string): readonly string[] {
+  const nombre = (ruta: string) => basename(ruta, ".sql");
+  const cargadas = [...BANDEJAS, ...HASTA_HOY].map(nombre);
+  const suyas = new Set(cargadas.flatMap((migracion) => funcionesQueEscribe(migracion)));
+  assert.deepEqual(sinCargar([...cargadas, nombre(CANALES_DEL_EQUIPO)], (funcion) => suyas.has(funcion)), [], "va en HASTA_HOY, de scripts/lib/pglite-redes.ts");
+  return desde === undefined ? HASTA_HOY : HASTA_HOY.slice(HASTA_HOY.indexOf(desde) + 1);
 }
 
 /** Todo lo que la migracion puede tocar, para comparar antes y despues. */
