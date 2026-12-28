@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
+import { versionDePublicacion } from "./version-de-publicacion";
 
 const UID = "00000000-0000-4000-8000-000000000001";
 const PID = "00000000-0000-4000-8000-0000000000aa";
@@ -15,6 +16,15 @@ const QUITADA = `https://proyecto.invalid/storage/v1/object/public/product-media
 const ELEGIDAS = [{ slug: "postres", is_primary: false }, { slug: "comida", is_primary: true }];
 
 const AHORA = "2026-12-28T10:00:00.123456+00:00";
+const DESPUES = "2026-12-28T10:07:00.654321+00:00";
+const FILA = {
+  id: PID, slug: "pan-a1b2", categoria: "comida", tipo: "producto", estatus: "disponible", galeria_imagenes: [QUITADA], updated_at: AHORA,
+  titulo: "Pan de muerto", descripcion: "", precio: 45.5, modo_precio: "precio", ubicacion: "Centro", tipo_entrega: "punto_encuentro", estado: null,
+  color: null, precio_negociable: false, allow_appointments: false, appointment_start_time: null, appointment_end_time: null,
+  appointment_duration_minutes: null, product_categories: [{ is_primary: true, categories: { slug: "comida", nombre: "Comida" } }],
+};
+/** La que tenía al abrir el formulario. */
+const ABIERTA = versionDePublicacion(FILA);
 
 type Fallo = { code: string; message: string; hint?: string };
 const SIN_FUNCION: Fallo = { code: "PGRST202", message: "Could not find the function public.cambiar_categorias_de_publicacion in the schema cache" };
@@ -35,13 +45,17 @@ interface Caso {
   anterior?: boolean;
   /** La persona ya salió del formulario. */
   sinAbrir?: boolean;
-  /** Cuándo había cambiado la publicación al abrir el formulario. */
+  /** La sesión se cerró. */
+  sinSesion?: boolean;
+  /** Cómo estaba la publicación al abrir el formulario. */
   version?: string;
-  /** Otra pestaña la guarda entre que se lee y se escribe. */
-  cambiaEnMedio?: boolean;
+  /** Lo que ya es distinto al guardar. */
+  yaCambio?: object;
+  /** Lo que cambia entre que se lee y se escribe. */
+  cambiaEnMedio?: object;
 }
 
-async function guardar({ accion, rpc, falla, activas = ["comida", "postres"], yaSalio = false, anterior = false, sinAbrir = false, version, cambiaEnMedio = false }: Caso) {
+async function guardar({ accion, rpc, falla, activas = ["comida", "postres"], yaSalio = false, anterior = false, sinAbrir = false, sinSesion = false, version, yaCambio, cambiaEnMedio }: Caso) {
   const tabla: Array<[string, unknown?]> = [];
   /** La fecha que se exige al escribir la publicación. */
   const exigidas: unknown[] = [];
@@ -51,10 +65,12 @@ async function guardar({ accion, rpc, falla, activas = ["comida", "postres"], ya
   const borradas: string[] = [];
   const despues: Array<() => Promise<void>> = [];
   const sentry = sentryEspia();
-  const fila = { id: PID, slug: "pan-a1b2", categoria: "comida", tipo: "producto", estatus: "disponible", galeria_imagenes: [QUITADA], updated_at: AHORA };
+  let fila = { ...FILA, ...yaCambio };
+  let enMedio = cambiaEnMedio;
 
   const desde = (nombre: string) => {
     let operacion = "leer";
+    let exigida: unknown;
     const contestar = () => {
       if (nombre === "categories") {
         return falla === "leer" ? { data: null, error: CORTADA } : { data: activas.map((slug) => ({ id: `id-${slug}`, slug })), error: null };
@@ -64,8 +80,14 @@ async function guardar({ accion, rpc, falla, activas = ["comida", "postres"], ya
       if (operacion === "escribir" && yaSalio) {
         return { data: null, error: { code: "23505", message: 'duplicate key value violates unique constraint "products_services_pkey"' } };
       }
-      if (operacion === "cambiar") escrituras += 1;
-      return { data: operacion === "cambiar" && cambiaEnMedio ? null : fila, error: null };
+      if (operacion !== "cambiar") return { data: fila, error: null };
+      if (enMedio) {
+        fila = { ...fila, ...enMedio, updated_at: DESPUES };
+        enMedio = undefined;
+      }
+      if (exigida !== undefined && exigida !== fila.updated_at) return { data: null, error: null };
+      escrituras += 1;
+      return { data: fila, error: null };
     };
     const anotar = (cual: string, valores?: unknown) => {
       operacion = cual;
@@ -73,7 +95,7 @@ async function guardar({ accion, rpc, falla, activas = ["comida", "postres"], ya
       return cadena;
     };
     const cadena = {
-      eq: (columna: string, valor: unknown) => { if (columna === "updated_at") exigidas.push(valor); return cadena; },
+      eq: (columna: string, valor: unknown) => { if (columna === "updated_at") exigidas.push(exigida = valor); return cadena; },
       select: () => cadena, neq: () => cadena, in: () => cadena,
       insert: (valores: unknown) => anotar("escribir", valores),
       update: () => anotar("cambiar"),
@@ -84,7 +106,7 @@ async function guardar({ accion, rpc, falla, activas = ["comida", "postres"], ya
     return cadena;
   };
   const cliente = {
-    auth: { getUser: async () => ({ data: { user: { id: UID } } }) },
+    auth: { getUser: async () => ({ data: { user: sinSesion ? null : { id: UID } } }) },
     from: desde,
     rpc: (nombre: string, argumentos?: unknown) => {
       llamadas.push([nombre, argumentos]);
@@ -147,6 +169,13 @@ for (const accion of ["publicar", "guardar"] as const) {
     assert.deepEqual([fin, funcion.length, revalidadas], [{ guardada: true }, 1, RUTAS]);
     // Si falta algo, se dice igual.
     assert.deepEqual((await guardar({ accion, sinAbrir: true, rpc: CORTADA })).fin, { error: FALTAN[accion], guardada: true });
+  });
+
+  test(`al ${accion} con la sesión cerrada se va a entrar, y quien ya salió del formulario se queda donde está`, async () => {
+    const aEntrar = await guardar({ accion, sinSesion: true });
+    assert.match(String(aEntrar.fin), /^redirect:\/login\?/);
+    const seQueda = await guardar({ accion, sinSesion: true, sinAbrir: true });
+    assert.deepEqual([seQueda.fin, seQueda.escrituras, seQueda.llamadas], [{ error: "Tu sesión se cerró. Entra otra vez." }, 0, []]);
   });
 
   test(`al ${accion}, si la base todavía no tiene la función, escribe las categorías como antes`, async () => {
@@ -216,23 +245,45 @@ test("un formulario que no sabe quedarse abierto sigue de largo, y a Sentry le l
 });
 
 const CAMBIO = {
-  error: "Esta publicación cambió después de que abriste este formulario, quizá en otra pestaña o teléfono. Para dejar lo que ves aquí, vuelve a tocar «Guardar». Para ver cómo quedó, recarga la página.",
+  error: "Esta publicación cambió después de que abriste este formulario, quizá en otra pestaña o teléfono. Para dejar lo que ves aquí, vuelve a tocar «Guardar». Para ver cómo quedó, toca «Actualizar»: se borra lo que cambiaste aquí.",
   cambio: true,
 };
 
 test("si la publicación cambió después de abrir el formulario, avisa y no escribe nada", async () => {
-  const { fin, escrituras, borradas, funcion, revalidadas } = await guardar({ accion: "guardar", version: "2026-12-28T09:00:00.5+00:00" });
-  assert.deepEqual([fin, escrituras, borradas, funcion, revalidadas], [CAMBIO, 0, [], [], []]);
-  // Y si cambia entre que se lee y se escribe, tampoco pisa lo otro.
-  const enMedio = await guardar({ accion: "guardar", version: AHORA, cambiaEnMedio: true });
-  assert.deepEqual([enMedio.fin, enMedio.borradas, enMedio.funcion], [CAMBIO, [], []]);
+  for (const caso of [{ yaCambio: { titulo: "Pan de feria" } }, { cambiaEnMedio: { titulo: "Pan de feria" } }]) {
+    const { fin, escrituras, borradas, funcion, revalidadas } = await guardar({ accion: "guardar", version: ABIERTA, ...caso });
+    assert.deepEqual([fin, escrituras, borradas, funcion, revalidadas], [CAMBIO, 0, [], [], []]);
+  }
 });
 
-test("si no cambió, guarda; y un formulario que no dice cuándo la abrió, guarda como siempre", async () => {
-  const igual = await guardar({ accion: "guardar", version: AHORA });
+test("una vista mueve la fecha pero no lo que se edita: se guarda sin avisar", async () => {
+  const antes = await guardar({ accion: "guardar", version: ABIERTA, yaCambio: { updated_at: DESPUES } });
+  assert.deepEqual([antes.fin, antes.exigidas], [A_LA_FICHA.guardar, [DESPUES]]);
+  const enMedio = await guardar({ accion: "guardar", version: ABIERTA, cambiaEnMedio: {} });
+  assert.deepEqual([enMedio.fin, enMedio.exigidas, enMedio.escrituras], [A_LA_FICHA.guardar, [AHORA, DESPUES], 1]);
+});
+
+test("si no cambió, guarda; y un formulario que no dice cómo estaba, guarda como siempre", async () => {
+  const igual = await guardar({ accion: "guardar", version: ABIERTA });
   assert.deepEqual([igual.fin, igual.exigidas], [A_LA_FICHA.guardar, [AHORA]]);
   for (const version of [undefined, ""]) {
-    const { fin, exigidas } = await guardar({ accion: "guardar", version });
+    const { fin, exigidas } = await guardar({ accion: "guardar", version, yaCambio: { titulo: "Pan de feria" } });
     assert.deepEqual([fin, exigidas], [A_LA_FICHA.guardar, []]);
   }
+});
+
+test("la versión cambia con cada cosa que se edita, y no con las categorías en otro orden ni con lo demás", () => {
+  for (const cambio of [
+    { titulo: "Otro" }, { descripcion: "Con azúcar" }, { precio: 46 }, { modo_precio: "cotizacion" }, { ubicacion: "Cholula" }, { tipo_entrega: "acordar_chat" },
+    { estado: "nuevo" }, { color: "Rojo" }, { precio_negociable: true }, { allow_appointments: true }, { appointment_start_time: "09:00" },
+    { appointment_end_time: "18:00" }, { appointment_duration_minutes: 30 }, { galeria_imagenes: [] },
+    { product_categories: [{ is_primary: true, categories: { slug: "postres" } }] },
+    { product_categories: [{ is_primary: false, categories: { slug: "comida" } }] },
+  ]) assert.notEqual(versionDePublicacion({ ...FILA, ...cambio }), ABIERTA, JSON.stringify(cambio));
+  assert.equal(versionDePublicacion({ ...FILA, updated_at: DESPUES, estatus: "pausado" } as typeof FILA), ABIERTA);
+  const [comida, postres] = [{ is_primary: true, categories: { slug: "comida" } }, { is_primary: false, categories: { slug: "postres" } }];
+  assert.equal(
+    versionDePublicacion({ ...FILA, product_categories: [comida, postres] }),
+    versionDePublicacion({ ...FILA, product_categories: [postres, comida] }),
+  );
 });

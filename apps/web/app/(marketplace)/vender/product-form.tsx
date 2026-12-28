@@ -116,8 +116,8 @@ export interface ProductInitialValues {
   appointment_days?: DiasDeAtencion;
   imagen_principal?: string | null;
   galeria_imagenes: string[];
-  /** Cuándo cambió por última vez, al abrir el formulario. */
-  updated_at?: string | null;
+  /** Cómo estaba la publicación al abrir el formulario (versionDePublicacion). */
+  version?: string;
 }
 
 export interface UbicacionAnterior { lat: number; lng: number; etiqueta: string }
@@ -372,6 +372,14 @@ const OTRA_VERSION = {
   editar: "VICINO se actualizó mientras editabas y estos cambios ya no se pueden guardar. Copia lo que escribiste, actualiza la página y vuelve a hacerlos.",
 } as const;
 
+/** Para quien ya salió del formulario y no ve su aviso. */
+const NO_QUEDO_IGUAL = {
+  create: "Tu publicación no salió. Entra a «Vender» para intentarlo otra vez.",
+  edit: "Tus cambios no se guardaron. Vuelve a editar tu publicación para hacerlos otra vez.",
+  aMedias: "Tu publicación se guardó, pero faltó algo. Vuelve a editarla para revisarla.",
+  conDuda: "No sabemos si tu publicación se guardó. Búscala en tu perfil.",
+} as const;
+
 const SE_PIERDEN_LOS_CAMBIOS = "Se perderán los cambios que hiciste en esta publicación.";
 
 /** Sin sesión el almacén no recibe las fotos, y volver a tocar el botón no sirve. */
@@ -403,9 +411,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const salidaRef = useRef<AbortController | null>(null);
   const enCaminoRef = useRef<Promise<unknown> | null>(null);
   /** Con qué se compara al guardar, para no escribir encima de otro cambio. null: ya no se compara. */
-  const versionRef = useRef(initialValues?.updated_at ?? null);
+  const versionRef = useRef(initialValues?.version ?? null);
   const idPublicacionRef = useRef<string | null>(null);
   const [error, setError] = useState("");
+  const [avisoDeCambio, setAvisoDeCambio] = useState("");
   // Un objeto nuevo en cada toque: el mismo rechazo vuelve a llevar a su campo.
   const [rechazo, setRechazo] = useState<Rechazo | null>(null);
   const [loading, setLoading] = useState(false);
@@ -912,7 +921,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   /** La accion contesto con un aviso: el formulario se queda abierto, con todo en su sitio. */
   async function atenderAviso(aviso: string, guardada = false, cambio = false) {
     // Ya se le avisó: si vuelve a guardar, se queda con lo que ve.
-    if (cambio) versionRef.current = null;
+    if (cambio) {
+      versionRef.current = null;
+      setAvisoDeCambio(aviso);
+    }
     if (guardada) {
       conservarLoSubido();
       setYaSalio(true);
@@ -922,6 +934,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     }
     setError(aviso);
     liberarEnvio();
+    if (yaSalioDeAqui()) avisarQueNoQuedo(guardada);
   }
 
   /** Otra publicacion. Del almacen no se borra nada: lo subido puede ser de una que si salio. */
@@ -973,6 +986,11 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   /** En vez de abrirle la ficha a quien ya está en otra pantalla. */
   function avisarQueQuedo() {
     toast.success(mode === "edit" ? "Tus cambios ya se guardaron." : "Tu publicación ya salió.");
+  }
+
+  /** Si un intento anterior se quedó sin respuesta, ese pudo guardarse. */
+  function avisarQueNoQuedo(guardada = false) {
+    toast.error(NO_QUEDO_IGUAL[guardada ? "aMedias" : respuestaPerdida ? "conDuda" : mode]);
   }
 
   /** Deja reintentar. Si fue porque la sesión se cerró, repetir no sirve: se dice y se deja entrar. */
@@ -1055,6 +1073,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         // Relanzarla abriria la pantalla aunque la persona ya este en otra.
         if (!yaSalioDeAqui()) throw err;
         if (yaSePublico(err)) avisarQueQuedo();
+        else avisarQueNoQuedo();
         return;
       }
       if (esAccionDeOtraVersion(err)) {
@@ -1067,6 +1086,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       } else if (saveStarted) {
         // A lost or late action response may hide a committed row. Preserve its files across later retries too.
         conservarLoSubido();
+        if (yaSalioDeAqui()) toast.error(NO_QUEDO_IGUAL.conDuda);
         await avisarFallo(mode === "edit"
           ? "No pudimos confirmar si se guardó. Vuelve a tocar «Guardar»."
           : "No pudimos confirmar si se publicó. Vuelve a tocar «Publicar»: no saldrá repetida.");
@@ -1110,7 +1130,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const isEdit = mode === "edit";
   const esRenta = esRentaOInmueble(tipoSeleccionado, categories);
   // El aviso pide actualizar la pagina y dentro de la app no hay con que.
-  const pideActualizar = (Object.values(OTRA_VERSION) as string[]).includes(error);
+  const pideActualizar = [...Object.values<string>(OTRA_VERSION), avisoDeCambio].includes(error);
   const opcionesDeEntrega = DELIVERY_OPTIONS.filter((o) => (o.for as readonly string[]).includes(tipoSeleccionado));
   // Una entrega que ya no se ofrece se queda como esta mientras no se elija
   // otra: su opcion va sin valor y la accion no toca la columna. Sin ella el

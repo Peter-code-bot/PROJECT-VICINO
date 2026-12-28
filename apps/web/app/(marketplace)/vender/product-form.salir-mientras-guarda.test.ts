@@ -96,12 +96,61 @@ for (const [mode, dice] of [["create", "Tu publicación ya salió."], ["edit", "
   });
 }
 
-test("si ya salió y la sesión se había cerrado, tampoco cambia de pantalla ni dice que salió", async () => {
+test("si ya salió y la sesión se había cerrado, tampoco cambia de pantalla y se le dice que no salió", async () => {
   const formulario = await montar();
   await formulario.enviar();
   formulario.salir();
   formulario.respuestas[0]!.mal(aEntrar());
   assert.equal(await formulario.termina(0), "sin cambiar de pantalla");
+  assert.deepEqual(formulario.avisos(), ["Tu publicación no salió. Entra a «Vender» para intentarlo otra vez."]);
+});
+
+for (const [mode, contesto, dice] of [
+  ["create", { error: "Revisa el título" }, "Tu publicación no salió. Entra a «Vender» para intentarlo otra vez."],
+  ["edit", { error: "Cambió", cambio: true }, "Tus cambios no se guardaron. Vuelve a editar tu publicación para hacerlos otra vez."],
+  ["edit", { error: "Faltó algo", guardada: true }, "Tu publicación se guardó, pero faltó algo. Vuelve a editarla para revisarla."],
+] as const) {
+  test(`si ya salió y no quedó como la mandó, se le dice donde esté (${mode}: ${contesto.error})`, async () => {
+    const formulario = await montar(mode);
+    await formulario.enviar();
+    formulario.salir();
+    formulario.respuestas[0]!.bien(contesto);
+    assert.equal(await formulario.termina(0), "sin cambiar de pantalla");
+    assert.deepEqual(formulario.avisos(), [dice]);
+  });
+}
+
+const NO_SABEMOS = "No sabemos si tu publicación se guardó. Búscala en tu perfil.";
+
+test("si ya salió y no hubo respuesta, se le dice que no se sabe", async () => {
+  for (const mode of ["create", "edit"] as const) {
+    const formulario = await montar(mode);
+    await formulario.enviar();
+    formulario.salir();
+    formulario.respuestas[0]!.mal(new TypeError("Failed to fetch"));
+    assert.equal(await formulario.termina(0), "sin cambiar de pantalla");
+    assert.deepEqual(formulario.avisos(), [NO_SABEMOS]);
+  }
+});
+
+test("si el primer intento se quedó sin respuesta, un rechazo del segundo no asegura que no quedó", async () => {
+  const formulario = await montar();
+  await formulario.enviar();
+  formulario.respuestas[0]!.mal(new TypeError("Failed to fetch"));
+  await formulario.termina(0);
+  await formulario.enviar();
+  formulario.salir();
+  formulario.respuestas[1]!.bien({ error: "Espera un momento" });
+  await formulario.termina(1);
+  assert.deepEqual(formulario.avisos(), [NO_SABEMOS]);
+});
+
+test("si sigue en el formulario, el aviso sale ahí y no aparte", async () => {
+  const formulario = await montar("edit");
+  await formulario.enviar();
+  formulario.respuestas[0]!.bien({ error: "Revisa el título" });
+  await formulario.termina(0);
+  assert.match(formulario.leer(), /Revisa el título/);
   assert.deepEqual(formulario.avisos(), []);
 });
 

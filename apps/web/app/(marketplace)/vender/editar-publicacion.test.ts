@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buscarElementos, cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
 import { crearSupabaseFalso, type Fila, type RespuestaFalsa } from "../../../lib/pruebas/supabase-falso";
+import { versionDePublicacion } from "./version-de-publicacion";
 
 const VENDEDOR = { id: "00000000-0000-4000-8000-0000000000b1" };
 const PUBLICACION = "00000000-0000-4000-8000-0000000000c1";
@@ -25,7 +26,7 @@ const PRODUCTO: Fila = {
   id: PUBLICACION, titulo: "Pan de prueba", descripcion: "Sintetico", precio: 100, modo_precio: "precio",
   tipo: "producto", categoria: "comida", ubicacion: "Colonia Inventada", tipo_entrega: "punto_encuentro",
   estado: null, color: null, precio_negociable: false, allow_appointments: false, appointment_start_time: null,
-  appointment_end_time: null, appointment_duration_minutes: null, imagen_principal: null, galeria_imagenes: [], updated_at: "2026-12-28T10:00:00.123456+00:00",
+  appointment_end_time: null, appointment_duration_minutes: null, imagen_principal: null, galeria_imagenes: [],
 };
 const CATEGORIAS: Fila[] = [
   { is_primary: true, categories: { slug: "comida" } },
@@ -84,7 +85,7 @@ test("abre con todas las categorias y la ubicacion guardada", async () => {
   ]);
   assert.deepEqual([valores?.ubicacion_lat, valores?.ubicacion_lng, valores?.ubicacion_precision], [19.04, -98.2, "exacta"]);
   // Para avisar al guardar si cambió mientras tanto.
-  assert.equal(valores?.updated_at, PRODUCTO.updated_at);
+  assert.equal(valores?.version, versionDePublicacion({ ...PRODUCTO, product_categories: CATEGORIAS } as unknown as Parameters<typeof versionDePublicacion>[0]));
 });
 
 test("si no se pueden leer las categorias, no abre con una sola", async () => {

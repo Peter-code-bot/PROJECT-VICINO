@@ -20,7 +20,7 @@ const CAMPOS = {
 const VALORES = {
   id: "p1", titulo: "Pan de prueba", descripcion: "", precio: 25, tipo: "producto", tipo_entrega: "punto_encuentro",
   categories: [{ slug: "comida", is_primary: true }], ubicacion: "Zona de prueba", ubicacion_lat: 19.04, ubicacion_lng: -98.21,
-  galeria_imagenes: [], updated_at: "2026-12-28T10:00:00.123456+00:00",
+  galeria_imagenes: [], version: "la-que-abrio",
 };
 
 /** Las props de los elementos que traen esa prop: el recortador y el mapa no se exportan. */
@@ -67,6 +67,7 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
   const plazosDeLectura: unknown[] = [];
   let selecciones = 0;
   let entradas = 0;
+  let recargas = 0;
   let falla = fallaLaSubida;
   let soltarSubida = () => {};
   let cortarGuardado = () => {};
@@ -131,7 +132,7 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
           return datos;
         }
       },
-      window: { location: { reload: () => {} } },
+      window: { location: { reload: () => { recargas += 1; } } },
       requestAnimationFrame: (hacer: () => void) => hacer(),
     },
   });
@@ -174,6 +175,8 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
     selecciones: () => selecciones,
     /** Cuántas veces se fue a entrar. */
     entradas: () => entradas,
+    recargas: () => recargas,
+    botones: () => pintado.botones(),
     tocar: pintado.tocar,
     yaNoFalla: () => { falla = undefined; },
     soltarSubida: () => soltarSubida(),
@@ -652,15 +655,24 @@ test("con una foto o un video, o al editar, no se pregunta", async () => {
   }
 });
 
-test("al guardar dice cuándo había cambiado la publicación, hasta que la persona ya sabe que cambió o el cambio puede ser suyo", async () => {
+test("al guardar dice cómo estaba la publicación al abrirla, hasta que la persona ya sabe que cambió o el cambio puede ser suyo", async () => {
   const versiones = (formulario: { recibidos: FormData[] }) => formulario.recibidos.map((envio) => envio.get("version"));
-  const abierta = VALORES.updated_at;
+  const abierta = VALORES.version;
 
   // Le avisan y vuelve a tocar «Guardar»: se queda con lo que ve.
   const avisada = await montar({ mode: "edit" });
   avisada.respuestas.push({ error: "Revisa el título" }, { error: "Cambió", cambio: true });
   for (let toque = 0; toque < 3; toque++) await avisada.enviar();
   assert.deepEqual([versiones(avisada), avisada.aviso()], [[abierta, abierta, null], ""]);
+
+  // O prefiere ver cómo quedó: en la app no hay otra forma de recargar.
+  const recarga = await montar({ mode: "edit" });
+  recarga.respuestas.push({ error: "Revisa el título" }, { error: "Cambió", cambio: true });
+  await recarga.enviar();
+  assert.ok(!recarga.botones().includes("Actualizar"), "con otro aviso, actualizar borraría lo escrito");
+  await recarga.enviar();
+  await recarga.tocar("Actualizar");
+  assert.equal(recarga.recargas(), 1);
 
   // Su propio guardado la cambió, o pudo cambiarla.
   const aMedias = await montar({ mode: "edit" });
