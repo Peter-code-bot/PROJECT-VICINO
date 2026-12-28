@@ -326,7 +326,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
 
         {/* ─── Offers section ─────────────────────────── */}
         <div className="mb-4 flex items-center justify-between">
-          <h3 className="font-heading text-lg font-bold text-foreground inline-flex items-center gap-2">
+          <h3 id="ofertas-titulo" tabIndex={-1} className="font-heading text-lg font-bold text-foreground inline-flex items-center gap-2">
             <MessageSquare className="h-5 w-5" />
             {responsesFailure || total === null ? "Ofertas" : `Ofertas (${total})`}
           </h3>

@@ -16,6 +16,7 @@ interface Pregunta {
   pendiente: boolean;
   onClose(): void;
   onConfirmar(): Promise<void>;
+  restaurarFoco(): void;
 }
 
 const SOLICITUD = "20000000-0000-4000-8000-000000000001";
@@ -26,6 +27,7 @@ async function abrir(cerrar: () => Promise<Resultado> = async () => ({ status: "
   const pintor = pintorDeCliente();
   const pedidas: unknown[] = [];
   const sucesos: string[] = [];
+  const enfocados: string[] = [];
   const avisa = (tipo: string) => (texto: string) => { sucesos.push(`${tipo}: ${texto}`); };
   const ConfirmacionCuenta = () => null;
   const { CerrarSolicitud } = await cargarReal<Modulo>("components/solicitudes/cerrar-solicitud.tsx", {
@@ -37,12 +39,20 @@ async function abrir(cerrar: () => Promise<Resultado> = async () => ({ status: "
       "@/components/cuentas/confirmacion-cuenta": { ConfirmacionCuenta },
       "@/lib/session-events": { invalidateSessionData: () => { sucesos.push("se vuelve a pedir lo guardado"); } },
     },
+    globales: { document: { getElementById: (id: string) => ({ focus: () => { enfocados.push(`#${id}`); } }) } },
   });
   const pantalla = pintor.montar(CerrarSolicitud, { requestId: SOLICITUD });
   return {
     ...pantalla,
     pedidas,
     sucesos,
+    /** Dónde queda el foco cuando la pregunta termina de cerrarse. */
+    foco: () => {
+      const [boton] = buscarElementos(pantalla.arbol(), "button");
+      (boton!.props!.ref as { current: object }).current = { focus: () => { enfocados.push("Cerrar solicitud"); } };
+      (buscarElementos(pantalla.arbol(), ConfirmacionCuenta)[0]!.props as unknown as Pregunta).restaurarFoco();
+      return enfocados;
+    },
     /** La pregunta que se ve, si hay alguna abierta. */
     pregunta: () => buscarElementos(pantalla.arbol(), ConfirmacionCuenta).map(({ props }) => props as unknown as Pregunta).find(({ open }) => open),
   };
@@ -81,6 +91,21 @@ test("al confirmar la cierra, lo dice y pone al día la página y lo guardado", 
   assert.deepEqual(pedidas, [SOLICITUD]);
   assert.deepEqual(sucesos, ["bien: Solicitud cerrada.", ...AL_DIA]);
   assert.equal(pregunta(), undefined);
+});
+
+test("al cerrarla el botón se va con la página al día: el foco pasa al título de las ofertas", async () => {
+  const cerrada = await preguntar();
+  await cerrada.confirmar();
+  assert.deepEqual(cerrada.foco(), ["#ofertas-titulo"]);
+});
+
+test("si no se cerró, el foco vuelve al botón", async () => {
+  const arrepentida = await preguntar();
+  arrepentida.cancelar();
+  assert.deepEqual(arrepentida.foco(), ["Cerrar solicitud"]);
+  const fallida = await preguntar(async () => ({ error: "No pudimos cerrar tu solicitud. Intenta de nuevo." }));
+  await fallida.confirmar();
+  assert.deepEqual(fallida.foco(), ["Cerrar solicitud"]);
 });
 
 test("si ya no estaba abierta lo dice sin tono de error, y también se pone al día", async () => {
