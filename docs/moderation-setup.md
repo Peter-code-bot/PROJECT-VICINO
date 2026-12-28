@@ -42,6 +42,10 @@ por email y flujo CSAM.
   `supabase/migrations/20261221203600_moderacion_de_eventos.sql`
   El evento de comunidad como contenido reportable (`community_event`): se
   oculta y se restaura por su id, junto con su hilo si lo tiene.
+- `supabase/migrations/20261221204500_baja_conserva_reportes.sql`
+  Quien da de baja su cuenta deja los reportes que mandó, sin su nombre
+  (`reporter_id` queda en NULL). Al ocultar solo cuentan los de personas con cuenta.
+  Cómo se revierte: 2.8.
 - `supabase/migrations/20261221220500_reportes_ritmo_y_aviso_anotado.sql`
   Hasta 10 reportes por hora y por cuenta, contados al guardar, y la fila de
   `audit_log` del aviso a la autoridad en la misma transacción que el aviso.
@@ -78,6 +82,13 @@ por email y flujo CSAM.
   hasta que se desestima el último de esos reportes; entonces se borra y queda en
   `audit_log` como `delete_community_post`, sin lo que decía. Lo que se reportó por
   seguridad infantil lo lee solo un admin.
+- `supabase/migrations/20261223150000_seguridad_infantil_lo_decide_un_admin.sql`
+  Cerrar un reporte de algo oculto que se reportó por seguridad infantil es de un
+  admin, igual que restaurarlo.
+- `supabase/migrations/20261229001100_ocultar_cuenta_desde_la_restauracion.sql` y
+  `supabase/migrations/20261229001200_un_reporte_se_decide_una_vez.sql`
+  Para ocultar solo cuentan los reportes posteriores a la última restauración. Un
+  reporte se decide una sola vez: a quien llega después se le dice que ya se decidió.
 - `supabase/migrations/20261231003300_reports_tipos_comunidad_y_solicitud.sql` y
   `supabase/migrations/20261231003400_reportar_comunidad_y_solicitud.sql`
   Se reporta una comunidad entera (`community`: su nombre, su foto o su propósito) y
@@ -102,10 +113,13 @@ por email y flujo CSAM.
 - Tipos compartidos: `packages/shared/src/validators/moderation.ts`
 - Email helper: `apps/web/lib/email/resend.ts`
 - Botones inyectados en:
-  - `app/(marketplace)/[categoria]/[slug]/page.tsx` (producto + sus reseñas)
+  - `components/product/gallery-top-bar.tsx` (producto, en el teléfono)
+  - `components/product/product-detail-desktop.tsx` (producto, en la computadora)
+  - `components/product/product-reviews-drawer.tsx` (reseñas de un producto)
   - `app/(marketplace)/perfil/profile-header.tsx` (perfil público)
   - `app/(marketplace)/perfil/profile-tabs.tsx` (reseñas en perfil)
   - `app/(marketplace)/chat/[id]/chat-window.tsx` (mensajes ajenos)
+  - `components/comunidades/post-card.tsx` y `hilo-publicacion.tsx` (publicación y comentario)
   - `components/comunidades/eventos/evento-detalle.tsx` (evento, con sesión)
   - `components/comunidades/detalle-cabecera.tsx` (la comunidad entera, a quien no la dirige)
   - `app/(marketplace)/solicitudes/[id]/page.tsx` (solicitud ajena, con sesión)
@@ -207,6 +221,24 @@ el SQL Editor no hay sesión.
 pnpm install
 ```
 La dep `resend` ya quedó añadida a `apps/web/package.json`.
+
+### 2.8 Revertir una migración de moderación
+Cada una tiene su archivo en `docs/rollback/` (las que solo agregan un tipo de
+reporte no: Postgres no quita valores de un enum). Se corre entera, a mano, como
+`postgres`. Si otra posterior cambió la misma función, se niega sin tocar nada y
+dice cuál: se revierten de la más nueva a la más vieja.
+
+`20261221204500` (la baja conserva los reportes), ensayada en local el 28-dic-2026
+con todas las de reportes puestas:
+1. Sola se niega: `auto_hide_on_threshold` ya es otra.
+2. Primero, en este orden: `20261231003400`, `20261229001200`, `20261229001100`,
+   `20261223150000`, `20261223140000`, `20261222230000` y `20261222170000`. Con menos
+   se sigue negando. Eso quita también lo que hace cada una: conviene más una
+   migración nueva que corrija lo que falle.
+3. No borra reportes. Si ya hay alguno sin persona, `reporter_id` se queda
+   admitiendo NULL y sale un aviso con cuántos son.
+4. Quien haya reportado por seguridad infantil deja de poder terminar su baja.
+5. Su fila de `supabase_migrations.schema_migrations` se quita aparte.
 
 ---
 
