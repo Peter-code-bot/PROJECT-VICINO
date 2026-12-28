@@ -4,7 +4,8 @@
  *
  * El cliente del almacen es el real y solo se finge la red: lo que se mira es
  * que un fallo del servidor no culpe a la conexion y llegue a Sentry con su
- * estado, y que quedarse sin red no llegue.
+ * estado, y que quedarse sin red no llegue. Si la peticion no termino, lo que
+ * los distingue es si VICINO contesta.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -44,7 +45,9 @@ interface Caso {
   red: Red;
   texto: typeof CONEXION;
   /** El estado HTTP con el que llega a Sentry. Sin el, no se reporta. */
-  estado?: number;
+  estado?: number | "sin estado";
+  /** VICINO contesta: el telefono si tiene red. */
+  hayRed?: boolean;
   /** La foto no se puede abrir: ni siquiera se intenta subir. */
   daniada?: boolean;
 }
@@ -52,6 +55,8 @@ interface Caso {
 const CASOS: Caso[] = [
   { que: "sin red", red: seCorta("Failed to fetch"), texto: CONEXION },
   { que: "sin red, dicho en español por el teléfono", red: seCorta("Se ha perdido la conexión de red."), texto: CONEXION },
+  { que: "el almacén no llegó a contestar, y el teléfono sí tiene red", red: seCorta("Failed to fetch"), hayRed: true, texto: SIN_CULPAR, estado: "sin estado" },
+  { que: "el almacén contestó algo que no se entiende", red: contesta(200, "<html></html>"), hayRed: true, texto: SIN_CULPAR, estado: "sin estado" },
   { que: "el servidor tardó demasiado", red: contesta(504, { message: "upstream request timeout" }), texto: SIN_CULPAR, estado: 504 },
   { que: "el servidor falló al leer la petición", red: contesta(500, { message: "fetch failed: socket aborted" }), texto: SIN_CULPAR, estado: 500 },
   { que: "el almacén no deja", red: contesta(403, { message: "new row violates row-level security policy" }), texto: SIN_CULPAR, estado: 403 },
@@ -60,7 +65,8 @@ const CASOS: Caso[] = [
   { que: "la foto está dañada", red: contesta(200, {}), texto: NO_ABRE, daniada: true },
 ];
 
-function preparar({ red, daniada }: Caso) {
+function preparar({ red, daniada, hayRed = false }: Caso) {
+  const preguntas: string[] = [];
   const sentry = { ...sentryEspia(), getClient: () => ({}) };
   const supabase = createClient("https://almacen.example.invalid", "llave-de-prueba", {
     global: { fetch: red },
@@ -74,7 +80,13 @@ function preparar({ red, daniada }: Caso) {
   return {
     sentry,
     supabase,
-    stubs: { "@sentry/nextjs": sentry, "@/lib/supabase/client": { createClient: () => supabase } },
+    preguntas,
+    stubs: {
+      "@sentry/nextjs": sentry,
+      "@/lib/supabase/client": { createClient: () => supabase },
+      "@/lib/hay-conexion": { hayConexion: async () => { preguntas.push("hay red"); return hayRed; } },
+      "@/lib/comunidades/descartar-fotos": { descartarFotosDeComunidad: async () => undefined },
+    },
     globales: {
       createImageBitmap: async () => {
         if (daniada) throw new DOMException("The source image could not be decoded.", "InvalidStateError");
@@ -91,7 +103,7 @@ const foto = () => new File(["x"], "foto.png", { type: "image/png" });
 function reportado(sentry: ReturnType<typeof preparar>["sentry"]) {
   return sentry.captureException.llamadas.map(([error, contexto]) => ({
     action: (contexto?.tags as { action?: string } | undefined)?.action,
-    estado: (error as { status?: number }).status,
+    estado: (error as { status?: number }).status ?? "sin estado",
   }));
 }
 

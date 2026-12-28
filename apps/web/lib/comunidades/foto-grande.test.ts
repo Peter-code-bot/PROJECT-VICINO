@@ -33,9 +33,9 @@ async function subir(archivo: File, preparar: () => Promise<Blob>) {
       },
     },
   });
-  const supabase = { storage: { from: () => ({ upload: async () => ({ error: null }), remove: async () => ({}) }) } };
+  const supabase = { storage: { from: () => ({ upload: async () => ({ error: null }) }) } };
   const { imagenes, aviso } = admitirImagenes([], [archivo]);
-  const rutas = await subirImagenesComunidad(supabase as unknown as Parameters<typeof subirImagenesComunidad>[0], "c", "u", imagenes);
+  const rutas = await subirImagenesComunidad(supabase as unknown as Parameters<typeof subirImagenesComunidad>[0], "c", "u", imagenes, async () => undefined);
   return { aviso, rutas, abiertas };
 }
 

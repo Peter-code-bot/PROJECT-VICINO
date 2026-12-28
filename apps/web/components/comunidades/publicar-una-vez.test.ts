@@ -58,7 +58,9 @@ async function cuadro(respuestas: Respuesta[], globales: Record<string, unknown>
             subidas += 1;
             return fotos.map((foto) => `subida-${subidas}/${foto.name}`);
           },
-          borrarImagenesComunidad: async (_supabase: unknown, rutas: string[]) => borradas.push(...rutas),
+        },
+        "@/lib/comunidades/descartar-fotos": {
+          descartarFotosDeComunidad: async (rutas: string[]) => { borradas.push(...rutas); },
         },
       },
     },

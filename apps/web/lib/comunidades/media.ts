@@ -137,15 +137,18 @@ export function admitirImagenes(actuales: File[], nuevas: File[]): AdmisionImage
  * Rutas y no URLs firmadas: una firma caduca, asi que guardarla en la columna
  * seria guardar algo que deja de servir al cabo de una hora.
  *
- * Si una falla, se BORRA lo ya subido antes de propagar el error. Sin esa
+ * Si una falla, se DESCARTA lo ya subido antes de propagar el error. Sin esa
  * limpieza cada envio a medias deja archivos que no referencia nadie, que es
- * como se juntaron los 31 huerfanos del bucket del chat.
+ * como se juntaron los 31 huerfanos del bucket del chat. `descartar` es
+ * descartarFotosDeComunidad: la sesion no puede quitar archivos, y este modulo no
+ * la importa porque el servidor lo usa.
  */
 export async function subirImagenesComunidad(
   supabase: SupabaseClient,
   communityId: string,
   userId: string,
   files: File[],
+  descartar: (rutas: string[]) => Promise<void>,
 ): Promise<string[]> {
   if (files.length === 0) return [];
   if (files.length > MAX_IMAGENES_POR_PUBLICACION) {
@@ -168,25 +171,8 @@ export async function subirImagenesComunidad(
     }
     return rutas;
   } catch (error) {
-    await borrarImagenesComunidad(supabase, rutas);
+    await descartar(rutas);
     throw error;
-  }
-}
-
-/**
- * Borra rutas del bucket. Es best-effort a proposito: si la limpieza tambien
- * falla no se puede hacer nada mas desde aqui, y tapar el error original con el
- * de la limpieza dejaria a la persona sin saber por que no se publico su foto.
- */
-export async function borrarImagenesComunidad(
-  supabase: SupabaseClient,
-  rutas: string[],
-): Promise<void> {
-  if (rutas.length === 0) return;
-  try {
-    await supabase.storage.from(COMMUNITY_BUCKET).remove(rutas);
-  } catch {
-    // Silencio deliberado: ver el comentario de arriba.
   }
 }
 
