@@ -86,8 +86,13 @@ async function main() {
       }
     });
 
-    await prueba("volver a mandar la misma se puede siempre; reabrir otra con una por decidir, no", async () => {
+    // La hora va aparte: dentro de una transaccion todas las filas nacen con la misma.
+    const naceHace = (id: string, minutos: number) =>
+      db.query("update public.seller_verification set created_at = now() - make_interval(mins => $2) where id = $1", [id, minutos]);
+
+    await prueba("volver a mandar la misma se puede siempre; reabrir una anterior con otra por decidir, no", async () => {
       const decidida = await crear(ana, "rejected");
+      await naceHace(decidida, 10);
       const abierta = await envia(ana);
       await comoUsuario(db, ana, async () => {
         assert.equal((await db.query(PONER, [abierta, "pending"])).rows.length, 1);
@@ -98,6 +103,18 @@ async function main() {
       await comoUsuario(db, ana, async () => {
         assert.equal((await db.query(PONER, [decidida, "pending"])).rows.length, 1);
       });
+    });
+
+    await prueba("la mas reciente, que es la de la pantalla, se vuelve a mandar aunque quede una anterior por decidir", async () => {
+      for (const status of ["rejected", "approved"]) {
+        const quien = await nuevoPerfil(db);
+        const ultima = await crear(quien, status);
+        await naceHace(await crear(quien, "pending"), 10);
+        await comoUsuario(db, quien, async () => {
+          assert.equal((await db.query(PONER, [ultima, "pending"])).rows.length, 1, status);
+        });
+        await yaHay(quien, CREAR, [quien, "pending"]);
+      }
     });
 
     await prueba("lo de una persona no estorba a otra, ni dice si la tiene", async () => {
