@@ -13,6 +13,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { cargarReal, sentryEspia } from "../apps/web/lib/pruebas/cargar-real";
 import { crearSupabaseFalso, type Peticion, type RespuestaFalsa } from "../apps/web/lib/pruebas/supabase-falso";
 import { conTextosLegales } from "../apps/web/lib/pruebas/textos-legales";
+import { funcionDe } from "./lib/migraciones.mjs";
+import { aplicar, bloque, md5DelCuerpo, revertir, sinDejarHuella } from "./lib/probar-migracion";
 
 type Documento = "terminos" | "aviso";
 const ANA = "00000000-0000-4000-8000-00000000000a";
@@ -20,6 +22,10 @@ const ANA = "00000000-0000-4000-8000-00000000000a";
 const HOY = { terminos: "1.1", aviso: "2.2" };
 const NUEVOS = { terminos: "91.1", aviso: "92.1" };
 const DIA = 86_400;
+const AL_VENDER = "20261231002800_confirmacion_legal_al_empezar_a_vender";
+const APLICAR = resolve(__dirname, `../supabase/migrations/${AL_VENDER}.sql`);
+const REGRESO = resolve(__dirname, `../docs/rollback/${AL_VENDER}_rollback.sql`);
+const EDITAR = "public.update_profile_and_pause_products(uuid,text,text,text,text,boolean,text,text,text,text)";
 
 const db = new PGlite();
 let pasan = 0;
@@ -51,6 +57,11 @@ async function preparar(): Promise<void> {
   ]) await db.exec(await migracion(nombre));
   await db.query("INSERT INTO profiles(id,user_id,nombre) VALUES($1,'U0000001','Ana')", [ANA]);
   await db.query("SELECT set_config('request.jwt.claim.sub',$1,false)", [ANA]);
+  // Guardar el perfil: la función de hoy y, encima, la de esta migración.
+  await db.exec(`CREATE FUNCTION public.guardar_enlaces_negocio(jsonb) RETURNS jsonb LANGUAGE sql AS $$ SELECT $1 $$;
+    CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);`);
+  await db.exec(funcionDe("20261230006000_editar_perfil_parcial", "public.update_profile_and_pause_products"));
+  for (let i = 0; i < 2; i++) await aplicar(db, APLICAR);
   // Ana ya había confirmado lo que vale hoy.
   await db.query("SELECT confirmar_documentos_cuenta($1,$2,true,true)", [HOY.terminos, HOY.aviso]);
 }
@@ -140,6 +151,20 @@ async function confirmar(terminos: string, aviso: string): Promise<string | null
   }
 }
 
+/** Ana guarda su perfil: el código de error si la base dice que no. */
+async function guardarPerfil(vender: boolean | null, bio: string, quien = ANA): Promise<string | null> {
+  await db.exec("SAVEPOINT antes; SET LOCAL ROLE authenticated");
+  try {
+    await db.query("SELECT update_profile_and_pause_products($1,'Ana',$2,NULL,NULL,$3)", [quien, bio, vender]);
+    await db.exec("RESET ROLE");
+    return null;
+  } catch (error) {
+    await db.exec("ROLLBACK TO SAVEPOINT antes");
+    return (error as { code?: string }).code ?? "sin código";
+  }
+}
+const perfil = () => uno<string>("SELECT concat_ws(' ', es_vendedor, bio) AS valor FROM profiles WHERE id=$1", [ANA]);
+
 async function main(): Promise<void> {
   await preparar();
   const nueva = await web({ terminos: [HOY.terminos, NUEVOS.terminos], aviso: [HOY.aviso, NUEVOS.aviso] });
@@ -175,6 +200,37 @@ async function main(): Promise<void> {
       assert.equal(await guardadas(), 3, "lo que había confirmado antes se conserva");
     }));
   }
+
+  await comprobar("con un texto por confirmar, quien ya vende guarda su perfil y se da de baja; para empezar a vender se confirma antes", () => aEsaHora({}, async () => {
+    // Lo otro que se confirma al empezar a vender, que esta prueba no mira.
+    await db.query("UPDATE profiles SET seller_visibility_confirmed_at=now(), seller_visibility_version='vendedor-v1' WHERE id=$1", [ANA]);
+    assert.equal(await guardarPerfil(true, "Empiezo"), null);
+    await anunciar({ terminos: -1 });
+    assert.deepEqual(await porConfirmar(), [`terminos ${NUEVOS.terminos}`]);
+    assert.equal(await guardarPerfil(true, "Vendo pan"), null);
+    assert.equal(await perfil(), "t Vendo pan");
+    assert.equal(await guardarPerfil(false, "Ya no vendo"), null);
+    assert.equal(await perfil(), "f Ya no vendo");
+    // Volver a vender es empezar otra vez.
+    assert.equal(await guardarPerfil(true, "Vuelvo"), "42501");
+    assert.equal(await confirmar(NUEVOS.terminos, HOY.aviso), null);
+    assert.equal(await guardarPerfil(true, "Vuelvo"), null);
+    assert.equal(await perfil(), "t Vuelvo");
+    // El perfil de otra persona sigue siendo de ella.
+    assert.equal(await guardarPerfil(true, "Ajeno", "00000000-0000-4000-8000-00000000000b"), "42501");
+  }));
+
+  await comprobar("la reversión devuelve la función anterior, y la migración no pisa una que no conozca", async () => {
+    await db.query("INSERT INTO supabase_migrations.schema_migrations VALUES($1)", [AL_VENDER.slice(0, 14)]);
+    for (let i = 0; i < 2; i++) await revertir(db, REGRESO);
+    assert.equal(await md5DelCuerpo(db, EDITAR), "048b62e1c44a0c79cbbe83bba71c9287");
+    assert.equal(await uno("SELECT count(*)::int AS valor FROM supabase_migrations.schema_migrations"), 0);
+    await sinDejarHuella(db, async () => {
+      await db.exec(funcionDe("20261230006000_editar_perfil_parcial", "public.update_profile_and_pause_products").replace("v_resultado jsonb;", "v_resultado jsonb; v_otra int;"));
+      await assert.rejects(async () => db.exec(await bloque(APLICAR, "freno")), /no es el revisado/);
+    });
+    await aplicar(db, APLICAR);
+  });
 
   await comprobar("dos documentos en fechas distintas: cada uno se pide el día que le toca", () => aEsaHora({ terminos: -1, aviso: 15 * DIA }, async () => {
     assert.deepEqual([await nueva.vigente("terminos"), await nueva.vigente("aviso")], [NUEVOS.terminos, HOY.aviso]);

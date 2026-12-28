@@ -1,6 +1,6 @@
 import "server-only";
 import type { ConfigGoogle } from "../config";
-import type { SnapshotMembresia } from "@/lib/lealtad/esquemas";
+import { metaQueSeCobra, type SnapshotMembresia } from "@/lib/lealtad/esquemas";
 import { firmarJwtRs256 } from "./jwt";
 
 /**
@@ -52,6 +52,7 @@ export function cuerpoClaseGoogle(snapshot: SnapshotMembresia, ids: IdsGoogle, s
 
 export function cuerpoObjetoGoogle(snapshot: SnapshotMembresia, ids: IdsGoogle) {
   const { membership, program, cliente } = snapshot;
+  const meta = metaQueSeCobra(snapshot);
   return {
     id: ids.objectId,
     classId: ids.classId,
@@ -59,11 +60,11 @@ export function cuerpoObjetoGoogle(snapshot: SnapshotMembresia, ids: IdsGoogle) 
     accountId: membership.public_id,
     accountName: cliente.nombre,
     loyaltyPoints: { label: "Sellos", balance: { int: membership.sellos_disponibles } },
-    secondaryLoyaltyPoints: { label: "Meta", balance: { int: program.meta_sellos } },
+    secondaryLoyaltyPoints: { label: "Meta", balance: { int: meta } },
     barcode: { type: "QR_CODE", value: membership.public_id, alternateText: membership.public_id },
     textModulesData: [
       { id: "premio", header: "Premio", body: program.premio },
-      { id: "progreso", header: "Progreso", body: `${membership.sellos_disponibles} de ${program.meta_sellos} sellos` },
+      { id: "progreso", header: "Progreso", body: `${membership.sellos_disponibles} de ${meta} sellos` },
     ],
   };
 }

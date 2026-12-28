@@ -83,6 +83,16 @@ test("los campos del pase: progreso canonico, premio, titular, condiciones por d
   assert.equal(listo.auxiliary[0]?.label, "LISTO");
 });
 
+test("si el negocio subió la meta, el pase cuenta con la que esa persona aceptó", async () => {
+  const pase = await cargarReal<Pase>("lib/wallet/apple/pase.ts");
+  const subida = { ...snapshot, meta_canje: 5, program: { ...snapshot.program, meta_sellos: 10 } };
+  const campos = pase.camposDelPase(subida);
+  assert.equal(campos.header[0]?.value, "3 de 5");
+  assert.equal(campos.auxiliary[0]?.value, "2 sellos");
+  const listo = pase.camposDelPase({ ...subida, membership: { ...snapshot.membership, sellos_disponibles: 5 } });
+  assert.equal(listo.auxiliary[0]?.label, "LISTO");
+});
+
 test("arma y firma un storeCard con cadena autofirmada (estructura, no aceptacion de Apple)", async (t) => {
   const cadena = cadenaAutofirmada();
   if (!cadena) {

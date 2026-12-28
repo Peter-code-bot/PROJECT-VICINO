@@ -4,13 +4,14 @@ import * as Sentry from "@sentry/nextjs";
 import { publicProfileName } from "@vicino/shared";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Json } from "@/types/database.types";
-import { avisarALaOtraPersona } from "./avisar-a-la-otra-persona";
+import { avisarALaOtraPersona, type AvisoDoble } from "./avisar-a-la-otra-persona";
 import { hayBloqueoEntre } from "./bloqueo-entre";
 import type { ContextoChat } from "./contexto";
 
 export interface VentaCerrada {
   id: string;
   chat_id: string | null;
+  product_id: string;
   buyer_id: string;
   seller_id: string;
   /** Quien la propuso: si la cierra esa persona la cancela, y si la cierra la otra la rechaza. */
@@ -31,6 +32,12 @@ const CIERRES = {
 } as const;
 
 /**
+ * Proponer y cancelar otra vez la misma venta en este rato es el mismo asunto: su aviso se junta con el que ya hay. El de
+ * la propuesta sigue la misma regla en la base (notify_sale_confirmation_created); en el telefono, desde la tercera (send-push).
+ */
+const RATO_MS = 10 * 60_000;
+
+/**
  * `ctx.userId` cerro la venta, y ya quedo guardado. No lanza: un aviso que falla no la reabre. Con el chat cerrado (un
  * bloqueo, o la otra cuenta suspendida) no sale nada, y la tarjeta no dice que se avisa; tampoco si no se puede saber.
  */
@@ -43,12 +50,61 @@ export async function avisarVentaCerrada(ctx: ContextoChat, venta: VentaCerrada)
     Sentry.captureException(error, { tags: { action: "cancelSale", step: "aviso_bloqueo" } });
     return;
   }
-  await avisar(ctx, "cancelSale", ctx.userId === venta.initiated_by ? "cancelada" : "rechazada", {
+  const cancelo = ctx.userId === venta.initiated_by;
+  const [chatId, anterior] = await Promise.all([
+    venta.chat_id ?? chatDeLosDos(ctx, otra),
+    cancelo ? laMismaHaceUnRato(venta) : null,
+  ]);
+  await avisar(ctx, "cancelSale", cancelo ? "cancelada" : "rechazada", {
     otra,
-    chatId: venta.chat_id,
+    chatId,
     condiciones: venta.terms_snapshot,
     data: { sale_id: venta.id },
+    anterior,
   });
+}
+
+/** El chat de la pareja, para una venta que no guardo el suyo. Null si no hay o no se puede saber: se avisa igual. */
+async function chatDeLosDos({ supabase, userId }: ContextoChat, otra: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("chats")
+    .select("id")
+    .or(`and(comprador_id.eq.${userId},vendedor_id.eq.${otra}),and(comprador_id.eq.${otra},vendedor_id.eq.${userId})`)
+    .maybeSingle();
+  if (error) Sentry.captureException(error, { tags: { action: "cancelSale", step: "aviso_chat_de_los_dos" } });
+  return data?.id ?? null;
+}
+
+/** La venta igual que esa persona ya habia propuesto y cancelado hace un rato. Null si no hay o no se puede saber. */
+async function laMismaHaceUnRato(venta: VentaCerrada): Promise<string | null> {
+  const { data, error } = await createAdminClient()
+    .from("sale_confirmations")
+    .select("id")
+    .eq("buyer_id", venta.buyer_id)
+    .eq("seller_id", venta.seller_id)
+    .eq("product_id", venta.product_id)
+    .eq("initiated_by", venta.initiated_by)
+    .eq("cancelled_by", venta.initiated_by)
+    .gt("created_at", new Date(Date.now() - RATO_MS).toISOString())
+    .neq("id", venta.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) Sentry.captureException(error, { tags: { action: "cancelSale", step: "aviso_repetido" } });
+  return data?.id ?? null;
+}
+
+/** El aviso de aquella cancelacion pasa a ser el de esta, arriba y sin leer. False si ya no esta: entonces toca avisar. */
+async function ponerAlDia(anterior: string, otra: string, { tipo, ...aviso }: AvisoDoble["campana"]): Promise<boolean> {
+  const { data, error } = await createAdminClient()
+    .from("notifications")
+    .update({ ...aviso, leida: false, created_at: new Date().toISOString() })
+    .eq("user_id", otra)
+    .eq("tipo", tipo)
+    .eq("data->>sale_id", anterior)
+    .select("id");
+  if (error) Sentry.captureException(error, { tags: { action: "cancelSale", step: "aviso_repetido" } });
+  return Boolean(data?.length);
 }
 
 /** Con el cliente de servicio: a quien trata con una cuenta suspendida, su perfil no le sale. Lanza si no se puede saber. */
@@ -83,25 +139,30 @@ async function avisar(
   ctx: ContextoChat,
   accion: string,
   cierre: keyof typeof CIERRES,
-  { otra, chatId, condiciones, data }: { otra: string; chatId: string | null; condiciones: Json; data: Record<string, string> },
+  { otra, chatId, condiciones, data, anterior = null }: {
+    otra: string;
+    chatId: string | null;
+    condiciones: Json;
+    data: Record<string, string>;
+    /** La venta cuyo aviso se pone al dia en vez de sumar otro. */
+    anterior?: string | null;
+  },
 ): Promise<void> {
   const { titulo, conNombre, sinNombre, propio } = CIERRES[cierre];
   const publicacion = tituloDe(condiciones);
   const deCual = publicacion ? ` de "${publicacion}".` : ".";
   const nombre = await nombreDe(ctx);
 
-  await avisarALaOtraPersona(ctx, {
-    accion,
-    otra,
-    chatId,
-    campana: {
-      tipo: "venta_cancelada",
-      titulo,
-      mensaje: `${nombre ? `${nombre} ${conNombre}` : sinNombre}${deCual}`,
-      data: { ...data, chat_id: chatId },
-    },
-    texto: `${propio}${deCual}`,
-  });
+  const campana = {
+    tipo: "venta_cancelada",
+    titulo,
+    mensaje: `${nombre ? `${nombre} ${conNombre}` : sinNombre}${deCual}`,
+    data: { ...data, chat_id: chatId },
+  };
+
+  // Lo que se junta no vuelve a escribirse en el chat ni a sonar: la tarjeta de la venta ya dice que se cancelo.
+  if (anterior && (await ponerAlDia(anterior, otra, campana))) return;
+  await avisarALaOtraPersona(ctx, { accion, otra, chatId, campana, texto: `${propio}${deCual}` });
 }
 
 /** Lo acordado guarda el titulo de ese momento; las ventas de antes no lo traen. */
