@@ -499,7 +499,7 @@ export async function cancelSale(saleConfirmationId: string, reason?: string) {
     })
     .eq("id", parsed.data.sale_confirmation_id)
     .eq("status", "pending_confirmation")
-    .select("id, chat_id, buyer_id, seller_id, initiated_by, terms_snapshot")
+    .select("id, chat_id, product_id, buyer_id, seller_id, initiated_by, terms_snapshot")
     .maybeSingle();
 
   if (error) {

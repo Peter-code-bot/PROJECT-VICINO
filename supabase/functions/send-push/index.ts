@@ -2,9 +2,11 @@ import { serve } from "https://deno.land/std@0.192.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.6";
 import {
   AVISOS_DE_LA_CAMPANA,
+  abrirVenta,
   avisarTelefonos,
   construirAps,
   contarNoLeidos,
+  esVentaRepetida,
   interruptorDelMensaje,
   leerTelefonos,
   yaSuenaPorOtroLado,
@@ -195,13 +197,14 @@ serve(async (req) => {
 
     } else if (payload.table === "sale_confirmations") {
         const sale = payload.record;
+        if (await esVentaRepetida(supabase, sale)) {
+            return new Response(JSON.stringify({ ignored: true, reason: "Same sale proposed moments ago" }), {
+                headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+        }
         // Notificamos al que NO inició la confirmación
         receiverId = sale.initiated_by === sale.buyer_id ? sale.seller_id : sale.buyer_id;
-        if (sale.chat_id) {
-            pushUrl = `/chat/${sale.chat_id}`;
-        } else {
-            pushUrl = `/historial`;
-        }
+        pushUrl = await abrirVenta(supabase, sale);
 
     } else if (payload.table === "notifications") {
         // La fila de la campana ya trae para quien es.

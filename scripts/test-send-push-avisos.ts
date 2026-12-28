@@ -52,10 +52,13 @@ function dbFalsa(respuestas: Record<string, Resp | ((filtros: string[]) => Resp)
       llamadas.push({ tabla, filtros });
       const clave = () => {
         if (tabla !== "chats" || filtros.some((f) => f.startsWith("id="))) return tabla;
+        if (filtros.some((f) => f.startsWith("o:"))) return "chats:pareja";
         return filtros.some((f) => f.startsWith("comprador_id")) ? "chats:comprador" : "chats:vendedor";
       };
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "neq", "single", "maybeSingle", "abortSignal"]) b[m] = (..._: unknown[]) => b;
+      for (const m of ["select", "single", "maybeSingle", "abortSignal"]) b[m] = (..._: unknown[]) => b;
+      b.neq = (col: string, val: unknown) => { filtros.push(`${col}!=${String(val)}`); return b; };
+      b.or = (cuales: string) => { filtros.push(`o:${cuales}`); return b; };
       b.delete = () => { filtros.push("borrar"); return b; };
       b.order = (col: string, { ascending }: { ascending: boolean }) => { filtros.push(`${col} ${ascending ? "asc" : "desc"}`); return b; };
       b.not = (col: string, op: string, val: unknown) => { filtros.push(`${col} not ${op} ${String(val)}`); return b; };
@@ -101,7 +104,7 @@ test("contarNoLeidos: notificaciones + comprador + vendedor + lo que le escriben
   });
   assert.equal(await contarNoLeidos(db, "u1"), 137);
   assert.deepEqual(db.llamadas.filter((l) => l.tabla !== "chats"), [
-    { tabla: "notifications", filtros: ["user_id=u1", "leida=false"] },
+    { tabla: "notifications", filtros: ["user_id=u1", "leida=false", "tipo!=message"] },
     { tabla: "conversaciones_whatsapp", filtros: ["negocio_id=u1", "no_leidos>0"] },
     { tabla: "conversaciones_meta", filtros: ["negocio_id=u1", "no_leidos>0"] },
   ]);
@@ -405,6 +408,48 @@ test("el aviso dice quien y que, le llega a quien toca y abre lo mismo", async (
     assert.equal(status, 200, caso);
     assert.deepEqual(pantalla(avisos.t1), esperado, caso);
     assert.deepEqual(preguntas.map((p) => p.p_user_id), [quien], caso);
+  }
+});
+
+test("una venta que no guardó su chat abre el de esas dos personas; si no hay o no se puede saber, el historial", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const sinChat = { ...VENTA, record: { ...VENTA.record, chat_id: null } };
+  const casos: Array<[string, Resp | (() => Resp), string]> = [
+    ["hay chat", { data: { id: "c9" } }, "/chat/c9"],
+    ["no hay", { data: null }, "/historial"],
+    ["no se pudo leer", { error: { code: "57014" } }, "/historial"],
+    ["se cortó", () => { throw new TypeError("sin red"); }, "/historial"],
+  ];
+  for (const [caso, pareja, abre] of casos) {
+    const { status, avisos, llamadas } = await mensajeNuevo(unTelefono, bien, sinChat, undefined, { ...conNombres, "chats:pareja": pareja });
+    assert.equal(status, 200, caso);
+    assert.equal(avisos.t1.data.url, abre, caso);
+    // Pudo abrirlo cualquiera de las dos.
+    assert.deepEqual(llamadas.find((l) => l.filtros.some((f) => f.startsWith("o:")))?.filtros, [
+      "o:and(comprador_id.eq.comprador,vendedor_id.eq.vendedor),and(comprador_id.eq.vendedor,vendedor_id.eq.comprador)",
+    ], caso);
+  }
+});
+
+test("proponer otra vez la venta que se acaba de cancelar no vuelve a sonar; la primera y las demás sí", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const creada = "2026-12-28T18:00:00.000Z";
+  const evento = { ...VENTA, record: { ...VENTA.record, created_at: creada } };
+  const repetida = await mensajeNuevo(unTelefono, bien, evento, undefined, { ...conNombres, sale_confirmations: { data: { id: "s0" } } });
+  assert.deepEqual([repetida.status, repetida.cuerpo.ignored, repetida.avisos], [200, true, {}]);
+  // La misma persona, a la misma, de la misma publicación, cancelada por quien la propuso y hace diez minutos o menos.
+  assert.deepEqual(repetida.llamadas.find((l) => l.tabla === "sale_confirmations")?.filtros, [
+    "buyer_id=comprador", "seller_id=vendedor", "product_id=mesa", "initiated_by=comprador", "cancelled_by=comprador",
+    "id!=s1", "created_at>2026-12-28T17:50:00.000Z", "1 filas",
+  ]);
+  for (const [caso, venta, anterior] of [
+    ["la primera", evento, { data: null }],
+    ["no se pudo saber", evento, { error: { code: "57014" } }],
+    ["se cortó", evento, () => { throw new TypeError("sin red"); }],
+    ["llegó sin su fecha", VENTA, { data: { id: "s0" } }],
+  ] as Array<[string, object, Resp | (() => Resp)]>) {
+    const { cuerpo, avisos } = await mensajeNuevo(unTelefono, bien, venta, undefined, { ...conNombres, sale_confirmations: anterior });
+    assert.deepEqual([cuerpo.success, avisos.t1?.data.url], [true, "/chat/c1"], caso);
   }
 });
 

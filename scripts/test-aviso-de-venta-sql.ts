@@ -3,6 +3,9 @@
 // Comprueba 20261222180000_aviso_de_venta_abre_su_chat: el aviso «Confirmación de
 // venta» guarda el chat de esa venta y la campana abre ese chat, no la lista.
 //
+// Y 20261231002900_avisos_de_venta_que_se_repiten: la misma venta propuesta y cancelada en un
+// rato corto pone al día su aviso en vez de sumar otro, y una venta sin chat abre el de los dos.
+//
 // Las funciones salen de las migraciones que las crearon, no de una copia. La del
 // aviso lleva ademas el cambio que 20261003213000 le hizo dentro de la base; que ese
 // cuerpo es el de produccion lo comprueba la propia migracion, por su huella.
@@ -19,9 +22,12 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const leer = async (archivo: string) => (await readFile(path.join(root, archivo), "utf8")).replace(/\r\n/g, "\n");
 
 const NOMBRE = "20261222180000_aviso_de_venta_abre_su_chat";
+const REPETIDOS = "20261231002900_avisos_de_venta_que_se_repiten";
 const comprador = "00000000-0000-4000-8000-000000000001";
 const vendedor = "00000000-0000-4000-8000-000000000002";
 const producto = "10000000-0000-4000-8000-000000000001";
+const otroProducto = "10000000-0000-4000-8000-000000000002";
+const otraPersona = "00000000-0000-4000-8000-000000000003";
 const chat = "20000000-0000-4000-8000-000000000001";
 
 const tramo = (texto: string, desde: string, hasta: string) => {
@@ -42,12 +48,17 @@ const BASE = `
     data jsonb DEFAULT '{}', leida boolean, created_at timestamptz
   );
   CREATE TABLE public.sale_confirmations (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), chat_id uuid, product_id uuid, buyer_id uuid, seller_id uuid, initiated_by uuid
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), chat_id uuid, product_id uuid, buyer_id uuid, seller_id uuid, initiated_by uuid,
+    status text NOT NULL DEFAULT 'pending_confirmation', cancelled_by uuid, created_at timestamptz DEFAULT now()
   );
+  CREATE TABLE public.chats (id uuid PRIMARY KEY, comprador_id uuid, vendedor_id uuid);
+  CREATE UNIQUE INDEX idx_chats_pair ON public.chats (LEAST(comprador_id, vendedor_id), GREATEST(comprador_id, vendedor_id));
+  CREATE SCHEMA supabase_migrations;
+  CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY);
   INSERT INTO public.profiles VALUES
     ('${comprador}', 'Clara', false, null, null),
     ('${vendedor}', 'Lupe', true, 'business', 'Pan de Lupe');
-  INSERT INTO public.products_services VALUES ('${producto}', 'Concha');
+  INSERT INTO public.products_services VALUES ('${producto}', 'Concha'), ('${otroProducto}', 'Oreja');
 `;
 
 async function abrirBase() {
@@ -97,6 +108,168 @@ async function check(nombre: string, fn: () => Promise<void>) {
   await fn();
   checks++;
   console.log(`PASS ${nombre}`);
+}
+
+interface Propuesta {
+  /** Hace cuántos minutos se propuso. */
+  hace: number;
+  inicia?: string;
+  compra?: string;
+  publicacion?: string;
+  enChat?: string | null;
+  /** Cómo acabó: la canceló esa persona, la rechazó quien la recibió, se completó o sigue abierta. */
+  cierra?: "quien la propuso" | "la otra" | "completa";
+}
+
+/** Registra una venta de hace `hace` minutos, y luego la cierra. */
+async function proponer(db: PGlite, { hace, inicia = vendedor, compra = comprador, publicacion = producto, enChat = chat, cierra }: Propuesta) {
+  const { rows } = await db.query<{ id: string }>(
+    `INSERT INTO sale_confirmations (chat_id, product_id, buyer_id, seller_id, initiated_by, created_at)
+     VALUES ($1, $2, $3, $4, $5, now() - make_interval(mins => $6)) RETURNING id`,
+    [enChat, publicacion, compra, vendedor, inicia, hace]);
+  const venta = rows[0]!.id;
+  if (cierra) {
+    const otra = inicia === vendedor ? compra : vendedor;
+    await db.query("UPDATE sale_confirmations SET status = $2, cancelled_by = $3 WHERE id = $1",
+      [venta, cierra === "completa" ? "completed" : "cancelled", cierra === "completa" ? null : cierra === "la otra" ? otra : inicia]);
+  }
+  return venta;
+}
+
+/** Los avisos de la campana, el más nuevo primero. */
+const campana = async (db: PGlite) =>
+  (await db.query<Aviso & { id: string; leida: boolean; hace_rato: boolean }>(
+    "SELECT id, user_id, tipo, mensaje, data, leida, created_at < now() - interval '1 second' AS hace_rato FROM notifications ORDER BY created_at DESC, id")).rows;
+
+async function avisosQueSeRepiten() {
+  const migracion = await leer(`supabase/migrations/${REPETIDOS}.sql`);
+  const reversion = await leer(`docs/rollback/${REPETIDOS}_rollback.sql`);
+  const db = await abrirBase();
+  await db.exec(await leer(`supabase/migrations/${NOMBRE}.sql`));
+  await db.exec("REVOKE EXECUTE ON FUNCTION public.notify_sale_confirmation_created() FROM PUBLIC, anon, authenticated");
+  const antes = await funcion(db);
+  /** Cada caso empieza sin ventas, sin chats y sin avisos. */
+  const deCero = async (hacer: () => Promise<void>) => {
+    await db.exec("BEGIN");
+    try { await hacer(); } finally { await db.exec("ROLLBACK"); }
+  };
+
+  await check("repetidos: la migracion no lleva ninguna de las palabras que necesitan a su dueno en pantalla", async () => {
+    assert.doesNotMatch(migracion, /delete|drop|truncate/i);
+  });
+
+  await check("repetidos: se aplica dos veces, y conserva permisos, dueno y disparador", async () => {
+    await db.exec(migracion);
+    await db.exec(migracion);
+    const { prosrc, proconfig, ...resto } = await funcion(db);
+    const { prosrc: cuerpoDeAntes, proconfig: rutaDeAntes, ...restoDeAntes } = antes;
+    assert.notEqual(prosrc, cuerpoDeAntes);
+    assert.deepEqual([rutaDeAntes, proconfig], [["search_path=public"], ['search_path=""']]);
+    assert.deepEqual(resto, restoDeAntes);
+  });
+
+  await check("repetidos: cinco vueltas de la misma venta dejan un aviso, el de la ultima, sin leer y arriba", async () => {
+    await deCero(async () => {
+      const primera = await proponer(db, { hace: 8, cierra: "quien la propuso" });
+      const [aviso] = await campana(db);
+      assert.deepEqual([aviso?.user_id, aviso?.data.sale_id], [comprador, primera]);
+      // La persona ya lo leyo, y despues le llego otra cosa.
+      await db.exec("UPDATE notifications SET leida = true, created_at = now() - interval '8 minutes'");
+      for (const hace of [6, 4, 2]) await proponer(db, { hace, cierra: "quien la propuso" });
+      await db.exec("UPDATE products_services SET titulo = 'Concha de vainilla'");
+      const ultima = await proponer(db, { hace: 0 });
+      const quedan = await campana(db);
+      assert.equal(quedan.length, 1);
+      assert.deepEqual(quedan[0], {
+        id: aviso!.id, user_id: comprador, tipo: "sale_confirmation", leida: false, hace_rato: false,
+        mensaje: 'Pan de Lupe quiere confirmar la venta de "Concha de vainilla"',
+        data: { sale_id: ultima, product_id: producto, chat_id: chat },
+      });
+    });
+  });
+
+  await check("repetidos: la primera, y la que no es la misma o ya no es de hace un rato, tienen su aviso", async () => {
+    const anterior: Propuesta = { hace: 5, cierra: "quien la propuso" };
+    const casos: [string, Propuesta, Propuesta][] = [
+      ["de otra publicacion", anterior, { hace: 0, publicacion: otroProducto }],
+      ["con otra persona", anterior, { hace: 0, compra: otraPersona }],
+      ["la propone la otra", anterior, { hace: 0, inicia: comprador }],
+      ["la anterior la rechazo la otra", { ...anterior, cierra: "la otra" }, { hace: 0 }],
+      ["la anterior se completo", { ...anterior, cierra: "completa" }, { hace: 0 }],
+      ["la anterior sigue abierta", { hace: 5 }, { hace: 0 }],
+      ["la anterior es de hace mas de diez minutos", { ...anterior, hace: 11 }, { hace: 0 }],
+    ];
+    for (const [caso, primera, segunda] of casos) {
+      await deCero(async () => {
+        const ventas = [await proponer(db, primera), await proponer(db, segunda)];
+        assert.deepEqual((await campana(db)).map(({ data }) => data.sale_id).sort(), ventas.sort(), caso);
+      });
+    }
+  });
+
+  await check("repetidos: si el aviso anterior ya no esta, sale uno nuevo", async () => {
+    await deCero(async () => {
+      await proponer(db, { hace: 5, cierra: "quien la propuso" });
+      await db.exec("DELETE FROM notifications");
+      const venta = await proponer(db, { hace: 0 });
+      assert.deepEqual((await campana(db)).map(({ data }) => data.sale_id), [venta]);
+    });
+  });
+
+  await check("repetidos: no toca otros avisos de la misma venta ni los de otra persona", async () => {
+    await deCero(async () => {
+      const primera = await proponer(db, { hace: 5, cierra: "quien la propuso" });
+      await db.query(
+        `INSERT INTO notifications (user_id, tipo, titulo, mensaje, data) VALUES
+           ($1, 'sale_confirmation', 'Venta vencida', 'a', jsonb_build_object('sale_id', $3::text)),
+           ($1, 'venta_cancelada', 'Venta cancelada', 'b', jsonb_build_object('sale_id', $3::text)),
+           ($2, 'sale_confirmation', 'Confirmación de venta', 'c', jsonb_build_object('sale_id', $3::text))`,
+        [comprador, otraPersona, primera]);
+      await proponer(db, { hace: 0 });
+      assert.deepEqual((await campana(db)).filter(({ data }) => data.sale_id === primera).map(({ mensaje }) => mensaje).sort(), ["a", "b", "c"]);
+    });
+  });
+
+  await check("repetidos: una venta sin chat abre el de esas dos personas, lo haya abierto quien lo haya abierto", async () => {
+    for (const [abrio, contesto] of [[comprador, vendedor], [vendedor, comprador]]) {
+      await deCero(async () => {
+        await db.query("INSERT INTO chats VALUES ($1, $2, $3), (gen_random_uuid(), $4, $3)", [chat, abrio, contesto, otraPersona]);
+        await proponer(db, { hace: 0, enChat: null });
+        const [aviso] = await campana(db);
+        assert.equal(getNotificationHref(aviso!.tipo, aviso!.data), `/chat/${chat}`);
+      });
+    }
+    // Sin chat entre los dos, la lista.
+    await deCero(async () => {
+      await db.query("INSERT INTO chats VALUES ($1, $2, $3)", [chat, otraPersona, vendedor]);
+      await proponer(db, { hace: 0, enChat: null });
+      const [aviso] = await campana(db);
+      assert.equal(getNotificationHref(aviso!.tipo, aviso!.data), "/chat");
+    });
+  });
+
+  await check("repetidos: la reversion devuelve la funcion de antes, dos veces, y quita su renglon", async () => {
+    await db.exec("INSERT INTO supabase_migrations.schema_migrations VALUES ('20261231002900'), ('1')");
+    await db.exec(reversion);
+    await db.exec(reversion);
+    assert.deepEqual(await funcion(db), antes);
+    assert.deepEqual((await db.query("SELECT version FROM supabase_migrations.schema_migrations")).rows, [{ version: "1" }]);
+    await db.exec(migracion);
+  });
+
+  await check("repetidos: con los acentos estropeados o con otra funcion viva, se detiene y no cambia nada", async () => {
+    const previa = await funcion(db);
+    await assert.rejects(db.exec(migracion.replace("'Confirmación de venta', v_mensaje", "'ConfirmaciÃ³n de venta', v_mensaje")), /no quedo como se esperaba/);
+    assert.deepEqual(await funcion(db), previa);
+    await db.exec("CREATE OR REPLACE FUNCTION public.notify_sale_confirmation_created() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$");
+    const otra = await funcion(db);
+    await assert.rejects(db.exec(migracion), /no es el revisado/);
+    await assert.rejects(db.exec(reversion), /no es el revisado/);
+    await db.exec("ROLLBACK");
+    assert.deepEqual(await funcion(db), otra);
+  });
+
+  await db.close();
 }
 
 async function main() {
@@ -182,6 +355,8 @@ async function main() {
       assert.deepEqual(await funcion(db), otra);
     }
   });
+
+  await avisosQueSeRepiten();
 
   await db.close();
   console.log(`\n${checks} comprobaciones, todas bien`);
