@@ -56,6 +56,10 @@ test("los botones y las pantallas que nombra existen con ese nombre", () => {
   assert.deepEqual(nombrados.filter((nombre) => !codigo.includes(nombre)), []);
 });
 
+test("dice cómo quitar la ubicación guardada, no solo cómo ponerla", () => {
+  assert.match(respuesta("elegir-mi-zona"), /Para quitar la que guardaste, toca «Quitar mi ubicación» ahí mismo\./);
+});
+
 test("cada enlace lleva a una pantalla que existe", () => {
   const paginas = new Set(archivos(path.join(WEB, "app")).filter((r) => r.endsWith(`${path.sep}page.tsx`)).map((ruta) => {
     const partes = path.relative(path.join(WEB, "app"), path.dirname(ruta)).split(path.sep).filter((p) => p && !p.startsWith("("));
