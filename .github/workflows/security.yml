@@ -573,6 +573,11 @@ jobs:
       - name: Rutas, permisos de disparadores y reglas de acceso
         run: pnpm exec tsx scripts/test-ruta-permisos-y-reglas-sql.ts
 
+      # 20261231005600: en trece tablas, una sola regla de acceso por accion y por rol. Siete personas leen, agregan, cambian y borran
+      # antes y despues, y a cada una le pasa lo mismo.
+      - name: Reglas de acceso sin repetir
+        run: pnpm exec tsx scripts/test-reglas-de-acceso-sin-repetir-sql.ts
+
       # 20261231002700: al irse una cuenta, una publicacion, un chat o una venta, la base busca por indice a quien la citaba.
       - name: Indices para dar de baja una cuenta o una publicacion
         run: pnpm exec tsx scripts/test-indices-para-borrar-sql.ts
@@ -788,6 +793,10 @@ jobs:
       # produccion y no estaba en las migraciones.
       - name: Una cita la leen sus dos personas
         run: pnpm exec tsx scripts/test-citas-las-ven-sus-dos-personas-sql.ts
+
+      # Una cita la cambian sus dos personas con una sola regla (20261231005650). Una que diga otra cosa no se toca.
+      - name: Una sola regla para cambiar una cita
+        run: pnpm exec tsx scripts/test-citas-con-una-sola-regla-sql.ts
 
       # Quien da citas elige que dias atiende (20261228000400): una cita nueva en otro dia no entra, lo
       # publicado hasta hoy atiende todos, y la base y la web cuentan el mismo dia de la semana.
