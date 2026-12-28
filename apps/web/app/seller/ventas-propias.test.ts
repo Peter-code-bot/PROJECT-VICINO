@@ -43,13 +43,13 @@ const porTramos = (filas: Fila[]) => (url: URL) => filas.slice(Number(url.search
 
 async function estadisticas(
   behavior: ReportResult, ventas: Fila[], errores: Record<string, RespuestaFalsa> = {},
-  { clics = {}, perfil = {}, visitas = { canales: {}, publicaciones: [] } }:
-    { clics?: Record<string, number>; perfil?: Fila; visitas?: unknown } = {},
+  { clics = {}, perfil = {}, visitas = { canales: {}, publicaciones: [] }, publicaciones = [] }:
+    { clics?: Record<string, number>; perfil?: Fila; visitas?: unknown; publicaciones?: Fila[] } = {},
 ) {
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: VENDEDOR,
     tablas: {
-      sale_confirmations: porTramos(ventas), profiles: [perfil],
+      sale_confirmations: porTramos(ventas), profiles: [perfil], products_services: publicaciones,
       clics_enlaces_negocio: ({ searchParams }) =>
         Array.from({ length: clics[(searchParams.get("canal") ?? "").replace("eq.", "")] ?? 0 }, (_, i) => ({ id: String(i) })),
     },
@@ -307,10 +307,60 @@ test("sin visitas por enlace dice dónde sacar uno; si no se pueden leer, lo dic
   }
 });
 
+const COMPLETA: Fila = {
+  id: "bien", titulo: "Completa", tipo: "producto", descripcion: "Recién hecho", precio: 20,
+  imagen_principal: "a.jpg", galeria_imagenes: ["a.jpg", "b.jpg"], updated_at: "2026-12-20T18:00:00Z",
+};
+const mejoras = async (publicaciones: Fila[]) => {
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-22T18:00:00Z") });
+  try {
+    return await estadisticas({ estado: "desactivado" }, [], {}, { publicaciones });
+  } finally {
+    mock.timers.reset();
+  }
+};
+
+test("dice qué mejorar en cada publicación, lo que más ayuda primero, con el botón para arreglarlo", async () => {
+  const { html, peticiones } = await mejoras([
+    COMPLETA,
+    { ...COMPLETA, id: "vieja", titulo: "Vieja", updated_at: "2026-09-23T18:00:00Z" },
+    { ...COMPLETA, id: "una", titulo: "Una foto", galeria_imagenes: ["a.jpg"] },
+    { ...COMPLETA, id: "video", titulo: "Un video", galeria_imagenes: ["a.mp4"] },
+    { ...COMPLETA, id: "precio", titulo: "Sin precio", precio: null },
+    { ...COMPLETA, id: "nada", titulo: "Vacía", imagen_principal: null, galeria_imagenes: null, descripcion: " " },
+  ]);
+  const dicho = texto(html);
+  const orden = ["Vacía|No tiene fotos. No tiene descripción.|Mejorar", "Sin precio|No dice el precio.|Mejorar",
+    "Una foto|Solo tiene una foto.|Mejorar", "Un video|Solo tiene un video.|Mejorar",
+    "Vieja|Lleva 90 días sin cambios: revisa que siga al día.|Mejorar"].map((renglon) => dicho.indexOf(renglon));
+  assert.deepEqual(orden, [...orden].sort((a, b) => a - b));
+  assert.ok(!orden.includes(-1), dicho);
+  assert.match(html, /aria-label="Mejorar Vacía"[^>]*href="\/vender\/nada\/editar"|href="\/vender\/nada\/editar"[^>]*aria-label="Mejorar Vacía"/);
+  assert.doesNotMatch(dicho, /Completa|por mejorar en/);
+  const pedida = new URL(peticiones.find(({ recurso }) => recurso === "products_services")!.url).searchParams;
+  assert.deepEqual([pedida.get("creador_id"), pedida.get("estatus")], [`eq.${VENDEDOR.id}`, "eq.disponible"]);
+});
+
+test("enseña cinco y dice cuántas más hay; si todo está bien, o es un servicio por cotización, no dice nada", async () => {
+  const sinFotos = Array.from({ length: 7 }, (_, i) => ({ ...COMPLETA, id: `p${i}`, imagen_principal: null, galeria_imagenes: [] }));
+  const { html } = await mejoras(sinFotos);
+  assert.equal(html.match(/No tiene fotos\./g)?.length, 5);
+  assert.match(html, /Hay otras 2 por mejorar en Mis publicaciones/);
+  for (const bien of [[], [COMPLETA, { ...COMPLETA, tipo: "servicio", precio: null }]]) {
+    assert.doesNotMatch((await mejoras(bien)).html, /Qué mejorar/);
+  }
+});
+
+test("si no se pueden revisar las publicaciones, lo dice y lo reporta", async () => {
+  const { html, reportes } = await estadisticas({ estado: "desactivado" }, [], { products_services: FALLO });
+  assert.match(html, /role="status"[^>]*>No pudimos revisar tus publicaciones ahora\. Recarga la página en un momento\.</);
+  assert.deepEqual(reportes, [{ surface: "seller-analytics", query: "products_services" }]);
+});
+
 test("falle una lectura o todas, sale un solo «Actualizar»; sin fallos, ninguno", async () => {
   const botones = async (fallos: Record<string, RespuestaFalsa>) =>
     (await estadisticas({ estado: "desactivado" }, UNA_VENTA, fallos)).html.split(">Actualizar</button>").length - 1;
-  const todas = { sale_confirmations: FALLO, profiles: FALLO, clics_enlaces_negocio: FALLO, mis_visitas_por_canal: FALLO };
+  const todas = { sale_confirmations: FALLO, profiles: FALLO, clics_enlaces_negocio: FALLO, mis_visitas_por_canal: FALLO, products_services: FALLO };
   assert.equal(await botones({}), 0);
   for (const [lectura, fallo] of Object.entries(todas)) assert.equal(await botones({ [lectura]: fallo }), 1, lectura);
   assert.equal(await botones(todas), 1);

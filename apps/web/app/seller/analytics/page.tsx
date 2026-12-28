@@ -16,6 +16,7 @@ import { diaEnCdmx } from "@/lib/actividad/marcar-visto";
 import { BehaviorPanel } from "@/components/metricas/behavior-panel";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { clicsDesde, ventasDesde, visitasPorCanalDesde } from "./lecturas";
+import { MejorasDeMisPublicaciones } from "./mejoras";
 import { VisitasPorCanalDeMisEnlaces } from "./visitas-por-canal";
 
 /**
@@ -107,6 +108,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     { data: clicsPorCanal, error: errorClics },
     { data: enlacesPropios, error: errorEnlaces },
     { data: visitas, error: errorVisitas },
+    { data: publicaciones, error: errorPublicaciones },
   ] = await Promise.all([
     clicsDesde(supabase, user.id, desde),
     supabase
@@ -117,10 +119,17 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       .eq("id", user.id)
       .maybeSingle(),
     visitasPorCanalDesde(supabase, primerDia),
+    supabase
+      .from("products_services")
+      .select("id, titulo, tipo, descripcion, precio, imagen_principal, galeria_imagenes, updated_at")
+      .eq("creador_id", user.id)
+      .eq("estatus", "disponible")
+      .order("created_at", { ascending: false }),
   ]);
   reportar(errorClics, "clics_enlaces_negocio");
   reportar(errorEnlaces, "profiles");
   reportar(errorVisitas, "mis_visitas_por_canal");
+  reportar(errorPublicaciones, "products_services");
   // Con trece canales, solo los que importan: los que el negocio tiene puestos
   // hoy y los que recibieron clics en estos 30 dias (aunque ya los haya quitado).
   const configurados = new Set<CanalEnlaceNegocio>(
@@ -134,6 +143,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     <div className="space-y-6 min-w-0">
       <h1 className="text-xl font-bold truncate">Estadísticas</h1>
       <BehaviorPanel result={behavior} scope="vendedor" days={days} />
+      <MejorasDeMisPublicaciones publicaciones={publicaciones} ahora={ahora} recarga={RECARGA} />
       {errorVentas ? (
         <p className="text-xs text-destructive" role="status">
           No pudimos cargar tus ventas ahora. {RECARGA}.
@@ -177,7 +187,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         </p>
       </section>
       {/* Uno solo, aunque fallen varias lecturas: recargar las pide todas. */}
-      {errorVentas || errorEnlaces || errorClics || errorVisitas ? <BotonActualizar mensaje={RECARGA} /> : null}
+      {errorVentas || errorEnlaces || errorClics || errorVisitas || errorPublicaciones ? <BotonActualizar mensaje={RECARGA} /> : null}
     </div>
   );
 }
