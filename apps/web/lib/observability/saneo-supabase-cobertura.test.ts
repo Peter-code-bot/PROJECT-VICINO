@@ -45,6 +45,8 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "alternar_asistencia_evento",
   "alternar_like_publicacion",
   "alternar_membresia_comunidad",
+  "establecer_like_publicacion",
+  "establecer_membresia_comunidad",
   "archivar_comunidad",
   "asistentes_de_evento",
   "cancelar_evento_comunidad",

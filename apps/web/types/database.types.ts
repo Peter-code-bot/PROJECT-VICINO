@@ -5780,6 +5780,14 @@ export type Database = {
         Args: { p_community_id: string }
         Returns: boolean
       }
+      establecer_like_publicacion: {
+        Args: { p_like: boolean; p_post_id: string }
+        Returns: Json
+      }
+      establecer_membresia_comunidad: {
+        Args: { p_community_id: string; p_miembro: boolean }
+        Returns: Json
+      }
       establecer_publicacion_guardada: {
         Args: { p_guardada: boolean; p_post_id: string }
         Returns: Json
