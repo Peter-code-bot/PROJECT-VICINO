@@ -14,6 +14,7 @@ async function main() {
     "@/lib/geo/cobertura": "export const useReglaCobertura=()=>null;",
     "@/lib/geo/location-search": "export const clasificarResultado=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&p.lat>=14.5&&p.lat<=32.8&&p.lng>=-118.5&&p.lng<=-86.5?'ok':'fuera-de-mexico';export const searchLocations=async()=>({results:[]});export const resolveLocationCoordinates=async()=>null;",
     "@/lib/haptics": "export const hapticSelection=async()=>{};",
+    "@/lib/observability/reportar": "export const reportarError=()=>{};",
     "./change-location-map": "import React from 'react';export default function Map({lat,lng}){return <div data-testid='draft-map' data-lat={lat} data-lng={lng}>Mapa de prueba</div>;}",
   };
   const result = await esbuild.build({ stdin: { resolveDir: web, loader: "tsx", contents: `

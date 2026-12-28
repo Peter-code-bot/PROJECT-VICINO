@@ -16,12 +16,15 @@ type Modulo = typeof import("./hoja-de-zona");
 const Hoja = () => null;
 
 /** El botón y la hoja, con un React que guarda su estado y sí corre los efectos. */
-async function abrir(haySesion = true) {
+async function abrir(haySesion = true, red = { hay: true }) {
   const memoria: unknown[] = [];
   let turno = 0;
   let ruta = "/rankings";
   const window = new EventTarget();
   const pedidos: string[] = [];
+  const avisos: string[] = [];
+  let llegadas = 0;
+  const bajar = Object.assign(async () => { if (red.hay) llegadas += 1; return Hoja; }, { yaLlego: () => llegadas > 0 });
   const modulo = await cargarReal<Modulo>("components/home/hoja-de-zona.tsx", {
     stubs: {
       react: {
@@ -29,6 +32,10 @@ async function abrir(haySesion = true) {
           const n = turno++;
           if (!(n in memoria)) memoria[n] = inicial;
           return [memoria[n], (valor: unknown) => { memoria[n] = typeof valor === "function" ? valor(memoria[n]) : valor; }];
+        },
+        useRef: (inicial: unknown) => {
+          const n = turno++;
+          return (memoria[n] ??= { current: inicial });
         },
         useEffect: (efecto: () => void | (() => void), depende: unknown[]) => {
           const n = turno++;
@@ -40,6 +47,8 @@ async function abrir(haySesion = true) {
       },
       "next/navigation": { usePathname: () => ruta },
       "next/dynamic": { default: () => Hoja },
+      "./pestana-diferida": { bajarPestana: () => bajar },
+      sonner: { toast: { error: (texto: string) => { avisos.push(texto); } } },
       "@/components/auth/muro-sesion": { useMuroSesion: () => ({ haySesion, pedirSesion: (motivo: string) => { pedidos.push(motivo); return haySesion; } }) },
       "@/components/ui/button": { Button: "button" },
     },
@@ -50,8 +59,9 @@ async function abrir(haySesion = true) {
   assert.ok(boton, "hay un botón");
   return {
     pedidos,
+    avisos,
     nombre: textoDe(boton),
-    tocar: () => (boton.props?.onClick as () => void)(),
+    tocar: async () => { (boton.props?.onClick as () => void)(); await new Promise((listo) => setTimeout(listo)); },
     ir: (otra: string) => { ruta = otra; pintar(); },
     hoja: () => buscarElementos(pintar(), Hoja)[0]?.props as { open: boolean; onClose: () => void } | undefined,
   };
@@ -61,17 +71,39 @@ test("«Elegir mi zona» abre la hoja, que no se carga hasta que alguien la pide
   const pantalla = await abrir();
   assert.equal(pantalla.nombre, "Elegir mi zona");
   assert.equal(pantalla.hoja(), undefined);
-  pantalla.tocar();
+  await pantalla.tocar();
   assert.equal(pantalla.hoja()?.open, true);
+});
+
+test("si no se pudo bajar, lo dice y al tocar otra vez se abre", async () => {
+  const red = { hay: false };
+  const pantalla = await abrir(true, red);
+  pantalla.hoja();
+  await pantalla.tocar();
+  assert.equal(pantalla.hoja(), undefined);
+  assert.deepEqual(pantalla.avisos, ["No se pudo abrir. Revisa tu conexión e inténtalo de nuevo."]);
+  red.hay = true;
+  await pantalla.tocar();
+  assert.equal(pantalla.hoja()?.open, true);
+  assert.equal(pantalla.avisos.length, 1);
+});
+
+test("si al bajar ya cambió de pantalla, no se abre encima de la otra", async () => {
+  const pantalla = await abrir();
+  pantalla.hoja();
+  const tocada = pantalla.tocar();
+  pantalla.ir("/comunidades");
+  await tocada;
+  assert.equal(pantalla.hoja(), undefined);
 });
 
 test("al cerrarla sigue puesta, para que se vea cómo se va, y se puede volver a abrir", async () => {
   const pantalla = await abrir();
   pantalla.hoja();
-  pantalla.tocar();
+  await pantalla.tocar();
   pantalla.hoja()?.onClose();
   assert.equal(pantalla.hoja()?.open, false);
-  pantalla.tocar();
+  await pantalla.tocar();
   assert.equal(pantalla.hoja()?.open, true);
 });
 
@@ -80,7 +112,7 @@ test("al cambiar de pantalla se cierra: el marco sigue puesto y se quedaba encim
   pantalla.hoja();
   pantalla.ir("/comunidades");
   assert.equal(pantalla.hoja(), undefined, "si nadie la pidió, cambiar de pantalla no la descarga");
-  pantalla.tocar();
+  await pantalla.tocar();
   assert.equal(pantalla.hoja()?.open, true);
   pantalla.ir("/rankings");
   assert.equal(pantalla.hoja()?.open, false);
@@ -89,7 +121,7 @@ test("al cambiar de pantalla se cierra: el marco sigue puesto y se quedaba encim
 test("sin cuenta manda a iniciar sesión, como el selector de Inicio, y no abre nada", async () => {
   const pantalla = await abrir(false);
   pantalla.hoja();
-  pantalla.tocar();
+  await pantalla.tocar();
   assert.equal(pantalla.pedidos.length, 1);
   assert.equal(pantalla.hoja(), undefined);
 });

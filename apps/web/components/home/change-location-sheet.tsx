@@ -8,6 +8,7 @@ import { Search, LocateFixed, Check, Loader2, MapPin, MapPinOff, ChevronDown } f
 import { cn } from "@/lib/utils";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useGeolocation } from "@/hooks/useGeolocation";
+import { bajarPestana } from "./pestana-diferida";
 import {
   clasificarResultado,
   searchLocations,
@@ -20,7 +21,11 @@ import { hapticSelection } from "@/lib/haptics";
 import { reverseGeocodeWithApple } from "@/lib/geo/apple-geocoder";
 import { clearLocation, isValidRadius, nombreDePunto, RECENT_LOCATIONS_KEY, redondearPunto, updateLocationLabel, type GeoPosition } from "@/lib/geo/location-storage";
 
-const ChangeLocationMap = dynamic(() => import("./change-location-map"), {
+const bajarMapa = bajarPestana(() => import("./change-location-map").then((m) => m.default), {
+  aviso: "No pudimos cargar el mapa. Revisa tu conexión e intenta de nuevo, o busca tu zona arriba.",
+  action: "ubicacion",
+});
+const ChangeLocationMap = dynamic(() => bajarMapa().then((Mapa) => ({ default: Mapa })), {
   ssr: false,
   loading: () => (
     <div className="mx-5 flex h-[200px] items-center justify-center rounded-2xl bg-[color:var(--card-2)]">

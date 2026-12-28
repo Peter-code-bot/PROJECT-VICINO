@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useMuroSesion } from "@/components/auth/muro-sesion";
+import { bajarPestana } from "./pestana-diferida";
 
-const ChangeLocationSheet = dynamic(() => import("./change-location-sheet").then((m) => m.ChangeLocationSheet), { ssr: false });
+const bajarHoja = bajarPestana(() => import("./change-location-sheet").then((m) => m.ChangeLocationSheet), { action: "ubicacion" });
+const ChangeLocationSheet = dynamic(bajarHoja, { ssr: false });
 
 const PEDIDA = "vicino:elegir-zona";
 
@@ -18,15 +21,26 @@ const PEDIDA = "vicino:elegir-zona";
 export function HojaDeZona() {
   const [abierta, setAbierta] = useState<boolean | null>(null);
   const ruta = usePathname();
+  const toque = useRef(0);
 
   useEffect(() => {
-    const abrir = () => setAbierta(true);
+    // Se pinta ya bajada: va en el marco de la app, y ahí un fallo no tiene dónde decirse.
+    const abrir = async () => {
+      const este = ++toque.current;
+      await bajarHoja();
+      if (este !== toque.current) return;
+      if (bajarHoja.yaLlego()) setAbierta(true);
+      else toast.error("No se pudo abrir. Revisa tu conexión e inténtalo de nuevo.");
+    };
     window.addEventListener(PEDIDA, abrir);
     return () => window.removeEventListener(PEDIDA, abrir);
   }, []);
 
   // El marco no se va al cambiar de pantalla: con Atrás, la hoja se quedaba encima de la anterior.
-  useEffect(() => () => setAbierta((antes) => (antes === null ? null : false)), [ruta]);
+  useEffect(() => () => {
+    toque.current += 1;
+    setAbierta((antes) => (antes === null ? null : false));
+  }, [ruta]);
 
   return abierta === null ? null : <ChangeLocationSheet open={abierta} onClose={() => setAbierta(false)} />;
 }

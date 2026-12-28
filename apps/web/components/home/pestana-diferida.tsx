@@ -17,8 +17,13 @@ export interface Descarga<T = unknown> {
  *
  * React guarda el primer fallo de una pieza diferida y ya no la vuelve a pedir: sin señal un instante, la página
  * entera se cambiaba por la de error.
+ *
+ * Fuera de Inicio, `aviso` es lo que se dice en su lugar y `action` de dónde es el reporte.
  */
-export function bajarPestana<P extends object>(bajar: Bajar<P>): Descarga<ComponentType<P>> {
+export function bajarPestana<P extends object>(
+  bajar: Bajar<P>,
+  { aviso = "No pudimos abrir esta pestaña. Revisa tu conexión e intenta de nuevo.", action = "inicio" } = {},
+): Descarga<ComponentType<P>> {
   let Llegada: ComponentType<P> | null = null;
   let enCamino: Promise<ComponentType<P>> | null = null;
   const avisos = new Set<() => void>();
@@ -43,7 +48,7 @@ export function bajarPestana<P extends object>(bajar: Bajar<P>): Descarga<Compon
     return pieza;
   }, (error: unknown) => {
     enCamino = null;
-    reportarError(error, { tags: { action: "inicio", step: "codigo_de_pestana" }, level: "warning" });
+    reportarError(error, { tags: { action, step: "codigo_de_pestana" }, level: "warning" });
     return NoLlego;
   });
 
@@ -61,7 +66,7 @@ export function bajarPestana<P extends object>(bajar: Bajar<P>): Descarga<Compon
     if (llego && Llegada) return <Llegada {...props} />;
     return (
       <div role="alert" className="px-4 py-6 text-sm text-fg">
-        <p>No pudimos abrir esta pestaña. Revisa tu conexión e intenta de nuevo.</p>
+        <p>{aviso}</p>
         {/* Sin `disabled`: le quitaría el foco a quien usa teclado o lector de pantalla. */}
         <button type="button" aria-disabled={bajando} className="mt-2 min-h-11 underline underline-offset-4" onClick={reintentar}>
           {bajando ? "Reintentando…" : "Reintentar"}

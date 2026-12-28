@@ -48,6 +48,7 @@ async function main() {
     "@/lib/geo/apple-geocoder": `export async function reverseGeocodeWithApple(){window.f.geocodes++;return {name:'Zona de prueba',fullName:'Zona de prueba, México'};}`,
     "@/hooks/use-mapkit": `export async function loadMapKitScript(){window.f.sdkLoads++;return false;}`,
     "@/lib/haptics": `export async function hapticSelection(){}`,
+    "@/lib/observability/reportar": `export const reportarError=()=>{};`,
   };
   const bundle = await esbuild.build({
     stdin: { resolveDir: web, loader: "tsx", contents: `
