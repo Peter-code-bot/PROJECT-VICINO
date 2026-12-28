@@ -310,6 +310,11 @@ jobs:
       - name: Contadores que no mueven updated_at
         run: pnpm exec tsx scripts/test-contadores-updated-at-sql.ts
 
+      # La fecha de una publicacion la pone la base al insertar, las fotos de una resena no llevan huecos y las horas ocupadas
+      # se preguntan solo con get_booked_ranges (20261231002000).
+      - name: Fecha de publicacion, fotos de resena y horas ocupadas
+        run: pnpm exec tsx scripts/test-fecha-de-publicacion-fotos-y-horas-sql.ts
+
       # Enlaces de contacto y redes del negocio (20261108120000 y 20261108230000):
       # normalizadores de cada red, el chip desplegable, la Server Action del
       # perfil con su modulo real y el conteo de clics. Hasta el PR de las redes
@@ -342,6 +347,10 @@ jobs:
       # en produccion, y en produccion la migracion no cambia nada.
       - name: Candados de columnas como en produccion
         run: pnpm exec tsx scripts/test-reconciliar-candados-columnas.ts
+
+      # La ultima conexion guardada de un perfil la lee solo el servidor (20261231001400); lo demas del perfil, igual.
+      - name: La ultima conexion la lee solo el servidor
+        run: pnpm exec tsx scripts/test-ultima-conexion-sql.ts
 
       # Galeria de la publicacion en el servidor: tope de archivos, URLs del
       # dueno, decodificacion real de imagenes con sharp y lecturas acotadas.
@@ -507,7 +516,9 @@ jobs:
       # scripts/test-comunidades-eventos-dos-organizadores-sql.ts (editar un
       # evento que cambio mientras tanto, 20261227001100) y
       # scripts/test-comunidades-buscar-y-mando-sql.ts (20261229001500: buscarlas
-      # por su nombre, pasarselas a alguien y quien las hereda).
+      # por su nombre, pasarselas a alguien y quien las hereda), y
+      # scripts/test-comunidades-ver-y-nombrar-sql.ts (20261231002200: quien ve una
+      # publicacion y quien nombra moderadores).
       # La de contratos importa modulos de apps/web que usan su alias @/: sin
       # --tsconfig apps/web/tsconfig.json no los resuelve.
       - name: Comunidades para organizadores
@@ -568,6 +579,11 @@ jobs:
           pnpm exec tsx scripts/test-reportes-ritmo-por-motivo-sql.ts
           pnpm exec tsx scripts/test-reportes-otra-vez-sql.ts
 
+      # El consentimiento lo contesta solo a quien pregunta y al servidor, el sello nunca baja un nivel ganado, y un cambio de
+      # estado hecho a mano en la base tambien deja su renglon (20261231001900).
+      - name: Consentimiento, nivel de confianza y bitacora al verificar
+        run: pnpm exec tsx scripts/test-verificacion-consentimiento-y-nivel-sql.ts
+
       # Al eliminar una publicacion o un comentario de comunidad, lo que esta en
       # revision por seguridad infantil se conserva oculto, y se termina de
       # quitar al desestimar el ultimo de esos reportes. Corre sobre las
@@ -586,6 +602,11 @@ jobs:
       # si otra vuelve a escribir una de sus funciones. Esto cuida que la vean, la escriba entera o no.
       - name: Que funciones escribe cada migracion
         run: node --test scripts/test-funciones-de-las-migraciones.mjs
+
+      # Cuatro funciones de produccion que ninguna migracion escribia (20261231002300): donde faltan nacen iguales, y donde
+      # ya estan no se tocan.
+      - name: Funciones que faltaban en las migraciones
+        run: pnpm exec tsx scripts/test-funciones-que-faltaban-escritas-sql.ts
 
       # product-media ya no se lista sin sesion: cada cuenta lee solo su
       # carpeta. El dueno sigue subiendo (INSERT ... RETURNING) y borrando
@@ -753,6 +774,10 @@ jobs:
       # duena la cierra, deja de recibir ofertas y de salir en Inicio, y las recibidas se quedan.
       - name: Solo su duena cierra una solicitud
         run: pnpm exec tsx scripts/test-cerrar-solicitud-sql.ts
+
+      # Quien pidio una solicitud la cierra mientras sigue abierta, y nada mas de ella se escribe desde la app (20261231002100).
+      - name: Una solicitud publicada solo se cierra
+        run: pnpm exec tsx scripts/test-solicitud-solo-se-cierra-sql.ts
 
       # Las respuestas rapidas del chat (20261226000000): cada quien ve y cambia solo las suyas, hasta 20.
       - name: Respuestas rapidas del chat

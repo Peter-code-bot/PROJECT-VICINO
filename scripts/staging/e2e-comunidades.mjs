@@ -494,7 +494,7 @@ const main = async () => {
         ['rpc editar_descripcion_comunidad', () => rpc(cfg, B.token, 'editar_descripcion_comunidad', { p_community_id: id1, p_descripcion: 'hack' })],
         ['rpc editar_visibilidad_comunidad', () => rpc(cfg, B.token, 'editar_visibilidad_comunidad', { p_community_id: id1, p_privada: true })],
         ['rpc editar_centro_comunidad', () => rpc(cfg, B.token, 'editar_centro_comunidad', { p_community_id: id1, p_lat: SUR.lat, p_lng: SUR.lng })],
-        // A si mismo cae antes en 'Quien manda ya modera.' (22023); a otro llega a la guarda de mando (42501).
+        // A si mismo o a otro, la misma guarda de mando (42501).
         ['rpc nombrar_moderador_comunidad (a si mismo)', () => rpc(cfg, B.token, 'nombrar_moderador_comunidad', { p_community_id: id1, p_user_id: B.id })],
         ['rpc nombrar_moderador_comunidad (a A)', () => rpc(cfg, B.token, 'nombrar_moderador_comunidad', { p_community_id: id1, p_user_id: A.id })],
         ['rpc quitar_moderador_comunidad', () => rpc(cfg, B.token, 'quitar_moderador_comunidad', { p_community_id: id1, p_user_id: A.id })],
