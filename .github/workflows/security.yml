@@ -577,6 +577,10 @@ jobs:
       - name: Indices para dar de baja una cuenta o una publicacion
         run: pnpm exec tsx scripts/test-indices-para-borrar-sql.ts
 
+      # 20261231005500: dos indices de chats que repetian lo de otros dos. Lo que se busca sigue entrando por indice.
+      - name: Chats sin indices repetidos
+        run: pnpm exec tsx scripts/test-chats-sin-indices-repetidos-sql.ts
+
       # Huecos del chat (20261206200000): con bloqueo no entran mensajes, el
       # cliente no crea chats ni mueve updated_at, y en messages solo escribe
       # las columnas de sendMessage. Corre sobre la cadena real de migraciones.
