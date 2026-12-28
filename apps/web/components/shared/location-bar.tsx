@@ -5,6 +5,7 @@ import { MapPin, Loader2 } from "lucide-react";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { useNearbyProducts } from "@/hooks/useNearbyProducts";
 import { RADIUS_DEFAULT_METERS } from "@/lib/geo/radius";
+import { ElegirZona } from "@/components/home/hoja-de-zona";
 import { ProductCarousel } from "@/components/home/product-carousel";
 import type { NearbyProduct } from "@/lib/geo/consulta-cercanos";
 import { catalogFailure, type CatalogFailure } from "@/lib/catalogo/estado-consulta";
@@ -122,23 +123,20 @@ export function LocationBar({
             }))}
           />
         ) : !loading && !failure ? (
-          <p className="py-4 text-sm text-[color:var(--fg-muted)]">
-            {/* El «1 km» estaba escrito a mano y llevaba mintiendo desde que
-                esta seccion dejo de pedir 1.000 m y paso a usar el radio del
-                usuario: con el default de 10 km, el aviso se equivocaba por
-                diez. Ahora dice el radio que de verdad se consulto. */}
-            Sin publicaciones en un radio de{" "}
-            {radioMetros >= 1000
-              ? `${Number.isInteger(radioMetros / 1000) ? radioMetros / 1000 : (radioMetros / 1000).toFixed(1)} km`
-              : `${radioMetros} m`}
-            .{" "}
-            <Link
-              href="/buscar"
-              className="font-medium text-brand-texto hover:underline"
-            >
-              Explorar todo
-            </Link>
-          </p>
+          <div className="py-4">
+            <p className="mb-3 text-sm text-[color:var(--fg-muted)]">
+              {/* El «1 km» estaba escrito a mano y llevaba mintiendo desde que
+                  esta seccion dejo de pedir 1.000 m y paso a usar el radio del
+                  usuario: con el default de 10 km, el aviso se equivocaba por
+                  diez. Ahora dice el radio que de verdad se consulto. */}
+              Sin publicaciones en un radio de{" "}
+              {radioMetros >= 1000
+                ? `${Number.isInteger(radioMetros / 1000) ? radioMetros / 1000 : (radioMetros / 1000).toFixed(1)} km`
+                : `${radioMetros} m`}
+              .
+            </p>
+            <ElegirZona>Cambiar zona o distancia</ElegirZona>
+          </div>
         ) : null}
       </div>
     </div>

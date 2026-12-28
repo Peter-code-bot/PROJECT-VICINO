@@ -1,8 +1,8 @@
 /**
  * A dónde llevan los enlaces del inicio, y qué código baja cada pestaña.
  *
- * «Explorar mapa», el botón que sale cuando no hay vendedores cerca, abría el
- * buscador, que usa la misma ubicación y tampoco tenía resultados.
+ * Con la zona vacía, la salida es cambiar de zona o de distancia: el mapa y el
+ * buscador usan la misma ubicación, y ahí tampoco hay nada.
  *
  * Y «Para ti» bajaba el código de las otras tres pestañas, que casi nadie abre en
  * esa visita. Que siga aparte en la app compilada lo mira tests/primera-visita.spec.ts.
@@ -27,7 +27,7 @@ const SIN_PESTANAS = {
   "@/components/solicitudes/solicitudes-feed": {}, "@/components/comunidades/comunidades-feed": {},
 };
 
-test("sin vendedores cerca, «Explorar mapa» lleva al mapa", async () => {
+test("sin vendedores cerca, el aviso deja cambiar la zona o la distancia ahí mismo", async () => {
   const { HomeSession } = await cargarReal<{ HomeSession: ComponentType<{ ranking: ReactNode }> }>("app/(marketplace)/home-session.tsx", {
     stubs: {
       ...SIN_PESTANAS,
@@ -39,12 +39,14 @@ test("sin vendedores cerca, «Explorar mapa» lleva al mapa", async () => {
         useSessionData: () => ({ data: datos, error: null, retry: () => undefined, updatedAt: 0 }),
       },
       "@/components/auth/auth-link": { default: (props: object) => createElement("a", props) },
+      "@/components/home/hoja-de-zona": { ElegirZona: ({ children }: { children: ReactNode }) => createElement("button", null, children) },
       "@/components/home/home-category-order": { HomeCategoryOrder: ({ empty }: { empty: ReactNode }) => empty },
     },
     aislarEntrada: { reales: ["react", "@vicino/shared", "@/lib/utils", "@/lib/session-scope", "@/lib/university", "@/lib/catalogo/estado-consulta"] },
   });
-  const [, atributos = ""] = /<a ([^>]*)>Explorar mapa/.exec(renderToStaticMarkup(createElement(HomeSession, { ranking: null }))) ?? [];
-  assert.match(atributos, /href="\/mapa"/);
+  const html = renderToStaticMarkup(createElement(HomeSession, { ranking: null }));
+  assert.match(html, /<button>Cambiar zona o distancia<\/button>/);
+  assert.doesNotMatch(html, /<a /, "ninguna otra salida lleva a la misma zona vacía");
 });
 
 test("«Ver más» de «Recientes» abre el buscador en el mismo orden, por fecha", async () => {

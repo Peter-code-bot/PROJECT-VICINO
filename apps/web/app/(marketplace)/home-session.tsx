@@ -8,6 +8,7 @@ import { GuestAuthCta } from "@/components/home/guest-auth-cta";
 
 import { universitySearchUrl } from "@/lib/university";
 import Link from "@/components/auth/auth-link";
+import { ElegirZona } from "@/components/home/hoja-de-zona";
 import { ProductCarousel } from "@/components/home/product-carousel";
 import { MasProductos } from "@/components/home/mas-productos";
 import { LocationBar } from "@/components/shared/location-bar";
@@ -312,15 +313,9 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                     No hay vendedores cerca de ti
                   </h3>
                   <p className="mb-6 text-sm leading-relaxed text-[color:var(--fg-muted)]">
-                    Cambia tu ubicación para explorar otras zonas con más actividad.
+                    Elige otra zona o amplía la distancia para ver más publicaciones.
                   </p>
-                  <Link data-interaccion-control="explorar_mapa"
-                    href="/mapa"
-                    className="inline-flex items-center gap-2 rounded-xl bg-[color:var(--brand)] px-6 py-3 font-semibold text-white shadow-[var(--shadow-glow)] transition-all duration-200 hover:bg-[color:var(--brand-dark)] active:scale-[0.97]"
-                  >
-                    Explorar mapa
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
+                  <ElegirZona>Cambiar zona o distancia</ElegirZona>
                 </div>
               </div>
             </section>
