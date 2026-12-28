@@ -60,7 +60,8 @@ BEGIN
                      coalesce(regexp_replace(pg_get_expr(p.polwithcheck, p.polrelid), '\s+', ' ', 'g'), '-')) AS regla
               FROM pg_catalog.pg_policy p
              WHERE p.polrelid = ('public.' || v.tabla)::regclass AND p.polname::text = ANY (v.reglas)) x;
-    IF v_huella IS NULL OR v_huella NOT IN (v.antes, v.despues) THEN
+    -- La tercera es user_roles como está en la base: su regla de admin repite la condición en WITH CHECK, que vale lo mismo.
+    IF v_huella IS NULL OR v_huella NOT IN (v.antes, v.despues, '2299835cfdb125d75d7725fd9e7f9e4d') THEN
       v_otras := v_otras || format(' %s (%s)', v.tabla, coalesce(v_huella, 'sin reglas'));
     END IF;
   END LOOP;

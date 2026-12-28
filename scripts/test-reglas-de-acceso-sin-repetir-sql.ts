@@ -216,6 +216,16 @@ test("el regreso las deja como estaban, letra por letra, y se puede repetir", as
   assert.deepEqual((await db.query("select version from supabase_migrations.schema_migrations")).rows, []);
 });
 
+test("la regla del admin sobre los roles puede repetir su condición al escribir, como en la base: vale lo mismo", async () => {
+  await db.exec(`alter policy "Admin can manage roles" on public.user_roles with check (public.has_role((select auth.uid()), 'admin'::public.app_role))`);
+  assert.deepEqual(await loQuePasa(), pasaAntes);
+  await aplicar(db, MIGRACION);
+  assert.deepEqual(await repetidas(), []);
+  assert.deepEqual(await loQuePasa(), pasaAntes);
+  await revertir(db, REGRESO);
+  assert.deepEqual(await reglas(), reglasDeAntes);
+});
+
 test("si una regla es otra, dice en qué tabla y no cambia nada, al aplicar y al regresar", async () => {
   await db.exec(`alter policy "Sellers can manage own coupons" on public.coupons using (activo)`);
   const puestas = await reglas();
