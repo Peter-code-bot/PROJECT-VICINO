@@ -398,7 +398,7 @@ test("las fotos del chat: una que nunca termina de subir no deja esperando para 
   await vuelta();
   t.mock.timers.tick(tope - 1);
   await vuelta();
-  assert.deepEqual(fallos, [], "todavía espera");
+  assert.equal(fallos.length, 0, "todavía espera");
 
   t.mock.timers.tick(1);
   await vuelta();
