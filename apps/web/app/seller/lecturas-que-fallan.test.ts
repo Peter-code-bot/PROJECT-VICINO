@@ -109,6 +109,19 @@ test("«Editar programa»: quien de verdad no tiene, puede crear el suyo", async
   assert.match(nueva.texto, /Crear programa de lealtad/);
 });
 
+const lealtad = (errores?: Errores, respuesta: { status: number; body: unknown } = { status: 200, body: { program: null } }) =>
+  abrir("app/seller/lealtad/page.tsx", "./estado-programa", "EstadoPrograma", errores, { rpc: { loyalty_resumen_negocio: () => respuesta } });
+
+test("«Tarjeta de lealtad»: si no carga lo dice y se puede reintentar, sin ofrecer crear otro programa", async () => {
+  const caida = await lealtad({}, CAIDA);
+  assert.deepEqual([caida.aviso, caida.reportado], ["tu programa", ["seller_lealtad"]]);
+  assert.doesNotMatch(caida.texto, /Crear mi programa/);
+
+  // El nombre solo se enseña en la tarjeta de muestra: sin él, lo demás sigue sirviendo.
+  assert.deepEqual((await lealtad({ profiles: CAIDA })).reportado, ["seller_lealtad"]);
+  assert.deepEqual((await lealtad()).reportado, []);
+});
+
 test("«Verificación»: sin saber qué Aviso vale abre igual, con el que ya estaba publicado", async () => {
   const abierta = await verificacion({ legal_documents: CAIDA });
   assert.deepEqual([abierta.aviso, abierta.seMonta, abierta.avisoVersion], [undefined, true, TEXTOS_LEGALES.aviso[0].version]);

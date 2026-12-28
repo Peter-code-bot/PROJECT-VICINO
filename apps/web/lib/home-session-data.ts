@@ -220,6 +220,9 @@ export async function getHomeSession(
 
   const { cuentas: cuentasDelFeed, ...feedLeido } = feedSettled.status === "fulfilled"
     ? feedSettled.value : { products: null, failure: catalogFailure(feedSettled.reason), cuentas: undefined };
+  // Sin saberlo el inicio abre igual, pero sin el boton de vender o el acceso a tu universidad.
+  if (perfilSettled.status === "rejected") Sentry.captureException(perfilSettled.reason, { tags: { action: "inicio_perfil" } });
+  if (verificacionSettled.status === "rejected") Sentry.captureException(verificacionSettled.reason, { tags: { action: "inicio_universidad" } });
   const perfilResultado = perfilSettled.status === "fulfilled" ? perfilSettled.value : null;
   const verificacionResultado = verificacionSettled.status === "fulfilled" ? verificacionSettled.value : null;
   const cercanas: ConsultaCercanosResult = cercanasSettled.status === "fulfilled"

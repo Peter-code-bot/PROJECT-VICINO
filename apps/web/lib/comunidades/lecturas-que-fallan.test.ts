@@ -132,6 +132,23 @@ test("sin sesión, un evento que no se pudo leer o que pasó del límite tambié
   assert.match((await conLimite).texto, /Vas muy rápido/);
 });
 
+test("si no se sabe si vende o si es de una universidad, el inicio abre igual y queda reportado", async () => {
+  const sentry = sentryEspia();
+  const { cliente } = crearSupabaseFalso({ usuario: { id: "yo" }, errores: { profiles: CAIDA } });
+  const { getHomeSession } = await cargarReal<{ getHomeSession: (b: object, c: object) => Promise<{ value: { viewerIsVendedor: boolean } }> }>("lib/home-session-data.ts", {
+    stubs: {
+      "@sentry/nextjs": sentry,
+      "next/headers": { headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) },
+      "@/lib/supabase/server": { createClient: async () => cliente },
+      "@/lib/university-data": { getViewerUniversity: async () => { throw new Error("corte"); }, getUniversitySellerIds: async () => [] },
+    },
+  });
+  const { value } = await getHomeSession({ feed: "parati" }, { supabase: cliente, user: { id: "yo" } });
+  assert.equal(value.viewerIsVendedor, false);
+  const acciones = sentry.captureException.llamadas.map(([, contexto]) => (contexto as { tags: { action: string } }).tags.action);
+  assert.deepEqual(acciones.filter((accion) => accion.startsWith("inicio_")), ["inicio_perfil", "inicio_universidad"]);
+});
+
 /** Lo que la pestaña «Comunidades» del inicio dice que no llegó, y lo que se reporta. */
 async function pestana(caidas: string[]) {
   const sentry = sentryEspia();

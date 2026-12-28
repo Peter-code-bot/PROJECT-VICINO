@@ -3,12 +3,15 @@
 import { publicProfileName, searchPattern } from "@vicino/shared";
 
 import { useState, useEffect } from "react";
+import { reportarError } from "@/lib/observability/reportar";
 import { createClient } from "@/lib/supabase/client";
 import { filtroDePersonas } from "@/lib/perfil/filtro-de-personas";
 
 export function useSearchSuggestions(query: string) {
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  /** Faltan: que no haya ninguna no quiere decir que no haya coincidencias. */
+  const [fallo, setFallo] = useState(false);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -44,6 +47,10 @@ export function useSearchSuggestions(query: string) {
 
       if (!isMounted) return;
 
+      const error = productsRes.error ?? usersRes.error;
+      if (error) reportarError(error, { tags: { action: "sugerencias_busqueda" } });
+      setFallo(error !== null);
+
       const titles: string[] = [];
 
       if (productsRes.data) {
@@ -69,5 +76,5 @@ export function useSearchSuggestions(query: string) {
     };
   }, [query]);
 
-  return { suggestions, loading };
+  return { suggestions, loading, fallo };
 }

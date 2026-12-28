@@ -2,6 +2,9 @@ import { traducirError } from "@/lib/errores/traducir";
 import { reportarError } from "@/lib/observability/reportar";
 import type { ContextoChat } from "../contexto";
 
+/** Isomorfo: por eso reportarError y no Sentry directo. */
+const reportar = (error: unknown) => reportarError(error, { tags: { action: "mensajesAnteriores" } });
+
 /** Las 12 columnas de `messages` que devuelve "cargar anteriores". */
 export interface MensajeDelChat {
   id: string;
@@ -69,12 +72,16 @@ export async function mensajesAnteriores(
   // additional sort. nextCursor = the oldest (now first) item's
   // created_at if the page filled; null otherwise.
   // Fetch the chat to check soft-delete timestamps for the current user
-  const { data: chat } = await supabase
+  const { data: chat, error: errorChat } = await supabase
     .from("chats")
     .select("comprador_id, vendedor_id, deleted_at_comprador, deleted_at_vendedor")
     .eq("id", chatId)
     .single();
 
+  // PGRST116: no existe o no es suyo.
+  if (errorChat && errorChat.code !== "PGRST116") {
+    return { items: [], nextCursor: null, error: traducirError(errorChat, SIN_LOS_ANTERIORES, reportar) };
+  }
   if (!chat) return { items: [], nextCursor: null, error: "Chat no encontrado" };
   if (userId !== chat.comprador_id && userId !== chat.vendedor_id) {
     return { items: [], nextCursor: null, error: "No autorizado" };
@@ -97,9 +104,7 @@ export async function mensajesAnteriores(
   const { data, error } = await messagesQuery;
 
   if (error) {
-    // Isomorfo: por eso reportarError y no Sentry directo.
-    const aviso = traducirError(error, SIN_LOS_ANTERIORES, (e) => reportarError(e, { tags: { action: "mensajesAnteriores" } }));
-    return { items: [], nextCursor: null, error: aviso };
+    return { items: [], nextCursor: null, error: traducirError(error, SIN_LOS_ANTERIORES, reportar) };
   }
 
   const items = (data ?? []).slice().reverse();

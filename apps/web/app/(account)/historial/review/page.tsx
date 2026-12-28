@@ -1,5 +1,6 @@
 import { publicProfileName } from "@vicino/shared";
 import { redirect } from "next/navigation";
+import * as Sentry from "@sentry/nextjs";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { RatingStars } from "@/components/shared/rating-stars";
@@ -75,11 +76,15 @@ export default async function ReviewPage({ searchParams }: Props) {
 
   if (reviewError) throw new Error("No se pudo comprobar tu reseña. Intenta de nuevo.");
 
-  const { data: reviewedProfile } = await supabase
+  const { data: reviewedProfile, error: profileError } = await supabase
     .from("profiles")
     .select("nombre, es_vendedor, seller_type, nombre_negocio")
     .eq("id", reviewedId)
     .single();
+  // Sin el nombre la resena se escribe igual. PGRST116: su perfil ya no se puede ver.
+  if (profileError && profileError.code !== "PGRST116") {
+    Sentry.captureException(profileError, { tags: { action: "resena_nombre" } });
+  }
 
   const product = Array.isArray(sale.products_services)
     ? sale.products_services[0]
