@@ -4665,6 +4665,28 @@ export type Database = {
         }
         Relationships: []
       }
+      visitas_por_canal: {
+        Row: {
+          canal: string
+          dia: string
+          publicacion_id: string
+          visitas: number
+        }
+        ComputedFields: never
+        Insert: {
+          canal: string
+          dia: string
+          publicacion_id: string
+          visitas?: number
+        }
+        Update: {
+          canal?: string
+          dia?: string
+          publicacion_id?: string
+          visitas?: number
+        }
+        Relationships: []
+      }
       wallet_passes: {
         Row: {
           authentication_token: string | null
@@ -5523,6 +5545,14 @@ export type Database = {
           seguidores: number
           siguiendo: number
         }[]
+      }
+      contar_visita: {
+        Args: {
+          p_canal?: string
+          p_publicacion: string
+          p_visitante?: string
+        }
+        Returns: boolean
       }
       count_nearby_vendors: {
         Args: { radius_meters?: number; user_lat: number; user_lng: number }
@@ -6763,6 +6793,7 @@ export type Database = {
           status: string
         }[]
       }
+      mis_visitas_por_canal: { Args: { p_desde: string }; Returns: Json }
       moderate_dismiss_reports_for_target_atomic: {
         Args: {
           p_target_id: string

@@ -245,6 +245,9 @@ class RatelimitDoble {
   static slidingWindow(tope: number, ventana: string) {
     return { tope, ventana };
   }
+  static tokenBucket(_cadaVez: number, ventana: string, tope: number) {
+    return { tope, ventana };
+  }
 }
 
 test("en la invitacion y al navegar caben 300 por minuto, y en lo demas que lee pesado 60; nada guarda que IP abrio que", async () => {

@@ -15,9 +15,11 @@ import { funcionDe, sinCargar } from "../../lib/migraciones.mjs";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const MIGRACION = path.resolve(process.argv[2] ?? path.join(AQUI, "..", "..", "..", "supabase", "migrations", "20261217100000_bandeja_whatsapp.sql"));
-const MIGRACIONES = path.join(AQUI, "..", "..", "..", "supabase", "migrations");
+const RAIZ = path.join(AQUI, "..", "..", "..");
+const MIGRACIONES = path.join(RAIZ, "supabase", "migrations");
 // De esta, solo las tres funciones de los numeros: lo demas es de las comunidades.
 const BITACORA = "20261223160000_bitacora_comunidades_y_whatsapp";
+const POR_COLUMNAS = "20261231005200_mensajes_whatsapp_lectura_por_columnas";
 const DE_LOS_NUMEROS = ["conectar_canal_whatsapp", "cambiar_estado_canal_whatsapp", "eliminar_canal_whatsapp"];
 // Lo que vino despues de la bandeja, en orden. Va encima, como en la base real: con la ultima quedan las funciones de hoy.
 const POSTERIORES = [
@@ -35,6 +37,7 @@ const POSTERIORES = [
   "20261231001100_borrar_en_las_redes",
   "20261231004400_whatsapp_leida_con_la_cuenta_suspendida",
   "20261231004500_redes_respuestas_automaticas",
+  POR_COLUMNAS,
 ].map((n) => path.join(MIGRACIONES, `${n}.sql`));
 for (const archivo of [MIGRACION, ...POSTERIORES]) {
   if (!fs.existsSync(archivo)) {
@@ -204,8 +207,34 @@ async function principal() {
   ok(JSON.stringify(priv) === JSON.stringify([
     { grantee: "authenticated", table_name: "canales_whatsapp", p: "SELECT" },
     { grantee: "authenticated", table_name: "conversaciones_whatsapp", p: "SELECT" },
-    { grantee: "authenticated", table_name: "mensajes_whatsapp", p: "SELECT" },
-  ]), "solo authenticated SELECT en tres tablas; anon nada; eventos y huerfanos nada", priv);
+  ]), "authenticated lee dos tablas enteras; anon nada; eventos y huerfanos nada", priv);
+  const sinLeer = async (rol) =>
+    (await q(`SELECT c.column_name c FROM information_schema.columns c WHERE c.table_schema = 'public' AND c.table_name = 'mensajes_whatsapp'
+       AND NOT has_column_privilege($1, 'public.mensajes_whatsapp', c.column_name, 'SELECT') ORDER BY 1`, [rol])).rows.map((f) => f.c);
+  const porColumnas = async (msg, esperado = ["error_detalle"]) => {
+    const [suyas, deAnon] = [await sinLeer("authenticated"), (await sinLeer("anon")).length];
+    ok(JSON.stringify(suyas) === JSON.stringify(esperado) && deAnon === 16, msg, { suyas, deAnon });
+  };
+  await porColumnas("de los mensajes, todo menos el detalle tecnico; anon, ninguna columna");
+  await esperaError("authenticated", A, "SELECT * FROM public.mensajes_whatsapp", [], "42501", "pedirlos con * se niega");
+  // Las que pide el hilo de la web, tal como estan en su pagina.
+  const pagina = fs.readFileSync(path.join(RAIZ, "apps", "web", "app", "(marketplace)", "chat", "whatsapp", "[id]", "page.tsx"), "utf8");
+  const pide = /\.from\("mensajes_whatsapp"\)\s*\.select\("([^"*]+)"\)/.exec(pagina)?.[1];
+  ok(pide !== undefined, "el hilo de la web nombra sus columnas");
+  await como("authenticated", A, (q) => q(`SELECT ${pide} FROM public.mensajes_whatsapp WHERE conversacion_id = '${A}' ORDER BY marca_tiempo DESC, created_at DESC`))
+    .then(() => ok(true, "y su lectura pasa"), (e) => ok(false, "y su lectura pasa", e.message));
+  const conElPermisoDeQuienLlama = (await q(`SELECT p.proname FROM pg_proc p WHERE p.prosrc LIKE '%mensajes_whatsapp%' AND NOT p.prosecdef
+     AND (has_function_privilege('authenticated', p.oid, 'EXECUTE') OR has_function_privilege('anon', p.oid, 'EXECUTE'))`)).rows;
+  ok(conElPermisoDeQuienLlama.length === 0, "ninguna funcion que llame la app los lee con el permiso de quien la llama", conElPermisoDeQuienLlama);
+  await db.exec("CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations (version text primary key)");
+  for (const vez of ["una vez", "y otra"]) {
+    await db.exec(fs.readFileSync(path.join(RAIZ, "docs", "rollback", `${POR_COLUMNAS}_rollback.sql`), "utf8"));
+    await porColumnas(`el regreso devuelve la tabla entera, ${vez}`, []);
+  }
+  for (const vez of ["vuelve a entrar", "se puede repetir"]) {
+    await db.exec(`BEGIN;\n${fs.readFileSync(path.join(MIGRACIONES, `${POR_COLUMNAS}.sql`), "utf8")}\nCOMMIT;`);
+    await porColumnas(`la lectura por columnas ${vez}`);
+  }
   const fn = async (rol, f) => (await q(`SELECT has_function_privilege($1, $2, 'EXECUTE') v`, [rol, f])).rows[0].v;
   ok(await fn("anon", "public.ingerir_webhook_whatsapp(text,text)") === true, "anon ejecuta ingerir");
   ok(await fn("anon", "public.preparar_envio_whatsapp(uuid,text)") === false, "anon NO ejecuta preparar_envio");

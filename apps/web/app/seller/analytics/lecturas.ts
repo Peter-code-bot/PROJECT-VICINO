@@ -1,5 +1,7 @@
 import { CANALES_ENLACE_NEGOCIO, type CanalEnlaceNegocio } from "@vicino/shared";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
+import { CANALES } from "@/lib/publicaciones/enlace-de-canal";
 import type { Database } from "@/types/database.types";
 
 /** PostgREST corta cada respuesta en mil filas. */
@@ -30,6 +32,23 @@ export async function ventasDesde(
     ventas.push(...data);
     if (data.length < TRAMO) return { data: ventas, error: null };
   }
+}
+
+const porCanal = z.partialRecord(z.enum(CANALES.map(({ id }) => id)), z.number().int().positive());
+const visitasSchema = z.object({
+  canales: porCanal,
+  publicaciones: z.array(z.object({ id: z.string(), titulo: z.string(), canales: porCanal })),
+});
+export type VisitasPorCanal = z.infer<typeof visitasSchema>;
+
+/** Las visitas que llegaron por los enlaces de «Enlace y QR» desde ese dia, ya sumadas por la base: todas y las cinco publicaciones con mas. */
+export async function visitasPorCanalDesde(
+  supabase: SupabaseClient<Database>, dia: string,
+): Promise<{ data: VisitasPorCanal | null; error: Error | null }> {
+  const { data, error } = await supabase.rpc("mis_visitas_por_canal", { p_desde: dia });
+  if (error) return { data: null, error };
+  const visitas = visitasSchema.safeParse(data);
+  return visitas.success ? { data: visitas.data, error: null } : { data: null, error: new Error("Visitas por canal ilegibles") };
 }
 
 /**

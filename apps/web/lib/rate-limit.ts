@@ -84,6 +84,7 @@ function avisarSiNoHayFreno(): void {
 /** Con que cuenta cada freno mientras Redis no contesta: su mismo tope y su misma ventana, por instancia. */
 const respaldos = new WeakMap<Ratelimit, (identifier: string) => boolean>();
 const MS = { s: 1_000, m: 60_000, h: 3_600_000 } as const;
+type Ventana = `${number} ${keyof typeof MS}`;
 
 // `analytics` va apagado para todos. El freno no lo necesita: encendido,
 // @upstash/ratelimit escribe ademas, por cada limit(), el identificador de la
@@ -92,15 +93,16 @@ const MS = { s: 1_000, m: 60_000, h: 3_600_000 } as const;
 // ignora @upstash/core-analytics 0.0.10). Las claves del contador si caducan.
 // Lo vigila lib/rate-limit.test.ts en cada freno de este archivo.
 function makeLimiter(
-  window: `${number} ${keyof typeof MS}`,
+  window: Ventana,
   count: number,
   prefix: string,
   analytics = false,
+  desdeLaPrimera = false,
 ) {
   if (!redis) return null;
   const limit = new Ratelimit({
     redis,
-    limiter: Ratelimit.slidingWindow(count, window),
+    limiter: desdeLaPrimera ? Ratelimit.tokenBucket(count, window, count) : Ratelimit.slidingWindow(count, window),
     prefix,
     analytics,
     timeout: ESPERA_MS,
@@ -199,6 +201,16 @@ export const productMapRateLimit = makeLimiter("1 m", 20, "rl:product-map");
 // ademas un freno por negocio, porque es ejecutable con la llave anon sin
 // pasar por aqui.
 export const clicEnlaceRateLimit = makeLimiter("1 m", 20, "rl:clic-enlace", false);
+
+// Visitas a una publicacion (/api/publicaciones/visita). Las tres cubetas son resumenes con el dia de Puebla
+// (lib/cubeta-ip.ts): ni la red, ni el navegador, ni la cuenta quedan a la vista.
+//
+// Por red, 300 por minuto por lo mismo que navegar. Por persona y publicacion, una al dia: la cubeta cuenta desde
+// la primera visita, porque una ventana de 24 horas empieza a las seis de la tarde de Puebla y partiria el dia en
+// dos. Por red y publicacion, sesenta por hora: las personas distintas de una misma Wi-Fi.
+export const visitaRedRateLimit = makeLimiter("1 m", 300, "rl:visita-red", false);
+export const visitaDelDiaRateLimit = makeLimiter("24 h", 1, "rl:visita-dia", false, true);
+export const visitaPublicacionRateLimit = makeLimiter("1 h", 60, "rl:visita-publicacion", false);
 
 // Bandeja de WhatsApp (fase 2 de INT-CRM-20261104).
 //
