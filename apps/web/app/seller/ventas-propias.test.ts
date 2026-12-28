@@ -61,7 +61,7 @@ async function estadisticas(
   }>("app/seller/analytics/page.tsx", {
     stubs: {
       "@sentry/nextjs": sentry,
-      "next/dynamic": { default: () => AnalyticsCharts },
+      "./graficas-diferidas": { GraficasDiferidas: AnalyticsCharts },
       "next/navigation": { redirect: espia() },
       "@/lib/supabase/server": { createClient: async () => cliente },
       "@/lib/metricas/read-report.server": { loadBehaviorReport: async () => behavior },

@@ -11,13 +11,19 @@ import {
 import { mismoPunto, type AccionUbicacion } from "@/lib/geo/escritura-ubicacion";
 import dynamic from "next/dynamic";
 import Image from "next/image";
+import { bajarPestana } from "@/components/home/pestana-diferida";
 import { buscarCategorias, CATEGORIES, DELIVERY_OPTIONS, textoDeEntrega, updateProductSchema } from "@vicino/shared";
 
-const DeliveryMap = dynamic(() => import("@/components/map/delivery-map"), { ssr: false });
-const ProductMediaCropper = dynamic(
-  () => import("@/components/product/product-media-cropper").then((m) => m.ProductMediaCropper),
-  { ssr: false },
-);
+const bajarMapa = bajarPestana(() => import("@/components/map/delivery-map").then((m) => m.default), {
+  aviso: "No pudimos cargar el mapa. Revisa tu conexión e intenta de nuevo.",
+  action: "publicar",
+});
+const DeliveryMap = dynamic(bajarMapa, { ssr: false });
+const bajarRecortador = bajarPestana(() => import("@/components/product/product-media-cropper").then((m) => m.ProductMediaCropper), {
+  aviso: "No pudimos cargar el editor de fotos. Revisa tu conexión e intenta de nuevo.",
+  action: "publicar",
+});
+const ProductMediaCropper = dynamic(bajarRecortador, { ssr: false });
 import { createProduct, updateProductFull } from "./actions";
 import { citasAlDejarDeDarlas, citasFueraDelHorario, type CitasPorVenir } from "./citas-que-quedan";
 import { DiasQueAtiende } from "./dias-que-atiende";

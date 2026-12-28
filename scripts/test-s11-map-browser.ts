@@ -17,6 +17,7 @@ async function main() {
     'next/link': `import React from 'react';export default function Link({href,children,...props}){return <a href={href} {...props}>{children}</a>;}`,
     'next/image': `import React from 'react';export default function Image({fill,sizes,...props}){return <img {...props}/>;}`,
     'next/dynamic': `import React,{lazy,Suspense} from 'react';export default function dynamic(load){const C=lazy(load);return p=><Suspense fallback={null}><C {...p}/></Suspense>;}`,
+    '@/lib/observability/reportar': `export const reportarError=()=>{};export const reportarMensaje=()=>{};`,
     'next-themes': `export const useTheme=()=>({resolvedTheme:window.f.theme});`,
     '@/hooks/use-mapkit': `export const useMapKit=()=>({isReady:!window.f.loading,isAvailable:window.f.available,mapkit:window.f.sdk,retry:()=>{window.f.available=true;window.f.redraw();},retryWaitSeconds:0});`,
     '@/components/layout/session-data-provider': `import {useState} from 'react';export function useSessionUI(key,initial){const [ui,setUI]=useState(()=>window.f.ui[key]??initial);return [ui,v=>{window.f.ui[key]=v;setUI(v);}];}`,

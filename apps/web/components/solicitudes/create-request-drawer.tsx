@@ -20,8 +20,13 @@ import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
 import dynamic from "next/dynamic";
 import Image from "next/image";
+import { bajarPestana } from "@/components/home/pestana-diferida";
 
-const DeliveryMap = dynamic(() => import("@/components/map/delivery-map"), { ssr: false });
+const bajarMapa = bajarPestana(() => import("@/components/map/delivery-map").then((m) => m.default), {
+  aviso: "No pudimos cargar el mapa. Revisa tu conexión e intenta de nuevo.",
+  action: "pedir",
+});
+const DeliveryMap = dynamic(bajarMapa, { ssr: false });
 
 interface CategorySelection {
   slug: string;

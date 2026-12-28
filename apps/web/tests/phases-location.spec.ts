@@ -12,6 +12,7 @@ test.beforeAll(async () => {
   const web = path.resolve(__dirname, "..");
   const mocks: Record<string, string> = {
     "next/dynamic": `import React from 'react';export default ()=>props=><button onClick={()=>props.onMapClick(19.04,-98.20)}>Mover punto</button>;`,
+    "@/lib/observability/reportar": `export const reportarError=()=>{};export const reportarMensaje=()=>{};`,
     "next-themes": `export const useTheme=()=>({resolvedTheme:window.fixture.theme});`,
     "@/hooks/use-mapkit": `export const useMapKit=()=>({isReady:true,isAvailable:true,retryWaitSeconds:0});`,
     "@/lib/geo/apple-geocoder": `export const reverseGeocodeWithApple=async()=>({fullName:'Puebla, México'});`,
