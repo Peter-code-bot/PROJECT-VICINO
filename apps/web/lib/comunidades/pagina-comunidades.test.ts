@@ -5,7 +5,36 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { requiereSesion } from "../auth/acceso-invitado";
-import { cargarReal } from "../pruebas/cargar-real";
+import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
+
+test("el titulo de una comunidad solo se pide con sesion, que es cuando la pagina se abre", async () => {
+  const pedidos: string[] = [];
+  let session: object | null = null;
+  const { generateMetadata } = await cargarReal<{ generateMetadata: (p: object) => Promise<{ title: string }> }>(
+    "app/(marketplace)/comunidades/[id]/page.tsx",
+    {
+      aislarEntrada: { reales: [] },
+      stubs: {
+        "@sentry/nextjs": sentryEspia(),
+        "@/lib/supabase/server": {
+          createClient: async () => ({
+            auth: { getSession: async () => ({ data: { session }, error: null }) },
+            rpc: async (nombre: string) => {
+              pedidos.push(nombre);
+              return { data: [{ nombre: "Vecinos" }], error: null };
+            },
+          }),
+        },
+      },
+    },
+  );
+  const titulo = async () => (await generateMetadata({ params: Promise.resolve({ id: "11111111-1111-4111-8111-111111111111" }) })).title;
+  assert.equal(await titulo(), "Comunidad");
+  assert.deepEqual(pedidos, []);
+  session = {};
+  assert.equal(await titulo(), "Vecinos — Comunidades");
+  assert.deepEqual(pedidos, ["detalle_comunidad"]);
+});
 
 test("/comunidades lleva a la seccion de Comunidades del inicio, que tambien se ve sin cuenta", async () => {
   const destinos: string[] = [];

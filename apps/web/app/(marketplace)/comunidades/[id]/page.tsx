@@ -53,6 +53,9 @@ export async function generateMetadata({ params }: Props) {
   const { id } = await params;
   if (!UUID_RE.test(id)) return { title: "Comunidad" };
   const supabase = await createClient();
+  // Sin sesion la pagina manda a entrar: no hay titulo que pedir.
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return { title: "Comunidad" };
   const { data } = await supabase.rpc("detalle_comunidad", { p_community_id: id });
   const nombre = data?.[0]?.nombre;
   return { title: nombre ? `${nombre} — Comunidades` : "Comunidad" };

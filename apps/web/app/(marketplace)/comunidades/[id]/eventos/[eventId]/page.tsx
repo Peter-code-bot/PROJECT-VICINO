@@ -1,9 +1,11 @@
 import { cache } from "react";
+import { headers } from "next/headers";
 import type { Metadata } from "next";
 import { publicProfileName } from "@vicino/shared";
 import { notFound, redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { enforce, getClientIp, paginaRateLimit } from "@/lib/rate-limit";
 import { loginPara } from "@/lib/auth/acceso-invitado";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { HiloPublicacion } from "@/components/comunidades/hilo-publicacion";
@@ -27,7 +29,18 @@ interface Props {
 export const dynamic = "force-dynamic";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const leerEventoPublicoDelRequest = cache(leerEventoPublico);
+
+/**
+ * La lectura publica, una por peticion y con el limite por IP de las demas
+ * paginas publicas (el .ics tiene el suyo). En su propio cubo: el enlace de un
+ * evento lo abre una sala entera desde la misma Wi-Fi, y eso no debe dejar sin
+ * inicio a nadie.
+ */
+const leerEventoPublicoDelRequest = cache(async (id: string, eventId: string) => {
+  const freno = await enforce(paginaRateLimit, `evento:${getClientIp(await headers())}`);
+  if (!freno.ok) return { estado: "tope" as const, error: freno.error };
+  return leerEventoPublico(id, eventId);
+});
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id, eventId } = await params;
@@ -97,6 +110,7 @@ export default async function EventoPage({ params }: Props) {
     const resultado = await leerEventoPublicoDelRequest(id, eventId);
     if (resultado.estado === "privada") redirect(loginPara(rutaEvento(id, eventId)));
     if (resultado.estado === "no_encontrado") notFound();
+    if (resultado.estado === "tope") return <ComunidadNoDisponible titulo={resultado.error} />;
     if (resultado.estado === "error") {
       Sentry.captureException(resultado.error, { tags: { action: "leer_evento_publico", area: "comunidades" } });
       return <ComunidadNoDisponible titulo={traducirErrorComunidad(resultado.error)} />;
