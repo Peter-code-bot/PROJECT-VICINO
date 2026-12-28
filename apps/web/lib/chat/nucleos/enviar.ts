@@ -33,6 +33,8 @@ export interface EntradaEnviar {
   adjuntos: ChatAttachment[];
   inquiryProductId?: string | null;
   replyToMessageId?: string | null;
+  /** Una por mensaje, la misma en cada intento: con ella se guarda una sola vez. */
+  clave?: string | null;
   /** Aviso que manda la app por el usuario (la cita agendada), no un mensaje que escribio. */
   avisoAutomatico?: boolean;
 }
@@ -62,6 +64,10 @@ export type ResultadoEnviar = { success: true; data: { id: string } } | { error:
  * messages_attachments_validos, porque la policy de INSERT de messages permite
  * escribir directamente desde el navegador con la llave anon — esta accion es
  * el camino normal, no el unico.
+ *
+ * MANDARLO DOS VECES CON LA MISMA CLAVE LO GUARDA UNA. Lo decide el indice unico
+ * de messages por autor y clave: el segundo intento contesta 23505 y aqui se
+ * devuelve el id del que ya estaba, buscado solo entre los de esa persona.
  */
 export async function enviarMensaje(ctx: ContextoChat, entrada: EntradaEnviar): Promise<ResultadoEnviar> {
   const { supabase, userId } = ctx;
@@ -110,11 +116,20 @@ export async function enviarMensaje(ctx: ContextoChat, entrada: EntradaEnviar): 
     ...(explicitReply ? { metricas_respuesta_a: explicitReply } : {}),
   };
   const avisoAutomatico = entrada.avisoAutomatico === true;
-  const insertar = (marcarAviso: boolean) => {
-    const fila: MensajeNuevo = marcarAviso ? { ...mensaje, es_aviso_automatico: true } : mensaje;
+  const clave = opaqueId(entrada.clave);
+  const insertar = (marcarAviso: boolean, conClave = clave) => {
+    const fila: MensajeNuevo = {
+      ...mensaje,
+      ...(conClave ? { clave_idempotencia: conClave } : {}),
+      ...(marcarAviso ? { es_aviso_automatico: true } : {}),
+    };
     return supabase.from("messages").insert(fila).select("id").single();
   };
   let escritura = await insertar(avisoAutomatico);
+  if (clave && escritura.error?.code === "42501" && escritura.error.message.startsWith("permission denied")) {
+    // La base aun no deja escribir la clave (20261231006400): no guardo nada, y el mensaje sale sin ella.
+    escritura = await insertar(avisoAutomatico, null);
+  }
   if (avisoAutomatico && escritura.error?.code === "PGRST204"
     && escritura.error.message.includes("es_aviso_automatico")) {
     // La caché de esquema rechazó el INSERT antes de escribir. Conservar el aviso durante el despliegue.
@@ -122,6 +137,13 @@ export async function enviarMensaje(ctx: ContextoChat, entrada: EntradaEnviar): 
   }
   const { data: inserted, error } = escritura;
 
+  if (clave && error?.code === "23505" && error.message.includes("clave_idempotencia")) {
+    const { data: yaGuardado, error: alBuscar } = await supabase.from("messages").select("id")
+      .eq("autor_id", userId).eq("chat_id", parsed.data.chat_id).eq("clave_idempotencia", clave).maybeSingle();
+    if (yaGuardado) return { success: true, data: { id: yaGuardado.id } };
+    if (alBuscar) Sentry.captureException(alBuscar, { tags: { action: "enviarMensaje.clave" } });
+    return { error: "No se pudo enviar el mensaje. Intenta de nuevo." };
+  }
   if (error) {
     // 23514 es uno de los dos constraints de arriba rechazando la fila. Es lo
     // unico que separa "te falta algo" de "la base esta rota". Lo demas: el tope

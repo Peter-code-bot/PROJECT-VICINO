@@ -17,6 +17,8 @@ export interface Envio {
   desde: Cursor | null;
   inquiryProduct: string | null;
   replyMessageId: string | null;
+  /** La misma en cada intento: con ella se guarda una sola vez. Falta en lo apuntado antes de que existiera. */
+  clave?: string;
   /** null mientras sale. Sin motivo no se sabe si salio: se corto o no hubo respuesta. */
   fallo: { motivo: string | null } | null;
 }
@@ -27,6 +29,7 @@ interface MensajeDelHilo {
   texto: string;
   attachments: unknown;
   created_at: string | null;
+  clave_idempotencia?: string | null;
   envio?: Envio;
 }
 
@@ -44,9 +47,11 @@ export function idGuardado(resultado: unknown): string | null {
 
 const rutas = (attachments: unknown) => leerAdjuntos(attachments).map((a) => a.path).join();
 
-/** Si `guardado` puede ser el mensaje que se mando con `globo`. */
+
+/** Si `guardado` es el mensaje que se mando con `globo`: por su clave o, si falta, por lo que dice. */
 export function esElEnvio(guardado: MensajeDelHilo, globo: MensajeDelHilo): boolean {
   if (guardado.id.startsWith("temp-") || guardado.autor_id !== globo.autor_id || !guardado.created_at) return false;
+  if (guardado.clave_idempotencia && globo.envio?.clave) return guardado.clave_idempotencia === globo.envio.clave;
   // El servidor guarda el texto sin lo que parece una etiqueta.
   if (guardado.texto !== quitarEtiquetasHtml(globo.texto)) return false;
   const desde = globo.envio?.desde;
