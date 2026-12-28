@@ -3,6 +3,7 @@ import * as Sentry from "@sentry/nextjs";
 import { PostgrestError } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { ProductForm, type CategorySelection } from "../../product-form";
+import { versionDePublicacion } from "../../version-de-publicacion";
 import { decimalesRejillaAproximada, esPrecisionUbicacion, type PrecisionUbicacion } from "@/lib/geo/ubicacion-publica";
 import { citasPorVenir } from "@/lib/citas/citas-por-venir";
 import { leerDiasDeAtencion } from "@/lib/citas/leer-dias-de-atencion";
@@ -153,6 +154,7 @@ export default async function EditarPublicacionPage({ params }: Props) {
           appointment_days: diasDeAtencion,
           imagen_principal: product.imagen_principal,
           galeria_imagenes: product.galeria_imagenes ?? [],
+          version: versionDePublicacion({ ...product, product_categories: pivotRows }),
         }}
       />
     </div>

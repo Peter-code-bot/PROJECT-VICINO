@@ -5,7 +5,7 @@
  * y la tarjeta real.
  */
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { before, test } from "node:test";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
@@ -13,7 +13,6 @@ import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.share
 import CargandoFicha from "@/app/(marketplace)/[categoria]/[slug]/loading";
 import { MuroSesionProvider } from "@/components/auth/muro-sesion";
 import { ANCHO_FOTO_FICHA } from "@/components/product/foto-ya-vista";
-import { ProductGallery } from "@/components/product/product-gallery";
 import { ProductGalleryCarousel } from "@/components/product/product-gallery-carousel";
 import { SkeletonFicha } from "@/components/shared/loading-skeletons";
 import * as memoria from "@/lib/navigation/tarjeta-tocada";
@@ -46,6 +45,14 @@ const atributo = (etiqueta: string | undefined, nombre: string): string | undefi
   etiqueta?.match(new RegExp(`\\s${nombre}="([^"]*)"`, "i"))?.[1]?.replaceAll("&amp;", "&");
 const conLaVista = (html: string): string[] => imagenes(html).filter((img) => atributo(img, "src") === VISTA);
 const grande = (html: string): string | undefined => imagenes(html).find((img) => atributo(img, "srcset"));
+
+// La de computadora guarda por el servidor, que aquí no se puede cargar.
+let ProductGallery: (props: { images: string[]; title: string }) => ReactNode;
+before(async () => {
+  ({ ProductGallery } = await cargarReal<{ ProductGallery: typeof ProductGallery }>("components/product/product-gallery.tsx", {
+    stubs: { "@/app/(marketplace)/vender/guardar-galeria": {}, "@/lib/navigation/tarjeta-tocada": memoria },
+  }));
+});
 
 const GALERIAS: Array<[string, (images: string[]) => ReactNode]> = [
   ["teléfono", (images) => createElement(ProductGalleryCarousel, { images, title: "Bicicleta" })],
