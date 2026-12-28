@@ -862,6 +862,10 @@ jobs:
       - name: Las categorias de una solicitud se guardan con su funcion
         run: pnpm exec tsx scripts/test-categorias-de-solicitud-sql.ts
 
+      # Y hasta 30 nuevas por minuto y cuenta; repetir la misma operacion no cuenta (20261231007200).
+      - name: Ritmo al publicar solicitudes
+        run: pnpm exec tsx scripts/test-ritmo-al-publicar-solicitudes-sql.ts
+
       # Las respuestas rapidas del chat (20261226000000): cada quien ve y cambia solo las suyas, hasta 20.
       - name: Respuestas rapidas del chat
         run: pnpm exec tsx scripts/test-respuestas-rapidas-sql.ts
