@@ -768,6 +768,10 @@ jobs:
       - name: Solo su duena cierra una solicitud
         run: pnpm exec tsx scripts/test-cerrar-solicitud-sql.ts
 
+      # Quien pidio una solicitud la cierra mientras sigue abierta, y nada mas de ella se escribe desde la app (20261231002100).
+      - name: Una solicitud publicada solo se cierra
+        run: pnpm exec tsx scripts/test-solicitud-solo-se-cierra-sql.ts
+
       # Las respuestas rapidas del chat (20261226000000): cada quien ve y cambia solo las suyas, hasta 20.
       - name: Respuestas rapidas del chat
         run: pnpm exec tsx scripts/test-respuestas-rapidas-sql.ts
