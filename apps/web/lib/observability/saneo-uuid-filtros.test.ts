@@ -436,3 +436,19 @@ test("con la bandeja encendida, la grabacion tampoco lleva el id de un mensaje e
   });
   await conInterruptor(undefined, () => assert.equal(sanearEventoDeGrabacion(mutacion), mutacion));
 });
+
+test("en la grabacion, el id sale de cualquier data-*, y una direccion en un atributo con id se sanea igual", async () => {
+  const con = (attributes: Record<string, string>) => ({ type: 3, data: { attributes: [{ id: 7, attributes }] } });
+  const atributos = { "data-navigation-ready": `chats:${ID_CUENTA_B}:9`, "data-interaccion-tienda": ID_CUENTA_B, "data-state": "open" };
+  await conInterruptor("1", () => {
+    assert.deepEqual(sanearEventoDeGrabacion(con(atributos)), con({
+      "data-navigation-ready": `chats:${REDACTADO}:9`, "data-interaccion-tienda": REDACTADO, "data-state": "open",
+    }));
+  });
+  await conInterruptor(undefined, () => assert.deepEqual(sanearEventoDeGrabacion(con(atributos)), con(atributos)));
+  for (const valor of ["1", undefined]) {
+    await conInterruptor(valor, () => {
+      assert.deepEqual(sanearEventoDeGrabacion(con({ "data-ruta-id": "/buscar?lat=19.04&q=pan" })), con({ "data-ruta-id": "/buscar?q=pan" }));
+    });
+  }
+});

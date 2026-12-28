@@ -68,8 +68,8 @@ const RESPUESTA_SIN_ENVIO: Respuesta = {};
 /** Los atributos que dicen con palabras que es un elemento: en una lista de personas, su nombre. */
 const ATRIBUTOS_CON_NOMBRE: ReadonlySet<string | undefined> = new Set(["aria-label", "title", "alt"]);
 
-/** Los atributos que senalan a un elemento por su id: data-message-id, id, for, aria-controls... */
-const ATRIBUTO_CON_ID = /^(?:data-.*-id|id|for|aria-(?:controls|labelledby|describedby|owns|activedescendant))$/;
+/** Los atributos que pueden llevar el id de un mensaje, un chat o una cuenta: cualquier data-*, id, for, aria-controls... */
+const ATRIBUTO_CON_ID = /^(?:data-.+|id|for|aria-(?:controls|labelledby|describedby|owns|activedescendant))$/;
 
 /** url(...) de CSS con una ruta relativa: url(/mapa?lat=...) o url("/mapa?..."). */
 const URL_DE_CSS = /url\(\s*(['"]?)(\/[^'")\s]*)\1\s*\)/gi;
@@ -105,9 +105,9 @@ function sanearTextoDeGrabacion(texto: string, clave: string | undefined): strin
   if (ATRIBUTOS_CON_NOMBRE.has(clave)) return REDACTADO;
   if (clave !== undefined && clave.startsWith("data-") && esClaveDeUbicacion(clave)) return REDACTADO;
   if (pareceCoordenada(texto)) return REDACTADO;
+  const limpio = esUrlSuelta(texto) ? sanearUrl(texto) : sanearUrlsDeCss(sanearUrlsIncrustadas(texto));
   // Con la bandeja unificada, el id de un mensaje o de un chat puede ser de otra cuenta (podriaUnirCuentas).
-  if (clave !== undefined && ATRIBUTO_CON_ID.test(clave)) return sinUuids(texto);
-  return esUrlSuelta(texto) ? sanearUrl(texto) : sanearUrlsDeCss(sanearUrlsIncrustadas(texto));
+  return clave !== undefined && ATRIBUTO_CON_ID.test(clave) ? sinUuids(limpio) : limpio;
 }
 
 function sanearValorDeGrabacion(valor: unknown, clave: string | undefined, profundidad: number): unknown {
