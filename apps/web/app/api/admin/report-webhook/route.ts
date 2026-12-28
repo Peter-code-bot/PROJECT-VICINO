@@ -6,7 +6,9 @@
  * actuamos sobre INSERT.
  *
  * Behavior:
- *   - Verifica header x-webhook-secret contra SUPABASE_WEBHOOK_SECRET.
+ *   - Comprueba que la mando la base: la firma del cuerpo con su hora
+ *     (x-webhook-signature y x-webhook-timestamp) o el secreto
+ *     (x-webhook-secret). Con cualquiera de las dos basta.
  *   - Si reason === 'child_safety' → email URGENTE inmediato (sin digest y con
  *     su propia cuota por hora).
  *   - Si recientemente (5 min) ya se enviaron >5 emails → coalesce:
@@ -20,10 +22,9 @@
  *     dispara con net.http_post, que no reintenta ni lee el status, y el
  *     reporte ya quedó en la BD. El body lleva `emailed: false` y el fallo
  *     va a Sentry; un child_safety sin email se captura con level "fatal".
- *   - Header secret simple (no HMAC). La comparacion YA es timing-safe, pero
- *     un secreto compartido no firma el cuerpo: no prueba que el payload venga
- *     de Supabase ni que no se haya alterado. TODO post-MVP migrar a HMAC.
- *     Ver docs/moderation-setup.md.
+ *   - La base manda la firma y el secreto desde 20261231006200. Cuando se vea
+ *     que las firmas llegan bien, la base deja de mandar el secreto y aqui se
+ *     quita la segunda forma.
  *
  * Lo llama el trigger report-notifier (notify_report_created), que crean las
  * migraciones y que lee el secreto de Vault. Ver docs/moderation-setup.md 2.5.
@@ -37,6 +38,7 @@ import { REPORT_TARGET_TYPES } from "@vicino/shared";
 import { check, getClientIp, reportIpRateLimit } from "@/lib/rate-limit";
 import * as Sentry from "@sentry/nextjs";
 import { sendAdminEmail, escapeHtml } from "@/lib/email/resend";
+import { firmaWebhookValida } from "@/lib/whatsapp/firma";
 import { z } from "zod";
 
 const webhookEnvelopeSchema = z.object({
@@ -65,6 +67,18 @@ function secretosIguales(a: string, b: string): boolean {
   const ha = createHash("sha256").update(a, "utf8").digest();
   const hb = createHash("sha256").update(b, "utf8").digest();
   return timingSafeEqual(ha, hb);
+}
+
+/** Lo que puede tardar en llegar un aviso firmado. */
+const VIGENCIA_DE_LA_FIRMA_MS = 5 * 60 * 1000;
+/** Un reporte pesa unos cientos de bytes. Solo para quien llega sin el secreto. */
+const LIMITE_FIRMADO_BYTES = 64 * 1024;
+
+/** El HMAC-SHA256 de «hora.cuerpo», como lo escribe notify_report_created. La hora, en segundos. */
+function firmaVigente(cuerpo: string, hora: string | null, firma: string | null, secreto: string): boolean {
+  if (!hora || !/^\d{10}$/.test(hora)) return false;
+  if (Math.abs(Date.now() - Number(hora) * 1000) > VIGENCIA_DE_LA_FIRMA_MS) return false;
+  return firmaWebhookValida(`${hora}.${cuerpo}`, firma, secreto);
 }
 
 // In-memory burst tracker — per isolate
@@ -162,7 +176,7 @@ function avisarUrgenteSinEnviar(record: ReportRecord, causa: string, detalle?: s
 }
 
 export async function POST(request: Request): Promise<Response> {
-  // 1. Verificar secret
+  // 1. Que la mando la base
   const expectedSecret = process.env.SUPABASE_WEBHOOK_SECRET;
   const providedSecret = request.headers.get("x-webhook-secret");
 
@@ -171,14 +185,26 @@ export async function POST(request: Request): Promise<Response> {
     return NextResponse.json({ ok: false, error: "Webhook secret not configured" }, { status: 500 });
   }
 
-  if (!providedSecret || !secretosIguales(expectedSecret, providedSecret)) {
-    return new NextResponse("Unauthorized", { status: 401 });
+  const noAutorizado = () => new NextResponse("Unauthorized", { status: 401 });
+  const conSecreto = !!providedSecret && secretosIguales(expectedSecret, providedSecret);
+  const firma = request.headers.get("x-webhook-signature");
+  if (!conSecreto && (!firma || Number(request.headers.get("content-length") ?? "0") > LIMITE_FIRMADO_BYTES)) return noAutorizado();
+
+  const cuerpo = await request.text();
+  if (!conSecreto && Buffer.byteLength(cuerpo, "utf8") > LIMITE_FIRMADO_BYTES) return noAutorizado();
+  if (firma && !firmaVigente(cuerpo, request.headers.get("x-webhook-timestamp"), firma, expectedSecret)) {
+    if (!conSecreto) return noAutorizado();
+    // El aviso no se pierde, pero mientras pase esto la base no puede dejar de mandar el secreto.
+    Sentry.captureMessage("[report-webhook] la firma del aviso no cuadra; se aceptó por el secreto", {
+      level: "warning",
+      tags: { source: "report-webhook" },
+    });
   }
 
   // 2. Parsear y validar payload
   let rawBody: unknown;
   try {
-    rawBody = await request.json();
+    rawBody = JSON.parse(cuerpo);
   } catch {
     return new NextResponse("Bad Request", { status: 400 });
   }
