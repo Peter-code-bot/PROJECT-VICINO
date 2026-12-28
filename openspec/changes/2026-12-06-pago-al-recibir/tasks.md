@@ -39,7 +39,8 @@ Cada una ya esta resuelta aqui y, cuando cambia el design, tambien en `design.md
 - **B1. Premisa de sec. 2.** El design decia que Vercel no tiene la llave de servicio. No es cierto:
   master llama `createAdminClient()` en `apps/web/app/admin/users/actions.ts`,
   `apps/web/app/(auth)/actions.ts` y `apps/web/app/api/cron/*`, y el change
-  `2026-07-09-eradicate-vercel-service-role-key` tiene casillas abiertas. Resuelve: las Edge
+  `2026-07-09-eradicate-vercel-service-role-key` se archivo sin completar
+  (`openspec/changes/archive/`). Resuelve: las Edge
   Functions se quedan por minimo privilegio (las llaves de Stripe y el codigo que llama al
   proveedor solo existen en Supabase); `/admin/pagos` usa `createAdminClient()` solo para RPC de
   admin, como el panel de roles. `proposal.md:40-41` repite la premisa: se corrige en T-33.

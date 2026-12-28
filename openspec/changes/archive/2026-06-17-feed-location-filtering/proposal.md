@@ -1,5 +1,11 @@
 # Proposal — Feed location filtering
 
+> **Archivado el 28-dic-2026.** Está en vivo. Entró con `676604a5` (17-jun-2026) y la función de la base
+> no se llamó `feed_nearby_products`: el inicio usa `search_nearby_products_v4`
+> (`20260618080001`, `apps/web/lib/home-session-data.ts`). El radio ya no es fijo de 25 km: la persona lo
+> elige y, si no, son 10 km (`apps/web/lib/geo/radius.ts`). Las pruebas a mano V-1 a V-9 no dejaron
+> constancia, así que sus casillas se quedan sin marcar. No traía deltas.
+
 ## Why
 
 VICINO es un marketplace de proximidad, pero el feed principal ("Para ti") muestra publicaciones a nivel global. Un usuario en Villahermosa ve productos de Puebla, traicionando la promesa del producto ("Descubre lo mejor cerca de ti").

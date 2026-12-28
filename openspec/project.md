@@ -13,12 +13,12 @@ VICINO es un marketplace de proximidad mexicano. Producción en `https://vicinom
 | Capa | Tecnología | Notas |
 |---|---|---|
 | Frontend | Next.js 16 (App Router) + TypeScript strict | RSC + Server Actions, no Pages Router |
-| UI | Tailwind CSS + shadcn/ui (componentes copiados en `apps/web/components/`) | No reinventar primitives |
+| UI | Tailwind CSS v4 + primitivas propias sobre Radix en `apps/web/components/ui/` | No reinventar primitives |
 | Backend | Supabase Postgres + Auth + Storage + Edge Functions + pg_cron + pg_net | Service role solo en el servidor: las Edge Functions y, en la web, el cliente administrador `apps/web/lib/supabase/admin.ts` (`server-only`). Nunca en el navegador ni en código que llegue al bundle de cliente |
 | Monorepo | Turborepo + pnpm workspaces: `apps/web` + `packages/shared` | `@vicino/shared` exporta Zod validators + constants + utils + types |
-| Deploy web | Vercel Hobby, push a `master` → producción auto | Crons Vercel daily-only (Hobby limit) |
+| Deploy web | Vercel, push a `master` → producción auto | Los crons de `apps/web/vercel.json` corren una vez al día; lo más seguido va en `pg_cron` |
 | Crons sub-daily | Supabase `pg_cron` + `pg_net` con `vault.decrypted_secrets` | Patrón establecido en `supabase/migrations/20260531000001_pg_cron_schedules.sql` |
-| Mobile | Capacitor `com.vicino.mx`, WebView carga URL live `https://vicinomarket.com` | Pre-Play Store, Internal Track pendiente |
+| Mobile | Capacitor `com.vicino.mx`, WebView carga URL live `https://vicinomarket.com` | Android y iPhone. Cómo se publican: `docs/PUBLICAR-APPS-2026-12-21.md` |
 | Observabilidad | Sentry web + Sentry Capacitor | Tags por action/step en `Sentry.captureException(...)` |
 
 > **Service role: regla puesta al día el 22-dic-2026.** Hasta esa fecha la fila Backend decía
@@ -34,7 +34,7 @@ VICINO es un marketplace de proximidad mexicano. Producción en `https://vicinom
 
 ## 3. DB / Schema (workflow Camino 2 imperativo)
 
-- Migraciones viven en `supabase/migrations/<YYYYMMDDNNNNNN>_<name>.sql`, **imperativas y timestampeadas**. Hoy: 68 archivos.
+- Migraciones viven en `supabase/migrations/<YYYYMMDDNNNNNN>_<name>.sql`, **imperativas y timestampeadas**. Eran 367 el 28-dic-2026; para contarlas: `git ls-files supabase/migrations`.
 - SQL nuevo se valida con **SQL Camino 2**: en Supabase Studio, ejecutar primero un bloque READ (SELECT/EXPLAIN sin efectos), luego el WRITE (CREATE/ALTER/UPDATE/INSERT), luego un VERIFY (re-leer estado para confirmar). El SQL final ASCII-safe se commitea al archivo de migración.
 - **Nunca aplicar SQL en producción sin el ciclo READ→WRITE→VERIFY documentado en el plan.**
 - **NO existe `supabase/schemas/` declarativo.** **NO usar `supabase db diff`** para generar migraciones en este proyecto.
@@ -64,7 +64,7 @@ VICINO es un marketplace de proximidad mexicano. Producción en `https://vicinom
   - **`apps/web/android/keystore.properties`** contiene secrets — gitignored, jamás commitear su contenido.
   - **`.env`, `.env.local`, `apps/web/.env.local`** gitignored.
   - **`hs_err_pid*.log`, `replay_pid*.log`** (JVM crashes locales) son basura, no commitear.
-- Branch operativo: `master` directo (pre-launch) con auto-deploy a producción. Cambios riesgosos van en rama `feat/<slug>` que Pedro mergea manualmente tras review.
+- `master` se publica solo en producción. Los cambios van en una rama con su PR, y se unen con la CI en verde y el OK de Pedro.
 
 ### Pre-cambio (cuando aplica)
 - **Plan Mode + GATE 0 obligatorios** para cambios que toquen schema, RLS, edge functions, crons, write paths, o cualquier feature no trivial. GATE 0 = `git fetch && git pull --rebase + git log + lecturas dirigidas para confirmar premisas`. Lección institucional #5 de `CLAUDE.md`: verificar premisas con git, no asumir.
@@ -82,7 +82,7 @@ VICINO es un marketplace de proximidad mexicano. Producción en `https://vicinom
 
 ### Mobile-first
 - **El WebView de Capacitor es el caso principal**, no el desktop. Cada feature pasa por `375x812` antes de `1280x800`.
-- Componentes nuevos usan **shadcn primitives** (`apps/web/components/ui/`), no se reinventan.
+- Componentes nuevos usan las primitivas de `apps/web/components/ui/`, no se reinventan.
 
 ## 5. Áreas críticas (referencia)
 

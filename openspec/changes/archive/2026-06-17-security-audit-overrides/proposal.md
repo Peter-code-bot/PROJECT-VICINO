@@ -1,5 +1,8 @@
 # Proposal: Fix Security Audit with pnpm.overrides
 
+> **Archivado el 28-dic-2026.** Entró con `ad5baf91` (17-jun-2026). La lista vigente es `pnpm.overrides` en
+> el `package.json` de la raíz, que desde entonces creció y cambió de versiones. No traía deltas ni tareas.
+
 ## Goal
 Resolve the CI failure caused by `pnpm audit --audit-level=high` detecting vulnerabilities in deep dependencies (e.g., `@babel/core`, `tar`, `minimatch`, `esbuild`, `ws`, `brace-expansion`).
 

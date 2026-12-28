@@ -1,5 +1,9 @@
 # Proposal: Enforce SemVer Carets in pnpm.overrides
 
+> **Archivado el 28-dic-2026.** Las reglas de `pnpm.overrides` ya van con `^` en vez de `>=`, y varias
+> piden hoy una versión más nueva que la de esta lista: manda el `package.json` de la raíz. No traía deltas
+> ni tareas.
+
 ## Goal
 Migrate all `pnpm.overrides` ranges from `>=` to `^` (caret) in `package.json` to prevent unintended major version updates that could introduce breaking changes in sub-dependencies.
 

@@ -1,5 +1,10 @@
 # Tasks — Feed location filtering
 
+> **Archivado el 28-dic-2026.** Lo que se construyó y lo que cambió por el camino está al principio de
+> `proposal.md`. T-04 vive hoy en `apps/web/lib/geo/location-storage.ts`; T-05, en
+> `session-data-provider.tsx` (escucha `vicino_location_updated` y refresca); T-06 es
+> `search_nearby_products_v4`.
+
 > Checklist ejecutable para `/opsx:apply`.
 > Todas las decisiones de `design.md` estan firmadas por Pedro:
 > - D-COOKIE: Cookie client-side con coords fuzzeadas (Opcion A)
@@ -16,12 +21,12 @@
 
 ## Fase 1: Sincronizacion de ubicacion (cookie)
 
-- [ ] **T-04 . Modificar `writeCache` en `useGeolocation.ts`** — Ademas del `localStorage.setItem`, escribir cookie `vicino_location` con lat/lng fuzzeadas a 3 decimales. `SameSite=Lax`, `path=/`, `max-age=31536000`. Archivo: `apps/web/hooks/useGeolocation.ts`.
-- [ ] **T-05 . Agregar `router.refresh()` en `ChangeLocationSheet`** — En `commit()`, despues de `setManualPosition` y `onClose`, llamar `router.refresh()` para que el RSC re-ejecute con la cookie nueva. Archivo: `apps/web/components/home/change-location-sheet.tsx`.
+- [x] **T-04 . Modificar `writeCache` en `useGeolocation.ts`** — Ademas del `localStorage.setItem`, escribir cookie `vicino_location` con lat/lng fuzzeadas a 3 decimales. `SameSite=Lax`, `path=/`, `max-age=31536000`. Archivo: `apps/web/hooks/useGeolocation.ts`.
+- [x] **T-05 . Agregar `router.refresh()` en `ChangeLocationSheet`** — En `commit()`, despues de `setManualPosition` y `onClose`, llamar `router.refresh()` para que el RSC re-ejecute con la cookie nueva. Archivo: `apps/web/components/home/change-location-sheet.tsx`.
 
 ## Fase 2: Base de datos (nuevo RPC)
 
-- [ ] **T-06 . Crear migracion `feed_nearby_products`** — RPC con `ST_DWithin`, snapping a 100m, ORDER BY `created_at DESC`, JSONB embeds para `profiles` y `product_categories`. Usar nombres de columna confirmados en T-01/T-02. Radio default: 25000m (D-RADIUS). Archivo: `supabase/migrations/<timestamp>_feed_nearby_products.sql`.
+- [x] **T-06 . Crear migracion `feed_nearby_products`** — RPC con `ST_DWithin`, snapping a 100m, ORDER BY `created_at DESC`, JSONB embeds para `profiles` y `product_categories`. Usar nombres de columna confirmados en T-01/T-02. Radio default: 25000m (D-RADIUS). Archivo: `supabase/migrations/<timestamp>_feed_nearby_products.sql`.
 - [ ] **T-07 . Validar RPC en Supabase Studio** — SQL Camino 2 (READ: schema check -> WRITE: CREATE FUNCTION -> VERIFY: call con coords de prueba y comparar shape con SELECT embebido actual). Verificar con `SET LOCAL ROLE authenticated` que RLS no bloquea la ejecucion.
 
 ## Fase 3: Feed principal (Server Component)

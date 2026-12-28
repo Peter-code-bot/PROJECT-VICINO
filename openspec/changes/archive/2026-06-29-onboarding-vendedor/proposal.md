@@ -1,5 +1,9 @@
 # Proposal: Pantalla de Bienvenida (Onboarding) para Nuevos Vendedores
 
+> **Archivado; movido aquí el 28-dic-2026** desde `openspec/archive/`, que no es la carpeta de los
+> archivados. Su columna `has_seen_onboarding` está en vivo (`20260629000001`). La bienvenida se rehízo en
+> octubre: ver `docs/ONBOARDING-2026-10-10.md` y `docs/ONBOARDING-2026-10-11.md`. No traía deltas.
+
 ## 1. Problema
 Los usuarios al iniciar sesión o registrarse no saben cómo activar el "Modo Vendedor" porque está escondido en "Editar Perfil". Existe fricción para que los compradores descubran que también pueden publicar y ofrecer productos y servicios.
 
