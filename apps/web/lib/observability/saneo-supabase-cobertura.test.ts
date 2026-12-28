@@ -159,7 +159,6 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "moderate_set_content_hidden",
   "tiene_consentimiento_biometrico",
   // Metricas y atribucion: ids opacos, codigos de campana con formato fijo, dias y presencia.
-  "clics_enlaces_negocio_por_canal",
   "iniciar_sesion_metricas",
   "metricas_resumen_externas",
   "obtener_actividad_panel",

@@ -16,6 +16,7 @@ import { metricsPeriod, reporteTraeVentas } from "@/lib/metricas/read-report";
 import { diaEnCdmx } from "@/lib/actividad/marcar-visto";
 import { BehaviorPanel } from "@/components/metricas/behavior-panel";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
+import { clicsDesde, ventasDesde } from "./lecturas";
 
 /**
  * recharts pesa 379.377 B sin comprimir (112.827 B gzip) y es el 43 % de los
@@ -61,13 +62,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const ahora = new Date();
   const desde = `${diaEnCdmx(new Date(ahora.getTime() - 29 * DIA_MS))}T00:00:00-06:00`;
 
-  const { data: recentSales, error: errorVentas } = !conGraficas ? { data: null, error: null } : await supabase
-    .from("sale_confirmations")
-    .select("completed_at, product_id, products_services(titulo)")
-    .eq("seller_id", user.id)
-    .eq("status", "completed")
-    .gte("completed_at", desde)
-    .order("completed_at", { ascending: true });
+  const { data: recentSales, error: errorVentas } = !conGraficas ? { data: null, error: null } : await ventasDesde(supabase, user.id, desde);
   reportar(errorVentas, "sale_confirmations");
 
   // Aggregate by day
@@ -104,13 +99,11 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     .sort((a, b) => b.ventas - a.ventas)
     .slice(0, 5);
 
-  // Clics a los enlaces externos del negocio, por canal, en UNA consulta
-  // (clics_enlaces_negocio_por_canal, 20261108230000: count agrupado, sin el
-  // tope de 1000 filas de PostgREST). RLS deja ver solo los propios. Un clic es
-  // una apertura del enlace y nada mas: no sabemos si hubo mensaje ni venta, y
-  // la pantalla lo dice en voz alta.
-  const [{ data: conteos, error: errorClics }, { data: enlacesPropios, error: errorEnlaces }] = await Promise.all([
-    supabase.rpc("clics_enlaces_negocio_por_canal", { p_dias: 30 }),
+  // Clics a los enlaces externos del negocio, por canal y de los mismos 30 dias
+  // que las ventas. Un clic es una apertura del enlace y nada mas: no sabemos si
+  // hubo mensaje ni venta, y la pantalla lo dice en voz alta.
+  const [{ data: clicsPorCanal, error: errorClics }, { data: enlacesPropios, error: errorEnlaces }] = await Promise.all([
+    clicsDesde(supabase, user.id, desde),
     supabase
       .from("profiles")
       .select(
@@ -119,9 +112,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       .eq("id", user.id)
       .maybeSingle(),
   ]);
-  reportar(errorClics, "clics_enlaces_negocio_por_canal");
+  reportar(errorClics, "clics_enlaces_negocio");
   reportar(errorEnlaces, "profiles");
-  const clicsPorCanal = new Map<string, number>((conteos ?? []).map((fila) => [fila.canal, Number(fila.clics)]));
   // Con trece canales, solo los que importan: los que el negocio tiene puestos
   // hoy y los que recibieron clics en estos 30 dias (aunque ya los haya quitado).
   const configurados = new Set<CanalEnlaceNegocio>(
