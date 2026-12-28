@@ -19,6 +19,7 @@ export function useSearchSuggestions(query: string) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- vaciar las sugerencias cuando la consulta baja de dos caracteres
       setSuggestions([]);
       setLoading(false);
+      setFallo(false);
       return;
     }
 
