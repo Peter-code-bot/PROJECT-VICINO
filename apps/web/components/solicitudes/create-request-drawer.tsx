@@ -18,6 +18,7 @@ import "@/lib/respaldo-de-inert";
 import { createPortal } from "react-dom";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { bajarPestana } from "@/components/home/pestana-diferida";
@@ -247,6 +248,8 @@ export function CreateRequestDrawer({
     onClose(seToco && !unresolved ? escrito : null);
   };
   useCerrarConEscape(true, closeDrawer);
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(mounted, ventanaRef);
 
   if (!mounted) return null;
 
@@ -264,6 +267,7 @@ export function CreateRequestDrawer({
 
       {/* Drawer */}
       <div
+        ref={ventanaRef}
         role="dialog"
         aria-modal="true"
         aria-label="Nueva solicitud"

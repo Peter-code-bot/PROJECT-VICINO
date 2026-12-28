@@ -6,6 +6,7 @@ import { VisibleVideo } from "@/components/product/visible-video";
 import { useRef, useState } from "react";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import { useRouter } from "next/navigation";
 import { ImageOff, Play, Pencil, Save, X, ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
@@ -123,6 +124,8 @@ export function ProductGallery({
   const [lightbox, setLightbox] = useState<number | null>(null);
   useBodyScrollLock(lightbox !== null);
   useCerrarConEscape(lightbox !== null, () => setLightbox(null));
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(lightbox !== null, ventanaRef);
   const router = useRouter();
 
   function swapImages(from: number, to: number) {
@@ -295,6 +298,7 @@ export function ProductGallery({
           onClick={() => setLightbox(null)}
           // Visor a pantalla completa: modal, para que el cromo nativo de iOS no quede encima.
           data-modal-open="true"
+          ref={ventanaRef}
           role="dialog"
           aria-modal="true"
           aria-label="Visor de fotos"

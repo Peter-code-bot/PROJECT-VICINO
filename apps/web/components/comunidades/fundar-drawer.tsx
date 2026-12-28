@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { X, Loader2, Lock, Globe, Clock } from "lucide-react";
 import { Switch } from "glisse";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import LocationPicker, { type LocationSelection } from "@/components/map/location-picker";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { cortarTexto } from "@/lib/cortar-texto";
@@ -143,6 +144,9 @@ export function FundarDrawer({ userId, onClose, lat, lng, cuotaInicial }: Fundar
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onClose, enviando]);
 
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(mounted, ventanaRef);
+
   const falta = tiempoQueFalta(cuota.siguiente_en, ahora);
   // Si la espera ya venció y el estado no se refrescó, no bloquear: la base decide.
   // Con la duda tampoco: la que llenó el cupo puede ser esa misma, y repetirla no gasta otro.
@@ -240,6 +244,7 @@ export function FundarDrawer({ userId, onClose, lat, lng, cuotaInicial }: Fundar
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={enviando ? undefined : onClose} />
 
       <div
+        ref={ventanaRef}
         role="dialog"
         aria-modal="true"
         aria-label="Fundar comunidad"
