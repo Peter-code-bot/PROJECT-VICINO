@@ -9,11 +9,14 @@
  *
  * Entre Chrome y la app hay un servidor de paso que apunta que se pidio y cuanto peso, corta la red
  * cuando se le dice y puede hacer de cuenta que hubo otra publicacion.
+ *
+ * Inicio y Entrar tienen un tope de peso: esta, y como se sube, en helpers/tope-de-peso.ts.
  */
 import { readFileSync } from "node:fs";
 import { createServer, request as pedir, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
+import { revisarPeso } from "./helpers/tope-de-peso";
 
 const APP = 4555;
 const PUBLICACION = "dpl_uno";
@@ -91,6 +94,7 @@ test("la primera visita solo baja lo que la pagina usa", async ({ page }) => {
   expect(deLaPagina.filter(({ ruta }) => ruta.endsWith(".js")).length, "la pagina tiene que traer su codigo").toBeGreaterThan(5);
   expect(kB(porDetras), "lo que se pide sin que nadie lo use").toBeLessThan(20);
   expect(repetidas()).toEqual([]);
+  revisarPeso("Entrar", kB(deLaPagina));
 });
 
 test("sin red abre la pagina sin conexion", async ({ page }) => {
@@ -149,6 +153,7 @@ test("Inicio no baja el codigo de las otras pestañas", async ({ page }) => {
     return `${peticion.split("/").at(-1)} ${kBde(files)}`;
   });
   console.log(`[medida] Inicio, sin comprimir: ${bajados.length} archivos de codigo, ${kBde(bajados)} kB; el suyo, ${kBde(inicio)} kB. Aparte, en kB: ${aparte.join(", ")}.`);
+  revisarPeso("Inicio", kBde(bajados));
 });
 
 test("si el codigo de una pestaña no llega, se dice y se reintenta sin recargar", async ({ page }) => {
