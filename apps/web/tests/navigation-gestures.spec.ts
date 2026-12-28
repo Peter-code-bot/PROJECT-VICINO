@@ -93,7 +93,8 @@ test("swipe starts navigation without waiting for haptics; old content remains u
   const elapsed = await page.evaluate(start => (window as FixtureWindow).fixture.calls.find(c => c.type === "push")!.at - start, releasedAt);
   await info.attach("release-to-router.json", { body: JSON.stringify({ ms: elapsed, hapticDelayMs: 1500, productionReact: true, simulatedRouter: true, clock: "browser touchend timestamp to router call; not content-ready or hardware latency" }), contentType: "application/json" });
   if (process.env.VICINO_GESTURE_BASELINE === "1") return;
-  expect(elapsed).toBeLessThan(100);
+  // La vibracion tarda 1500 ms: por debajo de 1000 no se la espero. Un tope mas justo mide lo lenta que este la maquina.
+  expect(elapsed).toBeLessThan(1000);
   await expect(page.getByTestId("ready")).toBeVisible();
   expect(await page.getByTestId("ready").evaluate(el => el.getBoundingClientRect().right)).toBeGreaterThan(0);
   await gesture(page, [310, 260], [80, 260]);
