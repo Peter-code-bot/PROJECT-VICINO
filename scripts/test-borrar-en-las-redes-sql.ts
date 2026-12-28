@@ -52,7 +52,8 @@ before(async () => {
   const cofre = await cargarCofre();
   [db, deAntes] = [await crear(), await crear()];
   await aplicar(db, BORRAR);
-  for (const siguiente of lasQueSiguen(BORRAR)) await aplicar(db, siguiente);
+  // Las que siguieron van en las dos: asi, entre una y otra, lo que cambia es solo de esta.
+  for (const siguiente of lasQueSiguen(BORRAR)) for (const base of [db, deAntes]) await aplicar(base, siguiente);
   [r, antes] = [conversacionesEn(db, cofre, SECRETO), conversacionesEn(deAntes, cofre, SECRETO)];
 });
 after(async () => { await Promise.all([db?.close(), deAntes?.close()]); });

@@ -3,7 +3,8 @@
  * sustituyen el servidor de Deno y el cliente de Supabase.
  *
  * Lo que se vigila es el orden: quien no se identifico hace poco recibe un 403
- * y la funcion no llega a leer, borrar ni tocar nada.
+ * y la funcion no llega a leer, borrar ni tocar nada. Y que el barrido de archivos
+ * quepa en el tiempo de la funcion y no pierda la nota de lo que falto.
  *
  *   pnpm exec tsx --test scripts/test-delete-account-funcion.ts
  */
@@ -30,6 +31,13 @@ interface Escena {
   comprobados: unknown[];
   sesionValida: boolean;
   bajaDeAuth: { status?: number; message?: string } | null;
+  /** Lo que la base dice que la cuenta tiene en storage, y que remove() no puede quitar. */
+  atorados: { bucket: string; ruta: string }[];
+  /** Cuantas veces falla escribir en storage_cleanup_pending. */
+  anotarFalla: number;
+  /** Lo que si quedo escrito ahi. */
+  anotado: { bucket: string; path: string; motivo: string }[];
+  alBorrarLosDatos: () => void;
 }
 
 type Manejador = (peticion: Request) => Promise<Response>;
@@ -40,7 +48,15 @@ async function cargar(escena: Escena): Promise<Manejador> {
     const cadena: Record<string, unknown> = {
       then: (ok: (r: typeof respuesta) => unknown, mal: (e: unknown) => unknown) => Promise.resolve(respuesta).then(ok, mal),
     };
-    for (const paso of ["select", "or", "eq", "neq", "in", "order", "range", "insert"]) cadena[paso] = () => cadena;
+    for (const paso of ["select", "or", "eq", "neq", "in", "order", "range"]) cadena[paso] = () => cadena;
+    cadena.insert = async (filas: Escena["anotado"]) => {
+      if (escena.anotarFalla > 0) {
+        escena.anotarFalla--;
+        return { data: null, error: { message: "sin conexion" } };
+      }
+      escena.anotado.push(...filas);
+      return { data: null, error: null };
+    };
     return cadena;
   };
   const createClient = (_url: string, llave: string) =>
@@ -60,14 +76,18 @@ async function cargar(escena: Escena): Promise<Manejador> {
             escena.admin.push(`from:${tabla}`);
             return consulta();
           },
-          rpc: (nombre: string) => {
+          rpc: (nombre: string, datos: { p_despues?: string }) => {
             escena.admin.push(`rpc:${nombre}`);
-            return Promise.resolve({ data: nombre === "delete_user_data" ? { summary: {} } : [], error: null });
+            if (nombre === "delete_user_data") {
+              escena.alBorrarLosDatos();
+              return Promise.resolve({ data: { summary: {} }, error: null });
+            }
+            return Promise.resolve({ data: datos.p_despues === "" ? escena.atorados : [], error: null });
           },
           storage: {
             from: (bucket: string) => {
               escena.admin.push(`storage:${bucket}`);
-              return { list: async () => ({ data: [], error: null }), remove: async () => ({ data: [], error: null }) };
+              return { list: async () => ({ data: [], error: null }), remove: async () => ({ data: null, error: { message: "storage no contesta" } }) };
             },
           },
           auth: {
@@ -124,7 +144,7 @@ async function cargar(escena: Escena): Promise<Manejador> {
 }
 
 const escena = (cambios: Partial<Escena> = {}): Escena => ({
-  admin: [], comprobados: [], sesionValida: true, bajaDeAuth: null, ...cambios,
+  admin: [], comprobados: [], sesionValida: true, bajaDeAuth: null, atorados: [], anotarFalla: 0, anotado: [], alBorrarLosDatos: () => {}, ...cambios,
 });
 const pedir = (autorizacion?: string, method = "POST"): Request =>
   new Request("https://prueba.invalid/functions/v1/delete-account", {
@@ -177,6 +197,33 @@ test("sin sesión o con otro método no pasa", async () => {
   assert.equal((await manejador(pedir())).status, 401);
   assert.equal((await manejador(pedir(`Bearer ${tokenDeHace(1)}`, "GET"))).status, 405);
   assert.deepEqual(s.admin, []);
+});
+
+test("si no se puede anotar lo que faltó, se intenta otra vez después de la baja, y queda una sola vez", async () => {
+  // Los tres intentos del barrido fallan; el de la segunda pasada, no.
+  const s = escena({ atorados: [{ bucket: "avatars", ruta: `${USUARIO}/a.jpg` }], anotarFalla: 3 });
+  const respuesta = await (await cargar(s))(pedir(`Bearer ${tokenDeHace(60)}`));
+  assert.equal(respuesta.status, 200);
+  assert.deepEqual(s.anotado.map((f) => `${f.bucket}/${f.path}`), [`avatars/${USUARIO}/a.jpg`]);
+});
+
+test("si borrar los datos se llevó el tiempo, no barre: anota lo que falta, borra la cuenta y contesta", async () => {
+  const ahora = Date.now;
+  const s = escena({
+    atorados: [{ bucket: "avatars", ruta: `${USUARIO}/a.jpg` }],
+    alBorrarLosDatos: () => { Date.now = () => ahora() + 140_000; },
+  });
+  try {
+    const respuesta = await (await cargar(s))(pedir(`Bearer ${tokenDeHace(60)}`));
+    assert.equal(respuesta.status, 200);
+  } finally {
+    Date.now = ahora;
+  }
+  assert.ok(!s.admin.some((paso) => paso.startsWith("storage:")), "sin tiempo no empieza a barrer");
+  assert.ok(s.admin.includes(`deleteUser:${USUARIO}`));
+  const rutas = s.anotado.map((f) => `${f.bucket}/${f.path}`);
+  for (const esperada of [`*/owner:${USUARIO}`, `avatars/${USUARIO}/`, `product-media/${USUARIO}/`]) assert.ok(rutas.includes(esperada), esperada);
+  assert.equal(new Set(rutas).size, rutas.length, "ninguna repetida");
 });
 
 test("si Auth no puede dar la baja, cierra todas las sesiones de ese token", async () => {

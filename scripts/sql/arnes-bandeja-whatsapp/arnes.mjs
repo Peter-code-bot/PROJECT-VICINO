@@ -33,6 +33,7 @@ const POSTERIORES = [
   "20261229000300_avisos_de_meta",
   "20261231000600_redes_whatsapp_al_dia",
   "20261231001100_borrar_en_las_redes",
+  "20261231004400_whatsapp_leida_con_la_cuenta_suspendida",
 ].map((n) => path.join(MIGRACIONES, `${n}.sql`));
 for (const archivo of [MIGRACION, ...POSTERIORES]) {
   if (!fs.existsSync(archivo)) {
@@ -504,6 +505,10 @@ async function principal() {
   ok(leidaA === "wamid.IMAGEN00000000000000000000", "Ana obtiene el wamid del ultimo entrante real", leidaA);
   const noLeidosDespues = (await q(`SELECT no_leidos FROM public.conversaciones_whatsapp WHERE id = $1`, [convId])).rows[0].no_leidos;
   ok(noLeidosDespues === 0, "no_leidos en 0", noLeidosDespues);
+  await q(`UPDATE public.profiles SET is_hidden = true WHERE id = $1`, [A]);
+  const leidaSuspendida = (await como("authenticated", A, (q) => q(`SELECT public.marcar_leida_conversacion_whatsapp($1) r`, [convId]))).rows[0].r;
+  ok(leidaSuspendida === null, "con la cuenta suspendida no se confirma la lectura, como en Instagram y Messenger", leidaSuspendida);
+  await q(`UPDATE public.profiles SET is_hidden = false WHERE id = $1`, [A]);
 
   console.log("== pausar (solo admin; sigue recibiendo, no responde)");
   await esperaError("authenticated", A, `SELECT public.cambiar_estado_canal_whatsapp($1,false)`, [canalId], "42501", "el dueno NO puede pausar ni reactivar su canal");

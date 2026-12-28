@@ -207,11 +207,13 @@ jobs:
       # barrido la cubra. Las dos siguientes: que la funcion exige haberse
       # identificado hace poco, con la misma regla que la web. Y lo que la baja
       # conserva sin la persona: sus reportes (20261221204500) y las disputas en
-      # las que estuvo (20261223233000).
+      # las que estuvo (20261223233000). Y que sin cuenta ya no se sube nada
+      # (20261231004100).
       - name: Borrado de cuenta sin archivos huerfanos
         run: |
           pnpm exec tsx --test scripts/test-delete-account-rutas.ts scripts/test-delete-account-barrido.ts scripts/test-delete-account-funcion.ts scripts/test-delete-account-identidad.ts
           pnpm exec tsx scripts/test-delete-account-sql.ts
+          pnpm exec tsx scripts/test-subir-con-cuenta-viva-sql.ts
           pnpm exec tsx --test scripts/test-baja-conserva-reportes-sql.ts
           pnpm exec tsx --test scripts/test-baja-conserva-disputas-sql.ts
 
@@ -564,9 +566,10 @@ jobs:
 
       # Moderacion desde el panel (20261221201500, 20261221203500,
       # 20261221203600, 20261221220500, 20261222160000, 20261222170000,
-      # 20261223235930, 20261226000200, 20261226000300 y 20261228000600): quien
+      # 20261223235930, 20261226000200, 20261226000300, 20261228000600, 20261231004200 y 20261231004300): quien
       # modera no decide sobre su propio contenido, los reportes cambian de estado
-      # solo por los RPC, una verificacion se decide una vez y con lo que se enseno,
+      # solo por los RPC, una verificacion se decide una vez y con lo que se enseno
+      # (y cada persona tiene una por decidir),
       # cada cambio de su estado y cada aviso a la autoridad deja una sola fila en
       # la bitacora, un evento de comunidad se reporta, se oculta y se
       # restaura por su id, se reporta lo que existe y es de otra persona, una
@@ -581,6 +584,8 @@ jobs:
           pnpm exec tsx scripts/test-bitacora-de-verificaciones-sql.ts
           pnpm exec tsx scripts/test-decidir-verificacion-con-fotos-sql.ts
           pnpm exec tsx scripts/test-verificacion-con-lo-que-se-enseno-sql.ts
+          pnpm exec tsx scripts/test-verificaciones-se-deciden-con-funciones-sql.ts
+          pnpm exec tsx scripts/test-una-verificacion-abierta-sql.ts
           pnpm exec tsx scripts/test-reportes-comprobados-sql.ts
           pnpm exec tsx scripts/test-restaurar-y-resenas-sql.ts
           pnpm exec tsx scripts/test-seguridad-infantil-lo-decide-un-admin-sql.ts
@@ -853,6 +858,11 @@ jobs:
       # (20261227000800): sale una sola vez, lo eliminado no deja su texto, y un evento no tira a los demas.
       - name: WhatsApp desde el telefono, ediciones y mensajes eliminados
         run: pnpm exec tsx scripts/test-whatsapp-telefono-sql.ts
+
+      # Marcar leida una conversacion de WhatsApp (20261231004400): la deja en cero, y con la cuenta suspendida no
+      # dice que mensaje confirmarle a Meta, como en Instagram y Messenger.
+      - name: WhatsApp leida con la cuenta suspendida
+        run: pnpm exec tsx scripts/test-whatsapp-leida-con-la-cuenta-suspendida-sql.ts
 
       # Cuando un cliente escribe por WhatsApp, Instagram o Messenger suena el telefono de esa tienda (20261228000800):
       # una vez por conversacion mientras no la lea, sin el texto ni quien escribio. Vault y pg_net son de mentira.
