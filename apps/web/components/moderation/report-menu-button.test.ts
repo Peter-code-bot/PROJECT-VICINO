@@ -150,3 +150,16 @@ test("mientras se bloquea, la pregunta espera; si no se pudo, se puede volver a 
   await menu.tocar("Más opciones");
   assert.ok(menu.botones().includes("Bloquear usuario"));
 });
+
+for (const conFoco of [true, false]) {
+  test(`al elegir «Reportar» ${conFoco ? "con el foco en el menú, pasa a «Más opciones», que es a donde regresa al cerrar la ventana" : "sin el foco ahí, como con el dedo en iPhone, no se mueve"}`, async () => {
+    const menu = await abrirMenu({ targetType: "listing", targetId: ANA });
+    const ref = (nodo?: { ref?: unknown; props?: { ref?: unknown } }) => (nodo?.ref ?? nodo?.props?.ref) as { current: unknown };
+    let enfocado = 0;
+    ref(buscarPorProp(menu.arbol(), "aria-label", "Más opciones")[0]).current = { focus: () => { enfocado += 1; } };
+    ref(buscarPorProp(menu.arbol(), "className", "relative inline-block")[0]).current = { matches: (selector: string) => selector === ":focus-within" && conFoco };
+    await menu.tocar("Reportar esta publicación");
+    assert.equal(enfocado, conFoco ? 1 : 0);
+    assert.deepEqual(menu.botones(), ["Más opciones"]);
+  });
+}
