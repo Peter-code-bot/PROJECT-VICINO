@@ -1,7 +1,6 @@
 "use server";
 
 import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
 import { COOKIE_AGREGANDO_CUENTA, estaAgregandoCuenta } from "@/lib/cuentas/agregando-cuenta";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
@@ -407,40 +406,4 @@ export async function cambiarPasswordRecuperada(password: string, next: unknown)
   if (error?.code === "weak_password") return { error: CONTRASENA_DEBIL };
   if (error) return { error: "No pudimos cambiar tu contraseña. Intenta de nuevo." };
   return { success: true, destino: destinoAutenticadoSeguro(next) };
-}
-
-export async function signOut() {
-  const supabase = await createClient();
-
-  // Mismo motivo que en useLogout: el token de push es por dispositivo, asi que
-  // si no se suelta al salir, las notificaciones de quien se va aterrizan en la
-  // pantalla de quien entre despues en ese telefono. Va ANTES del signOut, que
-  // es cuando todavia hay permiso para escribir en el perfil, y es best-effort:
-  // que falle no puede impedir cerrar sesion.
-  const { data: { user } } = await supabase.auth.getUser();
-  if (user) {
-    const { error: tokenError } = await supabase
-      .from("profiles")
-      .update({ fcm_token: null })
-      .eq("id", user.id);
-    if (tokenError) {
-      Sentry.captureException(tokenError, {
-        tags: { action: "signOut", step: "clear_fcm_token" },
-        level: "warning",
-      });
-    }
-  }
-
-  const { error } = await supabase.auth.signOut();
-  // auth-js sale de _signOut() ANTES de _removeSession() cuando el fallo no es
-  // 401/403/404, asi que la cookie de sesion sobrevive. Redirigir igual mandaria
-  // a /login a alguien que sigue autenticado, creyendo que cerro sesion.
-  if (error) {
-    Sentry.captureException(error, {
-      tags: { action: "signOut" },
-      contexts: { auth: { name: error.name, status: error.status ?? null } },
-    });
-    return { error: "No se pudo cerrar tu sesión. Revisa tu conexión e inténtalo de nuevo." };
-  }
-  redirect("/login");
 }
