@@ -17,6 +17,8 @@ const SOLICITUD = "00000000-0000-4000-8000-00000000000e";
 const PRODUCTO = "00000000-0000-4000-8000-00000000000f";
 const ANTERIOR = "00000000-0000-4000-8000-000000000010";
 const FALLO: RespuestaFalsa = { status: 500, body: { code: "XX000", message: "fallo de prueba" } };
+/** Un conteo que no llego: la libreria lo da sin error y sin numero. */
+const SIN_CONTEO: RespuestaFalsa = { status: 404, body: null };
 const FILA = { id: VENTA, chat_id: CHAT, product_id: PRODUCTO, buyer_id: COMPRA, seller_id: VENDE, initiated_by: VENDE, terms_snapshot: { title: "Taza" } };
 const PERFILES: Record<string, Fila> = {
   [COMPRA]: { nombre: "Ana", es_vendedor: false, seller_type: null, nombre_negocio: null },
@@ -43,7 +45,7 @@ interface Base {
   repetida?: boolean;
   /** El aviso de aquella cancelación sigue en la campana de la otra. */
   avisoAnterior?: boolean;
-  fallan?: { campana?: boolean; mensaje?: boolean; perfil?: boolean; solicitud?: boolean; bloqueo?: boolean; cuenta?: boolean; venta?: boolean; anterior?: boolean };
+  fallan?: { campana?: boolean; mensaje?: boolean; perfil?: boolean; solicitud?: boolean; bloqueo?: boolean | "sin conteo"; cuenta?: boolean; venta?: boolean; anterior?: boolean };
 }
 
 /** Los filtros de una peticion, por operador: { eq: { columna: valor } }. */
@@ -87,7 +89,7 @@ async function abrir(quien: string, { cambia = [FILA], rechazo = { repeated: fal
       notifications: avisoAnterior ? [{ id: "n1" }] : [],
     },
     errores: {
-      ...(fallan.campana && { notifications: FALLO }), ...(fallan.bloqueo && { user_blocks: FALLO }),
+      ...(fallan.campana && { notifications: FALLO }), ...(fallan.bloqueo && { user_blocks: fallan.bloqueo === true ? FALLO : SIN_CONTEO }),
       ...(fallan.cuenta && { profiles: FALLO }), ...(fallan.anterior && { sale_confirmations: FALLO }),
     },
   });
@@ -159,7 +161,7 @@ test("con la otra cuenta suspendida se cancela igual, y no le llega nada", async
 });
 
 test("si no se puede saber si el chat está cerrado, la venta se cancela sin escribirle a nadie, y queda anotado", async () => {
-  for (const fallan of [{ bloqueo: true }, { cuenta: true }]) {
+  for (const fallan of [{ bloqueo: true }, { bloqueo: "sin conteo" }, { cuenta: true }] as const) {
     const { acciones, campana, mensajes, sentry } = await abrir(VENDE, { fallan });
     assert.deepEqual(await acciones.cancelSale(VENTA), { success: true });
     assert.deepEqual([campana(), mensajes(), sentry.captureException.llamadas.length], [[], [], 1]);
@@ -173,6 +175,7 @@ test("con un bloqueo la venta ya no se confirma, aunque el botón siga a la vist
   for (const [caso, base, error] of [
     ["bloqueadas", { bloqueo: true }, "El chat o el producto ya no está disponible."],
     ["sin saber si lo están", { fallan: { bloqueo: true } }, "No se pudo comprobar el resultado. Reintenta el mismo envío."],
+    ["sin conteo", { fallan: { bloqueo: "sin conteo" } }, "No se pudo comprobar el resultado. Reintenta el mismo envío."],
     ["sin saber de quiénes es la venta", { fallan: { venta: true } }, "No se pudo comprobar el resultado. Reintenta el mismo envío."],
   ] as const) {
     const { acciones, confirmo } = await abrir(COMPRA, base);
@@ -184,6 +187,7 @@ test("con un bloqueo la venta ya no se confirma, aunque el botón siga a la vist
 test("si al confirmar no se puede saber si hay un bloqueo, queda anotado; un bloqueo que sí se leyó no es una falla", async () => {
   for (const [base, avisos] of [
     [{ fallan: { bloqueo: true } }, [{ tags: { action: "confirmSale" } }]],
+    [{ fallan: { bloqueo: "sin conteo" } }, [{ tags: { action: "confirmSale" } }]],
     [{ bloqueo: true }, []],
   ] as const) {
     const { acciones, sentry } = await abrir(COMPRA, base);
