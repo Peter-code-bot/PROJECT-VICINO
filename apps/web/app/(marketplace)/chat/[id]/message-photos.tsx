@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { X, ImageOff } from "lucide-react";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import { cn } from "@/lib/utils";
 import type { ChatAttachment } from "@vicino/shared";
 
@@ -33,6 +34,8 @@ export function MessagePhotos({
 }) {
   const [abierta, setAbierta] = useState<string | null>(null);
   useCerrarConEscape(abierta !== null, () => setAbierta(null));
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(abierta !== null, ventanaRef);
   if (adjuntos.length === 0) return null;
 
   const sola = adjuntos.length === 1;
@@ -93,6 +96,7 @@ export function MessagePhotos({
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
           onClick={() => setAbierta(null)}
           data-modal-open="true"
+          ref={ventanaRef}
           role="dialog"
           aria-modal="true"
           aria-label="Foto ampliada"

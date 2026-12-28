@@ -25,7 +25,7 @@ export function Footer({ isVendedor = false }: FooterProps) {
                 VICINO
               </span>
             </div>
-            <p className="text-xs text-white/35 leading-relaxed max-w-[200px]">
+            <p className="text-xs text-white/60 leading-relaxed max-w-[200px]">
               Tu mercado de confianza. Compra y vende con gente de tu zona.
             </p>
           </div>

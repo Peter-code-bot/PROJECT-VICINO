@@ -1369,7 +1369,7 @@ export function VerificationUpload({
       )}
 
       {error && (
-        <div className="rounded-[var(--r-lg)] bg-[color:var(--danger)]/10 p-3 text-sm text-[color:var(--danger)]">
+        <div role="alert" className="rounded-[var(--r-lg)] bg-[color:var(--danger)]/10 p-3 text-sm text-[color:var(--danger)]">
           {error}
         </div>
       )}

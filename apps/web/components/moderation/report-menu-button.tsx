@@ -101,6 +101,9 @@ export function ReportMenuButton({
   const canBlock = !ocultarModeracion && targetType === "user" && Boolean(blockableUserId);
 
   function openReportModal() {
+    // La opción se va con el menú, y la ventana regresa el foco a donde estaba al abrirse: que sea este botón. En iPhone
+    // un toque no da el foco; ahí no se mueve, para no pintarle un recuadro a quien usa el dedo.
+    if (wrapperRef.current?.matches(":focus-within")) triggerRef.current?.focus();
     setMenuOpen(false);
     setReportModalOpen(true);
   }

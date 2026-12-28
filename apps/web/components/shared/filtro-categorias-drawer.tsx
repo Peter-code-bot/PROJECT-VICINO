@@ -254,7 +254,7 @@ export function FiltroCategoriasDrawer({
                     type="button"
                     onClick={cerrar}
                     aria-label="Cerrar"
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/80"
+                    className="relative flex h-8 w-8 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/80 after:absolute after:-inset-1.5 after:content-['']"
                   >
                     <X className="h-4 w-4 text-muted-foreground" />
                   </button>
@@ -276,7 +276,7 @@ export function FiltroCategoriasDrawer({
                         type="button"
                         onClick={() => setBusqueda("")}
                         aria-label="Limpiar búsqueda"
-                        className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                        className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground after:absolute after:-inset-2 after:content-['']"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>

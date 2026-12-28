@@ -270,7 +270,9 @@ function SortableMediaItem({
           e.stopPropagation();
           onRemove();
         }}
-        className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 flex items-center justify-center opacity-100 transition-opacity z-20 hover:bg-black/80 shadow-sm backdrop-blur-md cursor-pointer"
+        aria-label={item.isVideo ? "Quitar video" : "Quitar foto"}
+        // Se ve de 24 px y se toca en 44. Crece hacia adentro: la miniatura recorta lo que sale de su caja.
+        className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 flex items-center justify-center opacity-100 transition-opacity z-20 hover:bg-black/80 shadow-sm backdrop-blur-md cursor-pointer after:absolute after:-top-1 after:-right-1 after:-bottom-4 after:-left-4 after:content-['']"
       >
         <X className="w-3.5 h-3.5 text-white" />
       </button>

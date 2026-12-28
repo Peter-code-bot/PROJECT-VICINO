@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { toast } from "sonner";
 import { X, Loader2, Crown, Shield, Users, RotateCcw } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import { createClient } from "@/lib/supabase/client";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { traducirErrorComunidad } from "@/lib/comunidades/errores";
@@ -99,6 +100,9 @@ export function ComunidadMiembrosDrawer({
     return () => document.removeEventListener("keydown", alTeclear);
   }, [onClose]);
 
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(mounted, ventanaRef);
+
   async function cargarMas() {
     if (padron.fase !== "listo" || !padron.cursor || cargandoMas) return;
     setCargandoMas(true);
@@ -144,6 +148,7 @@ export function ComunidadMiembrosDrawer({
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
 
       <div
+        ref={ventanaRef}
         role="dialog"
         aria-modal="true"
         // El nombre del dialogo dice QUE es, no solo de que comunidad: el h2
@@ -159,7 +164,7 @@ export function ComunidadMiembrosDrawer({
               type="button"
               onClick={onClose}
               aria-label="Cerrar"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/80"
+              className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/80 after:absolute after:-inset-1.5 after:content-['']"
             >
               <X className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
             </button>

@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import Cropper from "react-easy-crop";
 import { ZoomIn, ZoomOut, RotateCcw, Loader2 } from "lucide-react";
 import { getCroppedBlob, type CropArea } from "@/lib/crop-image";
@@ -71,6 +72,8 @@ export function AvatarCropperModal({
   }
   // Escape (y el Atras de Android) = Cancelar; mientras guarda no hace nada.
   useCerrarConEscape(mounted && open && !!imageSrc && !saving, handleCancel);
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(mounted && open && !!imageSrc, ventanaRef);
 
   if (!mounted || !open || !imageSrc) return null;
 
@@ -83,6 +86,7 @@ export function AvatarCropperModal({
       onClick={handleCancel}
       // Modal: sin la marca, el cromo nativo de iOS queda encima del recorte.
       data-modal-open="true"
+      ref={ventanaRef}
       role="dialog"
       aria-modal="true"
       aria-label="Ajusta tu foto de perfil"
