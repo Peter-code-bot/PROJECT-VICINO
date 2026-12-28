@@ -379,15 +379,14 @@ refleja un `ok`. La clave de idempotencia es el `id` de la fila de
   lectura, y `anular` suelta el monto, si en esos intentos falla la lista, el proveedor o aplicar lo
   leido, si la pasada agota antes sus 20 s o si hay mas de 100 a la vez (decidido por recomendacion,
   22-dic).
-- Limite conocido de la relectura: la lista no distingue a las que ya fallaron al vencer. Son las de
-  plazo mas viejo, asi que se pregunta primero por ellas. Unas 50 juntas (a 0.4 s por pregunta) gastan
-  los 20 s: las demas vencen sin lectura y las operaciones esperan hasta que alguien las arregle; cada
-  una tiene su alerta. Se quita con una migracion: que `pagos_por_vencer` las ponga al final, como ya
-  hace `vencer_ordenes()`.
+- Las que ya fallaron al vencer se preguntan al final y por turno al azar, como en `vencer_ordenes()`
+  (`20261231003100`): asi no gastan los 20 s antes que las demas.
 - `vencer_ordenes()` mueve hasta 20 ordenes en una transaccion, asi que no espera los candados
   de nadie: la orden en uso queda para la siguiente pasada y la que falla no detiene a las demas.
   Mira 60 por pasada: las que ya fallaron van al final y por turno al azar, para que no les quiten
   el lugar. Atender la alerta de una que sigue fallando no la calla: vuelve a las 24 horas.
+  La base corta la llamada a los 8 s: a los 5 deja de vencer y a los 6 de abrir alertas, guarda lo hecho
+  y lo demas sigue en la siguiente vuelta (`20261231003100`, 28-dic).
   Si la llamada entera falla, las operaciones y la purga siguen y esa pasada no deja latido
   (decidido por recomendacion, 21-dic).
 - Alertas (decidido por recomendacion): filas en `pagos_alertas`, visibles en `/admin/pagos`,

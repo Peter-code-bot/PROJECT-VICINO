@@ -454,10 +454,11 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
 - `pagos_tomar_operaciones(p_limite integer DEFAULT 20) RETURNS jsonb` -> arreglo de
   `{operacion_id, tipo}` pendientes y vencidas, sin `reservar`; arriendo de 2 min.
 - `pagos_por_vencer(p_limite integer DEFAULT 20) RETURNS jsonb` (anadida el 22-dic,
-  `20261223235600`; `STABLE`) -> arreglo de `{orden_id, proveedor, cuenta_externa_id,
-  pago_externo_id}`: las `pendiente_pago` con pago externo y `pagar_antes_de < now() + 2 min`, la de
-  plazo mas nuevo primero; da 100 a lo mas. El trabajador pide las 100 y, hasta donde alcanzan sus
-  20 s, relee cada pago desde la de plazo mas viejo y lo aplica como `pago.sincronizado` antes de
+  `20261223235600`) -> arreglo de `{orden_id, proveedor, cuenta_externa_id,
+  pago_externo_id}`: las `pendiente_pago` con pago externo y `pagar_antes_de < now() + 2 min`; da 100 a
+  lo mas. Desde `20261231003100` se quedan las de plazo mas viejo y, si caben, las que ya fallaron al
+  vencer; salen en el orden contrario al que se preguntan. El trabajador pide las 100 y, hasta donde alcanzan sus
+  20 s, relee cada pago desde el final de la lista y lo aplica como `pago.sincronizado` antes de
   llamar a `vencer_ordenes`.
 - `vencer_ordenes() RETURNS jsonb` -> `{expiradas, canceladas, alertas}`, con `alertas` =
   `[{alerta, orden_id}]`, las que abrio (desde `20261222120000`; antes era un conteo):
@@ -471,7 +472,8 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   'vencimiento_fallido'`) sin detener a las demas. Las que ya fallaron (tuvieron una
   `inconsistencia`) van al final y al azar. Cada alerta se abre una vez por episodio: si desde el
   ultimo cambio de la orden ya hubo una igual, abierta o atendida, no se repite; la de
-  `vencimiento_fallido` se repite a las 24 horas de atendida.
+  `vencimiento_fallido` se repite a las 24 horas de atendida. Desde `20261231003100` deja de vencer a los 5 s
+  y de abrir alertas a los 6: lo demas sigue en la vuelta siguiente.
 - `pagos_registrar_latido(p_detalle jsonb DEFAULT '{}') RETURNS void`.
 - `pagos_purgar_eventos() RETURNS integer`: borra procesados de mas de 90 dias.
 - `pagos_tomar_comparaciones(p_limite integer DEFAULT 20) RETURNS jsonb` (anadida el 26-dic,
