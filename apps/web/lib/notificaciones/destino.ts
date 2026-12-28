@@ -49,6 +49,9 @@ export function getNotificationHref(
       return esUuid(data.chat_id) ? `/chat/${data.chat_id}` : "/chat";
     case "alerta_de_pago":
       return "/admin/pagos";
+    // A quien reportó: solo que ya se revisó. No abre lo reportado ni dice qué se decidió.
+    case "reporte_revisado":
+      return null;
     case "trust_upgrade":
       return "/perfil";
     case "dispute":
