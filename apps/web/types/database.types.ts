@@ -5558,11 +5558,7 @@ export type Database = {
         }[]
       }
       contar_visita: {
-        Args: {
-          p_canal?: string
-          p_publicacion: string
-          p_visitante?: string
-        }
+        Args: { p_canal?: string; p_publicacion: string; p_visitante?: string }
         Returns: boolean
       }
       count_nearby_vendors: {
@@ -8432,11 +8428,7 @@ export type Database = {
         Returns: string
       }
       vaciar_conversacion_de_red: {
-        Args: {
-          p_actor_id: string
-          p_conversacion_id: string
-          p_red: string
-        }
+        Args: { p_actor_id: string; p_conversacion_id: string; p_red: string }
         Returns: undefined
       }
       validar_codigo_entrega: {
