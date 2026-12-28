@@ -16,7 +16,7 @@ async function abrir(archivo: string, exporta: string, props: object, stubs: Rec
   const avisos: Aviso[] = [];
   const entrar = espia<[]>();
   const modulo = await cargarReal<Record<string, Componente>>(archivo, {
-    aislarEntrada: { reales: ["@/hooks/use-optimistic-mutation", "@/lib/avisar-error", "@/lib/sin-lanzar", "@/lib/utils"] },
+    aislarEntrada: { reales: ["@/hooks/use-optimistic-mutation", "@/lib/auth/con-tope", "@/lib/avisar-error", "@/lib/sin-lanzar", "@/lib/utils"] },
     stubs: {
       react: { ...pintor.react, useCallback: (f: unknown) => f },
       sonner: {

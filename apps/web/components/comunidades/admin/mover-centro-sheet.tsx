@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, startTransition } from "react";
+import { useEffect, useRef, useState, startTransition } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "framer-motion";
@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { X, Loader2, LocateFixed } from "lucide-react";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import { editarCentro } from "@/app/(marketplace)/comunidades/actions";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { SIN_PERMISO_PARA_EL_CENTRO } from "@/lib/textos-de-error";
@@ -82,6 +83,9 @@ export function MoverCentroSheet({ open, onClose, communityId, centro, onMovido 
     return () => document.removeEventListener("keydown", esc);
   }, [open, onClose, guardando]);
 
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(mounted && open, ventanaRef);
+
   // Un punto con coordenadas no finitas llegaria a la RPC como NaN y volveria
   // como un error de validacion sin nada que senalar en el mapa.
   const puntoValido = Number.isFinite(punto.lat) && Number.isFinite(punto.lng);
@@ -152,6 +156,7 @@ export function MoverCentroSheet({ open, onClose, communityId, centro, onMovido 
           <div className="pointer-events-none fixed inset-0 z-[100] flex items-end md:left-64" data-modal-open="true">
             <motion.div
               key="sheet"
+              ref={ventanaRef}
               role="dialog"
               aria-modal="true"
               aria-label="Mover el centro de la comunidad"
@@ -175,7 +180,7 @@ export function MoverCentroSheet({ open, onClose, communityId, centro, onMovido 
                   onClick={onClose}
                   disabled={guardando}
                   aria-label="Cerrar"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--card-2)] transition-colors hover:bg-[color:var(--border)]/20"
+                  className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--card-2)] transition-colors hover:bg-[color:var(--border)]/20 after:absolute after:-inset-0.5 after:content-['']"
                 >
                   <X size={18} className="text-[color:var(--fg-muted)]" />
                 </button>

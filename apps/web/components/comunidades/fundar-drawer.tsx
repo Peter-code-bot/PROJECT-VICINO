@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { X, Loader2, Lock, Globe, Clock } from "lucide-react";
 import { Switch } from "glisse";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import LocationPicker, { type LocationSelection } from "@/components/map/location-picker";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { cortarTexto } from "@/lib/cortar-texto";
@@ -135,12 +136,21 @@ export function FundarDrawer({ userId, onClose, lat, lng, cuotaInicial }: Fundar
     return () => clearInterval(t);
   }, [cuota.puede_fundar, cuota.siguiente_en]);
 
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(mounted, ventanaRef);
+
   useEffect(() => {
+    // El recortador de la foto se abre encima. Escape, o el Atrás de Android, es para él: cerrar aquí tiraría lo escrito.
+    const hayOtraEncima = () =>
+      Array.from(document.querySelectorAll('[role="dialog"]')).some(
+        (otra) => ventanaRef.current && ventanaRef.current.compareDocumentPosition(otra) & Node.DOCUMENT_POSITION_FOLLOWING,
+      );
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !enviando) onClose();
+      if (e.key === "Escape" && !enviando && !hayOtraEncima()) onClose();
     };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
+    // En captura: se mira antes de que la de encima se cierre con esta misma tecla.
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
   }, [onClose, enviando]);
 
   const falta = tiempoQueFalta(cuota.siguiente_en, ahora);
@@ -240,6 +250,7 @@ export function FundarDrawer({ userId, onClose, lat, lng, cuotaInicial }: Fundar
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={enviando ? undefined : onClose} />
 
       <div
+        ref={ventanaRef}
         role="dialog"
         aria-modal="true"
         aria-label="Fundar comunidad"
@@ -254,7 +265,7 @@ export function FundarDrawer({ userId, onClose, lat, lng, cuotaInicial }: Fundar
               onClick={onClose}
               disabled={enviando}
               aria-label="Cerrar"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/80"
+              className="relative flex h-8 w-8 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/80 after:absolute after:-inset-1.5 after:content-['']"
             >
               <X className="h-4 w-4 text-muted-foreground" />
             </button>

@@ -390,10 +390,10 @@ test("exporta el recortador por defecto, igual en sus dos empaquetados", async (
 });
 
 /* ------------------------------------------------------------------ */
-/*  Las props de cada pantalla y lo que vuelve por onCropComplete      */
+/*  Las props de cada pantalla y lo que vuelve por onCropAreaChange    */
 /* ------------------------------------------------------------------ */
 
-const AVISOS_DE_FOTO = ["onCropChange", "onCropComplete", "onZoomChange"];
+const AVISOS_DE_FOTO = ["onCropAreaChange", "onCropChange", "onZoomChange"];
 const soloFunciones = (props: Props) => Object.keys(props).filter((nombre) => typeof props[nombre] === "function").sort();
 const sinFunciones = (props: Props) => Object.fromEntries(Object.entries(props).filter(([, valor]) => typeof valor !== "function"));
 
@@ -427,8 +427,8 @@ for (const [empaquetado, cargar] of EMPAQUETADOS) {
       assert.deepEqual(clasesDe(marco), ["reactEasyCrop_CropArea", "reactEasyCrop_CropAreaRound"]);
       assert.deepEqual(marco!.props!.style, { width: 257.25, height: 257.25 });
 
-      // onCropComplete(areaEnPorcentaje, areaEnPixeles): el cuadro del centro de una foto de 1600 x 1200.
-      const [enPorcentaje, enPixeles] = recortador.ultimo("onCropComplete")!;
+      // onCropAreaChange(areaEnPorcentaje, areaEnPixeles): el cuadro del centro de una foto de 1600 x 1200.
+      const [enPorcentaje, enPixeles] = recortador.ultimo("onCropAreaChange")!;
       esArea(enPorcentaje);
       esArea(enPixeles);
       assert.deepEqual(enPorcentaje, { x: 12.5, y: 0, width: 75, height: 100 });
@@ -439,7 +439,7 @@ for (const [empaquetado, cargar] of EMPAQUETADOS) {
       perfil.deslizarZoom(2);
       perfil.repintar();
       assert.equal(transformacion(recortador.medioPintado()), "translate(0px, 0px) rotate(0deg) scale(2)");
-      const [conZoom, pixelesConZoom] = recortador.ultimo("onCropComplete")!;
+      const [conZoom, pixelesConZoom] = recortador.ultimo("onCropAreaChange")!;
       esArea(pixelesConZoom);
       assert.deepEqual(conZoom, { x: 31.25, y: 25, width: 37.5, height: 50 });
       assert.deepEqual(pixelesConZoom, { x: 500, y: 300, width: 600, height: 600 });
@@ -468,7 +468,7 @@ for (const [empaquetado, cargar] of EMPAQUETADOS) {
       recortador.cargarMedio();
       publicar.repintar();
       assert.deepEqual(clasesDe(recortador.marco()), ["reactEasyCrop_CropArea", "reactEasyCrop_CropAreaGrid"]);
-      assert.deepEqual(recortador.ultimo("onCropComplete")![1], { x: 200, y: 0, width: 1200, height: 1200 });
+      assert.deepEqual(recortador.ultimo("onCropAreaChange")![1], { x: 200, y: 0, width: 1200, height: 1200 });
       assert.equal(publicar.apagado("Recortar y usar"), false);
 
       // Cien pixeles a la izquierda es mas de lo que sobra de foto (42,875 por lado): se queda en el borde.
@@ -476,7 +476,7 @@ for (const [empaquetado, cargar] of EMPAQUETADOS) {
       publicar.repintar();
       assert.deepEqual(recortador.ultimo("onCropChange"), [{ x: -42.875, y: 0 }]);
       assert.equal(transformacion(recortador.medioPintado()), "translate(-42.875px, 0px) rotate(0deg) scale(1)");
-      assert.deepEqual(recortador.ultimo("onCropComplete"), [
+      assert.deepEqual(recortador.ultimo("onCropAreaChange"), [
         { x: 25, y: 0, width: 75, height: 100 },
         { x: 400, y: 0, width: 1200, height: 1200 },
       ]);
@@ -498,7 +498,7 @@ for (const [empaquetado, cargar] of EMPAQUETADOS) {
     const { recortador } = publicar;
     try {
       const { mediaProps, ...resto } = publicar.propsIniciales as { mediaProps: Props } & Props;
-      assert.deepEqual(soloFunciones(resto), ["onCropChange", "onCropComplete", "onMediaLoaded", "onZoomChange"]);
+      assert.deepEqual(soloFunciones(resto), ["onCropAreaChange", "onCropChange", "onMediaLoaded", "onZoomChange"]);
       assert.deepEqual(sinFunciones(resto), {
         video: "blob:video", crop: { x: 0, y: 0 }, zoom: 1, aspect: 1, cropShape: "rect", showGrid: true, minZoom: 1, maxZoom: 3,
       });
@@ -521,7 +521,7 @@ for (const [empaquetado, cargar] of EMPAQUETADOS) {
       assert.deepEqual(recortador.avisos.filter(([aviso]) => aviso === "onMediaLoaded"), [
         ["onMediaLoaded", { width: 192.9375, height: 343, naturalWidth: 1080, naturalHeight: 1920 }],
       ]);
-      assert.deepEqual(recortador.ultimo("onCropComplete"), [
+      assert.deepEqual(recortador.ultimo("onCropAreaChange"), [
         { x: 0, y: 21.875, width: 100, height: 56.25 },
         { x: 0, y: 420, width: 1080, height: 1080 },
       ]);
@@ -532,7 +532,7 @@ for (const [empaquetado, cargar] of EMPAQUETADOS) {
       publicar.repintar();
       assert.deepEqual(recortador.ultimo("onZoomChange"), [2]);
       assert.equal(transformacion(recortador.medioPintado()), "translate(0px, 0px) rotate(0deg) scale(2)");
-      assert.deepEqual(recortador.ultimo("onCropComplete")![1], { x: 270, y: 690, width: 540, height: 540 });
+      assert.deepEqual(recortador.ultimo("onCropAreaChange")![1], { x: 270, y: 690, width: 540, height: 540 });
 
       // Ni los dedos ni la rueda del raton se salen de minZoom y maxZoom.
       recortador.pellizcar(100, 400, publicar.repintar);

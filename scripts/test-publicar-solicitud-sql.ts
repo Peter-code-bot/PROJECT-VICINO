@@ -8,44 +8,21 @@
 //   pnpm exec tsx scripts/test-publicar-solicitud-sql.ts
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import type { PGlite } from "@electric-sql/pglite";
 import { comoUsuario, nuevoPerfil } from "./lib/pglite-comunidades";
 import { aplicar, crearMarcador, deshaciendo, estado, leerDelRepo, rechaza, revertir } from "./lib/pglite-moderacion";
-import { crearBaseSolicitudes, ofertar } from "./lib/pglite-solicitudes";
+import { crearBaseQuePublica, FIRMA_DE_PUBLICAR as FIRMA, ofertar, PUBLICAR } from "./lib/pglite-solicitudes";
 
 const NOMBRE = "20261231005000_una_solicitud_se_publica_con_su_funcion";
 const MIGRACION = `supabase/migrations/${NOMBRE}.sql`;
 const REVERSION = `docs/rollback/${NOMBRE}_rollback.sql`;
-const FIRMA = "(uuid,text,float8,float8,text[],text,numeric,text,integer)";
 
-/** Lo que manda «Publicar solicitud». */
-const PUBLICAR = "select public.create_purchase_request_v2($1, $2, 19.04, -98.2, array['hogar'], 'De madera', 300, null, 72) as id";
 const DIRECTO = `insert into public.purchase_requests (id, buyer_id, title, ubicacion_geo, expires_at)
   values ($1, $2, 'Busco silla', point(-98.2, 19.04)::public.geography, now() + interval '3 days')`;
 const NO_PUEDE = /permission denied for table purchase_requests/;
 
-/** La base como quedo despues de 20261231002600, con la funcion que publica. */
-async function crearBase(): Promise<PGlite> {
-  const db = await crearBaseSolicitudes();
-  await aplicar(db, "supabase/migrations/20261231000100_solicitudes_para_quien_oferto.sql");
-  await aplicar(db, "supabase/migrations/20261231002100_una_solicitud_solo_se_cierra.sql");
-  const publicar = await leerDelRepo("supabase/migrations/20261014054632_solicitudes_categorias_atomicas_feed.sql");
-  const desde = publicar.indexOf("CREATE TABLE IF NOT EXISTS vicino_guard.request_creation_operations(");
-  const fin = `GRANT EXECUTE ON FUNCTION public.create_purchase_request_v2${FIRMA} TO authenticated;`;
-  const hasta = publicar.indexOf(fin);
-  assert.ok(desde > 0 && hasta > desde, "la funcion que publica ya no esta en su migracion");
-  await db.exec(`
-    alter table public.categories add column if not exists slug text, add column if not exists nombre text, add column if not exists activo boolean default true;
-    insert into public.categories (id, slug, nombre, activo) values (gen_random_uuid(), 'hogar', 'Hogar', true);
-    ${publicar.slice(desde, hasta + fin.length)}
-    alter policy purchase_requests_insert on public.purchase_requests with check (
-      (select auth.uid()) is not null and buyer_id = (select auth.uid()) and not (select vicino_guard.cuenta_suspendida()));`);
-  return db;
-}
-
 async function main() {
   const { check, terminar } = crearMarcador();
-  const db = await crearBase();
+  const db = await crearBaseQuePublica();
   try {
     const [duena, beto] = [await nuevoPerfil(db), await nuevoPerfil(db)];
     const antes = await estado(db);

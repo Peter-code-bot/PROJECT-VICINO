@@ -89,6 +89,9 @@ const main = async () => {
   try {
     await paso('el vendedor y el admin A suben sus tres fotos', async () => {
       for (const u of [vendedor, adminA]) {
+        // Primero la constancia, como en la pantalla: los documentos se suben con ella ya guardada (20261231007000).
+        const constancia = await rpc(cfg, u.token, 'registrar_consentimiento_biometrico', { p_aviso_version: 'staging' });
+        esperar(constancia.status === 200, `constancia: ${constancia.status} ${JSON.stringify(constancia.body)}`);
         for (const ruta of Object.values(docs(u))) {
           const r = await subir(u.token, ruta);
           esperar(r.ok, `${ruta}: ${r.status} ${await r.text()}`);

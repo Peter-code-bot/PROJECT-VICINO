@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import Cropper from "react-easy-crop";
 import { ZoomIn, ZoomOut, RotateCcw, Loader2, Crop } from "lucide-react";
 import { getCroppedProductBlob, type CropArea } from "@/lib/crop-image";
@@ -99,6 +100,8 @@ export function ProductMediaCropper({
   // Escape (y el Atras de Android) = Cancelar, que descarta este archivo a
   // proposito. Mientras guarda no hace nada, igual que el boton deshabilitado.
   useCerrarConEscape(mounted && open && !!mediaSrc && !saving, onCancel);
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(mounted && open && !!mediaSrc, ventanaRef);
 
   // Reset state when a new media source is presented
   useEffect(() => {
@@ -155,6 +158,8 @@ export function ProductMediaCropper({
     }
   }, [mediaType]);
 
+  // Va en onCropAreaChange: onCropComplete no avisa cuando la posición la cambia la app, como «Restablecer», y se entregaba el
+  // encuadre anterior.
   const onCropDone = useCallback(
     (_: unknown, pixels: CropArea) => {
       setCroppedArea(pixels);
@@ -233,6 +238,7 @@ export function ProductMediaCropper({
     <div
       className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
       data-modal-open="true"
+      ref={ventanaRef}
       role="dialog"
       aria-modal="true"
       aria-label="Ajustar foto o video"
@@ -268,7 +274,7 @@ export function ProductMediaCropper({
               showGrid={true}
               onCropChange={setCrop}
               onZoomChange={setZoom}
-              onCropComplete={onCropDone}
+              onCropAreaChange={onCropDone}
               onMediaLoaded={handleMediaLoaded}
               minZoom={1}
               maxZoom={3}
@@ -297,7 +303,7 @@ export function ProductMediaCropper({
               showGrid={true}
               onCropChange={setCrop}
               onZoomChange={setZoom}
-              onCropComplete={onCropDone}
+              onCropAreaChange={onCropDone}
               minZoom={1}
               maxZoom={3}
               mediaProps={{

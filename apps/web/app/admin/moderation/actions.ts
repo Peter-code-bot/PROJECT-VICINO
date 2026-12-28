@@ -1,5 +1,6 @@
 "use server";
 
+import { after } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "@/lib/revalidate-session";
 import { requireAdmin } from "@/lib/auth/require-admin";
@@ -83,6 +84,53 @@ function mensajeErrorModeracion(
 function noSeDecidio(error: ErrorPostgrest, accion: string, fallback: string): ResultadoModeracion {
   if (error.code === "PT409") return { error: YA_RESUELTO, yaResuelto: true };
   return { error: mensajeErrorModeracion(error, accion, fallback) };
+}
+
+type Equipo = NonNullable<Awaited<ReturnType<typeof requireAdminOrModerator>>>;
+
+/** El reporte ya quedó cerrado: que no salga un aviso se reporta, pero no cambia lo que se contesta. */
+function noSeAviso(error: ErrorPostgrest): void {
+  Sentry.captureException(error, {
+    tags: { action: "avisar_a_quien_reporto" },
+    contexts: { supabase: { code: error.code } },
+  });
+}
+
+/**
+ * Avisa en la campana a quien mandó cada reporte que se acaba de cerrar. No dice qué se decidió, sobre qué ni quién lo
+ * revisó, y no abre nada (lib/notificaciones/destino.ts). Un reporte se cierra una sola vez (PT409), así que sale un
+ * aviso por reporte. Los de seguridad infantil y los de una cuenta que ya no existe no llevan. Se manda con after(): quien
+ * modera no lo espera.
+ */
+async function avisarAQuienReporto(
+  supabase: Equipo["supabase"],
+  cerrados: Array<{ reporter_id: string | null; reason: string }>,
+): Promise<void> {
+  const personas = cerrados.flatMap(({ reporter_id, reason }) =>
+    reporter_id && reason !== "child_safety" ? [reporter_id] : [],
+  );
+  const avisos = await Promise.all(
+    personas.map((persona) =>
+      supabase.rpc("notify_user_as_staff", {
+        p_user_id: persona,
+        p_tipo: "reporte_revisado",
+        p_titulo: "Ya revisamos tu reporte",
+        p_mensaje: "Gracias por avisar.",
+        p_data: {},
+      }),
+    ),
+  );
+  for (const { error } of avisos) if (error) noSeAviso(error);
+}
+
+async function avisarReporteCerrado(supabase: Equipo["supabase"], reportId: string): Promise<void> {
+  const { data, error } = await supabase
+    .from("reports")
+    .select("reporter_id, reason")
+    .eq("id", reportId)
+    .maybeSingle();
+  if (error) return noSeAviso(error);
+  if (data) await avisarAQuienReporto(supabase, [data]);
 }
 
 /**
@@ -213,6 +261,7 @@ export async function resolveReport(
 
   if (error) return noSeDecidio(error, "resolveReport", "No se pudo resolver el reporte.");
 
+  after(() => avisarReporteCerrado(ctx.supabase, parsed.data.report_id));
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
@@ -241,6 +290,7 @@ export async function dismissReport(reportId: string, notes?: string): Promise<R
 
   if (error) return noSeDecidio(error, "dismissReport", "No se pudo desestimar el reporte.");
 
+  after(() => avisarReporteCerrado(ctx.supabase, parsed.data.report_id));
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
@@ -265,6 +315,7 @@ export async function restoreReport(reportId: string, desestimar: boolean): Prom
   });
   if (error) return noSeDecidio(error, "restoreReport", "No se pudo restaurar. Intenta de nuevo.");
 
+  if (desestimar === true) after(() => avisarReporteCerrado(ctx.supabase, parsedId.data));
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
@@ -287,7 +338,7 @@ export async function dismissReportsForTarget(
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   }
 
-  const { error } = await ctx.supabase.rpc("moderate_dismiss_reports_for_target_atomic", {
+  const { data: cuantos, error } = await ctx.supabase.rpc("moderate_dismiss_reports_for_target_atomic", {
     p_target_type: parsed.data.target_type,
     p_target_id: parsed.data.target_id,
   });
@@ -300,6 +351,23 @@ export async function dismissReportsForTarget(
         "No se pudieron desestimar los reportes.",
       ),
     };
+  }
+
+  // Los que se acaban de cerrar son los últimos que desestimó esta persona, tantos como dijo la base.
+  if (cuantos) {
+    after(async () => {
+      const { data: cerrados, error: errorLectura } = await ctx.supabase
+        .from("reports")
+        .select("reporter_id, reason")
+        .eq("target_type", parsed.data.target_type)
+        .eq("target_id", parsed.data.target_id)
+        .eq("status", "dismissed")
+        .eq("reviewed_by", ctx.user.id)
+        .order("reviewed_at", { ascending: false })
+        .limit(cuantos);
+      if (errorLectura) noSeAviso(errorLectura);
+      else await avisarAQuienReporto(ctx.supabase, cerrados);
+    });
   }
 
   await revalidatePath("/admin/moderation");

@@ -567,6 +567,25 @@ for (const caso of CASOS) {
       await aceptarYComprobar(page, caso, telefono, dialogo);
     });
 
+    test("Restablecer: la foto vuelve a su centro, y se entrega lo que se ve", async ({ page }) => {
+      const telefono = esTelefono(page);
+      const { dialogo, vista: alAbrir } = await abrir(page, caso, telefono);
+      const restablecer = dialogo.getByRole("button", { name: "Restablecer" });
+
+      await tocar(restablecer, telefono);
+      await medirQuieto(page);
+      await expect(dialogo.getByRole("button", { name: caso.aceptar, exact: true }), "sin haber movido nada se puede aceptar").toBeEnabled();
+
+      // Solo corrida, sin zoom: es cuando la libreria no avisa por su cuenta de que termino.
+      await arrastrarLaFoto(page, telefono, alAbrir, { dx: -30, dy: 30 });
+      expect(diferenciaDeArea(areaVisible(await medirQuieto(page)), areaVisible(alAbrir)), "la foto quedo fuera de su centro").toBeGreaterThan(20);
+      await tocar(restablecer, telefono);
+      await medirQuieto(page, (vista) => {
+        expect(diferenciaDeArea(areaVisible(vista), areaVisible(alAbrir)), "se ve lo mismo que al abrir").toBeLessThanOrEqual(TOLERANCIA_PX);
+      });
+
+      await aceptarYComprobar(page, caso, telefono, dialogo);
+    });
     test("pellizcar con dos dedos (en escritorio, la rueda): acerca y aleja, y se entrega lo que se ve", async ({ page }) => {
       const telefono = esTelefono(page);
       const { dialogo, vista: antes } = await abrir(page, caso, telefono);

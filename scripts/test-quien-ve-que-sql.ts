@@ -54,6 +54,13 @@ async function reglasDeVerdad(): Promise<string> {
     await politica(comunidades, /create or replace function public\.solicitudes_de_comunidad\([\s\S]*?\n\$function\$;/),
     await politica(comunidades, /revoke execute on function public\.solicitudes_de_comunidad\(uuid, timestamp with time zone, uuid, integer\)[^;]*;/),
     await politica(comunidades, /grant  execute on function public\.solicitudes_de_comunidad\(uuid, timestamp with time zone, uuid, integer\)[^;]*;/),
+    // La constancia que piden los documentos, y la funcion que contesta por ella.
+    `create function auth.role() returns text language sql stable
+       as $$ select nullif(current_setting('request.jwt.claim.role', true), '') $$;`,
+    await politica("20260826285000_constancia_objetos_creados_fuera_de_banda", /create table if not exists public\.verification_consent \([\s\S]*?\n\);/),
+    await leerDelRepo("supabase/migrations/20260826290000_rpc_consentimiento_biometrico.sql"),
+    await politica("20261231001900_verificacion_consentimiento_nivel_y_bitacora",
+      /CREATE OR REPLACE FUNCTION public\.tiene_consentimiento_biometrico[\s\S]*?\n\$function\$;/),
     // Con el permiso de la tabla puesto, lo que cierra la puerta es la regla.
     `grant select, insert, update, delete on storage.objects to anon, authenticated;
      grant select on public.user_blocks, public.reports, public.critical_reports, public.audit_log to anon, authenticated;`,
@@ -67,6 +74,7 @@ async function main() {
     for (const nombre of MIGRACIONES) await aplicar(db, `supabase/migrations/${nombre}.sql`);
     await aplicar(db, MIGRACION_BUSCAR_Y_MANDO);
     await db.exec(await reglasDeVerdad());
+    await aplicar(db, "supabase/migrations/20261231007000_documentos_con_constancia_guardada.sql");
 
     const [ana, beto, caro, moderador, admin] = [
       await nuevoPerfil(db), await nuevoPerfil(db), await nuevoPerfil(db), await nuevoPerfil(db), await nuevoPerfil(db),
@@ -137,6 +145,11 @@ async function main() {
       // El panel de verificaciones las ensena desde el servidor, a un admin.
       const ruta = `${ana}/ine-frente.png`;
       const SUBIR = "insert into storage.objects (bucket_id, name) values ('verification-documents', $1)";
+      // Primero guarda cada quien su constancia: la de los demas no les abre la carpeta de ana.
+      await como("ana", () => rechaza(db, SUBIR, [ruta], "42501", /row-level security/));
+      for (const quien of ["ana", "beto", "moderador", "admin"] as const) {
+        await como(quien, () => db.query("select public.registrar_consentimiento_biometrico('2026-08')"));
+      }
       for (const quien of ["sin sesion", "beto", "moderador", "admin"] as const) {
         await como(quien, () => rechaza(db, SUBIR, [ruta], "42501", /row-level security/));
       }

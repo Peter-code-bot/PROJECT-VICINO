@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import Cropper from "react-easy-crop";
 import { ZoomIn, ZoomOut, RotateCcw, Loader2 } from "lucide-react";
 import { getCroppedBlob, type CropArea } from "@/lib/crop-image";
+import { reportarError } from "@/lib/observability/reportar";
 import { toast } from "sonner";
 
 interface AvatarCropperModalProps {
@@ -22,12 +24,15 @@ export function AvatarCropperModal({
   imageSrc,
   onCancel,
   onSave,
-  saving = false,
+  saving: subiendo = false,
 }: AvatarCropperModalProps) {
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [croppedArea, setCroppedArea] = useState<CropArea | null>(null);
   const [mounted, setMounted] = useState(false);
+  const [recortando, setRecortando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const saving = subiendo || recortando;
 
   // Mounted gate guarantees document.body exists before createPortal runs;
   // also avoids SSR hydration mismatch on the portaled subtree.
@@ -35,29 +40,41 @@ export function AvatarCropperModal({
   useEffect(() => setMounted(true), []);
   useBodyScrollLock(mounted && open && !!imageSrc);
 
-  const onCropComplete = useCallback((_: unknown, pixels: CropArea) => {
+  // Va en onCropAreaChange: onCropComplete no avisa cuando la posición la cambia la app, como «Restablecer».
+  const onCropDone = useCallback((_: unknown, pixels: CropArea) => {
     setCroppedArea(pixels);
   }, []);
 
   function reset() {
     setCrop({ x: 0, y: 0 });
     setZoom(1);
-    setCroppedArea(null);
   }
 
   async function handleSave() {
     if (!imageSrc || !croppedArea) return;
-    const blob = await getCroppedBlob(imageSrc, croppedArea);
-    await onSave(blob);
-    reset();
+    setRecortando(true);
+    setError(null);
+    try {
+      // El encuadre se queda: si la subida falla, quien sube avisa y aquí se vuelve a intentar.
+      await onSave(await getCroppedBlob(imageSrc, croppedArea));
+    } catch (err) {
+      reportarError(err, { tags: { action: "recortar_foto_de_perfil" } });
+      setError("No se pudo recortar la imagen. Intenta de nuevo o cancela y elige otra.");
+    }
+    setRecortando(false);
   }
 
   function handleCancel() {
+    if (saving) return;
+    setError(null);
     reset();
+    setCroppedArea(null);
     onCancel();
   }
   // Escape (y el Atras de Android) = Cancelar; mientras guarda no hace nada.
   useCerrarConEscape(mounted && open && !!imageSrc && !saving, handleCancel);
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(mounted && open && !!imageSrc, ventanaRef);
 
   if (!mounted || !open || !imageSrc) return null;
 
@@ -70,6 +87,7 @@ export function AvatarCropperModal({
       onClick={handleCancel}
       // Modal: sin la marca, el cromo nativo de iOS queda encima del recorte.
       data-modal-open="true"
+      ref={ventanaRef}
       role="dialog"
       aria-modal="true"
       aria-label="Ajusta tu foto de perfil"
@@ -93,7 +111,7 @@ export function AvatarCropperModal({
             showGrid={false}
             onCropChange={setCrop}
             onZoomChange={setZoom}
-            onCropComplete={onCropComplete}
+            onCropAreaChange={onCropDone}
             minZoom={1}
             maxZoom={3}
             mediaProps={{
@@ -128,6 +146,12 @@ export function AvatarCropperModal({
             <RotateCcw className="w-3 h-3" /> Restablecer
           </button>
         </div>
+
+        {error && (
+          <p role="alert" className="px-6 pb-1 text-xs text-[color:var(--danger)] acostado:col-start-2">
+            {error}
+          </p>
+        )}
 
         {/* Footer */}
         <div className="px-6 pb-5 pt-2 flex gap-3 acostado:col-start-2 acostado:pb-3">

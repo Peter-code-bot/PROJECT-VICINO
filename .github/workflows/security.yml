@@ -612,7 +612,9 @@ jobs:
       # Moderacion desde el panel (20261221201500, 20261221203500,
       # 20261221203600, 20261221220500, 20261222160000, 20261222170000,
       # 20261223235930, 20261226000200, 20261226000300, 20261228000600,
-      # 20261231004200, 20261231004300 y 20261231003400: una comunidad entera y
+      # 20261231004200, 20261231004300, 20261231006800 (lo que entra a la cola
+      # critica avisa en la campana de cada admin, sin detener el reporte) y
+      # 20261231003400: una comunidad entera y
       # una solicitud, que nunca se ocultan ni se cierran solas): quien
       # modera no decide sobre su propio contenido, los reportes cambian de estado
       # solo por los RPC, una verificacion se decide una vez y con lo que se enseno
@@ -638,6 +640,7 @@ jobs:
           pnpm exec tsx scripts/test-aviso-de-reportes-firmado.ts
           pnpm exec tsx scripts/test-restaurar-y-resenas-sql.ts
           pnpm exec tsx scripts/test-seguridad-infantil-lo-decide-un-admin-sql.ts
+          pnpm exec tsx scripts/test-campana-del-reporte-critico-sql.ts
           pnpm exec tsx scripts/test-reportes-ritmo-por-motivo-sql.ts
           pnpm exec tsx scripts/test-reportes-otra-vez-sql.ts
           pnpm exec tsx scripts/test-reportar-comunidad-y-solicitud-sql.ts
@@ -646,6 +649,10 @@ jobs:
       # estado hecho a mano en la base tambien deja su renglon (20261231001900).
       - name: Consentimiento, nivel de confianza y bitacora al verificar
         run: pnpm exec tsx scripts/test-verificacion-consentimiento-y-nivel-sql.ts
+
+      # Los documentos de una verificacion se suben con la constancia ya guardada; los demas buckets siguen igual (20261231007000).
+      - name: Los documentos se suben con la constancia guardada
+        run: pnpm exec tsx scripts/test-documentos-con-constancia-sql.ts
 
       # El nivel del sello llega al perfil tambien la primera vez, perder puntos no baja de el mientras siga puesto, y una sesion
       # entrega sus pruebas en su ficha sin escribir el nivel (20261231005130).
@@ -873,6 +880,14 @@ jobs:
       # Y se publica con create_purchase_request_v2 (20261231005000).
       - name: Una solicitud se publica con su funcion
         run: pnpm exec tsx scripts/test-publicar-solicitud-sql.ts
+
+      # Sus categorias tambien (20261231007100).
+      - name: Las categorias de una solicitud se guardan con su funcion
+        run: pnpm exec tsx scripts/test-categorias-de-solicitud-sql.ts
+
+      # Y hasta 30 nuevas por minuto y cuenta; repetir la misma operacion no cuenta (20261231007200).
+      - name: Ritmo al publicar solicitudes
+        run: pnpm exec tsx scripts/test-ritmo-al-publicar-solicitudes-sql.ts
 
       # Las respuestas rapidas del chat (20261226000000): cada quien ve y cambia solo las suyas, hasta 20.
       - name: Respuestas rapidas del chat
