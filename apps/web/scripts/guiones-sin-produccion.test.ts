@@ -32,6 +32,7 @@ test("ningun guion que abre la app va a produccion si no se le dice", () => {
     ...readdirSync(path.join(RAIZ, "scripts/staging")).map((f) => `scripts/staging/${f}`),
     ...readdirSync(AQUI).map((f) => `apps/web/scripts/${f}`),
     "scripts/meta-simular-webhook.mjs",
+    "scripts/verificar-rate-limit.mjs",
     "scripts/whatsapp-simular-webhook.mjs",
   ].filter((f) => /\.(?:mjs|cjs|ts)$/.test(f) && !f.endsWith(".test.ts"));
   assert.ok(guiones.length > 20, "no se encontraron los guiones");
