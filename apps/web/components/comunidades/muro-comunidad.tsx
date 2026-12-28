@@ -8,6 +8,7 @@ import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
 import { pideActualizar } from "@/lib/avisar-error";
 import { esFalloDeRed } from "@/lib/net/fallo-de-red";
 import { enSegundoPlano } from "@/lib/net/segundo-plano";
+import { avisarCambioDelMuro } from "@/lib/comunidades/muro-al-dia";
 import { publicarEnComunidad } from "@/app/(marketplace)/comunidades/actions";
 import type { PostComunidad, CursorComunidad, PublicacionFijada } from "@/lib/comunidades/tipos";
 import type { EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
@@ -192,6 +193,7 @@ export function MuroComunidad({
   function alBorrar(postId: string) {
     removeItem((p) => p.id === postId);
     setFijadas((prev) => (prev.some((f) => f.id === postId) ? prev.filter((f) => f.id !== postId) : prev));
+    if (communityId) avisarCambioDelMuro({ communityId, cuantas: -1 });
     onBorrada?.(postId);
   }
 
@@ -237,6 +239,7 @@ export function MuroComunidad({
       guardada: false,
     };
     setItems((prev) => (prev.some((p) => p.id === nueva.id) ? prev : [nueva, ...prev]));
+    if (!posts.some((p) => p.id === nueva.id)) avisarCambioDelMuro({ communityId, cuantas: 1, cuando: nueva.created_at });
     return null;
   }
 
