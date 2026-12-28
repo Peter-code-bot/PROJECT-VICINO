@@ -63,7 +63,7 @@ export async function toggleCoupon(id: string, activo: boolean) {
   // .select().maybeSingle() no es cosmetico: un UPDATE de 0 filas no es error
   // en PostgREST (204 sin cuerpo), asi que sin el RETURNING un id ajeno o un
   // cupon ya borrado devolvia { success: true } mintiendo. .eq vendedor_id es
-  // defense-in-depth con la policy "Sellers can manage own coupons".
+  // defense-in-depth con la policy "Sellers can update own coupons".
   const { data: updated, error } = await supabase
     .from("coupons")
     .update({ activo })

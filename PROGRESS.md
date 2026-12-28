@@ -14,9 +14,9 @@ apila otro corte encima.
   pantallas dicen cuándo fallan y dejan reintentar, se puede reportar una comunidad o una solicitud,
   Estadísticas dice por dónde llegan las visitas y qué mejorar, un mensaje que se reintenta no se repite, y el
   mapa de Inicio pesa menos.
-- **Base:** al empezar el 28-dic, 366 cambios aplicados, hasta `20261231001300`. La tanda de esa noche suma 40,
-  hasta `20261231006700`: 38 van antes de publicar la web, y `20261231004900` y `20261231005200`, después. Que
-  un archivo esté en `supabase/migrations` no dice que ya se aplicó.
+- **Base:** al cierre del 28-dic está aplicado todo lo que hay en `supabase/migrations`, hasta
+  `20261231007200`. Ese día entraron 51. Después de esa fecha, que un archivo esté ahí no dice que ya se
+  aplicó: se mira en la base.
 - **Perfil:** cada dato se guarda por separado, sin pisar lo que cambió en otra pestaña
   (`20261230006000`, aplicada el 27-dic).
 - **Categorías:** 71 en el catálogo y 60 a la vista al publicar. Buscar entiende sinónimos y errores de dedo
