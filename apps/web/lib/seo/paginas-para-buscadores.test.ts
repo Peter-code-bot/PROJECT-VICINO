@@ -22,9 +22,8 @@ import path from "node:path";
 import test from "node:test";
 import type { MetadataRoute } from "next";
 import robots from "../../app/robots";
-import sitemap from "../../app/sitemap";
 import { requiereSesion } from "../auth/acceso-invitado";
-import { WEB } from "../pruebas/cargar-real";
+import { cargarReal, WEB } from "../pruebas/cargar-real";
 import { correElProxy } from "../pruebas/matcher-de-proxy";
 import { PAGINAS_DEL_MAPA, PATRON_DE_EVENTOS, RECURSOS, ROBOTS_DE_TARJETA } from "./paginas-para-buscadores";
 
@@ -34,6 +33,14 @@ const ORIGEN = process.env.NEXT_PUBLIC_SITE_URL ?? "https://vicinomarket.com";
 const COMUNIDAD = "00000000-0000-4000-8000-0000000000c1";
 const EVENTO = "00000000-0000-4000-8000-0000000000e1";
 const TOKEN_INVITACION = "ab".repeat(32);
+
+/** El mapa de verdad, con los eventos que haya. Cuáles se leen: eventos-del-mapa.test.ts. */
+async function mapa(eventos: string[] = []): Promise<MetadataRoute.Sitemap> {
+  const { default: sitemap } = await cargarReal<typeof import("../../app/sitemap")>("app/sitemap.ts", {
+    stubs: { "@/lib/seo/eventos-del-mapa": { eventosDelMapa: async () => eventos } },
+  });
+  return sitemap();
+}
 
 // Internos de Next, no API publica. Si una version los mueve, esto falla al
 // cargar: es la señal para buscar el reemplazo, no para borrar la prueba.
@@ -128,7 +135,7 @@ test("solo salen del proxy esas dos direcciones exactas: lo que se les parece si
   }
 });
 
-test("Next sirve las dos: app/robots.ts y app/sitemap.ts existen y escriben un texto y un XML validos", () => {
+test("Next sirve las dos: app/robots.ts y app/sitemap.ts existen y escriben un texto y un XML validos", async () => {
   assert.equal(existsSync(path.join(WEB, "app", "robots.ts")), true);
   assert.equal(existsSync(path.join(WEB, "app", "sitemap.ts")), true);
   // Un archivo en public/ con el mismo nombre taparia la ruta.
@@ -138,12 +145,13 @@ test("Next sirve las dos: app/robots.ts y app/sitemap.ts existen y escriben un t
   assert.match(TEXTO_ROBOTS, /^User-Agent: \*\n/);
   assert.equal(TEXTO_ROBOTS.includes(`\nSitemap: ${ORIGEN}/sitemap.xml\n`), true, TEXTO_ROBOTS);
 
-  const xml = resolveSitemap(sitemap());
+  const xml = resolveSitemap(await mapa());
   assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<urlset /);
   assert.equal(xml.trimEnd().endsWith("</urlset>"), true);
 });
 
-test("robots.txt cierra todo y abre solo lo apuntado: no nombra ninguna ruta privada", () => {
+test("robots.txt cierra todo y abre solo lo apuntado: no nombra ninguna ruta privada", async () => {
+  const xml = resolveSitemap(await mapa());
   assert.deepEqual(REGLAS.filter((regla) => !regla.permite), [{ permite: false, patron: "/" }], "la unica regla que cierra es Disallow: /");
   assert.deepEqual(
     REGLAS.filter((regla) => regla.permite).map((regla) => regla.patron),
@@ -152,7 +160,7 @@ test("robots.txt cierra todo y abre solo lo apuntado: no nombra ninguna ruta pri
   assert.deepEqual(GRUPOS.map((grupo) => grupo.agentes.length), [1, ROBOTS_DE_TARJETA.length], "hay dos grupos: el general y el de las tarjetas");
   for (const privada of ["admin", "seller", "chat", "pagar", "pagos", "unirse", "perfil", "vender", "configuracion", "notificaciones", "api", "auth"]) {
     assert.equal(new RegExp(`/${privada}\\b`).test(TEXTO_ROBOTS), false, `robots.txt nombra /${privada}`);
-    assert.equal(new RegExp(`/${privada}\\b`).test(resolveSitemap(sitemap())), false, `sitemap.xml nombra /${privada}`);
+    assert.equal(new RegExp(`/${privada}\\b`).test(xml), false, `sitemap.xml nombra /${privada}`);
   }
 });
 
@@ -230,8 +238,16 @@ test("quien solo arma la tarjeta de un enlace puede leerlo; un buscador, no", ()
   assert.equal(requiereSesion(publicacion), true);
 });
 
-test("el mapa del sitio lleva solo las paginas que abren sin sesion, una vez cada una y bajo el dominio publico", () => {
-  const urls = sitemap().map((entrada) => entrada.url);
+test("los eventos que abren sin sesion van despues de las paginas, y robots.txt los deja leer", async () => {
+  const ruta = `/comunidades/${COMUNIDAD}/eventos/${EVENTO}`;
+  const urls = (await mapa([new URL(ruta, ORIGEN).href])).map((entrada) => entrada.url);
+  assert.deepEqual(urls, [...PAGINAS_DEL_MAPA, ruta].map((cada) => new URL(cada, ORIGEN).href));
+  assert.equal(seDejaLeer(ruta), true);
+  assert.equal(requiereSesion(ruta), false);
+});
+
+test("el mapa del sitio lleva solo las paginas que abren sin sesion, una vez cada una y bajo el dominio publico", async () => {
+  const urls = (await mapa()).map((entrada) => entrada.url);
   assert.deepEqual(urls, PAGINAS_DEL_MAPA.map((ruta) => new URL(ruta, ORIGEN).href));
   assert.equal(new Set(urls).size, urls.length);
   assert.deepEqual([...PAGINAS_DEL_MAPA], ["/", "/login", "/register", "/privacidad", "/terminos", "/eliminar-cuenta", "/centro-de-ayuda"]);

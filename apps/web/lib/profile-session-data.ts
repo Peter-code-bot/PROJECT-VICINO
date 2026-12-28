@@ -120,8 +120,10 @@ async function cargarCounts(supabase: Client, user: Usuario) {
     .select("id", { count: "exact", head: true }).throwOnError()
     .eq("follower_id", user.id);
 
-  const [followers, following] = await Promise.all([followersCountQuery, followingCountQuery]);
-  return { followers: followers.count ?? 0, following: following.count ?? 0 };
+  const [{ count: followers }, { count: following }] = await Promise.all([followersCountQuery, followingCountQuery]);
+  // Un conteo puede llegar sin error y sin numero: no es un cero.
+  if (followers === null || following === null) throw new Error("No se pudieron contar los seguidores");
+  return { followers, following };
 }
 
 /** Forma exacta de cada parte, derivada de las consultas para que no se desincronice de los SELECT. */

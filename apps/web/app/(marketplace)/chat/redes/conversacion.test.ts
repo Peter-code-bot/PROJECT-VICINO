@@ -20,16 +20,18 @@ interface Opciones {
   canal?: { estado: string; conexion?: string } | null;
   filas?: number;
   sinMensajes?: boolean;
+  /** Lo que contesta la lectura de la conversacion si falla. */
+  errorConversacion?: { code: string; message: string };
   antes?: string;
   id?: string;
 }
 
-async function abrir({ apagada, sinSesion, conversacion = {}, canal = { estado: "activo" }, filas = 3, sinMensajes, antes, id = CONV }: Opciones = {}) {
+async function abrir({ apagada, sinSesion, conversacion = {}, canal = { estado: "activo" }, filas = 3, sinMensajes, errorConversacion, antes, id = CONV }: Opciones = {}) {
   if (apagada) delete process.env.NEXT_PUBLIC_VICINO_BANDEJA_META;
   else process.env.NEXT_PUBLIC_VICINO_BANDEJA_META = "1";
   const pasos: string[] = [];
   const respuestas: Record<string, { data: unknown; error: unknown }> = {
-    conversaciones_meta: { data: conversacion && { ...CONVERSACION, ...conversacion }, error: null },
+    conversaciones_meta: errorConversacion ? { data: null, error: errorConversacion } : { data: conversacion && { ...CONVERSACION, ...conversacion }, error: null },
     canales_meta: { data: canal, error: null },
     mensajes_meta: sinMensajes ? { data: null, error: { code: "57P01" } } : { data: Array.from({ length: filas }, (_, n) => mensaje(n)), error: null },
   };
@@ -56,7 +58,7 @@ async function abrir({ apagada, sinSesion, conversacion = {}, canal = { estado: 
         },
       },
     },
-    aislarEntrada: { reales: ["zod", "@/lib/redes/bandera", "@/lib/redes/presentacion", "../../estado-del-canal"] },
+    aislarEntrada: { reales: ["zod", "@supabase/supabase-js", "@/lib/redes/bandera", "@/lib/redes/presentacion", "../../estado-del-canal"] },
   });
   const elemento = await pagina.default({ params: Promise.resolve({ id }), searchParams: Promise.resolve({ antes }) });
   return { llave: elemento.key, props: elemento.props, pasos };
@@ -67,6 +69,10 @@ test("apagada, con un id raro o de otro negocio, la pagina no existe; sin sesion
   await assert.rejects(abrir({ id: "123" }), /404/);
   await assert.rejects(abrir({ conversacion: null }), /404/);
   await assert.rejects(abrir({ sinSesion: true }), new RegExp(`a /login\\?next=/chat/redes/${CONV}`));
+});
+
+test("si la conversacion no se pudo leer no se dice que no existe", async () => {
+  await assert.rejects(abrir({ errorConversacion: { code: "57014", message: "corte" } }), { code: "57014" });
 });
 
 test("la que su tienda borro no se abre: se vuelve a la lista, hasta que le escriban otra vez", async () => {

@@ -9,14 +9,16 @@ import { AvisoDeReconexion } from "@/components/chat/aviso-de-reconexion";
 import { AvisoDeCuenta, BandejaUnificada, useVencidas } from "@/components/chat/bandeja-unificada";
 import { VerMasChats } from "@/components/chat/ver-mas-chats";
 import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
-import { clienteDelChat, filaDeChat } from "@/lib/chat/fila-de-chat";
+import { clienteDelChat, conSusEtiquetas, filaDeChat } from "@/lib/chat/fila-de-chat";
 import { filaDeWhatsApp } from "@/lib/chat/fila-de-whatsapp";
 import { filaDeRed } from "@/lib/chat/fila-externa";
 import { sesionVencida } from "@/lib/chat/textos-de-cuenta";
 import { cuentasParaVivo } from "@/lib/chat/vivo-de-cuenta";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import { SessionScroll, useSessionData, DataRetry, type SessionSeed } from "@/components/layout/session-data-provider";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { SkeletonLista } from "@/components/shared/loading-skeletons";
+import { pideActualizar } from "@/lib/avisar-error";
 import type { getChatList } from "@/lib/chat-list-data";
 import { CHATS_POR_PAGINA, rutaDeChats, unirChats, type ChatDeLista } from "@/lib/chat/lista-core";
 import { mezclarPorFecha, yaToca } from "@/lib/chat/mezclar-whatsapp";
@@ -84,6 +86,8 @@ export function ChatList({ seed }: ChatListProps) {
   const filasVisibles = conEsaEtiqueta(filtro === null ? filas : conSusRedes(unirChats(buscados.chats, visibleChats)), filtro, etiquetasDe);
   // Lo que falta por traer: la pagina que sigue o, con un filtro, los chats de esa etiqueta.
   const porTraer = filtro === null ? siguiente && mas : (buscados.cargando || buscados.error) && buscados;
+  // Ahi pedirlos otra vez no sirve: hay que volver a cargar la pagina.
+  const hayQueActualizar = porTraer && porTraer.error && pideActualizar(porTraer.error) ? porTraer.error : null;
   const vacio = (
     <div className="rounded-3xl product-card-custom px-4 py-20 text-center">
       <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-3xl product-card-btn">
@@ -150,7 +154,7 @@ export function ChatList({ seed }: ChatListProps) {
       {unificada ? (
         <BandejaUnificada
           activa={userId}
-          chatsDeActiva={visibleChats}
+          chatsDeActiva={conSusEtiquetas(visibleChats, userId, fichas)}
           masDeActiva={siguiente && { siguiente, ...mas }}
           externasDeActiva={externas}
           alOcultarDeActiva={quitarDeActiva}
@@ -185,8 +189,7 @@ export function ChatList({ seed }: ChatListProps) {
               <ChatItemCard
                 key={chat.id}
                 onHidden={() => { quitarDeActiva(chat.id); buscados.quitar(chat.id); }}
-                chat={filaDeChat(chat, userId)}
-                etiquetas={etiquetasDe(fila)}
+                chat={{ ...filaDeChat(chat, userId), etiquetas: etiquetasDe(fila) }}
               />
             );
           })}
@@ -194,7 +197,12 @@ export function ChatList({ seed }: ChatListProps) {
         {filasVisibles.length === 0 && !porTraer && (
           <p role="status" className="py-8 text-center text-sm text-[color:var(--fg-muted)]">No tienes chats con esta etiqueta.</p>
         )}
-        {porTraer && <VerMasChats cargando={porTraer.cargando} error={porTraer.error} verMas={porTraer.verMas} />}
+        {hayQueActualizar ? (
+          <div role="alert" className="mt-4 text-center text-sm text-[color:var(--fg-muted)]">
+            <p className="mb-3">{hayQueActualizar}</p>
+            <BotonActualizar mensaje={hayQueActualizar} />
+          </div>
+        ) : porTraer && <VerMasChats cargando={porTraer.cargando} error={porTraer.error} verMas={porTraer.verMas} />}
         </>
       ) : (
         vacio

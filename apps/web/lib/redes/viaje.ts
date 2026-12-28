@@ -15,6 +15,7 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 import type { PostgrestSingleResponse, SupabaseClient, User } from "@supabase/supabase-js";
 import { z } from "zod";
+import { diaEnCdmx } from "@/lib/actividad/marcar-visto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Database, Json } from "@/types/database.types";
 import { generarPase, huellaDePase } from "./cofre";
@@ -24,6 +25,8 @@ import type { MotivoDelViaje } from "./finales-del-viaje";
 /** Dónde se tocó «Conectar»: ahí se regresa. */
 export type Superficie = "web" | "app";
 
+/** Lo que lee quien quiso conectar una cuenta que ya tiene otra tienda. */
+export const DE_OTRA_TIENDA = "Esa cuenta ya está conectada a otra tienda de VICINO. Si es tuya, escríbenos.";
 const YA_TIENE_OTRO_NUMERO = "Tu tienda ya tiene otro número en VICINO. Para cambiarlo, escríbenos a admin@vicinomarket.com.";
 const YA_TIENE_OTRA_CUENTA = "Tu tienda ya tiene otra cuenta de esa red en VICINO. Para cambiarla, escríbenos a admin@vicinomarket.com.";
 
@@ -44,7 +47,7 @@ const PARA_LA_PERSONA: ReadonlyMap<string, string> = new Map([
   // La que ya desconectó sigue ocupando su lugar. Esto vale siempre; si ella la puede quitar, se le dice cómo (SI_LA_PUEDE_QUITAR).
   ["Ya tienes otro número conectado. Quita ese primero.", YA_TIENE_OTRO_NUMERO],
   ["Ya tienes otra cuenta conectada. Quita esa primero.", YA_TIENE_OTRA_CUENTA],
-  ["Esa cuenta ya está conectada a otra tienda de VICINO.", "Esa cuenta ya está conectada a otra tienda de VICINO. Si es tuya, escríbenos."],
+  ["Esa cuenta ya está conectada a otra tienda de VICINO.", DE_OTRA_TIENDA],
 ]);
 export const NO_LA_ENCONTRAMOS = "No encontramos esta conexión. Empieza de nuevo.";
 /** Los mismos dos, cuando la que ocupa su lugar la puede quitar ella: sin el nombre del botón, parece que con desconectarla basta. */
@@ -63,6 +66,19 @@ export type Paso =
  */
 export function reportarPaso(paso: Paso, codigo: string): void {
   Sentry.captureException(new Error("Falló un paso para conectar una red"), { tags: { action: "viaje-de-redes", paso, codigo } });
+}
+
+/**
+ * Dos tiendas quieren la misma cuenta: puede ser alguien con dos perfiles en VICINO, o una cuenta que conectó quien no
+ * debía. No es un fallo, y solo el equipo lo puede resolver. Va en qué red fue, sin la cuenta ni las tiendas: quien la
+ * quería escribe. Uno al día por red, para que uno sin cerrar no esconda los siguientes.
+ */
+export function avisarQueLaTieneOtraTienda(red: RedConectable): void {
+  Sentry.captureMessage("Quisieron conectar una red que ya tiene otra tienda", {
+    level: "warning",
+    fingerprint: ["viaje-de-redes", "de_otra_tienda", red, diaEnCdmx(new Date())],
+    tags: { action: "viaje-de-redes", paso: "terminar", red, motivo: "de_otra_tienda" },
+  });
 }
 
 /** `rechazo`: la base dijo que no, con algo que la persona puede leer. */

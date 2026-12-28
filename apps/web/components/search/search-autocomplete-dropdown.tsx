@@ -30,7 +30,7 @@ export function SearchAutocompleteDropdown({
   onClearHistory,
   onSearchProducts,
 }: SearchAutocompleteDropdownProps) {
-  const { suggestions, loading } = useSearchSuggestions(query);
+  const { suggestions, loading, fallo } = useSearchSuggestions(query);
 
   const trimmed = query.trim();
   const isTyping = trimmed.length > 0;
@@ -150,7 +150,7 @@ export function SearchAutocompleteDropdown({
                   </button>
                 </li>
               ))
-            ) : matchedCategories.length > 0 ? (
+            ) : matchedCategories.length > 0 || fallo ? (
               <li className="hover:bg-muted/60 transition-colors">
                 <button
                   type="button"

@@ -210,6 +210,21 @@ test("con los mensajes apagados en su Instagram no se apuntan sin nombre: se vue
   assert.deepEqual([m.urls.length, m.guardados, m.sentry.captureMessage.llamadas], [1, [], []]);
 });
 
+test("de lo que Meta contesta al pedir un nombre, falta de permiso o de acceso a esa persona nunca tira la llave de la tienda", async () => {
+  for (const plataforma of ["instagram", "messenger"] as const) {
+    for (const codigo of [0, 3, 10, 100, 102, 200, 230, 299, 551]) {
+      const suya = await cuentaDelVendedor(plataforma);
+      const m = await montar(
+        [{ ...fila(1, plataforma), canales_meta: suya.cuenta }],
+        (url) => (url.includes("fields=access_token") ? { json: { access_token: suya.dePagina } } : errorDeMeta(codigo)),
+        { llaves: () => suya.guardada },
+      );
+      await m.pedir();
+      assert.deepEqual(m.deServicio, [["leer_llave_de_red", suya.pide]], `${plataforma} ${codigo}`);
+    }
+  }
+});
+
 test("sin la llave del vendedor, o si Meta la rechaza, no se apunta: se piden cuando vuelva a conectar", async () => {
   const suya = await cuentaDelVendedor("messenger");
   const filas = [{ ...fila(1, "messenger"), canales_meta: suya.cuenta }];

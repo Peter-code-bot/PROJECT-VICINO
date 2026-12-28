@@ -32,6 +32,7 @@ function base({ cuantas = 4, caida = false }: { cuantas?: number; caida?: boolea
       products_services: (url) => (url.searchParams.get("id") ?? "").replace(/^in\.\(|\)$/g, "").split(",").filter(Boolean)
         .map((publicacion) => ({ id: publicacion, creador_id: "v1", profiles: { is_verified: esVerificada(publicacion) } })),
       categories: [{ id: "c1", activo: true }],
+      profiles: [{ es_vendedor: false }],
     },
     errores: caida ? { products_services: CAIDA } : undefined,
     rpc: { search_nearby_products_v4: (cuerpo) => ({ status: 200, body: filas.slice(0, (cuerpo as { result_limit?: number }).result_limit ?? 500) }) },

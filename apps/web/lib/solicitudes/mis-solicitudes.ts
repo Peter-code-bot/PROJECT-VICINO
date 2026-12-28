@@ -13,8 +13,8 @@ export interface MiSolicitud extends SolicitudPorRepetir {
 const diaYMes = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "long", timeZone: "UTC" });
 const conAnio = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
-/** Con la fecha de Puebla. Una abierta dura a lo más una semana, así que el año solo sale en las vencidas de otro año. */
-function leerEstado(status: Database["public"]["Enums"]["request_status"], expiresAt: string, ahora: Date): Pick<MiSolicitud, "abierta" | "comoEsta"> {
+/** Con la fecha de Puebla. Una abierta dura a lo más una semana, así que el año solo sale en las vencidas de otro año. La ficha dice lo mismo. */
+export function leerEstado(status: Database["public"]["Enums"]["request_status"], expiresAt: string, ahora: Date): Pick<MiSolicitud, "abierta" | "comoEsta"> {
   if (status === "closed") return { abierta: false, comoEsta: "Cerrada" };
   const { fecha } = partesEnPuebla(expiresAt);
   const dia = new Date(`${fecha}T00:00:00Z`);

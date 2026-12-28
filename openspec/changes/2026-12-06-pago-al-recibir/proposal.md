@@ -39,7 +39,8 @@ nunca pasa por VICINO: el comercio ante la tarjeta es el vendedor.
   tarjeta.
 - La parte de servidor vive en **Edge Functions de Supabase** (`pagos-*`), no en rutas de
   Next.js, por minimo privilegio: la llave de servicio y las de Stripe solo existen dentro de
-  Supabase. No depende de que termine el change `2026-07-09-eradicate-vercel-service-role-key`
+  Supabase. No depende del change `2026-07-09-eradicate-vercel-service-role-key`, archivado sin
+  completar en `openspec/changes/archive/`
   (decidido por recomendacion; ver B1 en `tasks.md`).
 - Interfaz `ProveedorPagos` y primer adaptador: Stripe Connect con cargos directos y captura
   manual. Las pruebas usan un proveedor falso; no hacen falta llaves.

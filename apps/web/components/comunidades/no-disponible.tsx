@@ -1,5 +1,13 @@
 import Link from "next/link";
 import { ArrowLeft, MapPinOff } from "lucide-react";
+import { FalloDePagina } from "@/components/comunidades/fallo-de-pagina";
+import { esFalloDeLectura, traducirErrorComunidad } from "@/lib/comunidades/errores";
+
+interface ComunidadNoDisponibleProps {
+  titulo?: string;
+  /** Lo que contesto la lectura. Si fue un fallo se ofrece reintentar, y no se dice que ya no exista. */
+  error?: unknown;
+}
 
 /**
  * Estado honesto para /comunidades/[id] cuando detalle_comunidad devuelve
@@ -7,7 +15,10 @@ import { ArrowLeft, MapPinOff } from "lucide-react";
  * bloqueo. La RPC no distingue a proposito (no es un oraculo de ids), asi
  * que aqui tampoco se inventa un motivo.
  */
-export function ComunidadNoDisponible({ titulo = "Esta comunidad no está disponible" }: { titulo?: string }) {
+export function ComunidadNoDisponible({
+  error,
+  titulo = error ? traducirErrorComunidad(error) : "Esta comunidad no está disponible",
+}: ComunidadNoDisponibleProps) {
   return (
     <div className="mx-auto max-w-lg px-4 py-20 text-center">
       <div className="mx-auto max-w-sm">
@@ -19,9 +30,11 @@ export function ComunidadNoDisponible({ titulo = "Esta comunidad no está dispon
           </div>
         </div>
         <h1 className="mb-2 font-heading text-xl font-bold text-[color:var(--fg)]">{titulo}</h1>
-        <p className="mb-6 text-sm leading-relaxed text-[color:var(--fg-muted)]">
-          Puede que ya no exista, que quede lejos de tu zona o que el enlace esté mal.
-        </p>
+        {esFalloDeLectura(error) ? <FalloDePagina /> : (
+          <p className="mb-6 text-sm leading-relaxed text-[color:var(--fg-muted)]">
+            Puede que ya no exista, que quede lejos de tu zona o que el enlace esté mal.
+          </p>
+        )}
         <Link
           href="/?feed=comunidades&tab=descubrir"
           className="inline-flex items-center gap-2 rounded-xl bg-[color:var(--brand)] px-6 py-3 font-semibold text-white shadow-[var(--shadow-glow)] transition-all duration-200 hover:bg-[color:var(--brand-dark)] active:scale-[0.97]"

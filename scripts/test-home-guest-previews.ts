@@ -275,11 +275,21 @@ test("guest SSR public posts link to private detail with pending safe context", 
   assert.match(html, new RegExp(`href="/login\\?next=%2Fcomunidades%2F${communityId}%2Fpublicacion%2F${postId}"`));
   assert.match(html, /aria-label="Me gusta"/); assert.match(html, /aria-label="Comentar"/);
 });
-test("guest SSR empty preview is honest and failures are recoverable", async () => {
+test("guest SSR empty lists say so and invite, and failures are recoverable", async () => {
   const render = await rendering();
-  assert.match(render("solicitudes", { kind: "solicitudes", requests: [], failure: null }), /No hay solicitudes disponibles para esta vista previa/);
-  const html = render("solicitudes", { kind: "solicitudes", requests: [], failure: { kind: "failure" } });
-  assert.match(html, /role="alert"/); assert.match(html, /Reintentar/); assert.doesNotMatch(html, /No hay solicitudes disponibles/);
+  const fallo = { kind: "failure" };
+  const comunidades = { kind: "comunidades", communities: [], posts: [], communityFailure: null, postFailure: null };
+  for (const [feed, vacia, rota, tab, aviso, queNoCargo] of [
+    ["solicitudes", { kind: "solicitudes", requests: [], failure: null }, { kind: "solicitudes", requests: [], failure: fallo }, "muro", /Ahora no hay solicitudes abiertas\. Publica la tuya/, /No pudimos cargar las solicitudes\./],
+    ["comunidades", comunidades, { ...comunidades, postFailure: fallo }, "muro", /Aún no hay publicaciones de comunidades públicas\. Funda la tuya/, /No pudimos cargar las publicaciones\./],
+    ["comunidades", comunidades, { ...comunidades, communityFailure: fallo }, "descubrir", /Aún no hay comunidades públicas\. Funda una/, /No pudimos cargar las comunidades\./],
+  ] as const) {
+    const html = render(feed, vacia, tab);
+    assert.match(html, aviso); assert.doesNotMatch(html, /vista previa/);
+    const conFallo = render(feed, rota, tab);
+    assert.match(conFallo, /role="alert"/); assert.match(conFallo, /Reintentar/); assert.match(conFallo, queNoCargo);
+    assert.doesNotMatch(conFallo, aviso); assert.doesNotMatch(conFallo, /vista previa/);
+  }
 });
 test("literal percentage never defeats encoded-map redaction in real DTO, API or SSR", async () => {
   const sensitive = "Rebaja del 20%: https://example.invalid/map?lat%3D19.0414%26lng%3D-98.2063";

@@ -100,7 +100,7 @@ test("admin has D7 denominator, acquisition dimensions and separate active defin
   await expect(page.getByText("Activos por acciones", { exact: true })).toBeVisible();
   await expect(page.getByText("Con visita autenticada", { exact: true })).toBeVisible();
   await expect(page.getByText("Con rol vendedor", { exact: true })).toBeVisible();
-  await expect(page.getByText("Ventas y unidades:", { exact: false })).toBeVisible();
+  await expect(page.getByText("Ventas y unidades:", { exact: false })).toHaveCount(0);
   await expect(page.getByText("El selector cambia el periodo de ventas y unidades.", { exact: false })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.evaluate(() => (window as unknown as { mountMetric: (scope: string, state: string) => void }).mountMetric("admin", "requiere_verificacion"));

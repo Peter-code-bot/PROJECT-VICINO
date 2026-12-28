@@ -17,11 +17,13 @@ export function CatalogQueryState({ failure, section }: { failure: CatalogFailur
   }, [retryAt, now]);
 
   const wait = retryAt > now ? Math.ceil((retryAt - now) / 1000) : 0;
+  // aria-disabled y no disabled: desactivado, el botón suelta el foco de quien lo acaba de tocar.
+  const ocupado = pending || wait > 0;
   return <div role="alert">
     <p>{failure.kind === "rate_limited"
       ? `Hay demasiadas solicitudes de ${section}. Intenta de nuevo más tarde.`
       : `No pudimos cargar ${section}. Revisa tu conexión e intenta de nuevo.`}</p>
-    <button type="button" disabled={pending || wait > 0} onClick={() => startTransition(() => router.refresh())}>
+    <button type="button" className="min-h-11 underline underline-offset-4" aria-disabled={ocupado} onClick={() => { if (!ocupado) startTransition(() => router.refresh()); }}>
       {wait > 0 ? `Reintentar en ${wait} s` : pending ? "Reintentando…" : "Reintentar"}
     </button>
   </div>;

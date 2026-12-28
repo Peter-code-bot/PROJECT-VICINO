@@ -44,7 +44,7 @@ export const TEXTOS_DE_ALERTA: Readonly<Record<string, TextoDeAlerta>> = {
     titulo: "Un reembolso no salió",
     paso: "El procesador rechazó la devolución. El comprador todavía no tiene su dinero.",
     hacer:
-      "Mira en el procesador por qué se rechazó. Después resuelve la orden otra vez en «Reclamos abiertos» o en «Disputas sin reclamo». Si no está en ninguna de las dos, pide ayuda a quien lleva el sistema. No devuelvas el dinero directo en el procesador: contaría como un movimiento por fuera.",
+      "Mira en el procesador por qué se rechazó. Después resuelve la orden otra vez en «Reclamos abiertos» o en «Disputas sin reclamo». Si se vuelve a rechazar, quien vende tiene que devolver el dinero de otra forma: cuando quien compró confirme que lo recibió, ciérrala con «Sin efecto». Si no está en ninguna de las dos, pide ayuda a quien lleva el sistema. No devuelvas el dinero directo en el procesador: contaría como un movimiento por fuera.",
   },
   autorizacion_vencida: {
     titulo: "El apartado venció antes de cobrar",
@@ -164,6 +164,7 @@ const DATOS: ReadonlyArray<{ clave: string; nombre: string; valores?: Record<str
       pago_anulado: "por un aviso de anulación",
       pago_sincronizado: "al revisar el pago en el procesador",
       reembolso_creado: "por un aviso de reembolso",
+      reembolso_fallido: "el banco rechazó la devolución después de pedirla",
       reembolso_fuera_de_banda: "por un reembolso que VICINO no pidió",
       operacion_reservar: "al apartar el monto",
       operacion_capturar: "al cobrar",

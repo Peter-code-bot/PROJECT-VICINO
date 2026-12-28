@@ -144,7 +144,7 @@ export function ProductGalleryCarousel({ images, title, productId }: ProductGall
       className="relative aspect-square w-full"
       role="region"
       aria-roledescription="carrusel"
-      aria-label={`Galeria de ${title}`}
+      aria-label={`Galería de ${title}`}
     >
       <div
         ref={containerRef}

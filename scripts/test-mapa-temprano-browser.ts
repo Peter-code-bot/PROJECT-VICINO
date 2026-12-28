@@ -144,12 +144,12 @@ async function main() {
     pasa("si la app iba a pedir otra imagen, se quita la adelantada y se pide la correcta");
     await p.close();
 
-    // 6) Con una red lenta la app baja primero y pide el mapa al arrancar.
-    p = await abrir("light", "3g"); assert.equal((await f(p)).pedidos.length, 0); await expect(espera(p)).toBeVisible();
+    // 6) Con una red muy lenta la app baja primero y pide el mapa al arrancar.
+    p = await abrir("light", "2g"); assert.equal((await f(p)).pedidos.length, 0); await expect(espera(p)).toBeVisible();
     await arrancar(p); await expect.poll(async () => (await f(p)).pedidos.length).toBe(1);
     await soltar(p); await pintada(p); await expect(espera(p)).toHaveCount(0);
     estado = await f(p); assert.equal(estado.pedidos.length, 1); assert.equal(estado.pedidos[0].antes, false); assert.deepEqual(estado.errores, []);
-    pasa("con una red lenta no se adelanta: la app lo pide al arrancar, como siempre");
+    pasa("con una red muy lenta no se adelanta: la app lo pide al arrancar, como siempre");
     await p.close();
 
     console.log(`Mapa temprano: ${pasaron}/${pasaron} PASS; proveedor sintetico`);

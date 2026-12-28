@@ -30,7 +30,7 @@ export default async function BloqueadosPage() {
         <div className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--fg)]">
           Tu cuenta
         </div>
-        <h1 className="font-heading text-2xl font-bold text-[color:var(--fg)]">
+        <h1 id="bloqueados-titulo" tabIndex={-1} className="font-heading text-2xl font-bold text-[color:var(--fg)]">
           Personas bloqueadas
         </h1>
         <p className="mt-2 text-sm text-[color:var(--fg-muted)]">

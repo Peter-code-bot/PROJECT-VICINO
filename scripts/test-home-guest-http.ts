@@ -1,7 +1,11 @@
-/** Next + Supabase real, read-only. No Auth POST, accounts, fixtures or email. */
+/**
+ * Next + Supabase real, read-only. No Auth POST, accounts, fixtures or email.
+ * En la CI, la app compilada contra una base sin filas (scripts/lib/base-vacia.mjs).
+ */
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mkdir } from "node:fs/promises";
+import { abrir, motor } from "./lib/navegador.mjs";
 
 const req = createRequire(new URL("../apps/web/package.json", import.meta.url));
 const { chromium, webkit, expect } = req("@playwright/test");
@@ -11,7 +15,7 @@ const navigationExpect = expect.configure({ timeout: 30_000 });
 const base = new URL(process.env.HOME_GUEST_BASE_URL ?? "http://127.0.0.1:3116");
 assert.ok(base.protocol === "http:" && ["localhost", "127.0.0.1"].includes(base.hostname) && !base.username && !base.password,
   "Only a local Next server is allowed");
-const engine = process.env.TEST_BROWSER === "webkit" ? webkit : chromium;
+const engine = motor({ chromium, webkit });
 const output = `apps/web/test-results/guest-preview/http-${process.env.TEST_BROWSER ?? "chromium"}`;
 
 async function main() {
@@ -64,7 +68,7 @@ async function main() {
     pass(`private ${route}: login exact next; Home API unauthorized`);
   }
   await mkdir(output, { recursive: true });
-  const browser = await engine.launch({ headless: true });
+  const browser = await abrir(engine);
   try {
     // The product intentionally renders its footer only on desktop.
     const desktopContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });

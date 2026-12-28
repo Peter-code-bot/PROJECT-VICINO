@@ -1,6 +1,7 @@
 "use server";
 
 import { avisarCancelacion } from "@/lib/citas/avisar-cancelacion";
+import { citaPasada } from "@/lib/citas/pasada";
 import { publicacionesDeCitas } from "@/lib/citas/publicaciones";
 import { revalidatePath } from "@/lib/revalidate-session";
 import { createClient } from "@/lib/supabase/server";
@@ -24,7 +25,7 @@ export async function cancelAppointment(appointmentId: string): Promise<{ ok: bo
 
   const { data: cita } = await supabase
     .from("appointments")
-    .select("id, buyer_id, seller_id, status, appointment_date, appointment_start, products_services(titulo)")
+    .select("id, buyer_id, seller_id, status, appointment_date, appointment_start, appointment_end, products_services(titulo)")
     .eq("id", appointmentId)
     .single();
 
@@ -45,7 +46,9 @@ export async function cancelAppointment(appointmentId: string): Promise<{ ok: bo
   // La cita guarda su dia y su hora en Puebla; el servidor corre en UTC.
   const ahora = partesEnPuebla(new Date().toISOString());
   const inicio = `${cita.appointment_date} ${cita.appointment_start.slice(0, 5)}`;
-  if (inicio <= `${ahora.fecha} ${ahora.hora}`) return yaNoSePuede("No puedes cancelar una cita pasada");
+  if (inicio <= `${ahora.fecha} ${ahora.hora}`) {
+    return yaNoSePuede(citaPasada(cita, ahora) ? "No puedes cancelar una cita pasada" : "Tu cita ya empezó: ya no se puede cancelar.");
+  }
 
   const { error } = await supabase
     .from("appointments")

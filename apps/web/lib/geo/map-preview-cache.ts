@@ -39,9 +39,9 @@ export class MapPreviewCache {
   }
   private async descargar(cuerpo: string, corte: AbortSignal): Promise<string> {
     const response = await this.resources.fetch("/api/map-preview", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: cuerpo, cache: "no-store", signal: corte,
+      method: "POST", headers: { "Content-Type": "application/json", Accept: "image/webp,image/png" }, body: cuerpo, cache: "no-store", signal: corte,
     });
-    if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) throw new Error("Preview unavailable");
+    if (!response.ok || !/^image\/(webp|png)/.test(response.headers.get("content-type") ?? "")) throw new Error("Preview unavailable");
     const blob = await response.blob();
     if (!blob.size || blob.size > 2 * 1024 * 1024 || corte.aborted) throw new Error("Preview unavailable");
     return this.resources.createURL(blob);

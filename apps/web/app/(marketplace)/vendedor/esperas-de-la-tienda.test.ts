@@ -27,8 +27,14 @@ const TABLAS = {
     id: PROGRAMA, seller_id: TIENDA, nombre: "Sellos", premio: "Un café", meta_sellos: 8,
     condiciones: null, color: "#4A7970", plantilla: "clasica", status: "activo",
   }],
-  loyalty_memberships: [{ id: "m1", sellos_disponibles: 3, status: "activa" }],
 };
+/** Las tarjetas de quien visita: la de esta tienda y la de otra. */
+const TARJETAS = [["44444444-4444-4444-8444-444444444444", 9], [PROGRAMA, 5]].map(([programa, meta_canje], n) => ({
+  id: `55555555-5555-4555-8555-55555555555${n}`, meta_canje, public_id: `p${n}`, status: "activa",
+  sellos_disponibles: 3, sellos_totales: 3, premios_canjeados: 0, created_at: "2026-12-01T10:00:00Z",
+  program: { id: programa, nombre: "Sellos", premio: "Un café", meta_sellos: 8, color: "#4A7970", plantilla: "clasica", status: "activo" },
+  negocio: { id: TIENDA, nombre: "Ana", foto: null },
+}));
 const CAIDA = { status: 500, body: { code: "57014", message: "canceling statement due to statement timeout", details: null, hint: null } };
 const SIN_TIENDA = { ...TABLAS, profiles: [] };
 const TODO_CAIDO = Object.fromEntries(Object.keys(TABLAS).filter((tabla) => tabla !== "profiles").map((tabla) => [tabla, CAIDA]));
@@ -43,6 +49,7 @@ async function abrir({ sesionRota = false, ...opciones }: Partial<OpcionesSupaba
   const { cliente } = crearSupabaseFalso({
     usuario: { id: VISITA },
     tablas: TABLAS,
+    rpc: { loyalty_mis_tarjetas: () => ({ status: 200, body: TARJETAS }) },
     alPedir: async ({ recurso }) => {
       await pedir(recurso);
       return undefined;
@@ -93,13 +100,13 @@ test("la tienda completa abre con tres esperas seguidas, no una por lectura", as
   assert.deepEqual(esperas, [
     ["auth", "profiles"],
     ["loyalty_programs", "products_services", "reviews", "reviews", "rpc/contar_seguidores", "sale_confirmations", "store_follows"],
-    ["loyalty_memberships", "rpc/unidades_de_precio"],
+    ["rpc/loyalty_mis_tarjetas", "rpc/unidades_de_precio"],
   ]);
   const [cabecera] = buscarElementos(arbol, ProfileHeader);
   assert.equal(cabecera?.props?.isFollowing, true);
   assert.equal((cabecera?.props?.enlacesNegocio as { props: Record<string, unknown> }).props.mostrarResenasGoogle, true);
   const [oferta] = buscarElementos(arbol, OfertaLealtad);
-  assert.deepEqual(oferta?.props?.membresia, TABLAS.loyalty_memberships[0]);
+  assert.deepEqual(oferta?.props?.membresia, TARJETAS[1], "la de este programa, con la meta que se le cobra");
 });
 
 test("una tienda que no existe no pide nada más, y es 404 aunque la sesión falle", async () => {
@@ -120,7 +127,7 @@ test("un fallo de lealtad se reporta y no se pinta; el resto de la tienda sigue"
 });
 
 test("si falla la membresía, la tarjeta sale igual y se reporta", async () => {
-  const { pagina, reportados } = await abrir({ errores: { loyalty_memberships: CAIDA } });
+  const { pagina, reportados } = await abrir({ rpc: { loyalty_mis_tarjetas: () => CAIDA } });
   const [oferta] = buscarElementos(await pagina, OfertaLealtad);
   assert.equal(oferta?.props?.membresia, null);
   assert.deepEqual(reportados(), ["loyalty_programs"]);

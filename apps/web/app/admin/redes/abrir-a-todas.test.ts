@@ -21,6 +21,7 @@ async function pintar(abierto: boolean) {
     stubs: {
       react: pintor.react,
       "@/components/ui/button": { Button: "button" },
+      "@/components/ui/boton-de-confirmar": { BotonDeConfirmar: "button" },
       "@/components/ui/dialog": {
         Dialog: "dialog", DialogContent: "div", DialogDescription: "p", DialogHeader: "header", DialogTitle: "h2", DialogTrigger: "span",
       },

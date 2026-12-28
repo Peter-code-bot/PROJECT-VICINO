@@ -4,7 +4,9 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 10
+    # En 0 no abre PR de versiones nuevas: se juntaban sin que nadie los uniera y cada
+    # uno compilaba en Vercel. Los de seguridad salen igual. Para volver, poner 10.
+    open-pull-requests-limit: 0
     groups:
       non-breaking:
         update-types:

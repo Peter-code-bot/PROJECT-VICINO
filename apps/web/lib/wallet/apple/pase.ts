@@ -1,7 +1,7 @@
 import "server-only";
 import { PKPass } from "passkit-generator";
 import type { ConfigApple } from "../config";
-import type { SnapshotMembresia } from "@/lib/lealtad/esquemas";
+import { metaQueSeCobra, type SnapshotMembresia } from "@/lib/lealtad/esquemas";
 import { buffersDelPase } from "./assets";
 
 /**
@@ -36,9 +36,10 @@ export function textoProgreso(sellos: number, meta: number): string {
 
 export function camposDelPase(snapshot: SnapshotMembresia) {
   const { membership, program, cliente, negocio } = snapshot;
-  const faltan = Math.max(0, program.meta_sellos - membership.sellos_disponibles);
+  const meta = metaQueSeCobra(snapshot);
+  const faltan = Math.max(0, meta - membership.sellos_disponibles);
   return {
-    header: [{ key: "sellos", label: "SELLOS", value: textoProgreso(membership.sellos_disponibles, program.meta_sellos) }],
+    header: [{ key: "sellos", label: "SELLOS", value: textoProgreso(membership.sellos_disponibles, meta) }],
     primary: [{ key: "premio", label: "PREMIO", value: program.premio }],
     secondary: [
       { key: "titular", label: "TITULAR", value: cliente.nombre },

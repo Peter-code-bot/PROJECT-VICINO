@@ -185,6 +185,52 @@ test("enviar en un chat ajeno: si la RLS rechaza el insert, devuelve el aviso ge
   assert.deepEqual(rutas(peticiones), ["POST /rest/v1/messages"]);
 });
 
+const CLAVE = "40000000-0000-4000-8000-000000000001";
+const REPETIDA = { code: "23505", message: 'duplicate key value violates unique constraint "messages_autor_clave_idempotencia_unica"' };
+
+test("enviar con clave la guarda en el mismo insert; una que no es uuid no viaja", async () => {
+  for (const [clave, enLaFila] of [[CLAVE, { clave_idempotencia: CLAVE }], ["no-es-uuid", {}], [null, {}]] as const) {
+    const peticiones: Peticion[] = [];
+    const foto = adjunto(`${CHAT}/${A}/foto.jpg`);
+    const resultado = await enviarMensaje({ supabase: clienteFalso(() => insertado(), peticiones), userId: A }, entrada({ clave, adjuntos: [foto] }));
+    assert.deepEqual(resultado, { success: true, data: { id: MENSAJE } });
+    assert.deepEqual(peticiones.map((p) => p.cuerpo), [{ chat_id: CHAT, autor_id: A, texto: "hola", attachments: [foto], ...enLaFila }]);
+  }
+});
+
+test("enviar otra vez con la misma clave: la base dice que ya esta y se contesta con el que quedo guardado", async () => {
+  const peticiones: Peticion[] = [];
+  const supabase = clienteFalso((_url, metodo) => (metodo === "POST" ? errorPostgrest(409, REPETIDA) : Response.json([{ id: MENSAJE }])), peticiones);
+
+  assert.deepEqual(await enviarMensaje({ supabase, userId: A }, entrada({ clave: CLAVE })), { success: true, data: { id: MENSAJE } });
+  assert.deepEqual(rutas(peticiones), ["POST /rest/v1/messages", "GET /rest/v1/messages"]);
+  // Solo entre los suyos, y en ese chat.
+  assert.deepEqual(Object.fromEntries(peticiones[1]?.url.searchParams ?? []), {
+    select: "id", autor_id: `eq.${A}`, chat_id: `eq.${CHAT}`, clave_idempotencia: `eq.${CLAVE}`,
+  });
+});
+
+test("enviar: si la clave ya esta y no se encuentra cual es, no dice que salio", async () => {
+  for (const lectura of [() => Response.json([]), () => errorPostgrest(500, { code: "XX000", message: "sintetico" })]) {
+    const supabase = clienteFalso((_url, metodo) => (metodo === "POST" ? errorPostgrest(409, REPETIDA) : lectura()));
+    assert.deepEqual(await enviarMensaje({ supabase, userId: A }, entrada({ clave: CLAVE })), { error: "No se pudo enviar el mensaje. Intenta de nuevo." });
+  }
+});
+
+test("enviar: mientras la base no acepte la clave, el mensaje sale sin ella; un rechazo de la regla no se repite", async () => {
+  const peticiones: Peticion[] = [];
+  const sinPermiso = clienteFalso(() => (peticiones.length === 1
+    ? errorPostgrest(403, { code: "42501", message: "permission denied for table messages" })
+    : insertado()), peticiones);
+  assert.deepEqual(await enviarMensaje({ supabase: sinPermiso, userId: A }, entrada({ clave: CLAVE })), { success: true, data: { id: MENSAJE } });
+  assert.deepEqual(peticiones.map((p) => (p.cuerpo as { clave_idempotencia?: string }).clave_idempotencia), [CLAVE, undefined]);
+
+  const otras: Peticion[] = [];
+  const ajeno = clienteFalso(() => errorPostgrest(403, { code: "42501", message: 'new row violates row-level security policy for table "messages"' }), otras);
+  assert.ok("error" in await enviarMensaje({ supabase: ajeno, userId: C }, entrada({ clave: CLAVE })));
+  assert.equal(otras.length, 1);
+});
+
 test("enviar: un chatId que no es uuid lo rechaza el esquema Zod, sin insertar", async () => {
   // El texto pasa el prefiltro; solo sendMessageSchema puede frenarlo.
   const peticiones: Peticion[] = [];

@@ -1,7 +1,8 @@
 "use client";
 
-// TODO(bloque-7): migrar a <Drawer> consolidado + <FormError> cuando exista.
-// Por ahora implementación inline siguiendo el patrón de avatar-cropper-modal.
+// La abre y la cierra quien la pone (`open` y `onClose`), y se pinta donde está puesta, no en body: dentro
+// de algo con capa propia, como una barra fija, se lleva a body con createPortal (product/gallery-top-bar.tsx).
+// `data-modal-open` y useCerrarConEscape van juntos: así la cierra también el botón Atrás de Android.
 
 import { useState } from "react";
 import { Loader2, AlertTriangle } from "lucide-react";

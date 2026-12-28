@@ -13,6 +13,11 @@ import { alQuedarLibre, telefonoModesto } from "./lib/observability/cuando-graba
 import { frenarReplayHacia, recordarGrabacion, sePuedeGrabar } from "./lib/observability/freno-de-replay";
 import { sanitizeBodySupabase } from "./lib/observability/saneo-supabase";
 import { sanearBreadcrumb, sanearEvento, sanearSpanEnviado } from "./lib/observability/saneo-ubicacion";
+import { asegurarRandomUuid } from "./lib/nuevo-uuid";
+
+// Lo primero, y sin esperar a nada: Next corre este archivo antes de hidratar, y solo
+// cuenta lo que termina en el acto (docs de instrumentation-client, «Polyfills»).
+asegurarRandomUuid();
 
 // Anti-double-counting gate (D2): when the Next.js bundle runs inside the
 // Capacitor Android WebView, we let @sentry/capacitor handle init instead.

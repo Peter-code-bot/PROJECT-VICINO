@@ -221,9 +221,10 @@ export async function estadoCuotaFundacion(): Promise<EstadoCuotaFundacion> {
 // ─── MEMBRESIA Y SOLICITUDES ───────────────────────────────────────────────
 
 /**
- * Entrar o salir. La funcion de la base solo sabe invertir: si se perdio la
- * respuesta del primer toque, repetir «Únete» sacaria a quien ya entro. Por eso
- * se mira antes como esta, y se corrige si otro toque se cruzo a la mitad.
+ * Entrar o salir: se manda como tiene que quedar, y repetirlo no lo deshace.
+ *
+ * PGRST202: la base todavia no tiene esa funcion. La de antes solo sabe invertir,
+ * asi que se mira primero como esta, y se corrige si otro toque se cruzo a la mitad.
  */
 export async function alternarMembresia(
   communityId: string,
@@ -234,24 +235,27 @@ export async function alternarMembresia(
   if (!uuid.safeParse(communityId).success) return { error: "Comunidad inválida." };
   if (typeof entrar !== "boolean") return { error: "Actualiza la página e inténtalo de nuevo." };
 
-  const { data: actual, error: errorActual } = await s.supabase.rpc("detalle_comunidad", { p_community_id: communityId });
-  if (errorActual) {
-    reportarSiInesperado(errorActual, "detalle_comunidad@membresia");
-    return { error: traducirErrorComunidad(errorActual) };
-  }
-  // Sin fila y queriendo salir: era la ultima persona y la comunidad ya no se ve.
-  const miembro = actual?.[0]?.soy_miembro ?? false;
-  if (miembro === entrar) {
-    await revalidatePath(`/comunidades/${communityId}`);
-    await revalidatePath("/");
-    return { data: { soy_miembro: entrar, miembros_count: actual?.[0]?.miembros_count ?? 0, archivada: false } };
-  }
+  let { data, error } = await s.supabase.rpc("establecer_membresia_comunidad", { p_community_id: communityId, p_miembro: entrar });
+  if (error?.code === "PGRST202") {
+    const { data: actual, error: errorActual } = await s.supabase.rpc("detalle_comunidad", { p_community_id: communityId });
+    if (errorActual) {
+      reportarSiInesperado(errorActual, "detalle_comunidad@membresia");
+      return { error: traducirErrorComunidad(errorActual) };
+    }
+    // Sin fila y queriendo salir: era la ultima persona y la comunidad ya no se ve.
+    const miembro = actual?.[0]?.soy_miembro ?? false;
+    if (miembro === entrar) {
+      await revalidatePath(`/comunidades/${communityId}`);
+      await revalidatePath("/");
+      return { data: { soy_miembro: entrar, miembros_count: actual?.[0]?.miembros_count ?? 0, archivada: false } };
+    }
 
-  const invertir = () => s.supabase.rpc("alternar_membresia_comunidad", { p_community_id: communityId });
-  let { data, error } = await invertir();
-  if (!error && leerBooleano(data, "soy_miembro", entrar) !== entrar) ({ data, error } = await invertir());
+    const invertir = () => s.supabase.rpc("alternar_membresia_comunidad", { p_community_id: communityId });
+    ({ data, error } = await invertir());
+    if (!error && leerBooleano(data, "soy_miembro", entrar) !== entrar) ({ data, error } = await invertir());
+  }
   if (error) {
-    reportarSiInesperado(error, "alternar_membresia_comunidad");
+    reportarSiInesperado(error, "establecer_membresia_comunidad");
     return { error: traducirErrorComunidad(error) };
   }
   await revalidatePath(`/comunidades/${communityId}`);
@@ -796,7 +800,7 @@ export async function eliminarPublicacion(
   return { data: { borrado: leerBooleano(data, "borrado", false) } };
 }
 
-/** Como alternarMembresia: la base invierte, y aqui se manda como tiene que quedar. */
+/** Como alternarMembresia: se manda como tiene que quedar; sin la funcion nueva, se invierte. */
 export async function alternarLike(
   postId: string,
   quiere: boolean,
@@ -807,11 +811,14 @@ export async function alternarLike(
 
   if (typeof quiere !== "boolean") return { error: "Actualiza la página e inténtalo de nuevo." };
 
-  const invertir = () => s.supabase.rpc("alternar_like_publicacion", { p_post_id: postId });
-  let { data, error } = await invertir();
-  if (!error && leerBooleano(data, "le_di_like", quiere) !== quiere) ({ data, error } = await invertir());
+  let { data, error } = await s.supabase.rpc("establecer_like_publicacion", { p_post_id: postId, p_like: quiere });
+  if (error?.code === "PGRST202") {
+    const invertir = () => s.supabase.rpc("alternar_like_publicacion", { p_post_id: postId });
+    ({ data, error } = await invertir());
+    if (!error && leerBooleano(data, "le_di_like", quiere) !== quiere) ({ data, error } = await invertir());
+  }
   if (error) {
-    reportarSiInesperado(error, "alternar_like_publicacion");
+    reportarSiInesperado(error, "establecer_like_publicacion");
     return { error: traducirErrorComunidad(error) };
   }
   return {
@@ -923,13 +930,15 @@ export async function cargarComentarios(input: {
   };
 }
 
+/** `desde`: cuantas ya se tienen, para pedir las que siguen; sin el, las primeras. */
 export async function cargarDescubrir(input: {
   lat: number;
   lng: number;
+  desde?: number;
 }): Promise<{ items: ComunidadCercana[]; error?: string }> {
   const freno = await frenoDeLectura();
   if (!freno.ok) return { items: [], error: freno.error };
-  const { lat, lng } = input;
+  const { lat, lng, desde = 0 } = input;
   const supabase = await createClient();
   if (
     !Number.isFinite(lat) ||
@@ -939,13 +948,12 @@ export async function cargarDescubrir(input: {
   ) {
     return { items: [], error: "Ubicación inválida." };
   }
-  const { data, error } = await supabase.rpc("descubrir_comunidades", {
-    p_lat: lat,
-    p_lng: lng,
-    result_limit: 30,
-  });
+  if (!Number.isInteger(desde) || desde < 0) return { items: [], error: "Cursor inválido." };
+  const { data, error } = desde > 0
+    ? await supabase.rpc("descubrir_mas_comunidades", { p_lat: lat, p_lng: lng, p_desde: Math.min(desde, 1000) })
+    : await supabase.rpc("descubrir_comunidades", { p_lat: lat, p_lng: lng, result_limit: 30 });
   if (error) {
-    reportarSiInesperado(error, "descubrir_comunidades");
+    reportarSiInesperado(error, desde > 0 ? "descubrir_mas_comunidades" : "descubrir_comunidades");
     return { items: [], error: traducirErrorComunidad(error) };
   }
   return { items: await withCommunityPhotos(supabase, data ?? []) };

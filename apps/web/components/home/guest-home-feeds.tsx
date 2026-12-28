@@ -43,8 +43,8 @@ export function GuestRequestsFeed({ preview }: {
       </AuthLink>
     </div>
     <div className="space-y-3 px-4">
-      {!preview || preview.failure ? <CatalogQueryState failure={preview?.failure ?? { kind: "failure" }} section="las solicitudes de vista previa" />
-        : requests.length === 0 ? <p role="status" className="py-10 text-center text-sm text-fg-muted">No hay solicitudes disponibles para esta vista previa.</p>
+      {!preview || preview.failure ? <CatalogQueryState failure={preview?.failure ?? { kind: "failure" }} section="las solicitudes" />
+        : requests.length === 0 ? <p role="status" className="py-10 text-center text-sm text-fg-muted">Ahora no hay solicitudes abiertas. Publica la tuya y quienes venden cerca podrán mandarte su oferta.</p>
           : <RequestRows requests={requests} onViewMore={() => { pedirSesion("Inicia sesión para ver más solicitudes", context); }} />}
     </div>
   </div>;
@@ -96,12 +96,12 @@ export function GuestCommunitiesFeed({ preview, activeTab }: {
     <GuestAuthCta destino={context} />
     <div className="pb-3"><SubTabs active={activeTab === "descubrir" ? "descubrir" : "muro"} onChange={changeTab} largeTargets /></div>
     <div className="space-y-3 px-4">
-      {!preview || failure ? <CatalogQueryState failure={failure ?? { kind: "failure" }} section="las comunidades de vista previa" />
+      {!preview || failure ? <CatalogQueryState failure={failure ?? { kind: "failure" }} section={activeTab === "descubrir" ? "las comunidades" : "las publicaciones"} />
         : activeTab === "descubrir" ? communities.length === 0
-          ? <p role="status" className="py-10 text-center text-sm text-fg-muted">No hay comunidades públicas disponibles para esta vista previa.</p>
+          ? <p role="status" className="py-10 text-center text-sm text-fg-muted">Aún no hay comunidades públicas. Funda una e invita a tu gente.</p>
           : <CommunityCarousel items={communities.map(community => ({ ...community, es_privada: false }))} />
         : posts.length === 0
-          ? <p role="status" className="py-10 text-center text-sm text-fg-muted">No hay publicaciones públicas disponibles para esta vista previa.</p>
+          ? <p role="status" className="py-10 text-center text-sm text-fg-muted">Aún no hay publicaciones de comunidades públicas. Funda la tuya y escribe la primera.</p>
           : posts.map(post => <GuestPostCard key={post.id} post={post} />)}
       <div className="flex justify-center pt-3">
         <button type="button" onClick={() => { pedirSesion("Inicia sesión para fundar una comunidad", context); }} className="inline-flex min-h-12 items-center gap-2 rounded-full bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fg!">

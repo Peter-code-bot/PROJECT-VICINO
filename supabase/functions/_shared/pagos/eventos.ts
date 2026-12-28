@@ -50,6 +50,9 @@ const TIPOS_PAYMENT_INTENT: Readonly<Record<string, TipoEvento>> = Object.freeze
 export const EVENTOS_STRIPE: readonly string[] = Object.freeze([
   ...Object.keys(TIPOS_PAYMENT_INTENT),
   "charge.refunded",
+  // Un reembolso ya aceptado puede fallar dias despues (docs.stripe.com/refunds). `charge.refund.updated` es el aviso
+  // viejo, y solo de algunos medios de pago.
+  "refund.failed",
   "charge.dispute.created",
   "charge.dispute.closed",
   "account.updated",
@@ -83,6 +86,11 @@ export function resumirEventoStripe(evento: unknown): ResumenEvento | null {
       const objetoId = id(objeto.payment_intent);
       return objetoId ? { ...base, tipo: "reembolso.creado", objetoId, contracargoId: null } : null;
     }
+    case "refund.failed": {
+      // El objeto es el reembolso; lo que se relee es su pago.
+      const objetoId = id(objeto.payment_intent);
+      return objetoId ? { ...base, tipo: "reembolso.fallido", objetoId, contracargoId: null } : null;
+    }
     case "charge.dispute.created":
     case "charge.dispute.closed": {
       const objetoId = id(objeto.payment_intent);
@@ -111,6 +119,23 @@ const ESTADOS_PAGO: Readonly<Record<string, PagoNormalizado["estado"]>> = Object
 });
 
 /**
+ * Lo devuelto de un cargo. Con la lista completa de sus reembolsos (`latest_charge.refunds` expandido) no cuentan los que
+ * fallaron ni los cancelados: Stripe no dice si `amount_refunded` baja con ellos. Sin la lista, o si viene cortada, vale
+ * `amount_refunded`.
+ */
+function devueltoDe(cargo: Objeto): number {
+  const total = entero(cargo.amount_refunded);
+  if (total === null) throw ilegible();
+  const lista = esObjeto(cargo.refunds) ? cargo.refunds : null;
+  if (!lista || !Array.isArray(lista.data) || lista.has_more !== false) return total;
+  return lista.data.reduce((suma: number, r: unknown) => {
+    const monto = esObjeto(r) ? entero(r.amount) : null;
+    if (!esObjeto(r) || monto === null) throw ilegible();
+    return r.status === "failed" || r.status === "canceled" ? suma : suma + monto;
+  }, 0);
+}
+
+/**
  * PaymentIntent (con `latest_charge` expandido) -> PagoNormalizado. Lanza
  * proveedor_no_disponible si el objeto no se puede leer o si `latest_charge`
  * llega sin expandir: con el cargo sin leer no se sabe lo reembolsado ni el 3DS.
@@ -132,9 +157,7 @@ export function normalizarPagoStripe(pi: unknown): PagoNormalizado {
   let captureBefore: string | null = null;
   if (cargo !== null && cargo !== undefined) {
     if (!esObjeto(cargo)) throw ilegible();
-    const r = entero(cargo.amount_refunded);
-    if (r === null) throw ilegible();
-    reembolsado = r;
+    reembolsado = devueltoDe(cargo);
     const detalles = esObjeto(cargo.payment_method_details) ? cargo.payment_method_details : null;
     const tarjeta = detalles && esObjeto(detalles.card) ? detalles.card : null;
     if (tarjeta) {

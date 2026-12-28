@@ -98,7 +98,7 @@ const TABLAS_AJENAS = new Set(["profiles", "seller_verification", "disputes", "r
 /** Lo que la base solo deja leer con el cliente de servicio. */
 const SOLO_SERVICIO = new Set(["rpc/metricas_resumen_externas", "cuentas_internas"]);
 
-interface Opciones { fallan?: string[]; tope?: number; tablas?: Record<string, Fila[]> }
+interface Opciones { fallan?: string[]; sinNumero?: string[]; tope?: number; tablas?: Record<string, Fila[]> }
 
 function clienteFalso(quien: "sesion" | "servicio", opciones: Opciones = {}) {
   const tablas = { ...TABLAS, ...opciones.tablas };
@@ -112,6 +112,8 @@ function clienteFalso(quien: "sesion" | "servicio", opciones: Opciones = {}) {
     if (opciones.fallan?.includes(recurso)) {
       return new Response(JSON.stringify({ code: "XX000", message: "fallo de prueba" }), { status: 500, headers: json });
     }
+    // Un conteo que no llega: la librería lo da sin error y sin número.
+    if (opciones.sinNumero?.includes(recurso)) return new Response(null, { status: 404 });
     if (recurso === "rpc/metricas_resumen_externas") {
       const objeto = new Headers(init?.headers).get("Accept")?.includes("pgrst.object");
       return new Response(JSON.stringify(objeto ? RESUMEN : [RESUMEN]), { status: 200, headers: json });
@@ -195,6 +197,13 @@ test("si metricas_resumen_externas falla, publicaciones, ventas y volumen quedan
     { publicaciones: null, ventas: null, volumen: null },
   );
   assert.ok(avisos > 0, "el fallo tiene que llegar a Sentry");
+});
+
+test("si no se pudo contar la comunidad, lo dice, falle como falle", async () => {
+  for (const opciones of [{ fallan: ["profiles"] }, { sinNumero: ["profiles"] }]) {
+    const { resumen } = await abrirPanel(opciones);
+    assert.deepEqual([resumen.cuentas, resumen.vendedores, resumen.notaComunidad], [null, null, "No se pudo contar la comunidad."]);
+  }
 });
 
 test("si no se pueden leer las cuentas internas, «Ventas del mes» queda sin dato", async () => {

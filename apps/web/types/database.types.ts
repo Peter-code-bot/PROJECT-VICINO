@@ -3393,6 +3393,7 @@ export type Database = {
           tipo: Database["public"]["Enums"]["listing_type"]
           tipo_entrega: string | null
           titulo: string
+          titulo_al_salir: string | null
           titulo_en: string | null
           ubicacion: string | null
           ubicacion_exacta: unknown
@@ -3439,6 +3440,7 @@ export type Database = {
           tipo?: Database["public"]["Enums"]["listing_type"]
           tipo_entrega?: string | null
           titulo: string
+          titulo_al_salir?: string | null
           titulo_en?: string | null
           ubicacion?: string | null
           ubicacion_exacta?: never
@@ -3484,6 +3486,7 @@ export type Database = {
           tipo?: Database["public"]["Enums"]["listing_type"]
           tipo_entrega?: string | null
           titulo?: string
+          titulo_al_salir?: string | null
           titulo_en?: string | null
           ubicacion?: string | null
           ubicacion_exacta?: never
@@ -4665,6 +4668,28 @@ export type Database = {
         }
         Relationships: []
       }
+      visitas_por_canal: {
+        Row: {
+          canal: string
+          dia: string
+          publicacion_id: string
+          visitas: number
+        }
+        ComputedFields: never
+        Insert: {
+          canal: string
+          dia: string
+          publicacion_id: string
+          visitas?: number
+        }
+        Update: {
+          canal?: string
+          dia?: string
+          publicacion_id?: string
+          visitas?: number
+        }
+        Relationships: []
+      }
       wallet_passes: {
         Row: {
           authentication_token: string | null
@@ -5291,6 +5316,10 @@ export type Database = {
           verificada_at: string
         }[]
       }
+      buscar_conversacion_para_vaciar: {
+        Args: { p_actor_id: string; p_palabra: string }
+        Returns: Json
+      }
       buscar_publicaciones: {
         Args: {
           p_categoria?: string
@@ -5367,6 +5396,10 @@ export type Database = {
           p_wamid?: string
         }
         Returns: boolean
+      }
+      cerrar_solicitud_de_borrado: {
+        Args: { p_actor_id: string; p_codigo: string }
+        Returns: undefined
       }
       chat_attachments_validos: {
         Args: { p_attachments: Json; p_autor_id: string; p_chat_id: string }
@@ -5524,6 +5557,10 @@ export type Database = {
           siguiendo: number
         }[]
       }
+      contar_visita: {
+        Args: { p_canal?: string; p_publicacion: string; p_visitante?: string }
+        Returns: boolean
+      }
       count_nearby_vendors: {
         Args: { radius_meters?: number; user_lat: number; user_lng: number }
         Returns: number
@@ -5593,6 +5630,25 @@ export type Database = {
       }
       descubrir_comunidades: {
         Args: { p_lat: number; p_lng: number; result_limit?: number }
+        Returns: {
+          categoria_id: string
+          descripcion: string
+          distancia_m: number
+          es_privada: boolean
+          foto_path: string
+          id: string
+          mi_rol: string
+          miembros_count: number
+          nombre: string
+          publicaciones_count: number
+          puedo_entrar: boolean
+          solicitud_pendiente: boolean
+          soy_miembro: boolean
+          ultima_publicacion_at: string
+        }[]
+      }
+      descubrir_mas_comunidades: {
+        Args: { p_desde: number; p_lat: number; p_lng: number }
         Returns: {
           categoria_id: string
           descripcion: string
@@ -5779,6 +5835,14 @@ export type Database = {
       es_moderador_de_comunidad: {
         Args: { p_community_id: string }
         Returns: boolean
+      }
+      establecer_like_publicacion: {
+        Args: { p_like: boolean; p_post_id: string }
+        Returns: Json
+      }
+      establecer_membresia_comunidad: {
+        Args: { p_community_id: string; p_miembro: boolean }
+        Returns: Json
       }
       establecer_publicacion_guardada: {
         Args: { p_guardada: boolean; p_post_id: string }
@@ -6736,6 +6800,7 @@ export type Database = {
           status: string
         }[]
       }
+      mis_visitas_por_canal: { Args: { p_desde: string }; Returns: Json }
       moderate_dismiss_reports_for_target_atomic: {
         Args: {
           p_target_id: string
@@ -7659,6 +7724,10 @@ export type Database = {
         Args: { p_community_id: string; p_user: string }
         Returns: boolean
       }
+      solicitudes_de_borrado_abiertas: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       solicitudes_de_comunidad: {
         Args: {
           cursor_id?: string
@@ -8358,6 +8427,10 @@ export type Database = {
         Args: { p_username: string }
         Returns: string
       }
+      vaciar_conversacion_de_red: {
+        Args: { p_actor_id: string; p_conversacion_id: string; p_red: string }
+        Returns: undefined
+      }
       validar_codigo_entrega: {
         Args: { p_codigo: string; p_orden_id: string }
         Returns: Json
@@ -8538,6 +8611,8 @@ export type Database = {
         | "review"
         | "community_post"
         | "community_event"
+        | "community"
+        | "purchase_request"
       request_status: "open" | "closed" | "expired"
       review_type: "buyer_to_seller" | "seller_to_buyer"
       sale_status:
@@ -8722,6 +8797,8 @@ export const Constants = {
         "review",
         "community_post",
         "community_event",
+        "community",
+        "purchase_request",
       ],
       request_status: ["open", "closed", "expired"],
       review_type: ["buyer_to_seller", "seller_to_buyer"],

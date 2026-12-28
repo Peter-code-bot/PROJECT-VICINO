@@ -73,7 +73,7 @@ test('own hidden review prefills; saving blocks dismissal; reset and focus resto
   await page.keyboard.press('Escape');await expect(dialog).toBeVisible();
   await page.mouse.click(1,1);await expect(dialog).toBeVisible();
   await page.evaluate(()=>(window as unknown as {resolveSave:(value:unknown)=>void}).resolveSave({success:true,review:{id:'own',rating:4,comentario:'Mi experiencia anterior',visible:false}}));
-  await expect(page.getByRole('status')).toContainText('continúa oculta por moderación');
+  await expect(page.getByRole('status')).toContainText('está oculta: solo tú la ves');
   await page.getByRole('button',{name:'Cerrar',exact:true}).click();await expect(opener).toBeFocused();
   await opener.click();await expect(page.getByRole('button',{name:'Guardar cambios'})).toBeVisible();await expect(page.getByRole('status')).toHaveCount(0);
   expect(await page.evaluate(()=>(window as unknown as {publishes:unknown[]}).publishes.length)).toBe(1);

@@ -2,8 +2,13 @@
 
 import dynamic from "next/dynamic";
 import { Loader2 } from "lucide-react";
+import { bajarPestana } from "@/components/home/pestana-diferida";
 
-const AppleMapContainer = dynamic(() => import("@/components/map/apple-map-container"), {
+const bajarMapa = bajarPestana(() => import("@/components/map/apple-map-container").then((m) => m.default), {
+  aviso: "No pudimos cargar el mapa. Revisa tu conexión e intenta de nuevo, o usa tu ubicación actual.",
+  action: "comunidad_centro",
+});
+const AppleMapContainer = dynamic(() => bajarMapa().then((Mapa) => ({ default: Mapa })), {
   ssr: false,
   loading: () => (
     <div className="flex h-[240px] items-center justify-center rounded-2xl bg-[color:var(--card-2)]">

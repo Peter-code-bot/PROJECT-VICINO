@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 const accion =
   "flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold " +
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
 
 /**
  * Los `retry` que ya se usaron. Si la pagina vuelve a fallar, React monta esta pantalla de nuevo y lo que recordaba se
@@ -33,6 +33,7 @@ export default function PagarError({ retry }: ErrorInfo) {
   }, [reintentando]);
 
   function reintentar() {
+    if (reintentando) return;
     usados.add(retry);
     setReintentando(true);
     retry();
@@ -46,7 +47,8 @@ export default function PagarError({ retry }: ErrorInfo) {
           ? "Sigue sin cargar. Espera un momento e intenta de nuevo, o mira cómo va en el chat de la venta."
           : "Intenta de nuevo. También puedes ver cómo va en el chat de la venta."}
       </p>
-      <button type="button" disabled={reintentando} onClick={reintentar} className={cn(accion, "bg-brand text-white")}>
+      {/* Sin `disabled` ni apagarlo: mientras tarda se tiene que leer y no soltar el foco. */}
+      <button type="button" aria-disabled={reintentando} onClick={reintentar} className={cn(accion, "bg-brand text-white")}>
         {reintentando && <Loader2 size={16} aria-hidden className="animate-spin" />}
         {reintentando ? "Reintentando…" : "Reintentar"}
       </button>

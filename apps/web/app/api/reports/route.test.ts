@@ -127,6 +127,7 @@ test("el límite de los de seguridad infantil no guarda quién los manda", async
   const creados: Array<Record<string, unknown>> = [];
   class Ratelimit {
     static slidingWindow = (cuantos: number, ventana: string) => `${cuantos} por ${ventana}`;
+    static tokenBucket = (_cadaVez: number, ventana: string, cuantos: number) => `${cuantos} por ${ventana}`;
     constructor(opciones: Record<string, unknown>) {
       creados.push(opciones);
     }

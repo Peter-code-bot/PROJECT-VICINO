@@ -3,6 +3,10 @@
 > Estado al 8-nov-2026 en la rama `feat/enlaces-negocio-20261108` (worktree
 > `startup-marketplace-enlaces`, base `192876f`). Lo que necesita produccion, un
 > dispositivo o una decision queda marcado como pendiente de Pedro o de Alejandro.
+>
+> **Al 28-dic-2026:** en vivo desde el PR #85 (`ebc09e2d`, 8-nov), con su migracion aplicada, y
+> `allowNavigation` ya no lleva sitios de Google. Falta la revision en telefonos (fase 4) y la
+> firma de D1-D8; despues se archiva y se lleva el delta a `openspec/specs/selling`.
 
 ## FASE 0 — GATE 0
 
@@ -26,7 +30,7 @@
       exige modo vendedor; quitar siempre), tabla `clics_enlaces_negocio` con RLS, RPC
       `registrar_clic_enlace_negocio` con lock por negocio.
 - [x] T-11 `database.types.ts` editado a mano (columnas, tabla, 2 RPC).
-- [ ] T-12 **Pedro**: `node scripts/apply-migration.mjs ... --dry-run`, luego aplicar,
+- [x] T-12 **Pedro**: `node scripts/apply-migration.mjs ... --dry-run`, luego aplicar,
       luego `node scripts/gen-types.mjs` y correr el bloque VERIFY (incluye `username` del
       job de pg_cron y dueno de la tabla).
 - [x] T-13 Retencion: purga diaria a 90 dias con pg_cron (`purgar-clics-enlaces-negocio`)
@@ -92,8 +96,8 @@
 ## FASE 5 — Cierre
 
 - [ ] T-50 Firmar D1-D8 de `proposal.md`.
-- [ ] T-51 PR a `master` (lo mergea Javier); deploy automatico.
+- [x] T-51 PR a `master` (lo mergea Javier); deploy automatico.
 - [ ] T-52 Archivar el change (`openspec/changes/archive/`) y mergear el delta de
       `specs/selling/spec.md`.
-- [ ] T-53 Siguiente AAB: quitar `*.google.com` de `allowNavigation` o adoptar
+- [x] T-53 Siguiente AAB: quitar `*.google.com` de `allowNavigation` o adoptar
       `@capacitor/app-launcher`; revisar `analytics: true` del resto de limitadores.

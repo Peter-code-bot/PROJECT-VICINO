@@ -58,12 +58,26 @@ export const PAGO_CON_TARJETA: TemaDeAyuda = {
       pregunta: "¿Cómo empiezo a cobrar con tarjeta?",
       pasos: [
         "En Configuración, entra a «Cobros con tarjeta». Si no te sale, tu cuenta todavía no puede cobrar con tarjeta.",
-        "Toca «Activar Pago al recibir» y llena tus datos en la página de Stripe, el procesador de pagos. Ten a la mano tu RFC, tu CLABE y tu identificación oficial.",
+        "Toca «Activar Pago al recibir» y llena tus datos en la página de Stripe, el procesador de pagos. Ten a la mano tu RFC, tu CLABE, tu INE vigente y un teléfono que puedan ver tus clientes.",
         "Cuando ya esté activo, confirma tú primero la venta en el chat, antes de entregar: a quien te compra le sale «Pagar al recibir». Si esa persona la confirmó antes que tú, ya no se puede pagar con tarjeta: al confirmarla tú, la venta queda completa.",
         "Al verse, pídele su código, toca «Teclear código» y entrega cuando diga «Cobrado».",
       ],
       texto: `Solo vale para productos que se entregan en persona, no para servicios, rentas ni inmuebles. Puedes cobrar de ${TOPES.minimo} a ${TOPES.maximo} por venta y hasta ${TOPES.semanaDelVendedor} en 7 días. En tus primeras ${TOPES.primerasVentas} ventas con tarjeta, hasta ${TOPES.maximoPrimerasVentas} cada una. Stripe cobra su tarifa por cada pago con tarjeta.`,
       enlace: { href: "/configuracion", texto: "Ir a Configuración" },
+    },
+    {
+      id: "pagina-web-para-stripe",
+      pregunta: "¿Qué pongo si Stripe me pide una página web y no tengo?",
+      pasos: [
+        "Pon el enlace de tu página pública de VICINO. Para copiarlo, abre tu perfil, toca los tres puntos y elige «Compartir perfil».",
+        "Antes de darlo, revisa que tengas al menos una publicación activa: Stripe busca ahí lo que vendes.",
+      ],
+      texto: "También puedes poner el enlace completo de tu página de Facebook o Instagram, si se ve sin contraseña. Stripe decide si la acepta; si te pide otra cosa, sigue lo que diga su página.",
+    },
+    {
+      id: "nombre-que-ve-quien-me-compra",
+      pregunta: "¿Qué nombre ve en su estado de cuenta quien me compra?",
+      texto: "El que tú registres en Stripe, no el de VICINO. Pon tu nombre o el de tu negocio, como te conocen tus clientes: quien no reconoce un cargo lo reclama a su banco. Si no pones ninguno, puede salir la dirección de la página web que diste.",
     },
     {
       id: "cuando-llega-mi-dinero",

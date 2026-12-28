@@ -25,19 +25,20 @@ import { MainWrapper } from "@/components/layout/main-wrapper";
 import { exentaDeConfirmacionLegal, legalStateSchema, rutaConfirmacionCuenta } from "@/lib/auth/confirmacion-legal";
 import { BannerCambioLegal, type AvisoLegal } from "@/components/legal/banner-cambio-legal";
 import { CambioLegalEnPantalla } from "@/components/legal/cambio-legal-en-pantalla";
+import { avisosParaVisitas } from "@/lib/legal/avisos-para-visitas";
 import { textosQueFaltan } from "@/lib/legal/textos-que-faltan";
 import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 
 /**
- * Un fallo de la consulta del perfil (no un perfil inexistente: eso llega como
+ * Una de las lecturas del marco fallo (no un perfil inexistente: eso llega como
  * data null sin error). Con `extra` para no perder el `details` de Postgres,
  * que es donde nombra la columna o la policy que rechazo.
  */
-function reportarFalloPerfil(error: unknown): void {
+function reportarFallo(query: string, error: unknown): void {
   const { code, details, hint } = (error ?? {}) as { code?: unknown; details?: unknown; hint?: unknown };
   Sentry.captureException(error, {
-    tags: { layout: "marketplace", query: "mi_perfil" },
+    tags: { layout: "marketplace", query },
     extra: { code, details, hint },
   });
 }
@@ -55,15 +56,17 @@ export default async function MarketplaceLayout({
   // PostgREST builders are lazy thenables. Consume now so this request runs
   // alongside the authenticated batch, also for guests. Handle rejection now,
   // rather than leaving an unhandled promise until the batch finishes.
-  const avisosPendientes = Promise.resolve(supabase.rpc("avisos_legales_pendientes"))
-    .then(({ data }) => data, () => null);
+  const leerAvisos = () => Promise.resolve(supabase.rpc("avisos_legales_pendientes"))
+    .then(({ data }) => data as AvisoLegal[] | null, () => null);
+  const avisosPendientes = user ? leerAvisos() : avisosParaVisitas(leerAvisos);
 
   let profile = null;
   /** true solo si la consulta del perfil SALIO BIEN y devolvio 0 filas. */
   let isAdmin = false;
   let unreadNotifications = 0;
   let unreadChatMessages = 0;
-  let favoriteIds: string[] = [];
+  /** null: no se pudieron leer, que no es lo mismo que no tener. */
+  let favoriteIds: string[] | null = [];
 
   if (user) {
     // F3 + fault-isolation (optimize-auth-session-hydration): the 5 DB queries
@@ -111,9 +114,13 @@ export default async function MarketplaceLayout({
     if (profileResult.status === "fulfilled") {
       const { data, error } = profileResult.value;
       profile = data;
-      if (error) reportarFalloPerfil(error);
+      if (error) reportarFallo("mi_perfil", error);
     } else {
-      reportarFalloPerfil(profileResult.reason);
+      reportarFallo("mi_perfil", profileResult.reason);
+    }
+    for (const [query, resultado] of [["user_roles", rolesResult], ["notifications", notifResult], ["favorites", favoritesResult]] as const) {
+      const error = resultado.status === "fulfilled" ? resultado.value.error : resultado.reason;
+      if (error) reportarFallo(query, error);
     }
     isAdmin =
       rolesResult.status === "fulfilled" &&
@@ -124,14 +131,14 @@ export default async function MarketplaceLayout({
       chatsResult.status === "fulfilled" ? chatsResult.value.count : 0;
     favoriteIds =
       favoritesResult.status === "fulfilled"
-        ? (favoritesResult.value.data ?? []).map((f) => f.producto_id)
-        : [];
+        ? favoritesResult.value.data?.map((f) => f.producto_id) ?? null
+        : null;
   }
 
   // Avisos del §18: versiones sustanciales publicadas que aun no entran en
   // vigor. Si la consulta falla, la lista queda vacia y no se anuncia nada: un
   // fallo de lectura no puede tumbar el marketplace entero.
-  const avisosLegales = ((await avisosPendientes) ?? []) as AvisoLegal[];
+  const avisosLegales = (await avisosPendientes) ?? [];
   // Si la web todavia no trae uno de esos textos, el equipo se entera con tiempo.
   textosQueFaltan(avisosLegales, "anunciado");
 

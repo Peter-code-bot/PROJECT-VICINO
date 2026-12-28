@@ -2,17 +2,20 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import { ConfirmarDialog } from "@/components/comunidades/confirmar-dialog";
 import { avisarError } from "@/lib/avisar-error";
 import { toggleCoupon, deleteCoupon } from "./actions";
 import { Play, Pause, Trash2 } from "lucide-react";
 
 interface CouponActionsProps {
   id: string;
+  codigo: string;
   activo: boolean;
 }
 
-export function CouponActions({ id, activo }: CouponActionsProps) {
+export function CouponActions({ id, codigo, activo }: CouponActionsProps) {
   const [loading, setLoading] = useState(false);
+  const [preguntando, setPreguntando] = useState(false);
 
   async function handleToggle() {
     setLoading(true);
@@ -36,7 +39,7 @@ export function CouponActions({ id, activo }: CouponActionsProps) {
   }
 
   async function handleDelete() {
-    if (!confirm("¿Eliminar este cupón?")) return;
+    setPreguntando(false);
     setLoading(true);
     try {
       const res = await deleteCoupon(id);
@@ -57,21 +60,30 @@ export function CouponActions({ id, activo }: CouponActionsProps) {
       <button
         onClick={handleToggle}
         disabled={loading}
-        className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--fg-muted)] hover:text-[color:var(--fg)] disabled:opacity-50 transition-colors"
+        className="flex min-h-11 min-w-11 justify-center items-center gap-1.5 text-xs font-medium text-[color:var(--fg-muted)] hover:text-[color:var(--fg)] disabled:opacity-50 transition-colors"
         title={activo ? "Desactivar" : "Activar"}
       >
         {activo ? <Pause className="h-4 w-4 sm:hidden" /> : <Play className="h-4 w-4 sm:hidden" />}
         <span className="hidden sm:inline">{activo ? "Desactivar" : "Activar"}</span>
       </button>
       <button
-        onClick={handleDelete}
+        onClick={() => setPreguntando(true)}
         disabled={loading}
-        className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--danger)] hover:text-[color:var(--danger)]/80 disabled:opacity-50 transition-colors"
+        className="flex min-h-11 min-w-11 justify-center items-center gap-1.5 text-xs font-medium text-[color:var(--danger)] hover:text-[color:var(--danger)]/80 disabled:opacity-50 transition-colors"
         title="Eliminar"
       >
         <Trash2 className="h-4 w-4 sm:hidden" />
         <span className="hidden sm:inline">Eliminar</span>
       </button>
+      <ConfirmarDialog
+        open={preguntando}
+        onOpenChange={setPreguntando}
+        titulo={`¿Eliminar el cupón ${codigo}?`}
+        cuerpo="Ya nadie podrá usarlo. No se puede deshacer."
+        confirmar="Eliminar"
+        peligroso
+        onConfirmar={() => void handleDelete()}
+      />
     </div>
   );
 }

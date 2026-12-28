@@ -21,6 +21,8 @@ interface Opciones {
   antes?: string | string[];
   /** La lectura de los mensajes falla. */
   sinMensajes?: boolean;
+  /** Lo que contesta la lectura de la conversacion si falla. */
+  errorConversacion?: { code: string; message: string };
   /** Lo que cambia en la fila de la conversacion. */
   conversacion?: Record<string, unknown>;
   /** La fila de su numero, o null si no se pudo leer. */
@@ -29,7 +31,7 @@ interface Opciones {
   mensaje?: Record<string, unknown>;
 }
 
-async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false, conversacion, canal = { estado: "activo" }, mensaje: columnas }: Opciones = {}) {
+async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false, errorConversacion, conversacion, canal = { estado: "activo" }, mensaje: columnas }: Opciones = {}) {
   process.env.NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP = "1";
   const pasos: Record<string, Paso[]> = {};
   const respuestas: Record<string, unknown> = {
@@ -46,7 +48,7 @@ async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false, conv
       get: (_, paso) =>
         paso === "then"
           ? (listo: (r: unknown) => void) =>
-              listo(sinMensajes && tabla === "mensajes_whatsapp" ? { data: null, error: { code: "57P01" } } : { data: respuestas[tabla], error: null })
+              listo(errorConversacion && tabla === "conversaciones_whatsapp" ? { data: null, error: errorConversacion } : sinMensajes && tabla === "mensajes_whatsapp" ? { data: null, error: { code: "57P01" } } : { data: respuestas[tabla], error: null })
           : (...args: unknown[]) => {
               propios.push([String(paso), ...args]);
               return cadena;
@@ -61,7 +63,7 @@ async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false, conv
       },
     },
     aislarEntrada: {
-      reales: ["zod", "next/navigation", "@vicino/shared", "@/lib/whatsapp/bandera", "@/lib/whatsapp/presentacion", "../../estado-del-canal"],
+      reales: ["zod", "@supabase/supabase-js", "next/navigation", "@vicino/shared", "@/lib/whatsapp/bandera", "@/lib/whatsapp/presentacion", "../../estado-del-canal"],
     },
   });
   const elemento = await pagina.default({ params: Promise.resolve({ id: CONV }), searchParams: Promise.resolve({ antes }) });
@@ -111,6 +113,13 @@ test("lo que falta por leer va con su fecha, para que cada mensaje nuevo cuente"
   assert.equal((await abrir({ noLeidos: 0 })).props.porLeer, null);
 });
 
+test("si la conversación no se pudo leer no se dice que no existe", async () => {
+  await assert.rejects(abrir({ errorConversacion: { code: "57014", message: "corte" } }), (error: { code?: string; digest?: string }) => {
+    assert.deepEqual([error.code, error.digest], ["57014", undefined]);
+    return true;
+  });
+});
+
 test("si los mensajes no cargaron no hay nada leido", async () => {
   const { props } = await abrir({ noLeidos: 1, sinMensajes: true });
   assert.equal(props.errorCarga, true);
@@ -148,12 +157,10 @@ test("arriba van el nombre y el número; sin número, el nombre de usuario y nun
 test("al hilo va lo que se pinta de cada mensaje, y nada más de lo que guarda la base", async () => {
   const visible = { direccion: "saliente", tipo: "text", texto: "Buenas", estado: "enviado", error_codigo: null };
   const reservado = { conversacion_id: CONV, negocio_id: "yo", wamid: "wamid.X", enviado_por: "yo", contexto_wamid: null, error_detalle: "fbtrace", created_at: ACTUALIZADA };
-  const deAhora = await abrir({ filas: 1, mensaje: { ...visible, ...reservado, editado_at: ACTUALIZADA, eliminado_at: null } });
-  assert.deepEqual(deAhora.props.mensajes, [{ ...mensaje(0), ...visible, editado_at: ACTUALIZADA, eliminado_at: null }]);
-  // Con la base de antes esas dos columnas no existen, y no se piden por su nombre.
-  const deAntes = await abrir({ filas: 1, mensaje: { ...visible, ...reservado } });
-  assert.deepEqual(deAntes.props.mensajes, [{ ...mensaje(0), ...visible, editado_at: null, eliminado_at: null }]);
-  assert.deepEqual(deAntes.pedido("select"), [["*"]]);
+  const { props, pedido } = await abrir({ filas: 1, mensaje: { ...visible, ...reservado, editado_at: ACTUALIZADA, eliminado_at: null } });
+  assert.deepEqual(props.mensajes, [{ ...mensaje(0), ...visible, editado_at: ACTUALIZADA, eliminado_at: null }]);
+  // Se piden por su nombre: lo reservado ni sale de la base.
+  assert.deepEqual(pedido("select"), [["id, direccion, tipo, texto, estado, error_codigo, marca_tiempo, editado_at, eliminado_at"]]);
 });
 
 test("borrar se ofrece solo si la base ya lo sabe hacer: con la de antes, la conversación se abre igual y sin ese botón", async () => {

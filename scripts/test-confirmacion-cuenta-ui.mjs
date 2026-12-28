@@ -225,7 +225,9 @@ try {
       assert.equal(await page.getByText('26 de enero de 2030', { exact: true }).isVisible(), true);
       assert.equal(await reaches44(leer), true); assert.equal(await reaches44(page.getByRole('button', { name: 'Cerrar el aviso', exact: true })), true);
       await page.screenshot({ path: resolve(out, name + '-anuncio.png') });
-      await page.clock.fastForward(599_000); await settle(page);
+      // El reloj de la página también avanza mientras carga: con el equipo ocupado, un salto fijo se pasaba de la fecha.
+      const falta = Date.parse(MEDIANOCHE) - await page.evaluate(() => Date.now());
+      await page.clock.fastForward(falta - 1_000); await settle(page);
       assert.equal(api.preguntas, 0, 'one second before the date nothing is asked');
       // A screen reader reads what arrives in a region it already knew.
       await page.evaluate(() => { document.querySelector('[role="status"][aria-live="polite"]:empty').dataset.known = ''; });

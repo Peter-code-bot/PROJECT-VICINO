@@ -94,8 +94,9 @@ async function pantallaDeReintentar() {
       tocar: pantalla.tocar,
       boton: () => {
         const { props } = buscarElementos(pantalla.arbol(), "button")[0]!;
-        return [textoDe({ props }), props?.disabled === true ? "apagado" : "listo"];
+        return [textoDe({ props }), props?.["aria-disabled"] === true ? "ocupado" : "listo"];
       },
+      props: () => buscarElementos(pantalla.arbol(), "button")[0]!.props,
       dice: () => textoDe(buscarElementos(pantalla.arbol(), "p")[0]),
       /** Pinta y corre el efecto que dejo la pintada; devuelve su limpieza. */
       efecto: () => { pantalla.arbol(); return efecto(); },
@@ -113,7 +114,19 @@ test("«Reintentar» enseña que está trabajando y no se puede tocar dos veces"
   assert.deepEqual([...pantalla.boton(), pantalla.dice()], ["Reintentar", "listo", LA_PRIMERA]);
   await pantalla.tocar("Reintentar");
   assert.equal(retry.llamadas.length, 1);
-  assert.deepEqual([...pantalla.boton(), pantalla.dice()], ["Reintentando…", "apagado", LA_PRIMERA]);
+  assert.deepEqual([...pantalla.boton(), pantalla.dice()], ["Reintentando…", "ocupado", LA_PRIMERA]);
+  await pantalla.tocar("Reintentando…");
+  assert.equal(retry.llamadas.length, 1, "ya hay un reintento en marcha");
+});
+
+test("«Reintentando…» se lee igual de bien que el botón y no pierde el foco", async () => {
+  const pantalla = (await pantallaDeReintentar())(() => {});
+  const antes = pantalla.props()?.className;
+  await pantalla.tocar("Reintentar");
+  const { className, disabled } = pantalla.props() ?? {};
+  assert.equal(disabled, undefined, "desactivado soltaría el foco");
+  assert.equal(className, antes);
+  assert.doesNotMatch(String(className), /opacity/);
 });
 
 test("si nadie contesta, a los 20 segundos se puede volver a tocar y dice que sigue sin cargar", async (t) => {
@@ -126,7 +139,7 @@ test("si nadie contesta, a los 20 segundos se puede volver a tocar y dice que si
   await pantalla.tocar("Reintentar");
   pantalla.efecto();
   t.mock.timers.tick(TOPE_ACCION_MS - 1);
-  assert.deepEqual(pantalla.boton(), ["Reintentando…", "apagado"]);
+  assert.deepEqual(pantalla.boton(), ["Reintentando…", "ocupado"]);
   t.mock.timers.tick(1);
   assert.deepEqual([...pantalla.boton(), pantalla.dice()], ["Reintentar", "listo", OTRA_VEZ]);
 
@@ -134,5 +147,5 @@ test("si nadie contesta, a los 20 segundos se puede volver a tocar y dice que si
   const quitar = pantalla.efecto();
   quitar?.();
   t.mock.timers.tick(TOPE_ACCION_MS);
-  assert.deepEqual(pantalla.boton(), ["Reintentando…", "apagado"], "al quitarse la pantalla su plazo se va con ella");
+  assert.deepEqual(pantalla.boton(), ["Reintentando…", "ocupado"], "al quitarse la pantalla su plazo se va con ella");
 });

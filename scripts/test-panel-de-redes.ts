@@ -311,6 +311,64 @@ test("quien pide que se borre lo que le escribió a una tienda: los pasos de la 
   }
 });
 
+test("quien pide que se borre lo suyo, desde el panel: se busca, se vacía y se cierra; con la clave, solo el equipo, y todo queda anotado", async () => {
+  const [ana, beto] = [await preparar({ red: "messenger" }), await preparar({ red: "instagram" })];
+  for (const tienda of [ana, beto]) await tienda.conectada();
+  const vicino = await encender(db, cofre, CON_CLAVE);
+  type Panel = Parameters<Parameters<typeof vicino.enElPanel>[1]>[0];
+  const enElPanel = <T>(hacer: (panel: Panel) => Promise<T>, quien = equipo()): Promise<T> => vicino.enElPanel(quien, hacer);
+  let folio = 0;
+  const escribe = async (red: "messenger" | "instagram", cuenta: string, dice: string) => {
+    folio += 1;
+    const quien = "900000000000071";
+    const aviso = avisoDeMeta(secreto, red, cuenta, [{ sender: { id: quien }, recipient: { id: cuenta }, timestamp: Date.now(), message: { mid: `mid_panel_${folio}`, text: dice } }]);
+    assert.equal((await llamar<Fila>(db, "anon", null, "ingerir_webhook_meta", { p_firma: aviso.firma, p_cuerpo: aviso.cuerpo })).nuevos, 1);
+  };
+  await escribe("messenger", ana.cuentas[0]!.id, "¿Hacen roscas?");
+  await escribe("messenger", ana.cuentas[0]!.id, "Tulipanes88");
+  await escribe("instagram", beto.cuentas[0]!.id, "¿Tienen conchas?");
+
+  // Alguien pidió que se borre lo suyo, y aquí no conectó nada. Lleva tres días.
+  await filas("update redes_privadas.llaves set usuario_meta_id = '99999' where estado = 'activa' and usuario_meta_id is null");
+  const [{ codigo }] = (await filas<{ codigo: string }>("select public.pedir_borrado_de_meta($1, now()) ->> 'codigo' as codigo", [idDeMeta()])) as [{ codigo: string }];
+  await filas("update redes_privadas.solicitudes_de_borrado set recibida_at = recibida_at - interval '3 days' where codigo = $1", [codigo]);
+  const suya = async () => (await enElPanel((panel) => panel.solicitudesDeBorrado()))!.abiertas.find((una) => una.codigo === codigo);
+  const abierta = await suya();
+  assert.deepEqual([abierta?.dias, abierta?.falta, abierta?.redes], [3, "cerrar", []]);
+
+  // Ni una tienda ni un moderador, aunque sepan la clave; ni el equipo sin ella.
+  const moderador = await nuevaTienda(db);
+  await filas("insert into public.user_roles values ($1, 'moderator')", [moderador]);
+  for (const persona of [ana.tienda, moderador]) {
+    const otra = new Navegador("web");
+    otra.entrar(persona);
+    const NO_PUEDE = { ok: false, mensaje: "Solo un administrador puede hacer esto." };
+    assert.deepEqual(await enElPanel((panel) => panel.buscarConversacion("tulipanes88", CLAVE), otra), NO_PUEDE);
+    assert.deepEqual(await enElPanel((panel) => panel.cerrarSolicitud(codigo, CLAVE), otra), NO_PUEDE);
+  }
+  assert.deepEqual(await enElPanel((panel) => panel.buscarConversacion("tulipanes88", "otra")), { ok: false, mensaje: "Clave de seguridad incorrecta." });
+
+  const encontrada = await enElPanel((panel) => panel.buscarConversacion("tulipanes88", CLAVE));
+  assert.equal(encontrada.conversaciones?.length, 1, JSON.stringify(encontrada));
+  assert.ok(!/roscas|tulipanes/i.test(JSON.stringify(encontrada)), "lo que escribió no sale");
+  const [{ id, red }] = encontrada.conversaciones as [{ id: string; red: string }];
+  const mensajes = () => Promise.all([ana.tienda, beto.tienda].map(async (tienda) => (await filas("select 1 from public.mensajes_meta where negocio_id = $1", [tienda])).length));
+  assert.equal((await enElPanel((panel) => panel.vaciarConversacion(red, id, "otra"))).ok, false);
+  assert.deepEqual(await mensajes(), [2, 1]);
+  assert.equal((await enElPanel((panel) => panel.vaciarConversacion(red, id, CLAVE))).ok, true);
+  assert.deepEqual(await mensajes(), [0, 1], "la de la otra tienda sigue");
+  assert.equal((await enElPanel((panel) => panel.buscarConversacion("tulipanes88", CLAVE))).ok, false, "ya no sale");
+
+  assert.equal((await enElPanel((panel) => panel.cerrarSolicitud(codigo, CLAVE))).ok, true);
+  assert.equal(await suya(), undefined);
+  assert.equal((await llamar<Fila>(db, "service_role", null, "ver_solicitud_de_borrado", { p_codigo: codigo })).terminada, true);
+  assert.deepEqual(
+    await filas("select actor_id, action, target_id from public.audit_log where action in ('redes.vaciar_conversacion', 'redes.cerrar_solicitud') order by action"),
+    [{ actor_id: ADMIN, action: "redes.cerrar_solicitud", target_id: codigo }, { actor_id: ADMIN, action: "redes.vaciar_conversacion", target_id: id }],
+  );
+  assert.ok(!JSON.stringify(vicino.argumentos).includes(CLAVE), "la clave no llega a la base");
+});
+
 test("al desconectar la última que usa una página, sus avisos se quitan aunque quede una que su tienda ya soltó", async () => {
   for (const soltada of [true, false]) {
     const pagina = nuevaPagina();

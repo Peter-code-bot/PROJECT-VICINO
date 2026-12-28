@@ -17,7 +17,8 @@ export default function ReviewError({ retry }: ErrorInfo) {
   return (
     <div role="alert" className="w-full min-w-0 max-w-lg mx-auto px-4 py-6 space-y-4">
       <p>No pudimos cargar los datos de la reseña. Intenta de nuevo.</p>
-      <button type="button" disabled={reintentando} onClick={() => startTransition(() => retry())} className="min-h-11 text-brand-texto disabled:opacity-50">
+      {/* Sin `disabled` ni apagarlo: sin señal tarda, y tiene que leerse que sigue intentando. */}
+      <button type="button" aria-disabled={reintentando} onClick={() => { if (!reintentando) startTransition(() => retry()); }} className="min-h-11 text-brand-texto">
         {reintentando ? "Reintentando…" : "Reintentar"}
       </button>
       <Link href={historialHref(location)} className="min-h-11 flex items-center text-brand-texto">Volver al historial</Link>

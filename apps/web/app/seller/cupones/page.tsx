@@ -77,7 +77,7 @@ export default async function CuponesPage() {
                       {vencido ? "Vencido" : activo ? "Activo" : "Inactivo"}
                     </span>
                   </div>
-                  <CouponActions id={c.id} activo={activo} />
+                  <CouponActions id={c.id} codigo={c.codigo} activo={activo} />
                 </div>
                 <p className="text-sm">
                   {c.tipo_descuento === "porcentaje"

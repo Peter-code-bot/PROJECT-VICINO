@@ -39,7 +39,8 @@ Cada una ya esta resuelta aqui y, cuando cambia el design, tambien en `design.md
 - **B1. Premisa de sec. 2.** El design decia que Vercel no tiene la llave de servicio. No es cierto:
   master llama `createAdminClient()` en `apps/web/app/admin/users/actions.ts`,
   `apps/web/app/(auth)/actions.ts` y `apps/web/app/api/cron/*`, y el change
-  `2026-07-09-eradicate-vercel-service-role-key` tiene casillas abiertas. Resuelve: las Edge
+  `2026-07-09-eradicate-vercel-service-role-key` se archivo sin completar
+  (`openspec/changes/archive/`). Resuelve: las Edge
   Functions se quedan por minimo privilegio (las llaves de Stripe y el codigo que llama al
   proveedor solo existen en Supabase); `/admin/pagos` usa `createAdminClient()` solo para RPC de
   admin, como el panel de roles. `proposal.md:40-41` repite la premisa: se corrige en T-33.
@@ -454,10 +455,11 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
 - `pagos_tomar_operaciones(p_limite integer DEFAULT 20) RETURNS jsonb` -> arreglo de
   `{operacion_id, tipo}` pendientes y vencidas, sin `reservar`; arriendo de 2 min.
 - `pagos_por_vencer(p_limite integer DEFAULT 20) RETURNS jsonb` (anadida el 22-dic,
-  `20261223235600`; `STABLE`) -> arreglo de `{orden_id, proveedor, cuenta_externa_id,
-  pago_externo_id}`: las `pendiente_pago` con pago externo y `pagar_antes_de < now() + 2 min`, la de
-  plazo mas nuevo primero; da 100 a lo mas. El trabajador pide las 100 y, hasta donde alcanzan sus
-  20 s, relee cada pago desde la de plazo mas viejo y lo aplica como `pago.sincronizado` antes de
+  `20261223235600`) -> arreglo de `{orden_id, proveedor, cuenta_externa_id,
+  pago_externo_id}`: las `pendiente_pago` con pago externo y `pagar_antes_de < now() + 2 min`; da 100 a
+  lo mas. Desde `20261231003100` se quedan las de plazo mas viejo y, si caben, las que ya fallaron al
+  vencer; salen en el orden contrario al que se preguntan. El trabajador pide las 100 y, hasta donde alcanzan sus
+  20 s, relee cada pago desde el final de la lista y lo aplica como `pago.sincronizado` antes de
   llamar a `vencer_ordenes`.
 - `vencer_ordenes() RETURNS jsonb` -> `{expiradas, canceladas, alertas}`, con `alertas` =
   `[{alerta, orden_id}]`, las que abrio (desde `20261222120000`; antes era un conteo):
@@ -471,7 +473,8 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   'vencimiento_fallido'`) sin detener a las demas. Las que ya fallaron (tuvieron una
   `inconsistencia`) van al final y al azar. Cada alerta se abre una vez por episodio: si desde el
   ultimo cambio de la orden ya hubo una igual, abierta o atendida, no se repite; la de
-  `vencimiento_fallido` se repite a las 24 horas de atendida.
+  `vencimiento_fallido` se repite a las 24 horas de atendida. Desde `20261231003100` deja de vencer a los 5 s
+  y de abrir alertas a los 6: lo demas sigue en la vuelta siguiente.
 - `pagos_registrar_latido(p_detalle jsonb DEFAULT '{}') RETURNS void`.
 - `pagos_purgar_eventos() RETURNS integer`: borra procesados de mas de 90 dias.
 - `pagos_tomar_comparaciones(p_limite integer DEFAULT 20) RETURNS jsonb` (anadida el 26-dic,
@@ -722,8 +725,8 @@ export type EstadoOrden = 'pendiente_pago' | 'autorizada' | 'captura_pendiente' 
 export type EstadoCuenta = 'pendiente' | 'activa' | 'restringida' | 'suspendida' | 'desconectada';
 export type TipoOperacion = 'reservar' | 'capturar' | 'anular' | 'reembolsar';
 export type TipoEvento = 'reserva.autorizada' | 'reserva.fallida' | 'pago.capturado' | 'pago.anulado'
-  | 'reembolso.creado' | 'pago.sincronizado' | 'contracargo.abierto' | 'contracargo.cerrado'
-  | 'cuenta.actualizada';
+  | 'reembolso.creado' | 'reembolso.fallido' | 'pago.sincronizado' | 'contracargo.abierto'
+  | 'contracargo.cerrado' | 'cuenta.actualizada';
 export interface PagoNormalizado { estado: 'requiere_pago' | 'requiere_captura' | 'capturado' | 'anulado';
   capturable: number; capturado: number; reembolsado: number; tresDS: string | null;
   captureBefore: string | null; porVencimiento: boolean }
@@ -1422,13 +1425,14 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   Mapeos: `payment_intent.amount_capturable_updated` -> `reserva.autorizada`;
   `payment_intent.payment_failed` -> `reserva.fallida`; `payment_intent.succeeded` ->
   `pago.capturado`; `payment_intent.canceled` -> `pago.anulado`; `charge.refunded` ->
-  `reembolso.creado` (objeto = `payment_intent` del cargo); `charge.dispute.created` y
+  `reembolso.creado` (objeto = `payment_intent` del cargo); `refund.failed` -> `reembolso.fallido`
+  (objeto = `payment_intent` del reembolso; desde `20261231003000`); `charge.dispute.created` y
   `charge.dispute.closed` -> `contracargo.*` (objeto = `payment_intent`, contracargo = id);
   `account.updated` -> `cuenta.actualizada`; otro tipo o sin `event.account` -> `null`. Estado del
   pago: `requires_payment_method`, `requires_confirmation`, `requires_action`, `processing` ->
   `requiere_pago`; `requires_capture` -> `requiere_captura`; `succeeded` -> `capturado`; `canceled`
   -> `anulado`; `capturable = amount_capturable`, `capturado = amount_received`, `reembolsado =
-  latest_charge.amount_refunded`, `tresDS = latest_charge.payment_method_details.card.three_d_secure
+  latest_charge.amount_refunded` (sin los que fallaron, si viene la lista `latest_charge.refunds`), `tresDS = latest_charge.payment_method_details.card.three_d_secure
   .result`, `captureBefore` de `card.capture_before` (segundos -> ISO), `porVencimiento =
   cancellation_reason === 'automatic'`. Contracargo: `warning_needs_response`,
   `warning_under_review`, `needs_response`, `under_review` -> `abierto`; `won`, `warning_closed` ->
@@ -1928,6 +1932,9 @@ staging con el Stripe de prueba y en computadora.
       T-11; su `whsec_` como `STRIPE_WEBHOOK_SECRET`.
       Hecho en staging (23-dic): el destino esta activo con sus 8 eventos, y los avisos llegaron
       firmados y se procesaron sin error. El de produccion es otro y va en T-47.
+      Desde el 28-dic son **9**: falta agregar `refund.failed` al destino de staging, despues de aplicar
+      `20261231003000` y de desplegar `pagos-webhook`, `pagos-trabajador` y `pagos-reserva`. La lista completa es
+      `EVENTOS_STRIPE`, en `supabase/functions/_shared/pagos/eventos.ts`.
 - [x] T-42 **Pedro**: secretos de las funciones en staging (`PAGOS_HABILITADO=false`,
       `PAGOS_PROVEEDOR=stripe`, `PAGOS_MODO=prueba`, `PAGOS_SITIO_URL`, las tres de Stripe,
       `PAGOS_TRABAJADOR_SECRET` de 32 bytes o mas, `SENTRY_DSN`) y en Vault
@@ -1953,14 +1960,14 @@ staging con el Stripe de prueba y en computadora.
       (`20261231000900` y `pagos-trabajador`): apagar un rato el destino del webhook, devolver una parte
       desde el panel del vendedor y ver que al dia siguiente la orden queda en revision. Y devolver una
       compra hecha con la tarjeta de prueba cuya devolucion falla despues (docs.stripe.com/testing,
-      seccion de reembolsos): al dia siguiente tiene que salir `otro_devuelto`. Stripe no documenta que
-      `amount_refunded` baje cuando falla, y de eso depende.
+      seccion de reembolsos): al llegar `refund.failed`, la orden tiene que volver a revision con la alerta
+      `reembolso_fallido`. Con el destino apagado, al dia siguiente tiene que salir `otro_devuelto`.
 - [ ] T-45 **Pedro**: Terminos, aviso de privacidad y asesoria legal y fiscal; visto bueno de
       Alejandro al flujo y a los textos.
 - [x] T-46 **Pedro**: `confirm_sale` y `cancel_sale` retiradas en produccion (PR
       `fix/retirar-confirm-sale-20261206`) antes de encender.
 - [ ] T-47 **Pedro**: produccion: lo mismo que T-42..T-44 con llaves `rk_live_`/`pk_live_` y
-      `PAGOS_MODO=produccion`; `NEXT_PUBLIC_PAGOS_HABILITADO=true` en Vercel; `PAGOS_HABILITADO=true`;
+      `PAGOS_MODO=produccion`; el destino del webhook con los 9 eventos de `EVENTOS_STRIPE`; `NEXT_PUBLIC_PAGOS_HABILITADO=true` en Vercel; `PAGOS_HABILITADO=true`;
       habilitar 3 a 5 vendedores desde `/admin/pagos`; regla de alerta en Sentry para
       `pagos.alerta`.
 - [ ] T-48 **Pedro**: revisar `/admin/pagos` cada dia del piloto (alertas, reclamos, capturas

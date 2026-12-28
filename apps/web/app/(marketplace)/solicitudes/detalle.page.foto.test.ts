@@ -11,6 +11,7 @@ import { test } from "node:test";
 import { buscarPorProp, cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 import { crearSupabaseFalso } from "../../../lib/pruebas/supabase-falso";
+import { visitaQueCabe } from "../../../lib/pruebas/visita-que-cabe";
 
 type Pagina = { default: (props: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, never>> }) => Promise<unknown> };
 
@@ -51,7 +52,8 @@ test("la foto de la solicitud que no carga dice que no esta disponible, con su c
   const pintor = pintorDeCliente();
   const { default: Solicitud } = await cargarReal<Pagina>("app/(marketplace)/solicitudes/[id]/page.tsx", {
     stubs: {
-      react: { ...pintor.react, useCallback: (f: unknown) => f },
+      ...visitaQueCabe,
+      react: { ...pintor.react, useCallback: (f: unknown) => f, cache: (f: unknown) => f },
       "next/image": { default: Imagen },
       "@sentry/nextjs": sentryEspia(),
       "@/lib/supabase/server": { createClient: async () => cliente },
@@ -59,7 +61,7 @@ test("la foto de la solicitud que no carga dice que no esta disponible, con su c
     },
     aislarEntrada: {
       reales: [
-        "@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/solicitudes/request-navigation", "@/lib/perfil/inicial-de-nombre",
+        "@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/solicitudes/mis-solicitudes", "@/lib/solicitudes/request-navigation", "@/lib/perfil/inicial-de-nombre",
         "@/components/product/foto-publicacion",
       ],
     },
