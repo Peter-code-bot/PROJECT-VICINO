@@ -102,7 +102,7 @@ Próximo paso: [push / corregir / revisar con Pedro]
 El deploy es automático: Vercel observa el repo en GitHub y dispara builds en cada push.
 
 - **Push a `master`** → auto-deploy a producción (`https://vicinomarket.com`).
-- **Push a cualquier otra rama** → preview deployment automático. La URL del preview aparece en el PR de GitHub y en el dashboard de Vercel.
+- **Push a cualquier otra rama** → preview deployment automático, salvo en `noche*`, `claude/**`, `laptop/**` y `dependabot/**` (`git.deploymentEnabled` en `apps/web/vercel.json`: Vercel cobra cada compilación). La URL del preview aparece en el PR de GitHub y en el dashboard de Vercel.
 
 No se ejecuta ningún comando manual desde local para deployar.
 
@@ -115,7 +115,7 @@ No se ejecuta ningún comando manual desde local para deployar.
   ahora con `metadataBase` + canonical autoreferenciado en `app/layout.tsx`.
   Convertirlo en 308 de verdad es decision de Pedro (redirect por host en
   Vercel); un 308 sigue cumpliendo el requisito de la Data Safety URL.
-- **CI/CD target:** master → producción | cualquier otra rama → preview automático
+- **CI/CD target:** master → producción | cualquier otra rama → preview automático, con las excepciones de arriba
 
 ### Variables de entorno (configurar en Vercel Dashboard, NO en repo)
 - `NEXT_PUBLIC_SUPABASE_URL`

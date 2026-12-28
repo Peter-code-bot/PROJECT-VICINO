@@ -89,7 +89,7 @@ pnpm exec tsx scripts/test-chat-bloqueo-y-permisos-sql.ts
 
 ## Publicarlo
 
-- **Web:** cada cambio que llega a `master` se publica solo en Vercel. Las demás ramas generan una vista previa.
+- **Web:** cada cambio que llega a `master` se publica solo en Vercel. Las demás ramas generan una vista previa, menos `noche*`, `claude/**`, `laptop/**` y `dependabot/**`.
 - **Base de datos:** los cambios viven en `supabase/migrations` y los aplica una persona del equipo, uno por uno, después de revisarlos. No se aplican solos al publicar la web.
 - **Apps:** los pasos están en la [guía para publicar las apps](docs/PUBLICAR-APPS-2026-12-21.md).
 
