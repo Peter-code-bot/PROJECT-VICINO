@@ -730,6 +730,14 @@ jobs:
       - name: El aviso de una reseña abre la pantalla que la enseña
         run: pnpm exec tsx scripts/test-aviso-de-resena-sql.ts
 
+      # El ranking del mes, con sus funciones de verdad: de las ventas y reseñas de siete
+      # personas al lugar de cada una. Las mismas filas pintan Rankings, Mis ventas, Mis
+      # reseñas y Estadisticas. Dos que empatan no cambian de lugar (20261231006300).
+      - name: El ranking, de las ventas al lugar, y las cuatro pantallas de quien vende con contenido
+        run: |
+          pnpm exec tsx scripts/test-ranking-de-punta-a-punta-sql.ts
+          cd apps/web && node --import tsx --test lib/pruebas/vendedores-con-historia.test.ts
+
       # Quien publico una solicitud recibe un aviso cuando le hacen una oferta
       # (20261222190000). Las ofertas entran con el rol del cliente, y si el aviso falla
       # la oferta se guarda igual.
