@@ -32,7 +32,22 @@ export function destinoSeguro(next: string | null | undefined): string {
   // Algunos navegadores normalizan la barra invertida a barra: /\/host
   // acabaria siendo //host.
   if (next.includes(BARRA_INVERTIDA)) return "/";
+  if (esPiezaInterna(next)) return "/";
   return next;
+}
+
+/**
+ * Un primer tramo que empieza con guion bajo (/_next/…) es de las piezas internas de la app y no
+ * una pantalla: ningún enlace ni regreso lleva ahí. Se mira como lo leerá el navegador, con los
+ * tramos . y .. ya resueltos, y como lo dejará el servidor, que junta las barras de más; las
+ * barras y el guion bajo cuentan también codificados.
+ */
+export function esPiezaInterna(direccion: string): boolean {
+  try {
+    return /^(?:\/|%2f|%5c)+(?:_|%5f)/i.test(new URL(direccion, "https://vicino.invalid").pathname);
+  } catch {
+    return true;
+  }
 }
 
 /**

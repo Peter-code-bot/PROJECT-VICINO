@@ -40,6 +40,19 @@ const casos: Array<[string, string | null | undefined, string]> = [
   ["retorno de carro antes del host", "/" + CR + "/evil.example", "/"],
   ["tabulador en medio de una ruta buena", "/perfil" + TAB + "/editar", "/"],
   ["nulo", "/vender" + NUL, "/"],
+  // Un primer tramo con guion bajo es de las piezas internas, nunca una pantalla.
+  ["pieza interna", "/_next/data/x.json", "/"],
+  ["pieza interna con query", "/_interno?q=1", "/"],
+  ["guion bajo codificado", "/%5Finterno", "/"],
+  ["guion bajo codificado en minusculas", "/%5finterno", "/"],
+  ["pieza interna tras subir", "/perfil/../_interno", "/"],
+  ["pieza interna tras un punto codificado", "/%2e/_interno", "/"],
+  // El servidor junta las barras de mas: /x/..//_interno termina en /_interno.
+  ["pieza interna tras barras de mas", "/perfil/..//_interno", "/"],
+  ["pieza interna tras un punto y dos barras", "/.//_interno", "/"],
+  ["pieza interna tras una barra codificada", "/%2F_interno", "/"],
+  ["guion bajo mas adentro", "/comida/_pan", "/comida/_pan"],
+  ["guion bajo en la query", "/buscar?q=/_pan", "/buscar?q=/_pan"],
 ];
 
 let fallos = 0;
