@@ -277,40 +277,48 @@ function galeria(page: Page) {
   return { miniaturas, orden: () => miniaturas.evaluateAll((fotos) => fotos.map((foto) => foto.getAttribute("src"))) };
 }
 
-test("tocar una foto en el centro no la quita, y arrastrada desde ahí cambia de lugar", async ({ page }) => {
-  await ponerFotos(page);
-  const { miniaturas, orden } = galeria(page);
-  const centro = async (i: number) => {
-    const caja = await miniaturas.nth(i).boundingBox();
-    if (!caja) throw new Error(`no se ve la miniatura ${i + 1}`);
-    return { x: caja.x + caja.width / 2, y: caja.y + caja.height / 2 };
-  };
-  await miniaturas.first().scrollIntoViewIfNeeded();
-  const antes = await orden();
-  expect(antes).toHaveLength(2);
+test.describe("con el dedo", () => {
+  // El dedo está desde que se abre la página: encenderlo después agranda la letra de los campos y las fotos se mueven.
+  test.use({ hasTouch: true });
 
-  // Un dedo no es un punto: Chrome le da el toque al botón que quede bajo la yema, aunque su centro caiga afuera.
-  await page.evaluate(() => {
-    Object.assign(window, { toques: 0 });
-    document.addEventListener("click", () => { (window as unknown as { toques: number }).toques += 1; }, true);
+  test("tocar una foto en el centro no la quita, y arrastrada desde ahí cambia de lugar", async ({ page }) => {
+    await ponerFotos(page);
+    const { miniaturas, orden } = galeria(page);
+    const centro = async (i: number) => {
+      const caja = await miniaturas.nth(i).boundingBox();
+      if (!caja) throw new Error(`no se ve la miniatura ${i + 1}`);
+      return { x: caja.x + caja.width / 2, y: caja.y + caja.height / 2 };
+    };
+    await miniaturas.first().scrollIntoViewIfNeeded();
+    const antes = await orden();
+    expect(antes).toHaveLength(2);
+
+    await page.evaluate(() => {
+      Object.assign(window, { toques: 0 });
+      document.addEventListener("click", () => { (window as unknown as { toques: number }).toques += 1; }, true);
+    });
+    const toques = () => page.evaluate(() => (window as unknown as { toques: number }).toques);
+
+    // Un dedo no es un punto: Chrome le da el toque al botón que quede bajo la yema, aunque su centro caiga afuera.
+    const dedo = await page.context().newCDPSession(page);
+    const yema = { ...(await centro(0)), radiusX: 20, radiusY: 20 };
+    await dedo.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [yema] });
+    await dedo.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(toques, { message: "llegó el toque del dedo" }).toBe(1);
+    expect(await orden(), "el toque del dedo no la quita").toEqual(antes);
+
+    const flecha = await centro(0);
+    await page.mouse.click(flecha.x, flecha.y);
+    await expect.poll(toques, { message: "llegó el clic del ratón" }).toBe(2);
+    expect(await orden(), "el clic del ratón no la quita").toEqual(antes);
+
+    const [desde, hasta] = [await centro(0), await centro(1)];
+    await page.mouse.move(desde.x, desde.y);
+    await page.mouse.down();
+    await page.mouse.move(hasta.x, hasta.y, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(orden).toEqual([...antes].reverse());
   });
-  const toques = () => page.evaluate(() => (window as unknown as { toques: number }).toques);
-  const { x, y } = await centro(0);
-  const dedo = await page.context().newCDPSession(page);
-  await dedo.send("Emulation.setTouchEmulationEnabled", { enabled: true });
-  await dedo.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, radiusX: 20, radiusY: 20 }] });
-  await dedo.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await expect.poll(toques, { message: "llegó el toque del dedo" }).toBe(1);
-  await page.mouse.click(x, y);
-  await expect.poll(toques, { message: "llegó el clic del ratón" }).toBe(2);
-  expect(await orden(), "tocar la foto no la quita").toEqual(antes);
-
-  const [desde, hasta] = [await centro(0), await centro(1)];
-  await page.mouse.move(desde.x, desde.y);
-  await page.mouse.down();
-  await page.mouse.move(hasta.x, hasta.y, { steps: 10 });
-  await page.mouse.up();
-  await expect.poll(orden).toEqual([...antes].reverse());
 });
 
 test("la X de una foto la quita, con el teclado y con el ratón", async ({ page }) => {
