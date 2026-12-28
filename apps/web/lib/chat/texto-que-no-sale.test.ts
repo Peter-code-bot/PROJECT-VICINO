@@ -13,6 +13,7 @@ type Cambio = { eventType: string; new: object };
 
 const nada = () => {};
 const Palomita = () => null;
+const FotoDelProducto = () => null;
 const HojaDeFicha = () => null;
 const BotonDeFicha = () => null;
 const SelloVerificado = () => null;
@@ -126,6 +127,8 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
       ...(vista ? { "@/lib/chat/view-state": vista } : {}),
       ...(enLaPestana ? { "@/lib/chat/borrador-guardado": enLaPestana } : {}),
       "lucide-react": { Check: Palomita, CheckCheck: Palomita },
+      "./foto-del-producto": { FotoDelProducto },
+      "@/lib/video-thumbnail": { posterUrl: (url: string) => url },
       "./ficha-de-cliente": { BotonDeFicha, HojaDeFicha },
       "@/components/shared/sello-verificado": { SelloVerificado },
       "../actions": { sendMessage: enviar },
@@ -191,7 +194,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
       reales: [
         "@vicino/shared", "@/lib/navigation/ruta-de-ficha", "@/hooks/use-optimistic-mutation", "@/lib/auth/con-tope", "@/lib/chat/borrador-guardado", "@/lib/chat/envio-sin-confirmar",
         "@/lib/chat/producto-activo", "@/lib/chat/sin-texto-del-fallo", "@/lib/sin-lanzar", "@/lib/utils",
-        "@/hooks/use-respuestas-rapidas", "@/lib/chat/respuestas-rapidas", "@/lib/chat/bandera-fichas", "@/lib/perfil/confianza", "@/hooks/use-seguir-lo-ultimo",
+        "@/hooks/use-respuestas-rapidas", "@/lib/chat/respuestas-rapidas", "@/lib/chat/bandera-fichas", "@/lib/perfil/confianza", "@/lib/perfil/inicial-de-nombre", "@/hooks/use-seguir-lo-ultimo",
       ],
     },
   });
@@ -235,7 +238,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
     avisos: avisos.llamadas,
     globos,
     /** Los globos que no salieron, por el texto con el que empiezan. */
-    sinSalir: () => globos().filter((g) => g.texto.includes("No se envió")).map((g) => g.texto),
+    sinSalir: () => globos().filter((g) => /No se envió|No pudimos confirmar/.test(g.texto)).map((g) => g.texto),
     escribir: (value: string) => campo().onChange({ target: { value } }),
     elegir: (fotos: File[]) => (buscarPorProp(pintar(), "vidrio", true).find((p) => p.onElegir)?.onElegir as (f: File[]) => void)(fotos),
     enviar: mandar,
@@ -300,7 +303,8 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
 
 const TEXTO = "Hola, ¿todavía lo tienes? Paso por él hoy.";
 const OTRO = "¿Aceptas transferencia?";
-const NO_SALIO = `${TEXTO}No se envióReintentar`;
+/** Se corto o no hubo respuesta: pudo salir, y el globo no dice que no. */
+const NO_SALIO = `${TEXTO}No pudimos confirmar si se envióReintentar`;
 const FOTO = new File(["x"], "foto.jpg");
 const ADJUNTO = { path: "foto.jpg", tipo: "image" };
 const rechazado: Enviar = async () => ({ error: "Demasiados mensajes" });
@@ -376,6 +380,14 @@ for (const [caso, fallar, visto] of [
     assert.equal(chat.aviso(), "", "el fallo se dice en el globo");
   });
 }
+
+test("con otra cuenta, un corte tampoco dice que no se envio", async () => {
+  const chat = await abrirChat(sinMotivo, [SALUDO]);
+  chat.escribir(TEXTO);
+  chat.enviar();
+  await asentar();
+  assert.deepEqual(chat.sinSalir(), [NO_SALIO]);
+});
 
 test("a los 20 segundos sin respuesta deja de decir «Enviando…»; si al final sale, el globo se corrige solo", async (t) => {
   pararReloj(t);
@@ -492,7 +504,7 @@ test("si el tope vence mientras Reintentar espera, no manda nada despues", async
   await asentar();
   assert.deepEqual(chat.sinSalir(), [NO_SALIO]);
   await uno.seCorta();
-  assert.equal(envios.length, 1, "la persona ya leyo que no se envio");
+  assert.equal(envios.length, 1, "la persona ya leyo que no se pudo confirmar");
 });
 
 for (const via of ["llega", "recuperar"] as const) {
@@ -636,6 +648,16 @@ test("una lista pegada se manda y se ve con sus saltos de renglon", async () => 
   assert.equal(envios[0]?.texto, LISTA);
   const [parrafo] = buscarElementos(chat.pintar(), "p").filter((p) => p.props?.children === LISTA);
   assert.match(String(parrafo?.props?.className), /\bwhitespace-pre-wrap\b/);
+});
+
+test("en el encabezado va la foto del producto o, si no tiene, su inicial", async () => {
+  const laFoto = async (imagen_principal: string | null) => {
+    const chat = await abrirChat(rechazado, [SALUDO], undefined, { ...MESA, imagen_principal });
+    const [foto] = buscarElementos(chat.pintar(), FotoDelProducto);
+    return { src: foto?.props?.src, inicial: textoDe(foto?.props?.children) };
+  };
+  assert.deepEqual(await laFoto("https://fotos.test/mesa.jpg"), { src: "https://fotos.test/mesa.jpg", inicial: "M" });
+  assert.deepEqual(await laFoto(null), { src: null, inicial: "M" });
 });
 
 test("junto al precio del producto va por que se cobra; sin precio no hay nada que preguntar", async () => {
