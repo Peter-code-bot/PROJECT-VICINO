@@ -81,3 +81,12 @@ test("exposure requires 50 percent for one uninterrupted second in foreground an
   state.update(0.5, true); advance(); assert.equal(eligible, 1);
   state.update(0.1, true); state.update(1, true); assert.equal(scheduled, undefined);
 });
+
+test("the second is a real second, and going to the background starts it over", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let eligible = 0;
+  const state = createVisibleExposure(() => eligible++);
+  state.update(1, true); t.mock.timers.tick(999); assert.equal(eligible, 0);
+  state.update(1, false); state.update(1, true); t.mock.timers.tick(999); assert.equal(eligible, 0);
+  t.mock.timers.tick(1); assert.equal(eligible, 1);
+});
