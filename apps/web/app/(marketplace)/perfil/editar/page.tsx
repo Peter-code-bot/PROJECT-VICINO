@@ -84,7 +84,7 @@ export default async function EditarPerfilPage({
     <div className="mx-auto max-w-lg px-4 py-6 pb-8">
       <ProfileForm
         profile={profile}
-        activeProductCount={errorActivas ? null : activeProductCount ?? 0}
+        activeProductCount={activeProductCount}
         vieneAVender={vieneAVender}
         tieneConfirmacionVisibilidad={confirmacion?.data === true}
       />

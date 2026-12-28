@@ -323,9 +323,12 @@ for (const [caso, error] of [["falla", CORTE], ["no trae nada", null]] as const)
 }
 
 test("si no se pudieron contar las activas, el formulario se abre sin decir que son cero, y se reporta", async () => {
-  const { sentry, formularios } = await abrirPagina({ data: VENDEDOR, error: null }, { count: null, error: CORTE });
-  assert.equal(formularios[0]?.props?.activeProductCount, null);
-  assert.equal(sentry.captureException.llamadas.length, 1);
+  // Al contar sin pedir filas, la respuesta puede llegar sin número y sin error.
+  for (const [error, reportes] of [[CORTE, 1], [null, 0]] as const) {
+    const { sentry, formularios } = await abrirPagina({ data: VENDEDOR, error: null }, { count: null, error });
+    assert.equal(formularios[0]?.props?.activeProductCount, null);
+    assert.equal(sentry.captureException.llamadas.length, reportes);
+  }
 });
 
 test("la página pide si la identidad está verificada", async () => {
