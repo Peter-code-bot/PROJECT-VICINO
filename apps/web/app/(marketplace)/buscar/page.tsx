@@ -4,6 +4,7 @@ import { UserAvatar } from "@/components/ui/user-avatar";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { ProductCard } from "@/components/product/product-card";
 import { SearchFilters } from "./search-filters";
 import { SinResultados } from "@/components/buscar/sin-resultados";
@@ -12,6 +13,7 @@ import type { TrustLevel } from "@vicino/shared";
 import { ChevronLeft, ChevronRight, Star } from "lucide-react";
 import { parseRadiusCookie } from "@/lib/geo/radius";
 import { parseCoordinates } from "@/lib/geo/location-storage";
+import { direccionConPuntoRedondeado, ponerPunto, puntoDeDireccion } from "@/lib/geo/punto-en-direccion";
 import { ordenDeBusqueda } from "@/lib/geo/orden-por-cercania";
 import { buscarPublicaciones } from "@/lib/catalogo/buscar-publicaciones";
 import { catalogFailure, type CatalogFailure } from "@/lib/catalogo/estado-consulta";
@@ -32,16 +34,11 @@ const VENDEDORES_A_LA_VISTA = 4;
  */
 const VENDEDORES_QUE_COINCIDEN = 100;
 
-/**
- * lat/lng de la URL (boton «Cerca»), validados y a 4 decimales (~11 m), igual
- * que la tarjeta de activar ubicacion. Misma regla que rankings/page.tsx.
- */
+/** lat/lng de la URL (boton «Cerca»), validados y con los decimales de una direccion. */
 function latLngDeUrl(a?: string, b?: string): { lat: number; lng: number } | null {
   if (!a || !b) return null;
   const point = parseCoordinates(`${a},${b}`);
-  if (!point) return null;
-  const { lat, lng } = point;
-  return { lat: Math.round(lat * 1e4) / 1e4, lng: Math.round(lng * 1e4) / 1e4 };
+  return point && puntoDeDireccion(point);
 }
 
 interface Props {
@@ -68,6 +65,8 @@ export const metadata = {
 
 export default async function SearchPage({ searchParams }: Props) {
   const params = await searchParams;
+  const redondeada = direccionConPuntoRedondeado("/buscar", params);
+  if (redondeada) redirect(redondeada);
   const supabase = await createClient();
   const universityOnly = params.category === UNIVERSITY_CATEGORY;
   // En modo universidad, ?subcategory= estrecha a una categoria: es el
@@ -245,8 +244,7 @@ export default async function SearchPage({ searchParams }: Props) {
     if (params.price_max) p.set("price_max", params.price_max);
     if (params.sort) p.set("sort", params.sort);
     if (ubicacionDeUrl) {
-      p.set("lat", ubicacionDeUrl.lat.toFixed(4));
-      p.set("lng", ubicacionDeUrl.lng.toFixed(4));
+      ponerPunto(p, ubicacionDeUrl);
       if (params.radio) p.set("radio", String(validRadius));
     }
     if (page > 1) p.set("page", String(page));

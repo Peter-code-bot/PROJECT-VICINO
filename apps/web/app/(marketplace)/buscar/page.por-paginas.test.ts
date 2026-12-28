@@ -15,7 +15,7 @@ import { fetchConLimite } from "../../../lib/supabase/fetch-con-limite";
 type Pagina = { default: (props: { searchParams: Promise<Record<string, string>> }) => Promise<unknown> };
 type Resultados = { total: number; ids: string[] };
 
-const REALES = ["@vicino/shared", "@/lib/catalogo/buscar-publicaciones", "@/lib/catalogo/estado-consulta", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/university", "@/lib/perfil/cuentas-de-publicaciones", "@/lib/precio/leer-unidades"];
+const REALES = ["@vicino/shared", "@/lib/catalogo/buscar-publicaciones", "@/lib/catalogo/estado-consulta", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/punto-en-direccion", "@/lib/geo/orden-por-cercania", "@/lib/university", "@/lib/perfil/cuentas-de-publicaciones", "@/lib/precio/leer-unidades"];
 const SinResultados = () => null;
 
 const fila = (id: string): Fila => ({
@@ -83,7 +83,7 @@ test("todo lo que se eligió va en una sola petición, y la base corta la págin
   );
   assert.deepEqual(pedido, [{
     p_texto: "pan", p_categoria: "comida", p_tipo: "producto", p_precio_min: 50, p_precio_max: 200.5,
-    p_lat: 19.0437, p_lng: -98.1987, p_radio: 5000, p_orden: "price_asc", p_desde: 40, p_cuantas: 20,
+    p_lat: 19.044, p_lng: -98.199, p_radio: 5000, p_orden: "price_asc", p_desde: 40, p_cuantas: 20,
   }]);
   assert.ok(!recursos.includes("rpc/search_nearby_products_v4") && !recursos.includes("product_categories"), recursos.join(" "));
 });
