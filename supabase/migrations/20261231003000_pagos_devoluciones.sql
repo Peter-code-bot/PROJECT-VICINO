@@ -3,7 +3,7 @@
 --   El banco rechaza una devolución después de aceptarla (aviso reembolso.fallido, de refund.failed)
 --       Baja lo devuelto, la orden vuelve a revisión y se abre la alerta `reembolso_fallido`, una sola vez. Un admin
 --       decide: devolver otra vez o cerrarla. Es la única transición nueva: reembolsada -> en_disputa. Ningún otro aviso
---       baja lo devuelto.
+--       baja lo devuelto. Si una disputa ya regresó todo, la orden se queda como está y no se avisa.
 --   Una disputa que ya regresó todo el dinero
 --       Cierra la devolución que siguiera esperando, sin pedirla: queda en 0, con `codigo` = ya_devuelto y
 --       `monto_pedido` con lo que se había pedido.
@@ -12,9 +12,11 @@
 --
 -- Ni tablas ni columnas nuevas. Las firmas y los permisos son los mismos.
 --
--- ORDEN CON LAS FUNCIONES: primero esta migración y después pagos-webhook y pagos-trabajador. Con ella y las funciones
--- de antes todo corre igual, solo que nadie manda el aviso nuevo. Al revés, el aviso contesta PT422 y Stripe lo vuelve
--- a mandar. Al final se activa refund.failed en el destino de Stripe: son 9 eventos.
+-- ORDEN CON LAS FUNCIONES: primero esta migración y después pagos-webhook, pagos-trabajador y pagos-reserva. Con ella y
+-- las funciones de antes todo corre igual, solo que nadie manda el aviso nuevo. Al revés, el aviso contesta PT422 y
+-- Stripe lo vuelve a mandar. Las tres releen el pago, y tienen que contar igual lo devuelto: si una se queda atrás,
+-- puede tomar una devolución rechazada por un reembolso que nadie pidió. Hasta que estén las tres no se activa
+-- refund.failed en el destino de Stripe: son 9 eventos.
 --
 -- FRENO. Parte de los cuerpos de 20261217090100, 20261217090300 y 20261222110000. Si el vivo es otro, no aplica nada.
 -- Los que deja esta migración también pasan: se puede repetir.
@@ -33,7 +35,7 @@ BEGIN
   FOR v IN SELECT * FROM (VALUES
       ('public.pagos_transicion_valida(text, text)', 'df2b2bd4d332320a50acb9425b602636', 'abd68e1916091dddffbfa417d9f8ac66'),
       ('public.pagos_registrar_evento(text, text, text, text, text, text, boolean)', 'ca156f9e3fff1154dc7e8a47ed2da4c6', 'b1bdb3abb2a5874e074a97bfe4510c46'),
-      ('public.pagos_reconciliar_pago(uuid, jsonb, text, uuid)', 'e512121544c0951b7d9ad183072c8184', '671607548cc0eb061e05222f098a554f'),
+      ('public.pagos_reconciliar_pago(uuid, jsonb, text, uuid)', 'e512121544c0951b7d9ad183072c8184', 'b668bf026b4746ed8a743a177f7ce817'),
       ('public.aplicar_evento_pago(jsonb)', 'a83f7a878d91c13211d76c2764babd9f', '2367aa195c4075f55b2a28c55403a42b')
     ) t(funcion, antes, ahora)
   LOOP
@@ -338,7 +340,8 @@ BEGIN
   END IF;
 
   -- El banco rechazo una devolucion despues de aceptarla. Solo este aviso baja lo devuelto: una lectura suelta puede
-  -- ser de antes. La orden vuelve a revision para que un admin decida, y siempre se avisa.
+  -- ser de antes. La orden vuelve a revision para que un admin decida, y se avisa aunque no hubiera nada que bajar. Si
+  -- aun asi ya regreso todo (una disputa perdida), no hay nada que decidir.
   IF p_evento = 'reembolso.fallido' THEN
     IF v_monto < v_orden.monto_reembolsado THEN
       v_salio := v_orden.monto_reembolsado - v_monto;
@@ -352,7 +355,8 @@ BEGIN
         VALUES (p_orden_id, 'reembolso.fallido', jsonb_build_object('monto', v_salio));
       END IF;
     END IF;
-    IF public.pagos_alertar('reembolso_fallido', p_orden_id, NULL, jsonb_build_object('evento', 'reembolso_fallido')) THEN
+    IF v_orden.monto_reembolsado < v_orden.monto_capturado
+       AND public.pagos_alertar('reembolso_fallido', p_orden_id, NULL, jsonb_build_object('evento', 'reembolso_fallido')) THEN
       v_alerta := coalesce(v_alerta, 'reembolso_fallido');
     END IF;
     v_hizo := true;
@@ -555,7 +559,7 @@ BEGIN
   FOR v IN SELECT * FROM (VALUES
       ('public.pagos_transicion_valida(text, text)', 'abd68e1916091dddffbfa417d9f8ac66', false, false),
       ('public.pagos_registrar_evento(text, text, text, text, text, text, boolean)', 'b1bdb3abb2a5874e074a97bfe4510c46', true, true),
-      ('public.pagos_reconciliar_pago(uuid, jsonb, text, uuid)', '671607548cc0eb061e05222f098a554f', true, false),
+      ('public.pagos_reconciliar_pago(uuid, jsonb, text, uuid)', 'b668bf026b4746ed8a743a177f7ce817', true, false),
       ('public.aplicar_evento_pago(jsonb)', '2367aa195c4075f55b2a28c55403a42b', true, true)
     ) t(funcion, ahora, como_dueno, del_servidor)
   LOOP

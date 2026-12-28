@@ -2,7 +2,9 @@
 --
 -- Las cuatro funciones vuelven a sus cuerpos de 20261217090100, 20261217090300 y 20261222110000. Lo ya anotado se queda:
 -- órdenes en revisión, alertas y montos eran hechos del procesador. Antes de correrla, quita refund.failed del destino de
--- Stripe: con los cuerpos de antes ese aviso contesta PT422 y Stripe lo reintenta por días.
+-- Stripe: con los cuerpos de antes ese aviso contesta PT422 y Stripe lo reintenta por días. Las funciones de Edge no hace
+-- falta regresarlas: con estos cuerpos cuentan bien lo devuelto. Si se regresan, van juntas pagos-webhook,
+-- pagos-trabajador y pagos-reserva.
 --
 -- Sin BEGIN/COMMIT a propósito: scripts/test-pago-al-recibir-sql.ts la corre dentro de su propia transacción. Fuera de
 -- las pruebas va siempre envuelta en BEGIN; ... COMMIT;, con la fila 20261231003000 de

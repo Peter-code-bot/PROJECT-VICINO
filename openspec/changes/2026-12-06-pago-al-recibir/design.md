@@ -295,7 +295,7 @@ El banco puede rechazar una devolucion dias despues de aceptarla (`refund.failed
 efecto» cuando el dinero regreso de otra forma. Ningun otro aviso ni relectura baja lo devuelto: pueden ser de
 antes. Si el aviso se pierde, la comparacion de cada dia abre `otro_devuelto`. Lo devuelto se lee sumando los
 reembolsos del cargo que no fallaron ni se cancelaron; con mas de los que Stripe da en una lectura, vale
-`amount_refunded`.
+`amount_refunded`. Si una disputa ya regreso todo, el rechazo no cambia la orden ni avisa.
 
 ## 7. Proveedor
 

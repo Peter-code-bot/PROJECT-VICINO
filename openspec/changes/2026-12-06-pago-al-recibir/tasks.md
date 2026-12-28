@@ -1932,7 +1932,7 @@ staging con el Stripe de prueba y en computadora.
       Hecho en staging (23-dic): el destino esta activo con sus 8 eventos, y los avisos llegaron
       firmados y se procesaron sin error. El de produccion es otro y va en T-47.
       Desde el 28-dic son **9**: falta agregar `refund.failed` al destino de staging, despues de aplicar
-      `20261231003000` y de desplegar `pagos-webhook` y `pagos-trabajador`. La lista completa es
+      `20261231003000` y de desplegar `pagos-webhook`, `pagos-trabajador` y `pagos-reserva`. La lista completa es
       `EVENTOS_STRIPE`, en `supabase/functions/_shared/pagos/eventos.ts`.
 - [x] T-42 **Pedro**: secretos de las funciones en staging (`PAGOS_HABILITADO=false`,
       `PAGOS_PROVEEDOR=stripe`, `PAGOS_MODO=prueba`, `PAGOS_SITIO_URL`, las tres de Stripe,

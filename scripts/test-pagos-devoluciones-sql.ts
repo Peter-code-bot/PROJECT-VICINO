@@ -153,6 +153,15 @@ async function main(): Promise<void> {
       await avisoDeRechazo(proveedor, c, 0);
       assert.deepEqual(await comoEsta(c.orden), ["en_disputa", 3_000]);
     });
+    // Si una disputa ya regresó todo, el rechazo no deja nada que decidir: ni cambia la orden ni avisa.
+    await sinRastro(async () => {
+      const proveedor = crearProveedorFalso();
+      const c = await compra(proveedor);
+      await devolver(proveedor, c.orden);
+      await disputa(c, "perdido", MONTO);
+      await avisoDeRechazo(proveedor, c, 0);
+      assert.deepEqual([await comoEsta(c.orden), await alertasDe(c.orden)], [["reembolsada", MONTO], []]);
+    });
     // Con un caso ya abierto no cambia de estado, pero queda en su historia y se avisa.
     await sinRastro(async () => {
       const proveedor = crearProveedorFalso();
