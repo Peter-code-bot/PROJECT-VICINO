@@ -1,4 +1,4 @@
-import { publicProfileName } from "@vicino/shared";
+import { normalizarUrlResenasGoogle, publicProfileName } from "@vicino/shared";
 import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import Link from "next/link";
@@ -78,13 +78,19 @@ export default async function ReviewPage({ searchParams }: Props) {
 
   const { data: reviewedProfile, error: profileError } = await supabase
     .from("profiles")
-    .select("nombre, es_vendedor, seller_type, nombre_negocio")
+    .select("nombre, es_vendedor, seller_type, nombre_negocio, google_resenas_url")
     .eq("id", reviewedId)
     .single();
   // Sin el nombre la resena se escribe igual. PGRST116: su perfil ya no se puede ver.
   if (profileError && profileError.code !== "PGRST116") {
     Sentry.captureException(profileError, { tags: { action: "resena_nombre" } });
   }
+
+  // Solo a quien compró, con la misma regla con que el negocio lo guarda. Como en su ficha, sin modo vendedor no hay enlaces.
+  const resenaGoogle =
+    reviewType === "buyer_to_seller" && reviewedProfile?.es_vendedor && reviewedProfile.google_resenas_url
+      ? normalizarUrlResenasGoogle(reviewedProfile.google_resenas_url)
+      : null;
 
   const product = Array.isArray(sale.products_services)
     ? sale.products_services[0]
@@ -131,6 +137,7 @@ export default async function ReviewPage({ searchParams }: Props) {
           reviewedId={reviewedId}
           reviewType={reviewType}
           returnHref={returnHref}
+          resenaGoogle={resenaGoogle}
         />
       )}
     </div>

@@ -5,13 +5,16 @@
  * también HEIC, y la reseña fallaba al enviarla, ya escrita. Al elegirla, cada
  * foto pasa por el preparador de las fotos de una publicación, y se sube lo que
  * él devuelve: nunca el archivo del teléfono.
+ *
+ * Y lo que se ve al publicarla: si el negocio puso su enlace de reseñas de Google, se ofrece
+ * escribirla también ahí, igual con cualquier calificación, y la pantalla espera.
  */
 import assert from "node:assert/strict";
 import { resolveObjectURL } from "node:buffer";
 import { test } from "node:test";
 import { readProductImageMetadata } from "../../../../lib/media/prepare-product-image";
 import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../../lib/pruebas/cargar-real";
-import { pintorDeCliente, textoDe } from "../../../../lib/pruebas/pintar-cliente";
+import { conEfectos, pintorDeCliente, textoDe } from "../../../../lib/pruebas/pintar-cliente";
 
 /** Los del almacén: supabase/migrations/20260320000017_storage_buckets.sql. */
 const ADMITIDOS = ["image/jpeg", "image/png", "image/webp"];
@@ -76,20 +79,30 @@ interface Opciones {
   fallaLaSubida?: number;
   /** Se corta la red al retirar las fotos. */
   sinRedAlRetirar?: boolean;
+  /** El enlace de reseñas de Google del negocio. */
+  resenaGoogle?: string | null;
 }
 
 const Miniatura = () => null;
+const EnlaceExterno = () => null;
 const clasesDe = (props?: Record<string, unknown>) => String(props?.className).split(/\s+/);
 
-async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubir, alPublicar, fallaLaSubida, sinRedAlRetirar }: Opciones = {}) {
+async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubir, alPublicar, fallaLaSubida, sinRedAlRetirar, resenaGoogle = null }: Opciones = {}) {
   const pintor = pintorDeCliente();
+  const efectos = conEfectos(pintor.react);
+  const irA = espia<[string]>();
+  const router = { replace: irA, push: irA, refresh: () => undefined };
+  /** Lo que la pantalla dejó para después: qué y a los cuántos milisegundos. */
+  const esperas: Array<[() => void, number]> = [];
   const subidas = espia<[string, Blob]>();
   const retiradas = espia<[string[]]>();
   const publicadas = espia<[Record<string, unknown>]>();
   const { ReviewForm } = await cargarReal<{ ReviewForm: (props: object) => unknown }>("app/(account)/historial/review/review-form.tsx", {
     stubs: {
-      react: pintor.react,
+      react: efectos.react,
       "next/image": { default: Miniatura },
+      "next/navigation": { useRouter: () => router },
+      "@/components/comunidades/enlace-externo": { EnlaceExterno },
       ...(navegador ? {} : { [PREPARADOR]: { prepararFotoDeSolicitud: preparar } }),
       "@/lib/supabase/client": {
         createClient: () => ({
@@ -115,10 +128,13 @@ async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubi
       },
     },
     aislarEntrada: { reales: ["@/lib/utils", "@/lib/storage/cache", "@/lib/errores/traducir", PREPARADOR] },
-    globales: navegador,
+    globales: {
+      window: { setTimeout: (que: () => void, ms: number) => esperas.push([que, ms]), clearTimeout: () => undefined },
+      ...navegador,
+    },
   });
   const pintado = pintor.montar(ReviewForm, {
-    saleConfirmationId: VENTA, productId: "p1", reviewedId: "v1", reviewType: "buyer_to_seller", returnHref: "/historial",
+    saleConfirmationId: VENTA, productId: "p1", reviewedId: "v1", reviewType: "buyer_to_seller", returnHref: "/historial", resenaGoogle,
   });
   const selector = () => {
     const elemento = buscarElementos(pintado.arbol(), "input").find(({ props }) => props?.type === "file");
@@ -126,7 +142,15 @@ async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubi
     return elemento.props;
   };
   return {
-    selector, subidas, publicadas, retiradas,
+    selector, subidas, publicadas, retiradas, irA, esperas,
+    /** Vuelve a pintar y corre los efectos que toquen, como React después de un cambio. */
+    asentar: () => {
+      pintado.arbol();
+      efectos.correr();
+    },
+    enlacesFuera: () => buscarElementos(pintado.arbol(), EnlaceExterno),
+    alertas: () => buscarElementos(pintado.arbol(), "div").filter(({ props }) => props?.role === "alert").map(textoDe),
+    volver: () => pintado.tocar("← Volver al historial"),
     rutas: () => subidas.llamadas.map(([ruta]) => ruta),
     texto: () => textoDe(pintado.arbol()),
     miniaturas: () => buscarElementos(pintado.arbol(), Miniatura).map(({ props }) => String(props?.src)),
@@ -152,8 +176,8 @@ async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubi
       await (selector().onChange as (evento: object) => unknown)({ target: campo });
       return campo;
     },
-    enviar: async () => {
-      await pintado.tocar("5 estrellas");
+    enviar: async (estrellas = 5) => {
+      await pintado.tocar(estrellas === 1 ? "1 estrella" : `${estrellas} estrellas`);
       const [formulario] = buscarElementos(pintado.arbol(), "form");
       await (formulario?.props?.onSubmit as (evento: object) => Promise<void>)({ preventDefault: () => undefined });
     },
@@ -308,6 +332,57 @@ test("con la reseña publicada, las fotos se quedan", async () => {
   await pantalla.enviar();
   assert.equal(pantalla.publicadas.llamadas.length, 1);
   assert.deepEqual(pantalla.retiradas.llamadas, []);
+});
+
+const EN_GOOGLE = "https://g.page/r/ejemplo/review";
+
+test("publicada, ofrece escribirla también en Google, igual con cualquier calificación, y la pantalla espera", async () => {
+  const textos = new Set<string>();
+  for (const estrellas of [1, 2, 3, 4, 5]) {
+    const pantalla = await montar({ resenaGoogle: EN_GOOGLE });
+    pantalla.asentar();
+    assert.equal(pantalla.enlacesFuera().length, 0, "antes de publicarla no se ofrece");
+    await pantalla.enviar(estrellas);
+    pantalla.asentar();
+
+    assert.equal(pantalla.publicadas.llamadas[0]?.[0].rating, estrellas);
+    const [enlace, ...otros] = pantalla.enlacesFuera();
+    assert.equal(otros.length, 0);
+    assert.equal(enlace?.props?.href, EN_GOOGLE);
+    assert.match(textoDe(enlace), /^Escribir en Google \(se abre fuera de VICINO\)$/);
+    assert.ok(clasesDe(enlace?.props).includes("min-h-11"));
+    textos.add(pantalla.texto());
+
+    assert.deepEqual(pantalla.esperas, [], "se iba al historial con el botón a la vista");
+    assert.deepEqual(pantalla.irA.llamadas, []);
+    await pantalla.volver();
+    assert.deepEqual(pantalla.irA.llamadas, [["/historial"]]);
+  }
+  assert.equal(textos.size, 1, "a todas las personas se les dice lo mismo");
+  const [texto = ""] = textos;
+  assert.match(texto, /¡Reseña enviada con éxito!/);
+  assert.doesNotMatch(texto, /Redirigiendo|descuento|regalo|premio|gratis|puntos|estrella/i);
+});
+
+test("sin enlace de Google, publicada la reseña regresa sola al historial como siempre", async () => {
+  const pantalla = await montar();
+  await pantalla.enviar();
+  pantalla.asentar();
+  assert.equal(pantalla.enlacesFuera().length, 0);
+  assert.match(pantalla.texto(), /Gracias por tu feedback\. Redirigiendo al historial\.\.\./);
+  assert.doesNotMatch(pantalla.texto(), /Google/);
+  assert.deepEqual(pantalla.esperas.map(([, ms]) => ms), [2000]);
+  pantalla.esperas[0]![0]();
+  assert.deepEqual(pantalla.irA.llamadas, [["/historial"]]);
+});
+
+test("si la reseña no se publicó, no se ofrece Google y el motivo se anuncia", async () => {
+  const pantalla = await montar({ resenaGoogle: EN_GOOGLE, alPublicar: { code: "23505", message: "unique_review_per_sale" } });
+  assert.deepEqual(pantalla.alertas(), []);
+  await pantalla.enviar();
+  pantalla.asentar();
+  assert.deepEqual(pantalla.alertas(), ["Ya publicaste tu reseña de esta venta."]);
+  assert.equal(pantalla.enlacesFuera().length, 0);
 });
 
 test("cada foto se puede quitar sin ratón: el botón siempre se ve, mide 44 px y no se sale de su miniatura", async () => {

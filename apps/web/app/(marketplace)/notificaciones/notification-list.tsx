@@ -25,6 +25,7 @@ import {
   CalendarDays,
   CreditCard,
   ShieldAlert,
+  Flag,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getNotificationHref } from "@/lib/notificaciones/destino";
@@ -161,6 +162,24 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     tag: "Administración",
     tagBg: "bg-[color:var(--brand-tint)]",
     tagColor: "text-brand-texto",
+    accent: false,
+  },
+  // Entró algo a la cola crítica de moderación, solo para administración (20261231006800). No dice de qué se trata.
+  moderacion_urgente: {
+    icon: ShieldAlert,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: "Administración",
+    tagBg: "bg-[color:var(--brand-tint)]",
+    tagColor: "text-brand-texto",
+    accent: false,
+  },
+  // Se cerró un reporte que mandaste (admin/moderation/actions.ts).
+  reporte_revisado: {
+    icon: Flag,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: null,
     accent: false,
   },
   // Comunidades (20260912200000 y 20260912230000). Basta el badge de la campana
