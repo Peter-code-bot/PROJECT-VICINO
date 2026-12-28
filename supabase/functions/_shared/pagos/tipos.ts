@@ -23,6 +23,7 @@ export type TipoEvento =
   | "pago.capturado"
   | "pago.anulado"
   | "reembolso.creado"
+  | "reembolso.fallido"
   | "pago.sincronizado"
   | "contracargo.abierto"
   | "contracargo.cerrado"

@@ -117,6 +117,19 @@ test("del dinero dice lo que pasa: lo aparta el banco, se cobra con el código y
   assert.match(respuesta("devolver-un-pago", ENCENDIDA), /sale de tu saldo de Stripe\. Stripe no regresa la tarifa que ya cobró\./);
 });
 
+test("quien activa sus cobros sabe qué tener a la mano, qué página poner y con qué nombre saldrá su cargo", () => {
+  const cobrar = respuesta("cobrar-con-tarjeta", ENCENDIDA);
+  for (const dato of [/tu RFC/, /tu CLABE/, /tu INE/, /un teléfono que puedan ver tus clientes/]) assert.match(cobrar, dato);
+  const pagina = respuesta("pagina-web-para-stripe", ENCENDIDA);
+  assert.match(pagina, /tu página pública de VICINO/);
+  assert.match(pagina, /«Compartir perfil»/);
+  assert.match(pagina, /al menos una publicación activa/);
+  // El cargo es de su cuenta de Stripe: VICINO no le pone nombre, y sin uno Stripe toma la dirección de la página.
+  const nombre = respuesta("nombre-que-ve-quien-me-compra", ENCENDIDA);
+  assert.match(nombre, /El que tú registres en Stripe, no el de VICINO/);
+  assert.match(nombre, /Si no pones ninguno, puede salir la dirección de la página web que diste/);
+});
+
 test("para pagar con tarjeta confirma primero quien vende: si lo hace quien compra, la venta se cierra sin ella", () => {
   assert.match(buscar("pagar-con-tarjeta", ENCENDIDA).pasos?.[0] ?? "", /deja que quien vende confirme primero la venta/);
   assert.match(buscar("como-comprar", ENCENDIDA).pasos?.[2] ?? "", /si confirman ellos primero la venta, te sale «Pagar al recibir»/);

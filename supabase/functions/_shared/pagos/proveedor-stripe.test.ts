@@ -336,6 +336,42 @@ Deno.test("verificarWebhook acepta una firma buena y rechaza un cuerpo cambiado"
   await assert.rejects(proveedor.verificarWebhook(cuerpo, null), esFirmaInvalida);
 });
 
+// docs.stripe.com/refunds: el banco puede rechazar una devolucion despues, y entonces queda `failed` en la lista del cargo.
+Deno.test("consultarPago pide las devoluciones del cargo y no cuenta la que rechazo el banco", async () => {
+  const devolucion = (status: string, amount: number) => ({ id: `re_${status}`, object: "refund", status, amount });
+  const cargo = { ...PI.latest_charge, amount_refunded: 15000,
+    refunds: { object: "list", has_more: false, data: [devolucion("failed", 11000), devolucion("succeeded", 4000)] } };
+  const { f, peticiones } = fetchFalso(() => json({ ...PI, latest_charge: cargo }));
+  const proveedor = crearProveedorStripe({ secreta: "rk_test_FALSO", webhook: null, fetch: f });
+  assert.equal((await proveedor.consultarPago({ pagoId: "pi_1Falso", cuentaId: "acct_1Falso" })).reembolsado, 4000);
+  const pedido = new URL(peticiones[0]!.url).searchParams;
+  assert.deepEqual([pedido.get("expand[0]"), pedido.get("expand[1]")], ["latest_charge", "latest_charge.refunds"]);
+});
+
+Deno.test("reembolsar: una devolucion que nace rechazada es un rechazo, con su motivo", async () => {
+  const pedir = (devolucion: Record<string, unknown>) => {
+    const { f, peticiones } = fetchFalso((p) => json(p.metodo === "POST" ? { id: "re_1Falso", object: "refund", amount: 15000, ...devolucion } : PI));
+    return crearProveedorStripe({ secreta: "rk_test_FALSO", webhook: null, fetch: f, registrar: () => undefined })
+      .reembolsar({ pagoId: "pi_1Falso", cuentaId: "acct_1Falso", monto: 15000, clave: "op-7" }).then((r) => ({ r, peticiones }));
+  };
+  const casos: [Record<string, unknown>, string][] = [
+    [{ status: "failed", failure_reason: "expired_or_canceled_card" }, "expired_or_canceled_card"],
+    [{ status: "failed", failure_reason: "Con Espacios" }, "rechazo_proveedor"],
+    [{ status: "canceled" }, "rechazo_proveedor"],
+  ];
+  for (const [devolucion, codigo] of casos) {
+    const { r, peticiones } = await pedir(devolucion);
+    assert.deepEqual(r, { resultado: "rechazo", codigo });
+    assert.equal(peticiones.length, 1);
+  }
+  // En camino o hecha, se relee el pago.
+  for (const status of ["pending", "succeeded"]) {
+    const { r, peticiones } = await pedir({ status });
+    assert.equal(r.resultado, "ok");
+    assert.deepEqual(peticiones.map((p) => p.metodo), ["POST", "GET"]);
+  }
+});
+
 Deno.test("un error de red en capturar es desconocido", async () => {
   const { f, peticiones } = fetchFalso(() => {
     throw new TypeError("fetch failed");

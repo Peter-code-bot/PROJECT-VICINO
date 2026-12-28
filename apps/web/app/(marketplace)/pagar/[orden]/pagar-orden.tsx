@@ -100,7 +100,7 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
     try {
       await cargarStripeDeCuenta(llavePublicable, cuentaConectada, loadStripe);
     } catch (error: unknown) {
-      // Sin conexion, un bloqueador o la CSP. <Elements> no avisa: dejaria el formulario vacio y su boton apagado.
+      // Sin conexion, un bloqueador, la CSP o una descarga que no termina. <Elements> no avisa: dejaria el formulario vacio y su boton apagado.
       return sinFormulario(error);
     }
     setFase({ tipo: "formulario", pago: resultado.datos });
@@ -204,7 +204,7 @@ export function PagarOrden(i: { ordenId: string; rutaChat: string; montoCentavos
               void empezar();
             }}
           >
-            Intentar de nuevo
+            Reintentar
           </button>
         </div>
       )}
