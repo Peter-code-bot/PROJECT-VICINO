@@ -84,6 +84,30 @@ test("el resultado de un reclamo dice lo que se decidio, no un movimiento que au
   assert.match(parcial.texto, /\$50\.00/);
 });
 
+test("si regresó otra cantidad que la decidida, el reclamo dice cuánto regresó; si aún no se mueve el dinero, solo lo decidido", async () => {
+  const parcial = { estado: "resuelto", resuelto_at: FECHA, resultado: "reembolso_parcial", monto_reembolso: 5_000 } as const;
+  const total = { ...parcial, resultado: "reembolso_total", monto_reembolso: 10_000 };
+  const casos: Array<[que: string, Partial<OrdenPagoVista>, Partial<ReclamoVista>, regreso: string | null]> = [
+    ["salió menos", { estado: "cobrada", monto_reembolsado: 3_000 }, parcial, "$30.00"],
+    ["una disputa regresó el resto", { estado: "reembolsada", monto_reembolsado: 10_000 }, parcial, "$100.00"],
+    ["era todo y salió menos", { estado: "cobrada", monto_reembolsado: 4_000 }, total, "$40.00"],
+    ["salió lo decidido", { estado: "cobrada", monto_reembolsado: 5_000 }, parcial, null],
+    ["salió todo", { estado: "reembolsada", monto_reembolsado: 10_000 }, total, null],
+    // Lo que faltaba era menos que todo: aun así regresó completo.
+    ["salió lo que faltaba", { estado: "reembolsada", monto_reembolsado: 10_000 }, { ...total, monto_reembolso: 7_000 }, null],
+    ["sigue en revisión", { estado: "en_disputa", monto_reembolsado: 2_000 }, parcial, null],
+    ["no se sabe de ninguno", { estado: "cobrada", monto_reembolsado: 0 }, parcial, null],
+    ["no se decidió devolver", { estado: "cobrada", monto_reembolsado: 2_000 }, { ...parcial, resultado: "sin_efecto", monto_reembolso: null }, null],
+  ];
+  for (const rol of ["comprador", "vendedor"] as const) {
+    for (const [que, deLaOrden, delReclamo, regreso] of casos) {
+      const { texto } = await pintar({ orden: orden(deLaOrden), reclamo: reclamo(delReclamo), rol });
+      assert.equal(/En total regresaron (\$[\d.,]+\d)\./.exec(texto)?.[1] ?? null, regreso, `${rol}: ${que}`);
+      if (delReclamo.resultado === "reembolso_parcial") assert.match(texto, /Decisión: reembolso parcial\. Monto: \$50\.00\./, que);
+    }
+  }
+});
+
 test("un reembolso parcial se da por hecho solo cuando el procesador lo confirmo", async () => {
   for (const rol of ["comprador", "vendedor"] as const) {
     assert.doesNotMatch((await pintar({ orden: orden(), rol })).texto, /Se reembolsaron/, rol);
