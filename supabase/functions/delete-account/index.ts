@@ -4,11 +4,13 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
-  barrerVideosRezagados,
+  anotarTodo,
+  barrerRezagados,
   borrarArchivosDeLaCuenta,
   recolectar,
   type Almacen,
   type Consultas,
+  type FilaPendiente,
   type ResumenBarrido,
 } from "./barrido.ts";
 import { identidadReciente } from "./identidad.ts";
@@ -20,7 +22,23 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+// Los tiempos se cuentan desde que llega la peticion. Supabase corta la funcion a
+// los 150 s: el barrido para antes, con margen para anotar lo que falto, borrar la
+// cuenta de Auth y contestar.
+const BARRIDO_MS = 75_000;
+const SEGUNDA_PASADA_MS = 130_000;
+/** Una llamada a storage o a la base que no contesta no se lleva el tiempo de las demas. */
+const LLAMADA_MS = 20_000;
+/** Lo que se espera a que termine de llegar una foto que ya se estaba subiendo. */
+const SUBIDAS_EN_CURSO_MS = 10_000;
+
+const conLimite: typeof fetch = (entrada, opciones) =>
+  fetch(entrada, { ...opciones, signal: opciones?.signal ?? AbortSignal.timeout(LLAMADA_MS) });
+
 serve(async (req) => {
+  const inicio = Date.now();
+  const antesDe = (ms: number) => () => Date.now() - inicio < ms;
+
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -84,8 +102,14 @@ serve(async (req) => {
     // para siempre las fotos de resena ({usuario}/{venta}/) y las de chat
     // ({chat}/{usuario}/), que el barrido viejo buscaba en otra parte.
     // recolectar() no lanza por una lectura fallida: la anota y sigue.
-    const consultas = consultasDe(adminClient);
-    const almacen = almacenDe(adminClient);
+    // Con su propio cliente, que limita cada llamada: delete_user_data y la baja
+    // de Auth van sin limite, porque cortarlas dejaria sin saber si se hicieron.
+    const clienteDelBarrido = createClient(supabaseUrl, supabaseSecretKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+      global: { fetch: conLimite },
+    });
+    const consultas = consultasDe(clienteDelBarrido);
+    const almacen = almacenDe(clienteDelBarrido);
     const previos = await recolectar(consultas, userId);
 
     // 3) Delete relational data via SQL function
@@ -133,25 +157,26 @@ serve(async (req) => {
     // pero queda en storage_cleanup_pending, porque despues de borrar la
     // cuenta de Auth ya nada lleva hasta esos archivos.
     let storage: ResumenBarrido | null = null;
+    let interrupcion: { anotados: FilaPendiente[]; sinAnotar: FilaPendiente[] } | null = null;
     try {
-      storage = await borrarArchivosDeLaCuenta({ almacen, consultas, usuario: userId, previos });
+      storage = await borrarArchivosDeLaCuenta({ almacen, consultas, usuario: userId, previos, hayTiempo: antesDe(BARRIDO_MS) });
+      const { anotados, sinAnotar, ...numeros } = storage;
       if (storage.pendientes > 0 || storage.restantes > 0 || storage.sinComprobar || storage.descartados > 0) {
-        console.warn("delete-account: limpieza de storage incompleta", storage);
+        console.warn("delete-account: limpieza de storage incompleta", { ...numeros, anotados: anotados.length });
       }
-      if (storage.anotacionFallida) {
-        console.error("delete-account: no se pudo escribir storage_cleanup_pending", { pendientes: storage.pendientes });
+      if (sinAnotar.length > 0) {
+        console.error("delete-account: no se pudo escribir storage_cleanup_pending", { sinAnotar: sinAnotar.length });
       }
     } catch (storageErr) {
       console.error("delete-account: el barrido de storage se interrumpio", storageErr);
-      try {
-        await consultas.anotar(userId, [{
-          bucket: "*",
-          path: `owner:${userId}`,
-          motivo: `barrido interrumpido: ${storageErr instanceof Error ? storageErr.message : String(storageErr)}`.slice(0, 500),
-        }]);
-      } catch (e) {
-        console.error("delete-account: tampoco se pudo anotar la interrupcion", e);
-      }
+      const fila: FilaPendiente = {
+        bucket: "*",
+        path: `owner:${userId}`,
+        motivo: `barrido interrumpido: ${storageErr instanceof Error ? storageErr.message : String(storageErr)}`,
+      };
+      const sinAnotar = await anotarTodo(consultas, userId, [...previos.fallos, fila]);
+      interrupcion = { anotados: sinAnotar.length > 0 ? [] : [...previos.fallos, fila], sinAnotar };
+      if (sinAnotar.length > 0) console.error("delete-account: tampoco se pudo anotar la interrupcion");
     }
 
     // 5) Delete from auth.users (irrevocable)
@@ -188,13 +213,22 @@ serve(async (req) => {
       );
     }
 
-    // 6) Un video que se termino de convertir entre el barrido y este punto. La
-    // cuenta ya se borro: va al fondo para no cambiar ni retrasar la respuesta.
-    const segundaPasada = barrerVideosRezagados({ almacen, consultas, usuario: userId })
+    // 6) Lo que llego entre el barrido y este punto: un video que se termino de
+    // convertir, una foto que se subia desde otra pestana. La cuenta ya se
+    // borro: va al fondo para no cambiar ni retrasar la respuesta.
+    const enElFondo = typeof EdgeRuntime !== "undefined";
+    const segundaPasada = new Promise<void>((listo) => setTimeout(listo, enElFondo ? SUBIDAS_EN_CURSO_MS : 0))
+      .then(() => barrerRezagados({
+        almacen,
+        consultas,
+        usuario: userId,
+        anteriores: storage ?? interrupcion,
+        hayTiempo: antesDe(SEGUNDA_PASADA_MS),
+      }))
       .then((tardios) => {
-        if (tardios.pendientes > 0) console.warn("delete-account: quedaron videos por borrar", tardios);
+        if (tardios.pendientes > 0) console.warn("delete-account: quedaron archivos por borrar", tardios);
       })
-      .catch((e) => console.error("delete-account: la segunda pasada de videos se interrumpio", e));
+      .catch((e) => console.error("delete-account: la segunda pasada se interrumpio", e));
     if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(segundaPasada);
     else await segundaPasada;
 

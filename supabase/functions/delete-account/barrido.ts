@@ -17,9 +17,13 @@
 //         sube el worker de video sin dueno);
 //      d. las imagenes sueltas de comentarios ajenos que se fueron;
 //      e. otra vez por dueno: lo que siga ahi se anota.
-//   3. Con la cuenta de Auth YA borrada, barrerVideosRezagados().
+//   3. Con la cuenta de Auth YA borrada, barrerRezagados().
 //   Todo lo que no se pudo borrar o comprobar queda en storage_cleanup_pending:
 //   despues se borra la cuenta de Auth y, sin esa fila, nadie sabria que falta.
+//
+//   La funcion tiene un tope de duracion. hayTiempo() dice si todavia alcanza:
+//   cuando ya no, el barrido para y anota lo que falto, en vez de que lo corten
+//   sin haber dejado dicho nada.
 
 import {
   esCarpetaSegura,
@@ -97,6 +101,16 @@ const PAGINAS_MAX = 100;
 const PROFUNDIDAD_MAX = 5;
 /** Carpetas que se barren a la vez: una cuenta con cientos de chats cabe en el tiempo de la funcion. */
 const CARPETAS_A_LA_VEZ = 4;
+/** Lo que se espera antes del segundo y del tercer intento de anotar. */
+const ESPERAS_AL_ANOTAR_MS = [300, 1500];
+const SIN_TIEMPO = "se acabo el tiempo de la funcion";
+
+/** Si todavia alcanza el tiempo para seguir barriendo. */
+export type HayTiempo = () => boolean;
+const siempre: HayTiempo = () => true;
+
+type Esperar = (ms: number) => Promise<void>;
+const dormir: Esperar = (ms) => new Promise((listo) => setTimeout(listo, ms));
 
 export interface Barrido {
   readonly borrados: number;
@@ -111,10 +125,12 @@ export interface ResumenBarrido {
   readonly restantes: number;
   /** No se pudo buscar por dueno: ni se borro lo de fuera de las carpetas ni se comprobo el final. */
   readonly sinComprobar: boolean;
-  /** No se pudo escribir storage_cleanup_pending. */
-  readonly anotacionFallida: boolean;
   /** Entradas raras que el plan ignoro (ids que no son uuid, rutas fuera de su carpeta). */
   readonly descartados: number;
+  /** Lo que ya quedo escrito en storage_cleanup_pending. Son rutas: no van al log. */
+  readonly anotados: readonly FilaPendiente[];
+  /** Lo que no se pudo escribir ahi. barrerRezagados() lo intenta una vez mas. */
+  readonly sinAnotar: readonly FilaPendiente[];
 }
 
 const esUuid = (v: unknown): v is string => typeof v === "string" && UUID_RE.test(v);
@@ -160,17 +176,52 @@ function porBucket(archivos: readonly Archivo[]): Map<string, string[]> {
 // Storage
 // ---------------------------------------------------------------------------
 
-/** Borra rutas exactas de un bucket, por lotes. Lo que falla se devuelve como pendiente. */
-export async function borrarRutas(almacen: Almacen, bucket: string, rutas: readonly string[]): Promise<Barrido> {
+/** De unas rutas, las que siguen en el bucket. La que no se pudo comprobar cuenta como que sigue. */
+async function lasQueSiguen(almacen: Almacen, bucket: string, rutas: readonly string[], hayTiempo: HayTiempo): Promise<string[]> {
+  const porCarpeta = new Map<string, string[]>();
+  for (const ruta of rutas) {
+    const carpeta = ruta.slice(0, Math.max(0, ruta.lastIndexOf("/")));
+    porCarpeta.set(carpeta, [...(porCarpeta.get(carpeta) ?? []), ruta]);
+  }
+  const siguen: string[] = [];
+  for (const [carpeta, suyas] of porCarpeta) {
+    const { entradas, pendientes } = await listarTodo(almacen, bucket, carpeta, hayTiempo);
+    if (pendientes.length > 0) {
+      siguen.push(...suyas);
+      continue;
+    }
+    const nombres = new Set(entradas.filter((e) => e.id !== null).map((e) => (carpeta === "" ? e.name : `${carpeta}/${e.name}`)));
+    siguen.push(...suyas.filter((ruta) => nombres.has(ruta)));
+  }
+  return siguen;
+}
+
+/**
+ * Borra rutas exactas de un bucket, por lotes. remove() contesta sin error
+ * aunque deje algo sin borrar: solo se da por hecho lo que confirma. Si confirma
+ * menos de lo que se le pidio, o falla, se mira que sigue ahi y se intenta otra
+ * vez. Lo que quede se devuelve como pendiente.
+ */
+export async function borrarRutas(
+  almacen: Almacen,
+  bucket: string,
+  rutas: readonly string[],
+  hayTiempo: HayTiempo = siempre,
+): Promise<Barrido> {
   let borrados = 0;
   const pendientes: FilaPendiente[] = [];
   for (const lote of trozos(rutas, LOTE_BORRADO)) {
-    const { data, error } = await intentar(() => almacen.remove(bucket, lote));
-    if (error) {
-      for (const path of lote) pendientes.push({ bucket, path, motivo: `remove: ${error.message}` });
-      continue;
+    let faltan = lote;
+    let motivo = SIN_TIEMPO;
+    for (let intento = 0; intento < 2 && faltan.length > 0 && hayTiempo(); intento++) {
+      const pedidas = faltan;
+      const { data, error } = await intentar(() => almacen.remove(bucket, pedidas));
+      const confirmados = error || !Array.isArray(data) ? 0 : data.length;
+      borrados += confirmados;
+      motivo = error ? `remove: ${error.message}` : "remove: contesto sin error y sigue ahi";
+      faltan = confirmados >= pedidas.length ? [] : await lasQueSiguen(almacen, bucket, pedidas, hayTiempo);
     }
-    borrados += Array.isArray(data) ? data.length : lote.length;
+    for (const path of faltan) pendientes.push({ bucket, path, motivo });
   }
   return { borrados, pendientes };
 }
@@ -179,9 +230,11 @@ async function listarTodo(
   almacen: Almacen,
   bucket: string,
   carpeta: string,
+  hayTiempo: HayTiempo,
 ): Promise<{ entradas: EntradaListado[]; pendientes: FilaPendiente[] }> {
   const entradas: EntradaListado[] = [];
   for (let pagina = 0; pagina < PAGINAS_MAX; pagina++) {
+    if (!hayTiempo()) return { entradas, pendientes: [{ bucket, path: `${carpeta}/`, motivo: SIN_TIEMPO }] };
     const { data, error } = await intentar(() =>
       almacen.list(bucket, carpeta, { limit: PAGINA, offset: pagina * PAGINA }),
     );
@@ -200,12 +253,12 @@ const nombreDeCarpetaValido = (nombre: string) =>
 // subcarpeta (id null) pasada a remove() no borra nada y tampoco falla. Las
 // fotos de chat ({chat}/{usuario}/) y los videos procesados
 // ({usuario}/processed/) viven justo ahi.
-async function barrer(almacen: Almacen, bucket: string, carpeta: string, nivel: number): Promise<Barrido> {
+async function barrer(almacen: Almacen, bucket: string, carpeta: string, nivel: number, hayTiempo: HayTiempo): Promise<Barrido> {
   // Tope de profundidad: una estructura inesperada no deja la cuenta a medio borrar.
   if (nivel > PROFUNDIDAD_MAX) {
     return { borrados: 0, pendientes: [{ bucket, path: `${carpeta}/`, motivo: "demasiada profundidad" }] };
   }
-  const { entradas, pendientes: alListar } = await listarTodo(almacen, bucket, carpeta);
+  const { entradas, pendientes: alListar } = await listarTodo(almacen, bucket, carpeta, hayTiempo);
   const pendientes: FilaPendiente[] = [...alListar];
   let borrados = 0;
 
@@ -214,13 +267,13 @@ async function barrer(almacen: Almacen, bucket: string, carpeta: string, nivel: 
       pendientes.push({ bucket, path: `${carpeta}/`, motivo: "subcarpeta con nombre invalido" });
       continue;
     }
-    const r = await barrer(almacen, bucket, `${carpeta}/${sub.name}`, nivel + 1);
+    const r = await barrer(almacen, bucket, `${carpeta}/${sub.name}`, nivel + 1, hayTiempo);
     borrados += r.borrados;
     pendientes.push(...r.pendientes);
   }
 
   const rutas = entradas.filter((e) => e.id !== null).map((e) => `${carpeta}/${e.name}`);
-  const r = await borrarRutas(almacen, bucket, rutas);
+  const r = await borrarRutas(almacen, bucket, rutas, hayTiempo);
   return { borrados: borrados + r.borrados, pendientes: [...pendientes, ...r.pendientes] };
 }
 
@@ -229,14 +282,19 @@ async function barrer(almacen: Almacen, bucket: string, carpeta: string, nivel: 
  * uno o dos uuid: una carpeta vacia listaria la raiz del bucket y la
  * recursion se llevaria los archivos de todas las cuentas.
  */
-export async function barrerCarpeta(almacen: Almacen, bucket: string, carpeta: string): Promise<Barrido> {
+export async function barrerCarpeta(
+  almacen: Almacen,
+  bucket: string,
+  carpeta: string,
+  hayTiempo: HayTiempo = siempre,
+): Promise<Barrido> {
   if (!esCarpetaSegura(carpeta)) {
     return {
       borrados: 0,
       pendientes: [{ bucket, path: `${carpeta}/`, motivo: "carpeta fuera de la convencion: no se barrio" }],
     };
   }
-  return barrer(almacen, bucket, carpeta, 0);
+  return barrer(almacen, bucket, carpeta, 0, hayTiempo);
 }
 
 // ---------------------------------------------------------------------------
@@ -267,10 +325,12 @@ async function leerPaginado<T>(
 export async function archivosDelDueno(
   consultas: Consultas,
   usuario: string,
+  hayTiempo: HayTiempo = siempre,
 ): Promise<{ archivos: Archivo[]; error: ErrorSimple | null }> {
   const archivos: Archivo[] = [];
   let despues = "";
   for (let pagina = 0; pagina < PAGINAS_MAX; pagina++) {
+    if (!hayTiempo()) return { archivos, error: { message: SIN_TIEMPO } };
     const { data, error } = await intentar(() => consultas.archivosDelDueno(usuario, despues));
     if (error) return { archivos, error };
     const lote = data ?? [];
@@ -373,26 +433,38 @@ export async function supervivientes(
   return { siguen: { chats, ventas, comentarios }, fallos };
 }
 
-async function anotarTodo(consultas: Consultas, usuario: string, filas: readonly FilaPendiente[]): Promise<boolean> {
-  let bien = true;
+/**
+ * Escribe en storage_cleanup_pending, con tres intentos por lote, y devuelve lo
+ * que no se pudo escribir. Si se escribio y se perdio la respuesta, la fila sale
+ * dos veces: es mejor que ninguna.
+ */
+export async function anotarTodo(
+  consultas: Consultas,
+  usuario: string,
+  filas: readonly FilaPendiente[],
+  esperar: Esperar = dormir,
+): Promise<FilaPendiente[]> {
+  const sinAnotar: FilaPendiente[] = [];
   for (const lote of trozos(filas, LOTE_ANOTAR)) {
-    const { error } = await intentar(() =>
-      consultas.anotar(
-        usuario,
-        lote.map((f) => ({ ...f, motivo: f.motivo.slice(0, 500) })),
-      ),
-    );
-    if (error) bien = false;
+    const recortadas = lote.map((f) => ({ ...f, motivo: f.motivo.slice(0, 500) }));
+    let { error } = await intentar(() => consultas.anotar(usuario, recortadas));
+    for (const ms of ESPERAS_AL_ANOTAR_MS) {
+      if (!error) break;
+      await esperar(ms);
+      ({ error } = await intentar(() => consultas.anotar(usuario, recortadas)));
+    }
+    if (error) sinAnotar.push(...lote);
   }
-  return bien;
+  return sinAnotar;
 }
+
+const claveDe = (f: FilaPendiente) => `${f.bucket}/${f.path}`;
 
 /** Una fila por bucket y ruta: la primera razon es la que cuenta. */
 function sinRepetir(filas: readonly FilaPendiente[]): FilaPendiente[] {
   const unicas = new Map<string, FilaPendiente>();
   for (const f of filas) {
-    const clave = `${f.bucket}/${f.path}`;
-    if (!unicas.has(clave)) unicas.set(clave, f);
+    if (!unicas.has(claveDe(f))) unicas.set(claveDe(f), f);
   }
   return [...unicas.values()];
 }
@@ -407,8 +479,10 @@ export async function borrarArchivosDeLaCuenta(args: {
   consultas: Consultas;
   usuario: string;
   previos: { datos: DatosPrevios; fallos: readonly FilaPendiente[] };
+  hayTiempo?: HayTiempo;
+  esperar?: Esperar;
 }): Promise<ResumenBarrido> {
-  const { almacen, consultas, usuario, previos } = args;
+  const { almacen, consultas, usuario, previos, hayTiempo = siempre } = args;
   if (!esUuid(usuario)) throw new Error("borrarArchivosDeLaCuenta: usuario invalido");
 
   const pendientes: FilaPendiente[] = [...previos.fallos];
@@ -424,23 +498,23 @@ export async function borrarArchivosDeLaCuenta(args: {
 
   // b. Todo lo que subio la cuenta, este donde este.
   const porDueno = { bucket: "*", path: `owner:${usuario}` };
-  const propios = await archivosDelDueno(consultas, usuario);
+  const propios = await archivosDelDueno(consultas, usuario, hayTiempo);
   if (propios.error) pendientes.push({ ...porDueno, motivo: `archivos_de_la_cuenta: ${propios.error.message}` });
-  for (const [bucket, rutas] of porBucket(propios.archivos)) sumar(await borrarRutas(almacen, bucket, rutas));
+  for (const [bucket, rutas] of porBucket(propios.archivos)) sumar(await borrarRutas(almacen, bucket, rutas, hayTiempo));
 
   // c. Las carpetas de la convencion de cada bucket.
   await enParalelo(plan.carpetas, CARPETAS_A_LA_VEZ, async (c) => {
-    sumar(await barrerCarpeta(almacen, c.bucket, c.carpeta));
+    sumar(await barrerCarpeta(almacen, c.bucket, c.carpeta, hayTiempo));
   });
 
   // d. Imagenes sueltas de comentarios ajenos que se fueron con la publicacion.
-  for (const [bucket, rutas] of porBucket(plan.archivos)) sumar(await borrarRutas(almacen, bucket, rutas));
+  for (const [bucket, rutas] of porBucket(plan.archivos)) sumar(await borrarRutas(almacen, bucket, rutas, hayTiempo));
 
   // e. Comprobacion final: no debe quedar nada con su dueno.
   let restantes = 0;
   let sinComprobar = propios.error !== null;
   if (!sinComprobar) {
-    const quedan = await archivosDelDueno(consultas, usuario);
+    const quedan = await archivosDelDueno(consultas, usuario, hayTiempo);
     if (quedan.error) {
       sinComprobar = true;
       pendientes.push({ ...porDueno, motivo: `no se pudo comprobar el final: ${quedan.error.message}` });
@@ -453,38 +527,52 @@ export async function borrarArchivosDeLaCuenta(args: {
   }
 
   const unicas = sinRepetir(pendientes);
-  const anotacionFallida = unicas.length > 0 && !(await anotarTodo(consultas, usuario, unicas));
+  const sinAnotar = await anotarTodo(consultas, usuario, unicas, args.esperar);
   return {
     borrados,
     pendientes: unicas.length,
     restantes,
     sinComprobar,
-    anotacionFallida,
     descartados: plan.descartados.length,
+    anotados: unicas.filter((f) => !sinAnotar.includes(f)),
+    sinAnotar,
   };
 }
 
 /**
- * El proceso de video (workers/product-media) sube con la service role y puede
- * terminar uno mientras se borra la cuenta, despues del barrido. Se llama con
- * la cuenta de Auth ya borrada: su trabajo se fue con ella, y el mismo proceso
- * retira lo que suba a partir de aqui.
+ * Lo que llego a storage mientras se borraba la cuenta, despues del barrido: lo
+ * que la persona estaba subiendo desde otra pestana (tiene su dueno) y el video
+ * que el proceso de conversion (workers/product-media) termino entonces (lo sube
+ * con la service role, sin dueno). Se llama con la cuenta de Auth ya borrada: su
+ * trabajo se fue con ella, y el mismo proceso retira lo que suba a partir de aqui.
+ *
+ * Con lo que dejo el barrido (`anteriores`) intenta anotar otra vez lo que no se
+ * pudo, y no repite lo que ya quedo anotado.
  */
-export async function barrerVideosRezagados(args: {
+export async function barrerRezagados(args: {
   almacen: Almacen;
   consultas: Consultas;
   usuario: string;
-}): Promise<Pick<ResumenBarrido, "borrados" | "pendientes" | "anotacionFallida">> {
-  const { almacen, consultas, usuario } = args;
-  if (!esUuid(usuario)) throw new Error("barrerVideosRezagados: usuario invalido");
-  const barridos = [
-    await barrerCarpeta(almacen, "product-media", usuario),
-    await barrerCarpeta(almacen, "media-processing", usuario),
-  ];
-  const pendientes = barridos.flatMap((b) => b.pendientes);
-  return {
-    borrados: barridos.reduce((suma, b) => suma + b.borrados, 0),
-    pendientes: pendientes.length,
-    anotacionFallida: pendientes.length > 0 && !(await anotarTodo(consultas, usuario, pendientes)),
+  anteriores?: Pick<ResumenBarrido, "anotados" | "sinAnotar"> | null;
+  hayTiempo?: HayTiempo;
+}): Promise<{ readonly borrados: number; readonly pendientes: number; readonly sinAnotar: number }> {
+  const { almacen, consultas, usuario, anteriores, hayTiempo = siempre } = args;
+  if (!esUuid(usuario)) throw new Error("barrerRezagados: usuario invalido");
+
+  const pendientes: FilaPendiente[] = [...(anteriores?.sinAnotar ?? [])];
+  let borrados = 0;
+  const sumar = (b: Barrido) => {
+    borrados += b.borrados;
+    pendientes.push(...b.pendientes);
   };
+  const propios = await archivosDelDueno(consultas, usuario, hayTiempo);
+  if (propios.error) pendientes.push({ bucket: "*", path: `owner:${usuario}`, motivo: `segunda pasada: ${propios.error.message}` });
+  for (const [bucket, rutas] of porBucket(propios.archivos)) sumar(await borrarRutas(almacen, bucket, rutas, hayTiempo));
+  sumar(await barrerCarpeta(almacen, "product-media", usuario, hayTiempo));
+  sumar(await barrerCarpeta(almacen, "media-processing", usuario, hayTiempo));
+
+  const yaAnotados = new Set((anteriores?.anotados ?? []).map(claveDe));
+  const nuevos = sinRepetir(pendientes).filter((f) => !yaAnotados.has(claveDe(f)));
+  const sinAnotar = await anotarTodo(consultas, usuario, nuevos);
+  return { borrados, pendientes: nuevos.length, sinAnotar: sinAnotar.length };
 }
