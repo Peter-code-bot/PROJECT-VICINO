@@ -180,7 +180,7 @@ export function MoverCentroSheet({ open, onClose, communityId, centro, onMovido 
                   onClick={onClose}
                   disabled={guardando}
                   aria-label="Cerrar"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--card-2)] transition-colors hover:bg-[color:var(--border)]/20"
+                  className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--card-2)] transition-colors hover:bg-[color:var(--border)]/20 after:absolute after:-inset-0.5 after:content-['']"
                 >
                   <X size={18} className="text-[color:var(--fg-muted)]" />
                 </button>

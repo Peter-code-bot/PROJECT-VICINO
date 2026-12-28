@@ -62,6 +62,9 @@ const LISTA = [
   { que: "quitar una categoría de lo que se pide", archivo: "components/solicitudes/create-request-drawer.tsx", busca: /Quitar \$\{cat\.nombre\}/, lado: 24, hueco: { arriba: 10, abajo: 10, derecha: 12 } },
   { que: "la X de fundar comunidad", archivo: "components/comunidades/fundar-drawer.tsx", busca: /aria-label="Cerrar"/, lado: 32, hueco: { arriba: 12, abajo: 12, derecha: 20 } },
   { que: "la X de los integrantes", archivo: "components/comunidades/comunidad-miembros-drawer.tsx", busca: /aria-label="Cerrar"/, lado: 32, hueco: { arriba: 12, abajo: 12, derecha: 20, izquierda: 12 } },
+  { que: "la X de mover el centro", archivo: "components/comunidades/admin/mover-centro-sheet.tsx", busca: /aria-label="Cerrar"/, lado: 40, hueco: { arriba: 12, abajo: 12, derecha: 16, izquierda: 12 } },
+  { que: "la X de una foto de comunidad", archivo: "components/comunidades/post-card.tsx", busca: /setAbierta\(null\)/, lado: 36, hueco: { arriba: 16, derecha: 16 } },
+  { que: "la X de una foto del chat", archivo: "app/(marketplace)/chat/[id]/message-photos.tsx", busca: /setAbierta\(null\)/, lado: 36, hueco: { arriba: 16, derecha: 16 } },
 ] as const;
 
 for (const { que, archivo, busca, lado, hueco } of LISTA) {
@@ -69,9 +72,9 @@ for (const { que, archivo, busca, lado, hueco } of LISTA) {
     const hallados = botones(archivo).filter((boton) => busca.test(boton.todo));
     assert.equal(hallados.length, 1, `${hallados.length} botones en ${archivo}`);
     const { clases, todo } = hallados[0]!;
-    // El de las fotos en grande no declara medida: mide lo que su dibujo.
+    // Los de las fotos en grande no declaran medida: miden su dibujo más su relleno.
     const dibujo = /<X className="([^"]*)"/.exec(todo)?.[1]?.split(" ") ?? [];
-    const medida = (eje: "h" | "w") => px(clases, eje) ?? px(dibujo, eje);
+    const medida = (eje: "h" | "w") => px(clases, eje) ?? (px(dibujo, eje) ?? 0) + 2 * (px(clases, "p") ?? 0);
     assert.deepEqual([medida("h"), medida("w")], [lado, lado], "el botón no crece");
     const crece = sale(clases);
     assert.ok(lado + crece.arriba + crece.abajo >= DEDO, `alto ${lado + crece.arriba + crece.abajo}`);

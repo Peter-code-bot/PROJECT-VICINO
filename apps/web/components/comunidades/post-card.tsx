@@ -209,7 +209,7 @@ export function ImagenesPublicacion({
             type="button"
             onClick={() => setAbierta(null)}
             aria-label="Cerrar"
-            className="absolute right-4 top-[calc(1rem+env(safe-area-inset-top))] rounded-full bg-white/10 p-2 text-white"
+            className="absolute right-4 top-[calc(1rem+env(safe-area-inset-top))] rounded-full bg-white/10 p-2 text-white after:absolute after:-inset-1 after:content-['']"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
