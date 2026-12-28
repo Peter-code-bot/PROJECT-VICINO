@@ -47,7 +47,6 @@ export function idGuardado(resultado: unknown): string | null {
 
 const rutas = (attachments: unknown) => leerAdjuntos(attachments).map((a) => a.path).join();
 
-
 /** Si `guardado` es el mensaje que se mando con `globo`: por su clave o, si falta, por lo que dice. */
 export function esElEnvio(guardado: MensajeDelHilo, globo: MensajeDelHilo): boolean {
   if (guardado.id.startsWith("temp-") || guardado.autor_id !== globo.autor_id || !guardado.created_at) return false;

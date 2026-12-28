@@ -84,14 +84,15 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
     },
     subscribe: () => canal,
   };
-  /** La relectura de los ultimos mensajes propios, con los filtros que se le pidan. */
-  const consulta = (filtros: Record<string, unknown> = {}) => ({
-    select: () => consulta(filtros),
-    eq: (campo: string, valor: unknown) => consulta({ ...filtros, [campo]: valor }),
-    order: () => consulta(filtros),
+  /** La relectura de los ultimos mensajes propios, con los filtros y las columnas que se le pidan. */
+  const consulta = (filtros: Record<string, unknown> = {}, columnas: string[] = []) => ({
+    select: (pedidas: string) => consulta(filtros, pedidas.split(", ")),
+    eq: (campo: string, valor: unknown) => consulta({ ...filtros, [campo]: valor }, columnas),
+    order: () => consulta(filtros, columnas),
     limit: async () => servidor.falla
       ? { data: null, error: { message: "TypeError: Failed to fetch" } }
-      : { data: servidor.mensajes.filter((m) => Object.entries(filtros).every(([campo, valor]) => m[campo as keyof Mensaje] === valor)).reverse(), error: null },
+      : { data: servidor.mensajes.filter((m) => Object.entries(filtros).every(([campo, valor]) => m[campo as keyof Mensaje] === valor))
+        .map((m) => Object.fromEntries(Object.entries(m).filter(([campo]) => columnas.includes(campo)))).reverse(), error: null },
   });
   const conOyentes = { addEventListener: nada, removeEventListener: nada };
   const matchMedia = (consulta: string) => ({ matches: consulta === "(pointer: fine)" && punteroFino });

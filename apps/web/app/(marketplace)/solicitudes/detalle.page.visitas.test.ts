@@ -7,6 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import * as React from "react";
 import { buscarElementos, cargarReal, espia, sentryEspia } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 import { crearSupabaseFalso } from "../../../lib/pruebas/supabase-falso";
@@ -35,6 +36,8 @@ async function abrir(cabe: boolean) {
   const contado: Array<[unknown, string]> = [];
   const pagina = await cargarReal<Pagina>("app/(marketplace)/solicitudes/[id]/page.tsx", {
     stubs: {
+      // Como en el servidor: lo que va con cache corre una vez por peticion.
+      react: { ...React, cache: (correr: () => unknown) => { let hecho: unknown; return () => (hecho ??= correr()); } },
       "@sentry/nextjs": sentry,
       "@/lib/supabase/server": { createClient: async () => cliente },
       "next/navigation": { notFound: () => { throw new Error("notFound"); } },
@@ -57,10 +60,10 @@ async function abrir(cabe: boolean) {
 test("cada visita se cuenta por conexión, y si cabe la solicitud se ve", async () => {
   const { pagina, contado } = await abrir(true);
   const arbol = await pagina.default(props());
-  assert.deepEqual(contado, [["paginaRateLimit", "solicitud:203.0.113.7"]]);
   assert.match(textoDe(arbol), /Busco una silla/);
   assert.equal(buscarElementos(arbol, DemasiadasVisitas).length, 0);
   assert.equal((await pagina.generateMetadata(props())).title, "Busco una silla — Solicitudes");
+  assert.deepEqual(contado, [["paginaRateLimit", "solicitud:203.0.113.7"]], "el título y la página son una sola visita");
 });
 
 test("al tope pide esperar, sin leer la base ni avisar de una falla", async () => {
