@@ -914,6 +914,13 @@ jobs:
           createdb --template=template0 --encoding=UTF8 ventas
           PGDATABASE=ventas pnpm exec tsx scripts/test-confirmar-venta-dos-conexiones.ts
 
+      # Dos personas que confirman la misma cita, y una cita que cambian las dos a la vez: manda lo que entro primero. En
+      # el mismo PostgreSQL, en su propia base.
+      - name: Confirmar la misma cita a la vez
+        run: |
+          createdb --template=template0 --encoding=UTF8 citas
+          PGDATABASE=citas pnpm exec tsx scripts/test-citas-dos-conexiones.ts
+
       # Contestar en esas conexiones: las acciones del chat sobre la misma base, con un Meta fingido. Cada mensaje sale con
       # la llave de su tienda, la de una no sirve en la cuenta de otra, y lo que conecto el equipo se contesta igual.
       - name: Contestar con la llave de cada tienda
