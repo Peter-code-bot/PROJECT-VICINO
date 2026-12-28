@@ -18,6 +18,7 @@ import test from "node:test";
 import { createClient, PostgrestError } from "@supabase/supabase-js";
 import { RETRASOS_REINTENTO_MS, SesionDeCuentaNoDisponible } from "@/lib/cuentas/llavero";
 import type { Database } from "@/types/database.types";
+import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
 import { cargarListaDeCuenta, type EstadoLista } from "./cargar-lista-de-cuenta";
 
 const B = "00000000-0000-4000-8000-00000000000b"; // la cuenta dormida
@@ -98,13 +99,13 @@ function clienteFalso(delCliente: () => Promise<string>, responder: (autorizacio
  * al construirse (el token inicial de Realtime) y una falla ahi solo seria
  * ruido en la consola.
  */
-function escenario(responder: (autorizacion: string | null, url: URL) => Contestacion, leidos?: number) {
+function escenario(responder: (autorizacion: string | null, url: URL) => Contestacion, leidos?: number, carga = cargarListaDeCuenta) {
   const bitacora: string[] = [];
   const llavero = llaveroFalso(bitacora);
   const cliente = clienteFalso(llavero.delCliente, responder, bitacora);
   const reportados: unknown[] = [];
   const cargar = (intento = 0): Promise<EstadoLista> =>
-    cargarListaDeCuenta(B, {
+    carga(B, {
       supabase: cliente.supabase,
       token: llavero.token,
       intento,
@@ -245,6 +246,60 @@ test("si la base todavia no tiene la funcion, trae la lista entera sin avisar ni
 
   assert.ok(resultado.estado === "ok");
   assert.deepEqual([idsDe(resultado), resultado.siguiente, reportados], [[CHAT_VISIBLE], null, []]);
+});
+
+// --- las etiquetas de sus clientes ------------------------------------------
+
+const FICHAS = "NEXT_PUBLIC_VICINO_FICHAS_DE_CLIENTE";
+
+/** El cargador con el interruptor de las etiquetas en ese valor. */
+async function conFichas(valor: "1" | undefined, contexto: { after(hacer: () => void): void }) {
+  const antes = process.env[FICHAS];
+  const poner = (v: string | undefined) => { if (v === undefined) delete process.env[FICHAS]; else process.env[FICHAS] = v; };
+  poner(valor);
+  contexto.after(() => poner(antes));
+  const sentry = sentryEspia();
+  const real = await cargarReal<{ cargarListaDeCuenta: typeof cargarListaDeCuenta }>("lib/chat/cargar-lista-de-cuenta.ts", {
+    stubs: { "@sentry/nextjs": { ...sentry, getClient: () => ({}) } },
+  });
+  return { carga: real.cargarListaDeCuenta, sentry };
+}
+
+/** El chat donde B vende y OTRA compra. */
+const venta = () => {
+  const compra = fila(CHAT_VISIBLE, false);
+  return { ...compra, comprador: compra.vendedor, vendedor: compra.comprador };
+};
+const deLasFichas = (url: URL) => url.pathname === "/rest/v1/fichas_de_cliente";
+const suFicha = (): Response => Response.json([{ cliente_id: OTRA, etiquetas: ["Mayoreo"], recordar_el: null, recordar_que: null }]);
+const etiquetasDe = (resultado: EstadoLista) => (resultado.estado === "ok" ? resultado.chats.map((chat) => chat.etiquetas) : resultado.estado);
+
+test("con las etiquetas encendidas, cada chat trae las que esa cuenta le puso a su cliente, pedidas con su sesion", async (t) => {
+  const { carga } = await conFichas("1", t);
+  const { cliente, reportados, cargar } = escenario((_, url) => (deLasFichas(url) ? suFicha() : Response.json([venta()])), undefined, carga);
+
+  assert.deepEqual(etiquetasDe(await cargar()), [["Mayoreo"]]);
+  const pedida = cliente.peticiones.find(({ url }) => deLasFichas(url));
+  assert.deepEqual([pedida!.url.searchParams.get("user_id"), pedida!.autorizacion], [`eq.${B}`, `Bearer ${TOKEN_1}`]);
+  assert.deepEqual(reportados, []);
+});
+
+test("si las etiquetas no llegan, la lista sale sin ellas y el fallo se reporta", async (t) => {
+  const { carga, sentry } = await conFichas("1", t);
+  const { cargar } = escenario((_, url) => (deLasFichas(url) ? caida() : Response.json([venta()])), undefined, carga);
+
+  const resultado = await cargar();
+  assert.deepEqual([idsDe(resultado), etiquetasDe(resultado)], [[CHAT_VISIBLE], [undefined]]);
+  assert.equal(sentry.captureException.llamadas.length, 1);
+});
+
+test("no se piden a quien solo compra, ni con el interruptor apagado", async (t) => {
+  for (const [valor, chat] of [["1", fila(CHAT_VISIBLE, false)], [undefined, venta()]] as const) {
+    const { carga } = await conFichas(valor, t);
+    const { cliente, cargar } = escenario(() => Response.json([chat]), undefined, carga);
+    assert.deepEqual(idsDe(await cargar()), [CHAT_VISIBLE]);
+    assert.equal(cliente.peticiones.some(({ url }) => deLasFichas(url)), false);
+  }
 });
 
 // --- los bordes que fijan los fallos de la dispatch ------------------------

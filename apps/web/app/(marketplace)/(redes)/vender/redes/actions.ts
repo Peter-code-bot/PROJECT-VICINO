@@ -27,7 +27,7 @@ import { RE_PASE, cookieDeInicio } from "@/lib/redes/pases-del-viaje";
 import { prenderAvisos } from "@/lib/redes/prender-avisos";
 import { SIN_VINCULAR } from "@/lib/redes/presentacion";
 import {
-  NO_LA_ENCONTRAMOS, SI_LA_PUEDE_QUITAR, empezarViaje, reportarPaso, soltarCuenta, terminarViaje, verConexionPorConfirmar,
+  DE_OTRA_TIENDA, NO_LA_ENCONTRAMOS, SI_LA_PUEDE_QUITAR, avisarQueLaTieneOtraTienda, empezarViaje, reportarPaso, soltarCuenta, terminarViaje, verConexionPorConfirmar,
   type ConexionPorConfirmar, type Superficie,
 } from "@/lib/redes/viaje";
 import { createClient } from "@/lib/supabase/server";
@@ -143,6 +143,7 @@ async function ponerAlDia(quien: Quien, red: RedConectable): Promise<{ conexion:
  * (no la del equipo, ni una en pausa), se le dice con qué botón.
  */
 async function porQueNo(quien: Quien, red: RedConectable, rechazo: string): Promise<string> {
+  if (rechazo === DE_OTRA_TIENDA) avisarQueLaTieneOtraTienda(red);
   const conSuBoton = SI_LA_PUEDE_QUITAR.get(rechazo);
   if (conSuBoton === undefined) return rechazo;
   const otra = await laSuya(quien, red, "terminar");

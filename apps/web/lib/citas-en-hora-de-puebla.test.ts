@@ -41,8 +41,8 @@ const DE_LA_TARDE = cita("2026-12-22", "16:00", "17:00");
 /** Termina a las 00:30 del dia siguiente. */
 const DE_MEDIANOCHE = cita("2026-12-22", "23:30", "00:30");
 
-async function cancelar(momento: string, status = "confirmed") {
-  const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: COMPRA }, tablas: { appointments: [{ ...DE_LA_TARDE, status }] } });
+async function cancelar(momento: string, status = "confirmed", fila = DE_LA_TARDE) {
+  const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: COMPRA }, tablas: { appointments: [{ ...fila, status }] } });
   const releidas: string[] = [];
   const { cancelAppointment } = await cargarReal<{ cancelAppointment: (id: string) => Promise<{ ok: boolean; message?: string }> }>(
     "app/(marketplace)/citas/[id]/actions.ts",
@@ -64,9 +64,17 @@ test("una cita se puede cancelar hasta la hora en que empieza", async () => {
   for (const momento of ["2026-12-22 10:00", "2026-12-22 15:59", "2026-12-21 18:30"]) {
     assert.deepEqual(await cancelar(momento), { ok: true, escribio: true }, momento);
   }
-  for (const momento of ["2026-12-22 16:00", "2026-12-22 23:59", "2026-12-23 09:00"]) {
-    assert.deepEqual(await cancelar(momento), { ok: false, message: "No puedes cancelar una cita pasada", escribio: false }, momento);
+  // Mientras esta en curso no se le dice que ya paso.
+  for (const [momento, message] of [
+    ["2026-12-22 16:00", "Tu cita ya empezó: ya no se puede cancelar."],
+    ["2026-12-22 17:00", "Tu cita ya empezó: ya no se puede cancelar."],
+    ["2026-12-22 17:01", "No puedes cancelar una cita pasada"],
+    ["2026-12-23 09:00", "No puedes cancelar una cita pasada"],
+  ] as const) {
+    assert.deepEqual(await cancelar(momento), { ok: false, message, escribio: false }, momento);
   }
+  // La que termina despues de la medianoche sigue en curso al cambiar el dia.
+  assert.equal((await cancelar("2026-12-23 00:10", "confirmed", DE_MEDIANOCHE)).message, "Tu cita ya empezó: ya no se puede cancelar.");
 });
 
 test("si la otra persona ya la canceló, o ya se completó, lo dice y no escribe nada", async () => {

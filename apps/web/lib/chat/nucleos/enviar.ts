@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { sendMessageSchema, type ChatAttachment } from "@vicino/shared";
 import { inquiryContext, opaqueId } from "@/lib/atribucion/contrato";
 import { traducirError } from "@/lib/errores/traducir";
+import type { Database } from "@/types/database.types";
 import type { ContextoChat } from "../contexto";
 import { quitarEtiquetasHtml } from "../quitar-etiquetas";
 
@@ -35,6 +36,9 @@ export interface EntradaEnviar {
   /** Aviso que manda la app por el usuario (la cita agendada), no un mensaje que escribio. */
   avisoAutomatico?: boolean;
 }
+
+/** Con su tipo escrito, el INSERT compila igual con cada version de supabase-js. */
+type MensajeNuevo = Database["public"]["Tables"]["messages"]["Insert"];
 
 export type ResultadoEnviar = { success: true; data: { id: string } } | { error: string };
 
@@ -95,7 +99,7 @@ export async function enviarMensaje(ctx: ContextoChat, entrada: EntradaEnviar): 
     } catch { /* Deliver without attribution when its evidence is unavailable. */ }
   }
 
-  const mensaje = {
+  const mensaje: MensajeNuevo = {
     chat_id: parsed.data.chat_id,
     autor_id: userId,
     texto: parsed.data.texto,
@@ -106,9 +110,10 @@ export async function enviarMensaje(ctx: ContextoChat, entrada: EntradaEnviar): 
     ...(explicitReply ? { metricas_respuesta_a: explicitReply } : {}),
   };
   const avisoAutomatico = entrada.avisoAutomatico === true;
-  const insertar = (marcarAviso: boolean) => supabase.from("messages")
-    .insert(marcarAviso ? { ...mensaje, es_aviso_automatico: true } : mensaje)
-    .select("id").single();
+  const insertar = (marcarAviso: boolean) => {
+    const fila: MensajeNuevo = marcarAviso ? { ...mensaje, es_aviso_automatico: true } : mensaje;
+    return supabase.from("messages").insert(fila).select("id").single();
+  };
   let escritura = await insertar(avisoAutomatico);
   if (avisoAutomatico && escritura.error?.code === "PGRST204"
     && escritura.error.message.includes("es_aviso_automatico")) {

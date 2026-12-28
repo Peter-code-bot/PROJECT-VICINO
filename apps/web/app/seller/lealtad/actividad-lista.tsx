@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { formatDate } from "@vicino/shared";
+import { avisarError } from "@/lib/avisar-error";
 import { cortarTexto } from "@/lib/cortar-texto";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { revertirEvento } from "./actions";
@@ -47,7 +48,7 @@ export function ActividadLista({ eventos }: ActividadListaProps) {
     iniciar(async () => {
       const resultado = await sinLanzar(revertirEvento(id, motivo));
       if (resultado.error) {
-        toast.error(resultado.error);
+        avisarError(resultado.error);
         return;
       }
       toast.success("Movimiento revertido");

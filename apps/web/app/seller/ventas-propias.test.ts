@@ -38,12 +38,21 @@ function desdeCuando(peticiones: Peticion[]): string {
   return new Date(filtro.slice("gte.".length)).toISOString();
 }
 
-async function estadisticas(behavior: ReportResult, ventas: Fila[], errores: Record<string, RespuestaFalsa> = {}) {
+/** Como PostgREST: el tramo que se pide, y nunca mas de mil filas. */
+const porTramos = (filas: Fila[]) => (url: URL) => filas.slice(Number(url.searchParams.get("offset") ?? 0)).slice(0, 1000);
+
+async function estadisticas(
+  behavior: ReportResult, ventas: Fila[], errores: Record<string, RespuestaFalsa> = {},
+  { clics = {}, perfil = {} }: { clics?: Record<string, number>; perfil?: Fila } = {},
+) {
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: VENDEDOR,
-    tablas: { sale_confirmations: ventas, profiles: [{}] },
+    tablas: {
+      sale_confirmations: porTramos(ventas), profiles: [perfil],
+      clics_enlaces_negocio: ({ searchParams }) =>
+        Array.from({ length: clics[(searchParams.get("canal") ?? "").replace("eq.", "")] ?? 0 }, (_, i) => ({ id: String(i) })),
+    },
     errores,
-    rpc: { clics_enlaces_negocio_por_canal: () => errores["rpc/clics"] ?? { status: 200, body: [] } },
   });
   const AnalyticsCharts = () => null;
   const sentry = sentryEspia();
@@ -215,16 +224,58 @@ test("si no se pueden leer los enlaces, no dice que no hay ninguno", async () =>
 });
 
 test("si no se pueden leer los clics, lo dice y lo reporta", async () => {
-  const { graficas, html, reportes } = await estadisticas({ estado: "desactivado" }, UNA_VENTA, { "rpc/clics": FALLO });
+  const { graficas, html, reportes } = await estadisticas({ estado: "desactivado" }, UNA_VENTA, { clics_enlaces_negocio: FALLO }, { perfil: { whatsapp_numero: "522221234567" } });
   assert.equal(graficas.length, 1);
   assert.match(html, /role="status"[^>]*>No pudimos cargar los clics ahora\. Recarga la página en un momento\.</);
-  assert.deepEqual(reportes, [{ surface: "seller-analytics", query: "clics_enlaces_negocio_por_canal" }]);
+  assert.match(html, /aria-label="No disponible"/, "una cifra que no se leyo no sale como cero");
+  assert.deepEqual(reportes, [{ surface: "seller-analytics", query: "clics_enlaces_negocio" }]);
+});
+
+test("con mas de mil ventas en 30 dias se cuentan todas", async () => {
+  const muchas = Array.from({ length: 2345 }, (_, i) => venta(i < 2000 ? "2026-12-09T18:00:00+00:00" : "2026-12-10T18:00:00+00:00", "Pan"));
+  const [graficas] = await abrirEstadisticas({ estado: "desactivado" }, muchas);
+  assert.deepEqual(diasConVentas(graficas), [{ date: "2026-12-09", ventas: 2000 }, { date: "2026-12-10", ventas: 345 }]);
+  assert.deepEqual(graficas?.topProducts, [{ id: "Pan", name: "Pan", ventas: 2345 }]);
+});
+
+test("si falla un tramo de las ventas, lo dice en vez de enseñar las de los otros", async () => {
+  const muchas = Array.from({ length: 1500 }, () => UNA_VENTA[0]!);
+  const { cliente } = crearSupabaseFalso({
+    usuario: VENDEDOR,
+    tablas: { sale_confirmations: porTramos(muchas) },
+    errores: { sale_confirmations: (url) => (url.searchParams.get("offset") === "1000" ? FALLO : undefined) },
+  });
+  const { ventasDesde } = await cargarReal<typeof import("./analytics/lecturas")>("app/seller/analytics/lecturas.ts", {});
+  const { data, error } = await ventasDesde(cliente as never, VENDEDOR.id, "2026-11-22T00:00:00-06:00");
+  assert.equal(data, null);
+  assert.equal(error?.code, "57014");
+});
+
+test("los clics salen de la base ya contados, por canal, y de los mismos 30 dias completos que las ventas", async () => {
+  // 21-dic, 20:00 en Puebla; en UTC ya es 22-dic.
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-22T02:00:00Z") });
+  try {
+    const { html, peticiones } = await estadisticas({ estado: "desactivado" }, [], {}, {
+      clics: { whatsapp: 1204, tiktok: 3 }, perfil: { whatsapp_numero: "522221234567", instagram_usuario: "mi.tienda" },
+    });
+    assert.deepEqual([...html.matchAll(/leading-none">(\d+)<\/p><p[^>]*>([^<]+)</g)].map(([, cifra, canal]) => [canal, cifra]),
+      [["Instagram", "0"], ["WhatsApp", "1204"], ["TikTok", "3"]]);
+    const deClics = peticiones.filter(({ recurso }) => recurso === "clics_enlaces_negocio").map(({ url }) => new URL(url).searchParams);
+    assert.ok(deClics.length > 0);
+    for (const filtros of deClics) {
+      assert.equal(filtros.get("vendedor_id"), `eq.${VENDEDOR.id}`);
+      assert.equal(new Date((filtros.get("created_at") ?? "").replace("gte.", "")).toISOString(), "2026-11-22T06:00:00.000Z");
+      assert.equal(filtros.get("limit"), "1", "se pide la cuenta, no los clics");
+    }
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test("falle una lectura o las tres, sale un solo «Actualizar»; sin fallos, ninguno", async () => {
   const botones = async (fallos: Record<string, RespuestaFalsa>) =>
     (await estadisticas({ estado: "desactivado" }, UNA_VENTA, fallos)).html.split(">Actualizar</button>").length - 1;
-  const todas = { sale_confirmations: FALLO, profiles: FALLO, "rpc/clics": FALLO };
+  const todas = { sale_confirmations: FALLO, profiles: FALLO, clics_enlaces_negocio: FALLO };
   assert.equal(await botones({}), 0);
   for (const [lectura, fallo] of Object.entries(todas)) assert.equal(await botones({ [lectura]: fallo }), 1, lectura);
   assert.equal(await botones(todas), 1);

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { conTope } from "@/lib/auth/con-tope";
 import type { ConexionDeRed, RedConectable } from "@/lib/redes/estados-de-conexion";
 import { finalSinConectar } from "@/lib/redes/finales-del-viaje";
@@ -20,6 +21,8 @@ const LO_QUE_SE_CONECTA: Record<RedConectable, string> = {
 
 /** La conexión pudo hacerse y perderse solo la respuesta. */
 const SIN_RESPUESTA = "No sabemos si se conectó. Revisa tu internet y toca Confirmar otra vez.";
+/** La misma duda cuando ya se descartó: lleva el botón «Actualizar». */
+const DESCARTADA_EN_DUDA = "No sabemos si se conectó. Recarga la página para verlo.";
 
 type Cuenta = ConexionPorConfirmar["cuentas"][number];
 
@@ -78,7 +81,7 @@ export function PreguntaConectar({ comprobante, vista: { red, cuentas }, tienda,
 
   function titulo() {
     if (descartada) {
-      if (enDuda) return "No sabemos si se conectó. Recarga la página para verlo.";
+      if (enDuda) return DESCARTADA_EN_DUDA;
       const final = finalSinConectar("cancelada", red);
       return `${final.titulo}. ${final.texto}`;
     }
@@ -93,6 +96,7 @@ export function PreguntaConectar({ comprobante, vista: { red, cuentas }, tienda,
       <h2 id={idTitulo} ref={tituloRef} tabIndex={-1} className="font-heading text-base font-medium outline-none!">
         {titulo()}
       </h2>
+      {descartada && enDuda && <div className="mt-3"><BotonActualizar mensaje={DESCARTADA_EN_DUDA} /></div>}
       {!descartada && (
         <>
           {!unica && (

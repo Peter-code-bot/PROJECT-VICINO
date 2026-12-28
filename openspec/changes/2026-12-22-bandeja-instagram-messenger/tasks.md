@@ -33,8 +33,7 @@
 
 ## 6. Después
 
-- [ ] 6.1 Que `/api/cron/whatsapp-latido` mire también estas cuentas. No las mira; la revisión diaria de
-      estas cuentas es otra, `/api/cron/redes-revision`. Decidir si con esa basta.
+- [x] 6.1 Que `/api/cron/whatsapp-latido` mire también estas cuentas.
 - [ ] 6.2 Que cada negocio conecte su cuenta sin pasar por el equipo (Facebook Login for Business). Escrito:
       es «Mis redes» (`/vender/redes`), apagado. Falta encenderlo y probarlo con una cuenta de verdad.
 

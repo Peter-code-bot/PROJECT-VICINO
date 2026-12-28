@@ -388,8 +388,9 @@ aviso que Meta repita no la llene otra vez, y la quita la tarea `limpiar-mis-red
   Business), ni dice si contestó una persona. Por eso se decide por la hora: lo de los primeros 15 segundos
   no la deja leída. Una automática que tarde más sí la dejaría: al probar con una cuenta de verdad, ver a los
   cuántos segundos llega el saludo.
-- `/api/cron/whatsapp-latido`, que avisa si una cuenta deja de recibir, solo mira WhatsApp, y
-  `/api/cron/redes-revision` comprueba que Meta siga mandando los mensajes de las cuentas que conectó
+- `/api/cron/whatsapp-latido` avisa a Sentry si Meta deja de mandar, o si una cuenta deja de recibir
+  mientras las demás reciben. Mira Instagram y Messenger solo con «Mis redes» encendida.
+- `/api/cron/redes-revision` comprueba que Meta siga mandando los mensajes de las cuentas que conectó
   cada tienda desde «Mis redes» y de las de Instagram y Messenger que conectó el equipo. De las del
   equipo solo avisa a Sentry: se arreglan con «Conectar» en `/admin/redes`, con la misma página.
 - El paso 15 es también la prueba de algo que no se pudo confirmar sin Meta: que en Instagram el

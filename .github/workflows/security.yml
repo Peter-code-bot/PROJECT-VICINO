@@ -758,6 +758,11 @@ jobs:
       - name: La cita dice que es y donde aunque la publicacion este en pausa
         run: pnpm exec tsx scripts/test-citas-con-publicacion-en-pausa-sql.ts
 
+      # Al quitar una publicacion con citas por venir, a cada persona le llega a su campana que su
+      # cita sigue en pie (20261231003900): solo las confirmadas que no han empezado, y una vez.
+      - name: Al quitar un servicio, quien tiene cita se entera
+        run: pnpm exec tsx scripts/test-aviso-al-quitar-un-servicio-sql.ts
+
       # Lo guardado que se pauso, se agoto o se elimino dice que era y que paso (20261229001600):
       # solo a quien lo guardo, y nada de borradores, de lo oculto por moderacion, de cuentas
       # suspendidas ni entre bloqueados.
@@ -981,6 +986,13 @@ jobs:
         run: |
           createdb --template=template0 --encoding=UTF8 ventas
           PGDATABASE=ventas pnpm exec tsx scripts/test-confirmar-venta-dos-conexiones.ts
+
+      # Dos personas que confirman la misma cita, y una cita que cambian las dos a la vez: manda lo que entro primero. En
+      # el mismo PostgreSQL, en su propia base.
+      - name: Confirmar la misma cita a la vez
+        run: |
+          createdb --template=template0 --encoding=UTF8 citas
+          PGDATABASE=citas pnpm exec tsx scripts/test-citas-dos-conexiones.ts
 
       # Contestar en esas conexiones: las acciones del chat sobre la misma base, con un Meta fingido. Cada mensaje sale con
       # la llave de su tienda, la de una no sirve en la cuenta de otra, y lo que conecto el equipo se contesta igual.

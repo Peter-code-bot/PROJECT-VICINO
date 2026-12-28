@@ -67,6 +67,25 @@ test("el de un numero que su tienda solto se lee y no se contesta: lo dice y lle
   assert.doesNotMatch(html, /Puedes responder/);
 });
 
+test("si no se pudo comprobar el numero lo dice y trae con que volver a mirar; los demas estados no", async () => {
+  const actualizar = /<button[^>]*>.*Actualizar<\/button>/;
+  const html = await pintar({ estadoCanal: "desconocido" });
+  assert.match(html, /No se pudo comprobar el estado de tu número\. Recarga la página/);
+  assert.match(html, actualizar);
+  for (const estadoCanal of ["activo", "pausado", "desconectado"] as const) assert.doesNotMatch(await pintar({ estadoCanal }), actualizar);
+  // Ahi ese aviso no sale.
+  assert.doesNotMatch(await pintar({ estadoCanal: "desconocido", viendoAnteriores: true }), actualizar);
+});
+
+test("si no cargan los mensajes trae con que pedirlos otra vez", async () => {
+  const refrescos = espia<[]>();
+  const { HiloWhatsApp } = await cargarHilo({}, { "next/navigation": { useRouter: () => ({ refresh: refrescos }) } });
+  const reintentar = (cambios?: Partial<Props>) => buscarElementos(HiloWhatsApp(props(cambios)), "button").find((b) => b.props?.children === "Reintentar");
+  assert.equal(reintentar(), undefined);
+  (reintentar({ errorCarga: true, mensajes: [] })?.props?.onClick as () => void)();
+  assert.equal(refrescos.llamadas.length, 1);
+});
+
 test("sin nada escrito por el cliente dice cuando se puede contestar: ni que la ventana cerro, ni que nunca escribio, porque la conversacion se pudo borrar", async () => {
   const sinEscribir = /Cuando este cliente te escriba, podrás contestarle desde aquí\./;
   const html = await pintar({ ultimoEntranteAt: null });
