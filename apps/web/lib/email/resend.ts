@@ -22,6 +22,12 @@ const FROM_URGENT = process.env.RESEND_FROM_URGENT ?? "VICINO Alerts <alerts@vic
 
 const resend = RESEND_API_KEY ? new Resend(RESEND_API_KEY) : null;
 
+/** El aviso que manda la base espera 30 s (timeout_milliseconds): aquí se contesta mucho antes. */
+const TOPE_MS = 8_000;
+
+/** El mensaje de Resend puede citar una dirección; ni Sentry ni la consola la necesitan. */
+const sinCorreos = (texto: string): string => texto.replace(/[^\s<>()"']+@[^\s<>()"',;]*[^\s<>()"',;.]/g, "[correo]");
+
 /**
  * Resultado del envío. `sent: false` no es una excepción — el llamador decide
  * si el fallo es tolerable (email normal) o hay que escalarlo (child_safety).
@@ -70,17 +76,24 @@ export async function sendAdminEmail({
   }
 
   try {
-    const { error } = await resend.emails.send({
-      from: urgent ? FROM_URGENT : FROM_NORMAL,
-      to: ADMIN_EMAIL,
-      subject,
-      html,
-    });
+    const signal = AbortSignal.timeout(TOPE_MS);
+    const { error } = await resend.emails.send(
+      {
+        from: urgent ? FROM_URGENT : FROM_NORMAL,
+        to: ADMIN_EMAIL,
+        subject,
+        html,
+      },
+      { signal },
+    );
 
     if (error) {
+      const mensaje = sinCorreos(error.message);
+      // Sin código no hubo respuesta: o se cortó la red, o se acabó el tiempo.
+      const estado = signal.aborted ? "sin_respuesta_a_tiempo" : String(error.statusCode ?? "sin_respuesta");
       console.error(
         "[moderation/email] Resend error",
-        JSON.stringify({ error, subject, urgent })
+        JSON.stringify({ name: error.name, status: estado, message: mensaje, subject, urgent })
       );
       // Sentry antes del return: `error.name` es el código con el que Resend
       // nombra el rechazo (dominio sin verificar, rate limit, api key inválida)
@@ -91,6 +104,7 @@ export async function sendAdminEmail({
           source: "moderation-email",
           failure: "provider_error",
           resend_error: error.name,
+          resend_status: estado,
           urgent: String(urgent),
         },
         contexts: {
@@ -98,14 +112,14 @@ export async function sendAdminEmail({
             subject,
             urgent,
             error_name: error.name,
-            error_message: error.message,
+            error_message: mensaje,
           },
         },
       });
       return {
         sent: false,
         reason: "provider_error",
-        detail: `${error.name}: ${error.message}`,
+        detail: `${error.name}: ${mensaje}`,
       };
     }
 
