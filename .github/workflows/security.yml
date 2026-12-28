@@ -572,6 +572,11 @@ jobs:
           pnpm exec tsx scripts/test-reportes-ritmo-por-motivo-sql.ts
           pnpm exec tsx scripts/test-reportes-otra-vez-sql.ts
 
+      # El consentimiento lo contesta solo a quien pregunta y al servidor, el sello nunca baja un nivel ganado, y un cambio de
+      # estado hecho a mano en la base tambien deja su renglon (20261231001900).
+      - name: Consentimiento, nivel de confianza y bitacora al verificar
+        run: pnpm exec tsx scripts/test-verificacion-consentimiento-y-nivel-sql.ts
+
       # Al eliminar una publicacion o un comentario de comunidad, lo que esta en
       # revision por seguridad infantil se conserva oculto, y se termina de
       # quitar al desestimar el ultimo de esos reportes. Corre sobre las
