@@ -7,8 +7,8 @@
 --
 -- Una venta que no guardo su chat abre el de esas dos personas, si lo tienen.
 --
--- La cancelacion sigue la misma regla en la web (apps/web/lib/chat/avisar-venta-cerrada.ts) y el telefono en send-push
--- (supabase/functions/send-push/avisos.ts). Permisos y disparador quedan igual.
+-- La cancelacion sigue la misma regla en la web (apps/web/lib/chat/avisar-venta-cerrada.ts). El telefono, en send-push
+-- (supabase/functions/send-push/avisos.ts), se calla desde la tercera del rato. Permisos y disparador quedan igual.
 --
 -- ORDEN: da igual. Sin send-push nueva, el telefono suena con cada propuesta, como hasta ahora.
 --

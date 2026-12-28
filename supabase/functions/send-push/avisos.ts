@@ -179,23 +179,24 @@ export async function leerTelefonos(db: Db, userId: string): Promise<string[]> {
 /** Lo que se espera a un dato de la venta: si tarda, el aviso sale sin el. */
 const TOPE_DE_LA_VENTA_MS = 3_000;
 
-/** El id de la unica fila que contesta, o null si no hay o no se pudo leer. Nunca lanza. */
-async function idDe(que: string, consulta: any): Promise<string | null> {
+/** Los id que contesta, o ninguno si no hay o no se pudo leer. Nunca lanza. */
+// deno-lint-ignore no-explicit-any
+async function idsDe(que: string, consulta: any): Promise<string[]> {
   try {
-    const { data, error } = await consulta.abortSignal(AbortSignal.timeout(TOPE_DE_LA_VENTA_MS)).maybeSingle();
+    const { data, error } = await consulta.abortSignal(AbortSignal.timeout(TOPE_DE_LA_VENTA_MS));
     if (error) throw error;
-    return data?.id ?? null;
+    return (data ?? []).map((fila: { id: string }) => fila.id);
   } catch (error) {
     console.warn("send-push: la venta se avisa sin saber", que, (error as { code?: unknown })?.code || "sin respuesta");
-    return null;
+    return [];
   }
 }
 
 /** Lo que abre una venta: su chat; si no lo guardo, el de esas dos personas; si no tienen, el historial. */
 export async function abrirVenta(db: Db, { chat_id, buyer_id, seller_id }: Datos): Promise<string> {
-  const chat = chat_id ?? await idDe("su chat", db.from("chats").select("id").or(
+  const chat = chat_id ?? (await idsDe("su chat", db.from("chats").select("id").or(
     `and(comprador_id.eq.${buyer_id},vendedor_id.eq.${seller_id}),and(comprador_id.eq.${seller_id},vendedor_id.eq.${buyer_id})`,
-  ));
+  )))[0];
   return chat ? `/chat/${chat}` : "/historial";
 }
 
@@ -203,13 +204,14 @@ export async function abrirVenta(db: Db, { chat_id, buyer_id, seller_id }: Datos
 const RATO_MS = 10 * 60_000;
 
 /**
- * Si quien propone esta venta ya se la propuso hace un rato a la misma persona, de la misma publicacion, y la cancelo:
- * aquella ya sono. En la campana, su aviso pasa a ser el de esta. Si no se puede saber, suena.
+ * Si quien propone esta venta ya se la propuso dos veces en este rato a la misma persona, de la misma publicacion, y las
+ * cancelo. Con una sola no: esa cancelacion sono, y lo ultimo que se oye no puede ser que ya no hay venta cuando hay una por
+ * confirmar. De ahi en adelante las cancelaciones tampoco suenan (avisar-venta-cerrada.ts). Si no se puede saber, suena.
  */
 export async function esVentaRepetida(db: Db, venta: Datos): Promise<boolean> {
   const creada = Date.parse(String(venta.created_at));
   if (Number.isNaN(creada)) return false;
-  return await idDe("si se repite", db.from("sale_confirmations")
+  return (await idsDe("si se repite", db.from("sale_confirmations")
     .select("id")
     .eq("buyer_id", venta.buyer_id)
     .eq("seller_id", venta.seller_id)
@@ -218,7 +220,7 @@ export async function esVentaRepetida(db: Db, venta: Datos): Promise<boolean> {
     .eq("cancelled_by", venta.initiated_by)
     .neq("id", venta.id)
     .gt("created_at", new Date(creada - RATO_MS).toISOString())
-    .limit(1)) !== null;
+    .limit(2))).length === 2;
 }
 
 type Envio = "enviado" | "quitado" | "fallo";

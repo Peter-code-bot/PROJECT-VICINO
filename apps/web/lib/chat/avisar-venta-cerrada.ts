@@ -33,7 +33,7 @@ const CIERRES = {
 
 /**
  * Proponer y cancelar otra vez la misma venta en este rato es el mismo asunto: su aviso se junta con el que ya hay. El de
- * la propuesta sigue la misma regla en la base (notify_sale_confirmation_created) y en el telefono (send-push).
+ * la propuesta sigue la misma regla en la base (notify_sale_confirmation_created); en el telefono, desde la tercera (send-push).
  */
 const RATO_MS = 10 * 60_000;
 
