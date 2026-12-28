@@ -1,6 +1,6 @@
 // PostgreSQL en WASM (PGlite); sin red, cuentas ni claves reales.
 //
-// Comprueba 20261223100000_segundo_factor_acciones_admin. Recien aplicada no
+// Comprueba 20261231001500_segundo_factor_acciones_admin. Recien aplicada no
 // exige nada. Con el interruptor prendido, suspender o restaurar una cuenta,
 // registrar una denuncia y resolver una disputa piden una sesion aal2 tambien
 // dentro de la base, venga la llamada de donde venga. El resto del panel, los
@@ -23,7 +23,7 @@ import { extraerFuncion } from "./lib/pglite-comunidades";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const leer = async (archivo: string) => (await readFile(path.join(root, archivo), "utf8")).replace(/\r/g, "");
 
-const NOMBRE = "20261223100000_segundo_factor_acciones_admin";
+const NOMBRE = "20261231001500_segundo_factor_acciones_admin";
 const MIGRACION = `supabase/migrations/${NOMBRE}.sql`;
 const REVERSION = `docs/rollback/${NOMBRE}_rollback.sql`;
 const FIRMA_DISPUTA = "public.resolve_dispute_admin(uuid, public.dispute_status, text)";

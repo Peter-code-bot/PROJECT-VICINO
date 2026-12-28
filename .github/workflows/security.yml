@@ -391,7 +391,7 @@ jobs:
       # Y que recuperar la contrasena con segundo factor diga que hacer, que al
       # entrar se pida el codigo solo a quien lo tiene, y que la pantalla de ese
       # codigo sirva (y deje quitarlo) tambien a quien ya no es admin.
-      # Las dos primeras van en la base (20261223100000 y 20270104000000): el
+      # Las dos primeras van en la base (20261231001500 y 20261231001600): el
       # interruptor nace apagado y no se deja prender si a un admin le falta el
       # suyo; prendido, suspender, registrar una denuncia y resolver una disputa
       # piden aal2 tambien ahi. Los agregados del panel piden solo el rol.

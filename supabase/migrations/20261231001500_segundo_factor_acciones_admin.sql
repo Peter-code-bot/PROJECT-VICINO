@@ -41,13 +41,16 @@
 -- nada; sin la app, nadie tiene donde configurar su segundo factor y el interruptor
 -- no se deja prender.
 --
+-- NUMERO. Se llamo 20261223100000. Lleva uno mayor que el de todas las aplicadas
+-- para que una base nueva la corra en el mismo orden que produccion.
+--
 -- OBLIGACION. Una funcion que oculte cuentas dentro de la sesion de una persona
 -- (por ejemplo, un disparador de reports) recibira este rechazo si esa sesion no
 -- es aal2 y el interruptor esta prendido. Hoy no hay ninguna:
 -- handle_child_safety_report no oculta personas.
 --
 -- Sin BEGIN/COMMIT: la transaccion la pone quien la aplica.
--- Reversion: docs/rollback/20261223100000_segundo_factor_acciones_admin_rollback.sql
+-- Reversion: docs/rollback/20261231001500_segundo_factor_acciones_admin_rollback.sql
 -- Prueba: scripts/test-segundo-factor-acciones-sql.ts
 -- Idempotente.
 

@@ -118,7 +118,7 @@ test("si no se puede saber como esta el interruptor, no pasa, dice que se reinte
 test("reconoce el rechazo de la base por su HINT, el mismo que escribe la migracion", async () => {
   const { avisoDeSegundoFactor, MENSAJE_SEGUNDO_FACTOR } = await cargar();
   const migracion = readFileSync(
-    path.join(WEB, "../../supabase/migrations/20261223100000_segundo_factor_acciones_admin.sql"),
+    path.join(WEB, "../../supabase/migrations/20261231001500_segundo_factor_acciones_admin.sql"),
     "utf8",
   );
   const pistas = [...migracion.matchAll(/HINT = '([^']+)'/g)].map((m) => m[1]);

@@ -1,4 +1,4 @@
--- Reversion de 20261223100000_segundo_factor_acciones_admin.
+-- Reversion de 20261231001500_segundo_factor_acciones_admin.
 --
 -- Para dejar de exigir el segundo factor no hace falta revertir: basta apagar el
 -- interruptor (UPDATE vicino_guard.segundo_factor_panel SET exigir = false WHERE id;).

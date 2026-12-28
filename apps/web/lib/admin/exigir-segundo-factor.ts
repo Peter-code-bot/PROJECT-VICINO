@@ -12,7 +12,7 @@ import * as Sentry from "@sentry/nextjs";
  * SOLO SE EXIGE CON EL INTERRUPTOR PRENDIDO, y nace apagado. Vive en la base:
  * cómo se prende y se apaga, y por qué no se deja prender mientras a un admin le
  * falte su segundo factor, está en
- * supabase/migrations/20261223100000_segundo_factor_acciones_admin.sql. Apagado,
+ * supabase/migrations/20261231001500_segundo_factor_acciones_admin.sql. Apagado,
  * o antes de aplicar esa migración, el panel funciona como siempre.
  *
  * La base vuelve a pedirlo por su cuenta, con el mismo interruptor. Con los

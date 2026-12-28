@@ -1,6 +1,6 @@
 // PostgreSQL en WASM (PGlite); sin red, cuentas ni claves reales.
 //
-// Comprueba 20270104000000_metricas_panel_rol_y_segundo_factor: los agregados
+// Comprueba 20261231001600_metricas_panel_rol_y_segundo_factor: los agregados
 // del panel piden solo el rol de admin, como hasta ahora, con una funcion que lo
 // dice en su nombre (es_admin_panel), y es_admin_aal2 vuelve a pedir una sesion
 // aal2. Nadie gana ni pierde acceso a ninguna metrica.
@@ -15,7 +15,7 @@ import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { sinCargar } from "./lib/migraciones.mjs";
 
-const NOMBRE = "20270104000000_metricas_panel_rol_y_segundo_factor";
+const NOMBRE = "20261231001600_metricas_panel_rol_y_segundo_factor";
 const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const admin = 90;
 const denegado = (error) => error.code === "42501";

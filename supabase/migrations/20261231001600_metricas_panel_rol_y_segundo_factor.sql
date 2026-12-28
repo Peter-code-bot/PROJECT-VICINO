@@ -28,7 +28,7 @@
 -- No entra si es_admin_aal2 o es_admin_panel cambiaron desde que se escribio.
 --
 -- Sin BEGIN/COMMIT: la transaccion la pone quien la aplica.
--- Reversion: docs/rollback/20270104000000_metricas_panel_rol_y_segundo_factor_rollback.sql
+-- Reversion: docs/rollback/20261231001600_metricas_panel_rol_y_segundo_factor_rollback.sql
 -- Prueba: scripts/test-metricas-panel-segundo-factor-sql.mjs
 -- Idempotente.
 

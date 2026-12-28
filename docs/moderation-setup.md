@@ -224,7 +224,7 @@ puede hacer lo que lo pide:
 | Ver las métricas de producto | — | servidor y base |
 
 En el servidor lo exige `apps/web/lib/admin/exigir-segundo-factor.ts`; en la
-base, `20261223100000_segundo_factor_acciones_admin.sql`. Una acción nueva de
+base, `20261231001500_segundo_factor_acciones_admin.sql`. Una acción nueva de
 este tipo se añade en los dos sitios. La página que la use enseña el aviso con
 el enlace y se apunta en `VUELTAS_AL_PANEL` (`apps/web/lib/admin/segundo-factor.ts`).
 Los agregados de `/admin/estadisticas` piden solo el rol
