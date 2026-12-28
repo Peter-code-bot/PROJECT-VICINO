@@ -41,6 +41,8 @@ interface Opciones {
   subidaLenta?: boolean;
   /** Lo que nunca contesta: la subida número n (desde 1), el primer guardado o la limpieza. */
   seCuelga?: { subida?: number; guardar?: boolean; limpieza?: boolean };
+  /** El guardado sale y no trae respuesta: se cortó, o el servidor contestó otra cosa. */
+  sinRespuesta?: boolean;
   /** La limpieza contesta con un error. */
   fallaLaLimpieza?: boolean;
   /** Qué subida contesta que ese archivo ya está, contando desde 1. */
@@ -53,7 +55,7 @@ interface Opciones {
 
 const NUNCA = new Promise<never>(() => {});
 
-async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta = false, seCuelga = {}, fallaLaLimpieza = false, yaEstaba, noSePuedeComparar = false, sesionCerrada = async () => false }: Opciones = {}) {
+async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta = false, seCuelga = {}, sinRespuesta = false, fallaLaLimpieza = false, yaEstaba, noSePuedeComparar = false, sesionCerrada = async () => false }: Opciones = {}) {
   const pintor = pintorDeCliente();
   const escrito: Record<string, string> = { ...CAMPOS, ...campos };
   const recibidos: FormData[] = [];
@@ -73,6 +75,7 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
     recibidos.push(formData);
     progresos.push(progreso());
     if (seCuelga.guardar && recibidos.length === 1) await NUNCA;
+    if (sinRespuesta) throw new Error("An unexpected response was received from the server.");
     return respuestas.shift();
   };
   const almacen = {
@@ -266,6 +269,24 @@ for (const [mode, dice] of [
     assert.ok(formulario.listo());
     await formulario.tocar("Entrar");
     assert.equal(formulario.entradas(), 1);
+  });
+}
+
+for (const mode of ["create", "edit"] as const) {
+  test(`con las fotos ya subidas y la sesión cerrada, no pide repetir: deja entrar (${mode})`, async () => {
+    const formulario = await montar({ mode, sinRespuesta: true, sesionCerrada: async () => true });
+    formulario.agregarFoto("uno");
+    await formulario.enviar();
+    assert.equal(formulario.recibidos.length, 1, "la foto subió y lo que falló fue guardar");
+    assert.match(formulario.aviso(), /^Tu sesión se cerró\. Entra otra vez/);
+    assert.deepEqual(formulario.quitadas, [], "pudo quedar guardada: la foto no se quita");
+    await formulario.tocar("Entrar");
+    assert.equal(formulario.entradas(), 1);
+
+    const conSesion = await montar({ mode, sinRespuesta: true });
+    conSesion.agregarFoto("uno");
+    await conSesion.enviar();
+    assert.match(conSesion.aviso(), /^No pudimos confirmar si se/);
   });
 }
 

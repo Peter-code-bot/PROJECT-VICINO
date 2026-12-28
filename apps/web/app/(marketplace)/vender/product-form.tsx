@@ -930,6 +930,14 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     submittingRef.current = false;
   }
 
+  /** Deja reintentar. Si fue porque la sesión se cerró, repetir no sirve: se dice y se deja entrar. */
+  async function avisarFallo(aviso: string) {
+    setError(aviso);
+    liberarEnvio();
+    // Se pregunta después para no retrasar el aviso, y no pisa el de otro intento.
+    if (await seCerroLaSesion()) setError((actual) => (actual === aviso ? SESION_CERRADA[mode] : actual));
+  }
+
   async function handleSubmit(formData: FormData) {
     if (submittingRef.current || preparationRef.current || cropperOpen) return;
     const validationError = validarAntesDeEnviar() ?? rechazoDeLosCampos(formData, mode);
@@ -1006,15 +1014,12 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       } else if (saveStarted) {
         // A lost or late action response may hide a committed row. Preserve its files across later retries too.
         conservarLoSubido();
-        setError(mode === "edit"
+        await avisarFallo(mode === "edit"
           ? "No pudimos confirmar si se guardó. Vuelve a tocar «Guardar»."
           : "No pudimos confirmar si se publicó. Vuelve a tocar «Publicar»: no saldrá repetida.");
+        return;
       } else {
-        const aviso = traducirError(err, "No se pudo guardar la publicación. Revisa tu conexión e intenta de nuevo.", (e) => reportarError(e, { tags: { action: "productForm", step: "submit" } }));
-        setError(aviso);
-        liberarEnvio();
-        // Se pregunta después para no retrasar el aviso, y no pisa el de otro intento.
-        if (await seCerroLaSesion()) setError((actual) => (actual === aviso ? SESION_CERRADA[mode] : actual));
+        await avisarFallo(traducirError(err, "No se pudo guardar la publicación. Revisa tu conexión e intenta de nuevo.", (e) => reportarError(e, { tags: { action: "productForm", step: "submit" } })));
         return;
       }
       liberarEnvio();
