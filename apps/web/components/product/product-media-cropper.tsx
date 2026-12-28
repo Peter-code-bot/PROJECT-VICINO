@@ -158,6 +158,8 @@ export function ProductMediaCropper({
     }
   }, [mediaType]);
 
+  // Va en onCropAreaChange: onCropComplete no avisa cuando la posición la cambia la app, como «Restablecer», y se entregaba el
+  // encuadre anterior.
   const onCropDone = useCallback(
     (_: unknown, pixels: CropArea) => {
       setCroppedArea(pixels);
@@ -272,7 +274,7 @@ export function ProductMediaCropper({
               showGrid={true}
               onCropChange={setCrop}
               onZoomChange={setZoom}
-              onCropComplete={onCropDone}
+              onCropAreaChange={onCropDone}
               onMediaLoaded={handleMediaLoaded}
               minZoom={1}
               maxZoom={3}
@@ -301,7 +303,7 @@ export function ProductMediaCropper({
               showGrid={true}
               onCropChange={setCrop}
               onZoomChange={setZoom}
-              onCropComplete={onCropDone}
+              onCropAreaChange={onCropDone}
               minZoom={1}
               maxZoom={3}
               mediaProps={{

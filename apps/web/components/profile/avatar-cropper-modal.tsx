@@ -40,14 +40,14 @@ export function AvatarCropperModal({
   useEffect(() => setMounted(true), []);
   useBodyScrollLock(mounted && open && !!imageSrc);
 
-  const onCropComplete = useCallback((_: unknown, pixels: CropArea) => {
+  // Va en onCropAreaChange: onCropComplete no avisa cuando la posición la cambia la app, como «Restablecer».
+  const onCropDone = useCallback((_: unknown, pixels: CropArea) => {
     setCroppedArea(pixels);
   }, []);
 
   function reset() {
     setCrop({ x: 0, y: 0 });
     setZoom(1);
-    setCroppedArea(null);
   }
 
   async function handleSave() {
@@ -68,6 +68,7 @@ export function AvatarCropperModal({
     if (saving) return;
     setError(null);
     reset();
+    setCroppedArea(null);
     onCancel();
   }
   // Escape (y el Atras de Android) = Cancelar; mientras guarda no hace nada.
@@ -110,7 +111,7 @@ export function AvatarCropperModal({
             showGrid={false}
             onCropChange={setCrop}
             onZoomChange={setZoom}
-            onCropComplete={onCropComplete}
+            onCropAreaChange={onCropDone}
             minZoom={1}
             maxZoom={3}
             mediaProps={{
