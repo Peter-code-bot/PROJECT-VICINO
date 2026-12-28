@@ -97,7 +97,9 @@ for (const [como, otra] of Object.entries({
 
 test("si la de sus dos personas no está o es otra, no cambia nada", async () => {
   for (const cambio of [`drop policy "Participants can update" on public.appointments`,
-    `alter policy "Participants can update" on public.appointments using (${YO} = buyer_id)`]) {
+    `alter policy "Participants can update" on public.appointments using (${YO} = buyer_id)`,
+    `drop policy "Participants can update" on public.appointments;
+     create policy "Participants can update" on public.appointments for update to authenticated with check (${YO} = buyer_id or ${YO} = seller_id)`]) {
     const db = await base("");
     await db.exec(cambio);
     await assert.rejects(aplicar(db, MIGRACION), /no es la revisada/);

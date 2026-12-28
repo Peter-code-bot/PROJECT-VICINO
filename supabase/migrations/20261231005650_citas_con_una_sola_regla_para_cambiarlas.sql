@@ -40,7 +40,7 @@ BEGIN
     END IF;
   END LOOP;
 
-  IF NOT v_buena THEN
+  IF v_buena IS NOT TRUE THEN
     RAISE EXCEPTION 'citas: la regla de sus dos personas no es la revisada. No se cambia nada.';
   END IF;
 
