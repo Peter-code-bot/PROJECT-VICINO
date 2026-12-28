@@ -10,6 +10,7 @@ import { COMMUNITY_POST_MAX } from "@vicino/shared";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
+import { cortarTexto } from "@/lib/cortar-texto";
 import { descartarFotosDeComunidad } from "@/lib/comunidades/descartar-fotos";
 import { mensajeDeSubida, type TextosDeSubida } from "@/lib/comunidades/fallo-de-subida";
 import { leerBorradorMuro, recordarBorradorMuro } from "@/lib/comunidades/borrador-muro";
@@ -323,7 +324,7 @@ export function PostComposer({
     <textarea
       value={texto}
       onChange={(e) => {
-        const siguiente = e.target.value.slice(0, COMMUNITY_POST_MAX);
+        const siguiente = cortarTexto(e.target.value, COMMUNITY_POST_MAX);
         setTexto(siguiente);
         setRecuperado(null);
         recordar(siguiente, imagenes.length > 0);

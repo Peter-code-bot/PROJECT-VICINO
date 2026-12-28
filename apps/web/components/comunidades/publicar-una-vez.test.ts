@@ -46,7 +46,7 @@ async function cuadro(respuestas: Respuesta[], globales: Record<string, unknown>
   const { PostComposer } = await cargarReal<{ PostComposer: (props: Record<string, unknown>) => unknown }>(
     "components/comunidades/post-composer.tsx",
     {
-      aislarEntrada: { reales: ["@/lib/comunidades/errores", "@/lib/nuevo-uuid", "@/lib/sin-lanzar", "@vicino/shared"] },
+      aislarEntrada: { reales: ["@/lib/comunidades/errores", "@/lib/cortar-texto", "@/lib/nuevo-uuid", "@/lib/sin-lanzar", "@vicino/shared"] },
       globales,
       stubs: {
         react: pintor.react,
@@ -187,7 +187,7 @@ async function pagina(respuestas: Respuesta[] = [], subida: () => Promise<void> 
     "components/comunidades/post-composer.tsx",
     {
       aislarEntrada: {
-        reales: ["@/lib/comunidades/borrador-muro", "@/lib/comunidades/errores", "@/lib/nuevo-uuid", "@/lib/sin-lanzar", "@vicino/shared"],
+        reales: ["@/lib/comunidades/borrador-muro", "@/lib/comunidades/errores", "@/lib/cortar-texto", "@/lib/nuevo-uuid", "@/lib/sin-lanzar", "@vicino/shared"],
       },
       globales: { sessionStorage: crearAlmacenFalso() },
       stubs: {
