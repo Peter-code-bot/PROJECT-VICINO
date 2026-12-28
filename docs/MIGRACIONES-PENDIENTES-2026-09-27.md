@@ -5,8 +5,8 @@
 > `gen-types --check` en verde. Verificación de cada una en solo lectura y humo con
 > la clave anon (abajo). Lo que sigue es la guía original, como registro.
 >
-> **Cerrado.** Aquí ya no hay nada por aplicar. Al 28-dic-2026 producción lleva 366 cambios de base y el
-> más alto es `20261231001300`. La lista completa está en `supabase/migrations`.
+> **Cerrado.** Aquí ya no hay nada por aplicar. Al empezar el 28-dic-2026, producción llevaba 366 cambios de
+> base y el más alto era `20261231001300`. Los archivos están en `supabase/migrations`.
 
 Cuando se escribió esta guía, el 27-sep, ninguna estaba aplicada. Todas salieron de hallazgos confirmados en
 solo lectura contra prod (revisión adversarial del 27-sep con verificación

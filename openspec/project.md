@@ -34,7 +34,7 @@ VICINO es un marketplace de proximidad mexicano. Producción en `https://vicinom
 
 ## 3. DB / Schema (workflow Camino 2 imperativo)
 
-- Migraciones viven en `supabase/migrations/<YYYYMMDDNNNNNN>_<name>.sql`, **imperativas y timestampeadas**. Eran 367 el 28-dic-2026; para contarlas: `git ls-files supabase/migrations`.
+- Migraciones viven en `supabase/migrations/<YYYYMMDDNNNNNN>_<name>.sql`, **imperativas y timestampeadas**. Eran 367 al empezar el 28-dic-2026; para contarlas: `git ls-files supabase/migrations`.
 - SQL nuevo se valida con **SQL Camino 2**: en Supabase Studio, ejecutar primero un bloque READ (SELECT/EXPLAIN sin efectos), luego el WRITE (CREATE/ALTER/UPDATE/INSERT), luego un VERIFY (re-leer estado para confirmar). El SQL final ASCII-safe se commitea al archivo de migración.
 - **Nunca aplicar SQL en producción sin el ciclo READ→WRITE→VERIFY documentado en el plan.**
 - **NO existe `supabase/schemas/` declarativo.** **NO usar `supabase db diff`** para generar migraciones en este proyecto.

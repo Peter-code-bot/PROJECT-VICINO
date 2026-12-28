@@ -8,11 +8,11 @@ apila otro corte encima.
 
 ## Lo que está en vivo
 
-- **Web:** `master` es producción. El último PR unido es el
+- **Web:** `master` es producción. El 28-dic empezó con el PR
   [#520](https://github.com/Peter-code-bot/PROJECT-VICINO/pull/520), que deja borrar mensajes, conversaciones
-  y cuentas conectadas en «Mis redes» (esa función sigue apagada).
-- **Base:** 366 cambios aplicados; el más alto es `20261231001300`. En `supabase/migrations` hay 367 archivos:
-  el que no tiene renglón en el registro de la base es `20261022181937_product_media_processing.sql`.
+  y cuentas conectadas en «Mis redes» (esa función sigue apagada), ya en vivo.
+- **Base:** al empezar el 28-dic, 366 cambios aplicados, hasta `20261231001300`. Lo posterior se ve en
+  `supabase/migrations`; que un archivo esté ahí no dice que ya se aplicó.
 - **Perfil:** cada dato se guarda por separado, sin pisar lo que cambió en otra pestaña
   (`20261230006000`, aplicada el 27-dic).
 - **Categorías:** 71 en el catálogo y 60 a la vista al publicar. Buscar entiende sinónimos y errores de dedo

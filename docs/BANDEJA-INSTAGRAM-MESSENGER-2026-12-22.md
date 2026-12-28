@@ -1,7 +1,7 @@
 # Bandeja de Instagram y Messenger
 
 > Estado al 28-dic-2026: el código está en producción, **apagado por bandera**, y todos sus cambios de base
-> están aplicados; el último, `20261231001300`. En la base ya no falta nada: lo que queda se hace en Meta y en
+> están aplicados hasta `20261231001300`. De esa lista ya no falta nada en la base: lo que queda se hace en Meta y en
 > Vercel, y está en la lista de clics.
 
 Lo que le escriben a un negocio en su Instagram profesional o en su página de Facebook llega a su
