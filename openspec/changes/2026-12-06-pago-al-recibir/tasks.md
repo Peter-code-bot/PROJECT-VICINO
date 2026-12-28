@@ -722,8 +722,8 @@ export type EstadoOrden = 'pendiente_pago' | 'autorizada' | 'captura_pendiente' 
 export type EstadoCuenta = 'pendiente' | 'activa' | 'restringida' | 'suspendida' | 'desconectada';
 export type TipoOperacion = 'reservar' | 'capturar' | 'anular' | 'reembolsar';
 export type TipoEvento = 'reserva.autorizada' | 'reserva.fallida' | 'pago.capturado' | 'pago.anulado'
-  | 'reembolso.creado' | 'pago.sincronizado' | 'contracargo.abierto' | 'contracargo.cerrado'
-  | 'cuenta.actualizada';
+  | 'reembolso.creado' | 'reembolso.fallido' | 'pago.sincronizado' | 'contracargo.abierto'
+  | 'contracargo.cerrado' | 'cuenta.actualizada';
 export interface PagoNormalizado { estado: 'requiere_pago' | 'requiere_captura' | 'capturado' | 'anulado';
   capturable: number; capturado: number; reembolsado: number; tresDS: string | null;
   captureBefore: string | null; porVencimiento: boolean }
@@ -1422,13 +1422,14 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   Mapeos: `payment_intent.amount_capturable_updated` -> `reserva.autorizada`;
   `payment_intent.payment_failed` -> `reserva.fallida`; `payment_intent.succeeded` ->
   `pago.capturado`; `payment_intent.canceled` -> `pago.anulado`; `charge.refunded` ->
-  `reembolso.creado` (objeto = `payment_intent` del cargo); `charge.dispute.created` y
+  `reembolso.creado` (objeto = `payment_intent` del cargo); `refund.failed` -> `reembolso.fallido`
+  (objeto = `payment_intent` del reembolso; desde `20261231003000`); `charge.dispute.created` y
   `charge.dispute.closed` -> `contracargo.*` (objeto = `payment_intent`, contracargo = id);
   `account.updated` -> `cuenta.actualizada`; otro tipo o sin `event.account` -> `null`. Estado del
   pago: `requires_payment_method`, `requires_confirmation`, `requires_action`, `processing` ->
   `requiere_pago`; `requires_capture` -> `requiere_captura`; `succeeded` -> `capturado`; `canceled`
   -> `anulado`; `capturable = amount_capturable`, `capturado = amount_received`, `reembolsado =
-  latest_charge.amount_refunded`, `tresDS = latest_charge.payment_method_details.card.three_d_secure
+  latest_charge.amount_refunded` (sin los que fallaron, si viene la lista `latest_charge.refunds`), `tresDS = latest_charge.payment_method_details.card.three_d_secure
   .result`, `captureBefore` de `card.capture_before` (segundos -> ISO), `porVencimiento =
   cancellation_reason === 'automatic'`. Contracargo: `warning_needs_response`,
   `warning_under_review`, `needs_response`, `under_review` -> `abierto`; `won`, `warning_closed` ->
@@ -1928,6 +1929,9 @@ staging con el Stripe de prueba y en computadora.
       T-11; su `whsec_` como `STRIPE_WEBHOOK_SECRET`.
       Hecho en staging (23-dic): el destino esta activo con sus 8 eventos, y los avisos llegaron
       firmados y se procesaron sin error. El de produccion es otro y va en T-47.
+      Desde el 28-dic son **9**: falta agregar `refund.failed` al destino de staging, despues de aplicar
+      `20261231003000` y de desplegar `pagos-webhook` y `pagos-trabajador`. La lista completa es
+      `EVENTOS_STRIPE`, en `supabase/functions/_shared/pagos/eventos.ts`.
 - [x] T-42 **Pedro**: secretos de las funciones en staging (`PAGOS_HABILITADO=false`,
       `PAGOS_PROVEEDOR=stripe`, `PAGOS_MODO=prueba`, `PAGOS_SITIO_URL`, las tres de Stripe,
       `PAGOS_TRABAJADOR_SECRET` de 32 bytes o mas, `SENTRY_DSN`) y en Vault
@@ -1953,14 +1957,14 @@ staging con el Stripe de prueba y en computadora.
       (`20261231000900` y `pagos-trabajador`): apagar un rato el destino del webhook, devolver una parte
       desde el panel del vendedor y ver que al dia siguiente la orden queda en revision. Y devolver una
       compra hecha con la tarjeta de prueba cuya devolucion falla despues (docs.stripe.com/testing,
-      seccion de reembolsos): al dia siguiente tiene que salir `otro_devuelto`. Stripe no documenta que
-      `amount_refunded` baje cuando falla, y de eso depende.
+      seccion de reembolsos): al llegar `refund.failed`, la orden tiene que volver a revision con la alerta
+      `reembolso_fallido`. Con el destino apagado, al dia siguiente tiene que salir `otro_devuelto`.
 - [ ] T-45 **Pedro**: Terminos, aviso de privacidad y asesoria legal y fiscal; visto bueno de
       Alejandro al flujo y a los textos.
 - [x] T-46 **Pedro**: `confirm_sale` y `cancel_sale` retiradas en produccion (PR
       `fix/retirar-confirm-sale-20261206`) antes de encender.
 - [ ] T-47 **Pedro**: produccion: lo mismo que T-42..T-44 con llaves `rk_live_`/`pk_live_` y
-      `PAGOS_MODO=produccion`; `NEXT_PUBLIC_PAGOS_HABILITADO=true` en Vercel; `PAGOS_HABILITADO=true`;
+      `PAGOS_MODO=produccion`; el destino del webhook con los 9 eventos de `EVENTOS_STRIPE`; `NEXT_PUBLIC_PAGOS_HABILITADO=true` en Vercel; `PAGOS_HABILITADO=true`;
       habilitar 3 a 5 vendedores desde `/admin/pagos`; regla de alerta en Sentry para
       `pagos.alerta`.
 - [ ] T-48 **Pedro**: revisar `/admin/pagos` cada dia del piloto (alertas, reclamos, capturas

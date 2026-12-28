@@ -15,7 +15,9 @@ const VALIDAS = new Set(["pendiente_pago>autorizada","pendiente_pago>expirada","
   "autorizada>captura_pendiente","autorizada>cancelada","autorizada>en_disputa","captura_pendiente>cobrada",
   "captura_pendiente>captura_fallida","captura_fallida>captura_pendiente","captura_fallida>cancelada",
   "captura_fallida>en_disputa","cobrada>en_disputa","cobrada>reembolsada","en_disputa>cobrada",
-  "en_disputa>captura_pendiente","en_disputa>cancelada","en_disputa>reembolsada"]);
+  "en_disputa>captura_pendiente","en_disputa>cancelada","en_disputa>reembolsada",
+  // Desde 20261231003000: el banco rechazo la devolucion y la orden vuelve a revision.
+  "reembolsada>en_disputa"]);
 
 /** Las internas de T-02: nadie del cliente ni el canal de servicio las ejecuta. */
 export const INTERNAS_T02 = [
@@ -40,14 +42,14 @@ async function noLeidos(): Promise<{ a: number; b: number }> {
 }
 
 export async function pruebasEstados(): Promise<void> {
-  await test("estados: 17 transiciones validas de 81", async () => {
+  await test("estados: 18 transiciones validas de 81", async () => {
     let validas = 0;
     for (const de of ESTADOS) for (const a of ESTADOS) {
       const r = await scalar("SELECT pagos_transicion_valida($1,$2)", [de, a]);
       assert.equal(r, VALIDAS.has(`${de}>${a}`), `${de} -> ${a}`);
       if (r) validas++;
     }
-    assert.equal(validas, 17);
+    assert.equal(validas, 18);
     assert.equal(await scalar("SELECT pagos_transicion_valida('autorizada', NULL)"), false);
     assert.equal(await scalar("SELECT pagos_transicion_valida('pagada', 'cobrada')"), false);
     // Internas: ni el cliente ni el canal de servicio las llaman.

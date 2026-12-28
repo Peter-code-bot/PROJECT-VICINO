@@ -24,7 +24,8 @@ export const TRANSICIONES: Readonly<Record<EstadoOrden, readonly EstadoOrden[]>>
   en_disputa: Object.freeze(["cobrada", "captura_pendiente", "cancelada", "reembolsada"] as const),
   cancelada: Object.freeze([] as const),
   expirada: Object.freeze([] as const),
-  reembolsada: Object.freeze([] as const),
+  // El banco puede rechazar la devolucion dias despues: la orden vuelve a revision.
+  reembolsada: Object.freeze(["en_disputa"] as const),
 });
 
 export const ESTADOS_VIVOS: readonly EstadoOrden[] = Object.freeze([
@@ -35,6 +36,7 @@ export const ESTADOS_VIVOS: readonly EstadoOrden[] = Object.freeze([
   "en_disputa",
 ] as const);
 
+/** Aqui la orden ya no espera nada. `reembolsada` solo sale de aqui si el banco rechaza la devolucion. */
 export const ESTADOS_TERMINALES: readonly EstadoOrden[] = Object.freeze([
   "cancelada",
   "expirada",

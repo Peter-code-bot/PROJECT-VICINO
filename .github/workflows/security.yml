@@ -223,6 +223,7 @@ jobs:
           pnpm exec tsx scripts/test-pagos-pausa-general-sql.ts
           pnpm exec tsx scripts/test-pagos-fotos-y-alertas-sql.ts
           pnpm exec tsx scripts/test-pagos-comparacion-diaria-sql.ts
+          pnpm exec tsx scripts/test-pagos-devoluciones-sql.ts
           pnpm exec tsx scripts/test-pagos-logica.ts
           pnpm exec tsx --test supabase/functions/pagos-*/handler.test.ts
           pnpm exec tsx scripts/test-pagos-contrato.ts
