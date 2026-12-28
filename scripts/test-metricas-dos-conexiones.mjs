@@ -77,8 +77,7 @@ const senal = (n, deSesion) => `SELECT registrar_evento_comportamiento('explore_
 const mensaje = (n, consulta) => `INSERT INTO messages(id,chat_id,autor_id,texto,metricas_contexto_id) VALUES('${id(n)}','${CHAT}','${COMPRA}','hola','${consulta}')`;
 const CONSULTA = `SELECT crear_contexto_consulta_metricas('${CHAT}','${TARJETA}')->>'contexto_id'`;
 const PANEL = `SELECT r->>'panel_habilitado',coalesce(r#>>'{resumen,impresiones,valor}','sin cifra') FROM (SELECT obtener_metricas_vendedor(30) r) x`;
-const PANEL_ADMIN = `SELECT coalesce(p#>>'{impresiones,valor}','sin cifra')
-  FROM (SELECT obtener_metricas_admin(30) r) x,jsonb_array_elements(r->'publicaciones') p WHERE p->>'id'='${TARJETA}'`;
+const PANEL_ADMIN = `SELECT coalesce(r#>>'{resumen,impresiones,valor}','sin cifra') FROM (SELECT obtener_metricas_admin(30) r) x`;
 const SALIR = `DELETE FROM metricas_privadas.piloto_vendedores WHERE vendedor_id='${VENDE}'`;
 
 /** Lo que pide alguien en su propia transaccion, ya guardado. */

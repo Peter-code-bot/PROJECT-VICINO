@@ -34,6 +34,7 @@ const POSTERIORES = [
   "20261231000600_redes_whatsapp_al_dia",
   "20261231001100_borrar_en_las_redes",
   "20261231004400_whatsapp_leida_con_la_cuenta_suspendida",
+  "20261231004500_redes_respuestas_automaticas",
 ].map((n) => path.join(MIGRACIONES, `${n}.sql`));
 for (const archivo of [MIGRACION, ...POSTERIORES]) {
   if (!fs.existsSync(archivo)) {

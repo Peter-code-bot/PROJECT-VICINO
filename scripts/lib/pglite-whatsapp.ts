@@ -26,6 +26,7 @@ export const HASTA_HOY = [
   "20261222235500_bandeja_meta", "20261223235800_redes_edicion_y_visto", "20261228000000_redes_del_vendedor",
   "20261228001000_redes_soltar_una_cuenta", "20261229000300_avisos_de_meta", "20261231000600_redes_whatsapp_al_dia", BORRAR,
   "20261231004400_whatsapp_leida_con_la_cuenta_suspendida",
+  "20261231004500_redes_respuestas_automaticas",
 ];
 
 const LA_BANDEJA = /^public\.(?:(?:ingerir_webhook|preparar_envio|cerrar_envio)_whatsapp|whatsapp_\w+)$/;

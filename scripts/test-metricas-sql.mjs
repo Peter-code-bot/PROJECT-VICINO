@@ -86,6 +86,9 @@ const originalReport=await reportBody();
 await db.exec(`BEGIN;${pilotOnly};COMMIT;`);
 const leavingErases=await readMigration('20261223234500_metricas_al_salir_del_piloto.sql');
 await db.exec(`BEGIN;${leavingErases};COMMIT;`);
+const reportWithList=await reportBody();
+const adminWithoutList=await readMigration('20261231004600_estadisticas_admin_sin_lista.sql');
+await db.exec(`BEGIN;${adminWithoutList};COMMIT;`);
 const baseIndex=process.argv.indexOf('--base-output');
 if(baseIndex>=0){await writeFile(process.argv[baseIndex+1],base.join(';\n'),'utf8');process.exit(0);}
 await test('disabled by default; anonymous has no reader; private schema/tables denied',async()=>{
@@ -402,15 +405,15 @@ await test('leaving the pilot erases what was measured of that seller; the domai
 });
 await test('the closed weekly report of the administration counted that seller too: leaving empties it, unless the week was before them',async()=>{
  const adminReport=()=>role(admin,'SELECT obtener_metricas_admin(30)');
- const listing=r=>r.publicaciones.find(p=>p.id===leaverListing).impresiones;
+ const seen=r=>{assert.deepEqual(r.publicaciones,[],'the administration gets totals, no listings');return r.resumen.impresiones;};
  const kept=()=>scalar("SELECT contenido IS NOT NULL AND NOT revocada FROM metricas_privadas.publicaciones_cerradas WHERE ambito='admin'");
  const reopen=()=>db.exec('DELETE FROM metricas_privadas.publicaciones_cerradas');
  await enter(new Date(block.getTime()-86400000));
  for(let n=70;n<75;n++)await historicalPair(n,1,leaverListing,leaver);
- assert.deepEqual(listing(await adminReport()),{estado:'completo',valor:5});assert.equal(await kept(),true);
+ assert.deepEqual(seen(await adminReport()),{estado:'completo',valor:15});assert.equal(await kept(),true);
  await leave();
  assert.equal(await kept(),false);
- assert.deepEqual(listing(await adminReport()),{estado:'sin_medicion'},'nor is that week closed again without them: the difference would tell');
+ assert.deepEqual(seen(await adminReport()),{estado:'sin_medicion'},'nor is that week closed again without them: the difference would tell');
  // That week has nothing of somebody who entered when it was over.
  for(const [since,stays] of [[new Date(blockEnd.getTime()-1000),false],[blockEnd,true],[null,true]]){
   await reopen();await enter(since);await adminReport();assert.equal(await kept(),true);
@@ -418,6 +421,17 @@ await test('the closed weekly report of the administration counted that seller t
  }
  await db.query('DELETE FROM auth.users WHERE id=ANY($1::uuid[])',[[70,71,72,73,74].map(n=>id(1000+n))]);
  await reopen();
+});
+await test('more than 500 listings do not make the administration report partial; a seller with that many still gets no list',async()=>{
+ await db.query("INSERT INTO products_services(id,creador_id,titulo) SELECT ('00000000-0000-4000-9000-'||lpad(n::text,12,'0'))::uuid,$1,'Many' FROM generate_series(1,501) n",[seller]);
+ const report=await role(admin,'SELECT obtener_metricas_admin(30)');
+ assert.equal(report.estado,'completo');assert.deepEqual(report.publicaciones,[]);
+ assert.deepEqual(report.resumen.impresiones,{estado:'completo',valor:10});
+ const own=await role(seller,'SELECT obtener_metricas_vendedor(30)');assert.equal(own.estado,'parcial');assert.deepEqual(own.publicaciones,[]);
+ await db.query("DELETE FROM products_services WHERE titulo='Many'");
+ await db.exec('DELETE FROM metricas_privadas.publicaciones_cerradas');
+ const few=await role(seller,'SELECT obtener_metricas_vendedor(30)');assert.equal(few.estado,'completo');assert.ok(few.publicaciones.length>0,'with fewer, the list is there as always');
+ await db.exec('DELETE FROM metricas_privadas.publicaciones_cerradas');
 });
 await test('whoever enters later, or comes back, sees no zeros for the weeks that were not measured',async()=>{
  await enter();
@@ -611,6 +625,24 @@ await test('its own rollback restores the previous functions; both files can run
  assert.equal(await scalar("SELECT to_regclass('public.metricas_messages_respuesta_a')"),null);
  for(let run=0;run<2;run++)await db.exec(`BEGIN;${respectOpposition};COMMIT;`);
  assert.equal(await scalar("SELECT metricas_privadas.externa($1)",[opposed]),false);
+});
+await test('the administration report without the list can run twice, stops on an unknown body and has its own rollback',async()=>{
+ const rollback=await readFile(new URL('../docs/rollback/20261231004600_estadisticas_admin_sin_lista_rollback.sql',import.meta.url),'utf8');
+ const stops=async(sql,why)=>{try{await assert.rejects(()=>db.exec(sql),why);}finally{await db.exec('ROLLBACK');}};
+ await db.exec(`CREATE SCHEMA supabase_migrations;CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY,name text);
+  INSERT INTO supabase_migrations.schema_migrations VALUES('20261231004500','before'),('20261231004600','estadisticas_admin_sin_lista');`);
+ const current=await reportBody();
+ await db.exec(`BEGIN;${adminWithoutList};COMMIT;`);assert.equal(await reportBody(),current);
+ await db.exec(current.replace('dia_fin:=dia_inicio+7;','dia_fin:=dia_inicio+6;'));const unknown=await reportBody();assert.notEqual(unknown,current);
+ await stops(`BEGIN;${adminWithoutList};COMMIT;`,/no es el revisado/);await stops(rollback,/No se revierte nada/);
+ assert.equal(await reportBody(),unknown);await db.exec(current);
+ for(let run=0;run<2;run++){await db.exec(rollback);assert.equal(await reportBody(),reportWithList);}
+ assert.equal(await scalar("SELECT string_agg(version,',') FROM supabase_migrations.schema_migrations"),'20261231004500');
+ await db.exec(`BEGIN;${adminWithoutList};COMMIT;`);assert.equal(await reportBody(),current);
+ for(const [name,allowed] of [['anon',false],['authenticated',false],['service_role',true]])
+  assert.equal(await scalar("SELECT has_function_privilege($1,'metricas_privadas.construir(uuid,integer)','EXECUTE')",[name]),allowed,name);
+ // The rollbacks below are of what came before.
+ await db.exec(rollback);await db.exec('DROP SCHEMA supabase_migrations CASCADE');
 });
 await test('the migration that erases on leaving has its own rollback, before the one of the pilot, and stops if it is applied twice',async()=>{
  const read=name=>readFile(new URL(`../docs/rollback/${name}`,import.meta.url),'utf8');

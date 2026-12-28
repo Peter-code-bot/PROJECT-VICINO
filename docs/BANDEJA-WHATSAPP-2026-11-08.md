@@ -47,7 +47,8 @@ Cliente escribe al numero del negocio
                     (unico por wamid), no_leidos+1, ultimo_entrante_at = ventana de 24 h.
                     message_echoes[] (campo smb_message_echoes: lo que el negocio contesta en
                     su telefono) entra igual, como saliente, sin tocar la ventana. Si es de
-                    despues de lo ultimo que escribio el cliente, no_leidos queda en 0.
+                    mas de 15 s despues de lo ultimo que escribio el cliente, no_leidos queda
+                    en 0; antes puede ser un saludo automatico, y no cuenta.
                     type edit / revoke cambian el mensaje de original_message_id
                  4. por cada statuses[]: avanza el estado del mensaje saliente (nunca
                     retrocede); si nadie tiene ese wamid, busca el envio pendiente por el id
@@ -430,7 +431,8 @@ node scripts/whatsapp-simular-webhook.mjs --url https://vicinomarket.com/api/web
 Esperado: `HTTP 200` con `"ok":true`, `"duplicado":false`, `"sin_canal":1` y las demas cuentas en 0.
 Con `--phone-number-id <el conectado>` el mensaje aparece en la bandeja de ese negocio
 (es un mensaje de prueba real para el). Con `--estado <wamid>:delivered` se simula un
-estado de un mensaje enviado.
+estado de un mensaje enviado; con `--desde-telefono`, una respuesta desde el celular del negocio; y con
+`--editar <wamid> --texto "como quedo"`, un mensaje editado (el id lo imprime el guion al mandarlo).
 
 Respuestas y su causa: 401 firma invalida (el secreto del entorno no es el de Vercel; o, si
 Sentry recibio "secretos distintos", Vercel y el Vault no coinciden), 503 falta
@@ -633,7 +635,7 @@ Quien conserva la app WhatsApp Business en su teléfono contesta también desde 
 - **La conversación:** en el menú, junto al nombre. Se van sus mensajes y el nombre, y deja de salir en la lista.
 - **Solo en VICINO:** en la app de la otra persona sigue. Lo que decía no se queda en ninguna tabla, tampoco en el aviso crudo de Meta.
 - **No regresa:** Meta repite un aviso hasta 7 días. La fila vacía dura 8, solo con el número y la hora hasta la que se borró, y nada de antes vuelve a entrar. Lo que el cliente escriba después sí abre la conversación.
-- **Lo contestado desde el teléfono** la deja leída, si fue después de lo último que escribió el cliente: así el siguiente mensaje vuelve a sonar. Falta ver qué pasa con las respuestas automáticas antes de abrirla a negocios de verdad.
+- **Lo contestado desde el teléfono** la deja leída, si fue más de 15 segundos después de lo último que escribió el cliente: así el siguiente mensaje vuelve a sonar. Lo de antes puede ser un mensaje de bienvenida o de ausencia: se ve, pero la conversación sigue sin leer (migración `20261231004500_redes_respuestas_automaticas.sql`).
 - **Si quien lo pide es la persona que escribió**, la borra la tienda, o el equipo con una sola llamada: `SELECT redes_privadas.vaciar_conversacion('whatsapp', '<id>');`. Cómo se comprueba que es suya y de dónde sale el `id`, en `docs/BANDEJA-INSTAGRAM-MESSENGER-2026-12-22.md`.
 - **El número entero:** «Quitar y borrar», en «Mis redes», se lo lleva en ese momento con sus conversaciones. El que solo se desconecta se borra a los 30 días.
 - **Los avisos guardados de un número** se vacían solos al quitarlo: lo quite su tienda, el equipo, la tarea de la madrugada o la baja de la cuenta. Los de otra tienda no se tocan. Si un aviso trae también el número de otra, se vacía entero, y lo que ella ya guardó sigue.

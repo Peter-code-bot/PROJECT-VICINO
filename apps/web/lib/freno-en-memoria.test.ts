@@ -37,3 +37,13 @@ test("una rafaga a caballo del corte no pasa como dos ventanas distintas", () =>
   // deslizante las dos anteriores siguen contando.
   assert.equal(freno.permitir("ip-e", t + 10_500), false);
 });
+
+test("al llenarse olvida a quien lleva mas sin venir, no a quien sigue insistiendo", () => {
+  const freno = frenoEnMemoria({ tope: 1, ventanaMs: 60_000 });
+  const t = 5_000_000;
+  assert.equal(freno.permitir("insiste", t), true);
+  for (let n = 0; n < 12_000; n += 1) {
+    freno.permitir(`de-paso-${n}`, t + 10);
+    if (n % 1_000 === 0) assert.equal(freno.permitir("insiste", t + 10), false, `tras ${n}`);
+  }
+});

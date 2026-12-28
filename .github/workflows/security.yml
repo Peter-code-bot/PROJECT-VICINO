@@ -587,6 +587,7 @@ jobs:
       # sobre las migraciones reales, con sus reversiones.
       - name: Moderacion del equipo, de los eventos y ritmo de reportes
         run: |
+          pnpm exec tsx scripts/test-quien-ve-que-sql.ts
           pnpm exec tsx scripts/test-moderacion-permisos-del-equipo-sql.ts
           pnpm exec tsx scripts/test-moderacion-de-eventos-sql.ts
           pnpm exec tsx scripts/test-reportes-ritmo-y-aviso-sql.ts
@@ -872,6 +873,9 @@ jobs:
       # dice que mensaje confirmarle a Meta, como en Instagram y Messenger.
       - name: WhatsApp leida con la cuenta suspendida
         run: pnpm exec tsx scripts/test-whatsapp-leida-con-la-cuenta-suspendida-sql.ts
+      # El simulador de avisos de WhatsApp manda lo mismo que Meta: mensaje, respuesta desde el telefono, edicion y estado.
+      - name: Simulador del webhook de WhatsApp
+        run: pnpm exec tsx scripts/test-whatsapp-simular-webhook-sql.ts
 
       # Cuando un cliente escribe por WhatsApp, Instagram o Messenger suena el telefono de esa tienda (20261228000800):
       # una vez por conversacion mientras no la lea, sin el texto ni quien escribio. Vault y pg_net son de mentira.
@@ -918,6 +922,11 @@ jobs:
       # escribio a una tienda.
       - name: Borrar los avisos guardados de WhatsApp
         run: pnpm exec tsx scripts/test-borrar-avisos-de-whatsapp-sql.ts
+
+      # Un saludo automatico no deja leida una conversacion (20261231004500): lo que sale de la cuenta en los primeros 15
+      # segundos se ve, pero sigue sin leer. Lo que se contesta despues, si la deja leida.
+      - name: Respuestas automaticas de las redes
+        run: pnpm exec tsx scripts/test-respuestas-automaticas-sql.ts
 
       # El viaje para dar el permiso, de punta a punta con un Meta fingido: el dominio
       # aparte, el boleto y la cookie de una sola vez, la vuelta, cancelar y confirmar.
@@ -1193,6 +1202,7 @@ jobs:
             scripts/staging/fixtures.test.mjs
             scripts/test-adjuntos-chat.ts
             scripts/test-adversarial-challenger1.ts
+            scripts/test-carga-k6.mjs
             scripts/test-catalogo-chat.ts
             scripts/test-destino-seguro.ts
             scripts/test-frontend-lifecycle.ts

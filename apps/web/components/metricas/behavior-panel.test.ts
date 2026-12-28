@@ -70,6 +70,18 @@ test("sin vistas o con muy pocas no se dice ninguna proporción", async () => {
   assert.match(await leer({ estado: "sin_medicion" }), /De Explorar a la ficha Sin medición/);
 });
 
+test("el del equipo no trae otra cifra de respuestas ni de ventas: las oficiales van aparte", async () => {
+  const deVentasORespuestas = /respuesta|venta|vendid|compra|El comportamiento usa/i;
+  const equipo = await leer(tasa(80, 2000), "admin");
+  assert.doesNotMatch(equipo, deVentasORespuestas);
+  for (const sigue of ["Contactos en VICINO", "Vieron una tarjeta", "Abrieron la ficha", "Iniciaron contacto", "Retención exacta D7"]) assert.ok(equipo.includes(sigue), sigue);
+
+  const tienda = await leer(tasa(80, 2000));
+  for (const sigue of ["Contactos con respuesta", "Ventas confirmadas (operaciones)", "Unidades vendidas", "Recibieron respuesta", "Confirmaron compra", "Ventas y unidades:"]) {
+    assert.ok(tienda.includes(sigue), sigue);
+  }
+});
+
 test("dice que son vistas y ya no usa siglas ni «exposiciones»", async () => {
   const texto = await leer(tasa(80, 2000));
   assert.match(texto, /cuenta vistas, no personas/);
