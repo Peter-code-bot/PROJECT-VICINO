@@ -80,7 +80,7 @@ Negocio abre /seller/bandeja
 | Pieza | Archivo |
 | --- | --- |
 | Migracion (5 tablas, RLS, 7 RPC, realtime, 4 purgas) | `supabase/migrations/20261217100000_bandeja_whatsapp.sql` |
-| Arnes que la ejecuta en un Postgres embebido, con las que la cambian despues (185 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
+| Arnes que la ejecuta en un Postgres embebido, con las que la cambian despues (201 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
 | Pruebas de base de lo que vino despues | `scripts/test-whatsapp-sin-numero-sql.ts`, `scripts/test-whatsapp-telefono-sql.ts`, `scripts/test-borrar-avisos-de-whatsapp-sql.ts` |
 | Webhook (GET verificacion, POST avisos) | `apps/web/app/api/webhooks/whatsapp/route.ts` |
 | Revision diaria: avisa si Meta, o un numero, deja de mandar durante 24 h | `apps/web/app/api/cron/whatsapp-latido/route.ts` (Vercel Cron, `apps/web/vercel.json`) |

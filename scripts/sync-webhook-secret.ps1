@@ -3,31 +3,26 @@
   Deja el secreto del webhook de reportes igual en Vault que en Vercel.
 
 .DESCRIPTION
-  El trigger `report-notifier` ya no lleva el secreto escrito dentro (ver la
-  migracion 20260826070000): ahora lo lee de Vault en cada disparo. Falta que el
-  valor de Vault sea el mismo que SUPABASE_WEBHOOK_SECRET en Vercel.
+  El trigger `report-notifier` lee el secreto de Vault en cada disparo (ver la
+  migracion 20260826070000). El valor de Vault tiene que ser el mismo que
+  SUPABASE_WEBHOOK_SECRET en Vercel.
 
-  Por que hace falta hacerlo a mano: Vercel marca esa variable como sensible, asi
-  que `vercel env pull` la devuelve vacia. El valor solo se puede leer desde el
-  Dashboard, y solo tu puedes hacerlo.
-
-  De donde sacarlo:
-    Vercel Dashboard > tu proyecto > Settings > Environment Variables
-    > SUPABASE_WEBHOOK_SECRET > el icono del ojo para revelarlo > copiar
+  Vercel guarda esa variable como sensible: nadie la puede volver a leer, ni desde
+  el Dashboard. Si los dos lados se desparejan, se pone un valor nuevo en ambos,
+  como dice NOTES.
 
   El valor se lee como SecureString y se descifra solo el instante necesario para
   mandarlo. No queda en el historial de PSReadLine ni en el scrollback.
 
 .NOTES
-  ROTAR, NO SOLO SINCRONIZAR (pendiente desde el 2026-08-26).
-
-  El valor actual esta COMPROMETIDO: se filtro al scrollback de la terminal por
-  una redaccion incompleta. Sincronizarlo no basta, hay que cambiarlo. El orden
-  importa, porque entre el paso 2 y el 4 los avisos de reporte no llegan:
+  PARA PONER UN VALOR NUEVO. El orden importa, porque entre el paso 2 y el 4 los
+  avisos de reporte no llegan; el reporte si se guarda. El ultimo cambio fue el
+  2026-11-22.
 
     1. Genera un valor nuevo. En PowerShell, sin que pase por el historial:
-         [Convert]::ToBase64String((1..24 | ForEach-Object {
-           Get-Random -Maximum 256 })) | Set-Clipboard
+         $b = New-Object byte[] 32
+         [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+         [Convert]::ToBase64String($b) | Set-Clipboard
        Queda en el portapapeles y no en pantalla.
 
     2. Pegalo en Vercel: Settings > Environment Variables >
@@ -42,13 +37,7 @@
        deja Vault peor de lo que estaba.
 
   La ventana de los pasos 2 a 4 es inevitable sin soporte para dos secretos a la
-  vez. Hoy no cuesta nada: los avisos de reporte llevan rotos el dia entero por
-  el desparejamiento, asi que cualquier ventana es una mejora.
-
-
-  Comprobado el 2026-08-26: el valor que vivia dentro del trigger NO coincidia con
-  el de Vercel — daba 401 contra produccion. Por eso el webhook estaba roto por dos
-  causas a la vez, URL muerta y secreto desparejado, y arreglar solo una no bastaba.
+  vez.
 #>
 
 [CmdletBinding()]
@@ -77,8 +66,8 @@ function Invoke-Sql {
 Write-Host ''
 Write-Host 'Sincronizar el secreto del webhook de reportes' -ForegroundColor Cyan
 Write-Host '---------------------------------------------'
-Write-Host 'Copialo de: Vercel > Settings > Environment Variables > SUPABASE_WEBHOOK_SECRET'
-Write-Host '(usa el icono del ojo para revelarlo)' -ForegroundColor DarkGray
+Write-Host 'El mismo valor que acabas de poner en Vercel, en SUPABASE_WEBHOOK_SECRET.'
+Write-Host '(los pasos, en la cabecera de este archivo)' -ForegroundColor DarkGray
 Write-Host ''
 
 $secure = Read-Host -Prompt 'Pega el valor' -AsSecureString

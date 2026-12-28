@@ -103,7 +103,8 @@ por email y flujo CSAM.
   busca el contenido: contesta 403, 404, 409 o 429 según lo que la base rechace al
   guardar, que repite el tope por cuenta.
 - `apps/web/app/api/admin/report-webhook/route.ts` (POST) — lo llama el trigger
-  `report-notifier` al guardar un reporte. Verifica `x-webhook-secret`, manda
+  `report-notifier` al guardar un reporte. Verifica la firma
+  (`x-webhook-signature`) o el secreto (`x-webhook-secret`), manda
   email vía Resend, dedup de bursts (>5 en 5 min), email URGENTE para CSAM.
 
 ### 1.3 Frontend
@@ -350,10 +351,12 @@ serverless. Distintos isolates = contadores independientes. Aceptable a
 escala MVP/Closed Testing. **Migrar a Vercel KV o Upstash Redis** cuando
 volumen lo justifique.
 
-### 5.2 Webhook secret simple
-Se compara en tiempo constante (`timingSafeEqual`), pero el secreto no firma el
-cuerpo: no es un HMAC. Suficiente para esta etapa, con un secreto de 256 bits.
-**TODO post-MVP:** migrar a HMAC del payload.
+### 5.2 Firma del aviso de cada reporte
+Desde `20261231006200` la base firma cada aviso: HMAC SHA-256 de «hora.cuerpo»
+con el secreto del Vault, en `x-webhook-timestamp` y `x-webhook-signature`. La
+ruta acepta cinco minutos de margen y compara en tiempo constante
+(`timingSafeEqual`). Todavía viaja también el secreto, y la ruta acepta
+cualquiera de los dos: así no importa qué se publica primero. Falta 6.1.
 
 ### 5.3 Auto-hide a los 3 reportes: no en `user`, `message`, `community` ni `purchase_request`
 `listing`, `review`, `community_post` y `community_event` se ocultan solos.
@@ -425,14 +428,20 @@ un falso negativo expone contenido CSAM real durante horas.
   `message`.
 - Tiempo medio entre reporte CSAM y resolución admin. Objetivo < 1h.
 
+### 5.8 Corregir un título no cambia lo guardado
+Quien guardó una publicación lee el título con el que salió de la venta
+(`20261231006500`). Corregirlo después no lo cambia ahí hasta que vuelva a estar
+disponible. Si no se debe leer, ocúltala: así tampoco se lee en los guardados.
+
 ---
 
 ## 6. TODOs documentados (no bloqueantes para Play Store)
 
-### 6.1 Migrar webhook a HMAC
-**Cuándo:** post-MVP, antes de Open Testing.
-**Qué:** reemplazar header `x-webhook-secret` plano por HMAC SHA-256 del
-payload, comparado con `timingSafeEqual`.
+### 6.1 Dejar de mandar el secreto en los avisos de reportes
+**Cuándo:** cuando hayan llegado varios avisos firmados sin que Sentry diga que
+la firma no cuadra.
+**Qué:** una migración que quite `x-webhook-secret` del aviso y una ruta que
+exija la firma.
 
 ### 6.2 Eliminar columnas legacy de reviews
 **Cuándo:** 2 releases después de hoy (≥ 2026-06-15).

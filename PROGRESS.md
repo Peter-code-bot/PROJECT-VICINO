@@ -10,9 +10,13 @@ apila otro corte encima.
 
 - **Web:** `master` es producción. El 28-dic empezó con el PR
   [#520](https://github.com/Peter-code-bot/PROJECT-VICINO/pull/520), que deja borrar mensajes, conversaciones
-  y cuentas conectadas en «Mis redes» (esa función sigue apagada), ya en vivo.
-- **Base:** al empezar el 28-dic, 366 cambios aplicados, hasta `20261231001300`. Lo posterior se ve en
-  `supabase/migrations`; que un archivo esté ahí no dice que ya se aplicó.
+  y cuentas conectadas en «Mis redes» (esa función sigue apagada). Le siguió la tanda de esa noche: las
+  pantallas dicen cuándo fallan y dejan reintentar, se puede reportar una comunidad o una solicitud,
+  Estadísticas dice por dónde llegan las visitas y qué mejorar, un mensaje que se reintenta no se repite, y el
+  mapa de Inicio pesa menos.
+- **Base:** al empezar el 28-dic, 366 cambios aplicados, hasta `20261231001300`. La tanda de esa noche suma 40,
+  hasta `20261231006700`: 38 van antes de publicar la web, y `20261231004900` y `20261231005200`, después. Que
+  un archivo esté en `supabase/migrations` no dice que ya se aplicó.
 - **Perfil:** cada dato se guarda por separado, sin pisar lo que cambió en otra pestaña
   (`20261230006000`, aplicada el 27-dic).
 - **Categorías:** 71 en el catálogo y 60 a la vista al publicar. Buscar entiende sinónimos y errores de dedo
