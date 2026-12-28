@@ -23,10 +23,12 @@ Las apps de Android y iPhone abren vicinomarket.com y no llevan claves del servi
 ## Claves de la base
 
 1. Saca la lista de quién la usa: la web, las funciones, la base, las tareas programadas y las computadoras del
-   equipo. Vuelve a contar cada vez; la lista de la última vez ya no sirve. Para la web:
+   equipo. Vuelve a contar cada vez; la lista de la última vez ya no sirve. En el repositorio, la web, el
+   proceso de video y los guiones usan un nombre, y las funciones otro:
 
    ```bash
-   git grep -l "lib/supabase/admin" -- apps/web
+   git grep -l SUPABASE_SERVICE_ROLE_KEY
+   git grep -l SB_SECRET_KEY -- supabase/functions
    ```
 
 2. Crea la nueva y ponla en cada sitio. Lo que se compara entre dos sitios se cambia seguido, sin pausa.
@@ -56,8 +58,10 @@ tiendas vuelven a conectar.
 
 ### El App Secret
 
-VICINO acepta un solo valor a la vez, así que hay unos minutos en los que los avisos se rechazan. Meta los
-vuelve a mandar hasta por 7 días.
+VICINO acepta un solo valor a la vez, así que hay unos minutos en los que los avisos se rechazan. Los de
+WhatsApp, Meta los vuelve a mandar hasta por 7 días. **Con Instagram y Messenger hay menos margen:** tras una
+hora de fallos, Meta deja de avisar de esa cuenta. Termina los pasos 3 y 4 antes de que pase esa hora; si no,
+hay que volver a prender los avisos.
 
 1. Mira si las dos variables son de la misma app de Meta. Si lo son, se cambian las dos; si hay dos apps, solo
    la que salió.
@@ -89,8 +93,9 @@ cambia ni se quita:** lo cifrado con ella dejaría de abrir.
 3. Lo nuevo ya sale con la 2. Lo de antes lo vuelve a cifrar la revisión diaria (`/api/cron/redes-revision`),
    conforme le toca a cada cuenta. Pide que esté encendida «Mis redes» o alguna de las bandejas; con todo
    apagado no revisa nada.
-4. Repite hasta que esa revisión conteste `porRecifrar: 0` y `pendientes: 0`. Cuenta solo las que tocaban ese
-   día: dale varios días antes de darlo por terminado.
+4. Repite hasta que esa revisión conteste `porRecifrar: 0` varios días seguidos. Cuenta solo las que tocaban ese
+   día, y son 200 como mucho. `pendientes` puede quedarse arriba de cero por otra cosa: son las cuentas de las
+   que Meta no contestó.
 5. **Volver a cifrar no protege lo que alguien ya copió.** Si la clave maestra se filtró, cada tienda tiene que
    desconectar su cuenta y volver a conectarla, para que Meta le dé una llave nueva.
 6. Deja la 1 puesta. Quitarla no protege nada, y haría falta si se recupera un respaldo de antes del cambio.
