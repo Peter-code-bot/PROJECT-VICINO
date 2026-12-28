@@ -12,7 +12,8 @@ import {
 } from "@vicino/shared";
 import type { createClient } from "@/lib/supabase/client";
 import { mensajeDeSubida, type TextosDeSubida } from "@/lib/comunidades/fallo-de-subida";
-import { borrarImagenesComunidad, esRutaDeAutor, subirImagenesComunidad } from "@/lib/comunidades/media";
+import { descartarFotosDeComunidad } from "@/lib/comunidades/descartar-fotos";
+import { esRutaDeAutor, subirImagenesComunidad } from "@/lib/comunidades/media";
 import { camposParaEnviar, type ValoresEvento } from "@/lib/comunidades/eventos/formulario-evento";
 import type { EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 import { crearEvento, editarEvento } from "@/app/(marketplace)/comunidades/acciones-eventos";
@@ -76,11 +77,11 @@ export async function subirFotoEvento(
     return { ok: false, error: "No se pudo confirmar tu sesión. Revisa tu conexión e inténtalo de nuevo." };
   }
   try {
-    const [ruta] = await subirImagenesComunidad(supabase, communityId, userId, [file]);
+    const [ruta] = await subirImagenesComunidad(supabase, communityId, userId, [file], descartarFotosDeComunidad);
     if (!ruta) throw new Error("subirImagenesComunidad: sin ruta");
     return { ok: true, ruta, userId };
   } catch (fallo) {
-    return { ok: false, error: mensajeDeSubida(fallo, SI_NO_SUBE, TAGS_FORMULARIO_EVENTO) };
+    return { ok: false, error: await mensajeDeSubida(fallo, SI_NO_SUBE, TAGS_FORMULARIO_EVENTO) };
   }
 }
 
@@ -95,9 +96,9 @@ export async function guardarEvento(envio: EnvioEvento, fotoPath: string | null)
 }
 
 /**
- * Borra la foto que el evento dejo de usar, solo si esta en la carpeta de
- * quien guarda: la de otro moderador no se puede borrar y se queda. No lanza:
- * es limpieza, y el evento ya quedo guardado.
+ * Pide quitar la foto que el evento dejo de usar, solo si esta en la carpeta de
+ * quien guarda: la de otro moderador se queda. No lanza: es limpieza, y el evento
+ * ya quedo guardado.
  */
 export async function limpiarFotoAnterior(
   supabase: ClienteNavegador,
@@ -107,9 +108,9 @@ export async function limpiarFotoAnterior(
 ): Promise<void> {
   try {
     const userId = userIdConocido ?? (await supabase.auth.getUser()).data.user?.id ?? null;
-    if (userId && esRutaDeAutor(ruta, communityId, userId)) await borrarImagenesComunidad(supabase, [ruta]);
+    if (userId && esRutaDeAutor(ruta, communityId, userId)) await descartarFotosDeComunidad([ruta]);
   } catch {
-    // Silencio deliberado, igual que borrarImagenesComunidad: si falla, la
-    // foto se queda en el bucket y el evento sigue bien.
+    // Silencio deliberado: sin saber quien guarda, la foto se queda en el almacen
+    // y el evento sigue bien.
   }
 }

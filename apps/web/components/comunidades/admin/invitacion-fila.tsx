@@ -12,6 +12,7 @@ import {
   textoInvitacion,
   type EstadoInvitacion,
 } from "@/lib/comunidades/invitaciones";
+import { traerALaVista } from "@/lib/traer-a-la-vista";
 import { formatoFechaPuebla } from "@/lib/comunidades/eventos/hora-puebla";
 import { EnlaceExterno } from "../enlace-externo";
 
@@ -96,7 +97,12 @@ function PanelQr({ enlace }: { enlace: string }) {
   }
   // Como en codigo-entrega.tsx: este bloque no se graba.
   return (
-    <div data-sentry-block className="flex flex-col items-center gap-3">
+    <div
+      data-sentry-block
+      ref={traerALaVista}
+      // Se abre debajo de los botones: el margen es lo que ocupa la barra de abajo.
+      className="flex scroll-mb-[calc(env(safe-area-inset-bottom)+7rem)] flex-col items-center gap-3"
+    >
       {/* eslint-disable-next-line @next/next/no-img-element -- data URL generada aqui */}
       <img src={imagen} alt="Código QR de la invitación" className="h-56 w-56 rounded-xl bg-white" />
       {nativa ? (

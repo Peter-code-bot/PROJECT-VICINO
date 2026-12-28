@@ -187,7 +187,7 @@ export default async function CommunityEventsModerationPage() {
                     targetId={rep.target_id}
                     targetHidden={evento?.oculto_por_moderacion ?? false}
                     isAdmin={isAdmin}
-                    seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
+                    seguridadInfantil={deSeguridadInfantil.get(rep.target_id) ?? false}
                   />
                 )}
               </div>

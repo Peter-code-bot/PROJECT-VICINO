@@ -10,6 +10,8 @@ import { COMMUNITY_POST_MAX } from "@vicino/shared";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
+import { cortarTexto } from "@/lib/cortar-texto";
+import { descartarFotosDeComunidad } from "@/lib/comunidades/descartar-fotos";
 import { mensajeDeSubida, type TextosDeSubida } from "@/lib/comunidades/fallo-de-subida";
 import { leerBorradorMuro, recordarBorradorMuro } from "@/lib/comunidades/borrador-muro";
 import { nuevoUuid } from "@/lib/nuevo-uuid";
@@ -17,7 +19,6 @@ import { avisoDeCorte } from "@/lib/sin-lanzar";
 import { createClient } from "@/lib/supabase/client";
 import {
   admitirImagenes,
-  borrarImagenesComunidad,
   MAX_IMAGENES_POR_PUBLICACION,
   subirImagenesComunidad,
 } from "@/lib/comunidades/media";
@@ -191,7 +192,7 @@ export function PostComposer({
     setError(aviso === "" ? null : aviso);
     setRecuperado(null);
     recordar(texto, siguientes.length > 0);
-    if (previa && !previa.quizaPublicadas) void borrarImagenesComunidad(createClient(), previa.rutas);
+    if (previa && !previa.quizaPublicadas) void descartarFotosDeComunidad(previa.rutas);
   }
 
   function conservarSubida() {
@@ -244,10 +245,10 @@ export function PostComposer({
         } else {
           setFase("subiendo");
           try {
-            rutas = await subirImagenesComunidad(createClient(), communityId, autorId, elegidas);
+            rutas = await subirImagenesComunidad(createClient(), communityId, autorId, elegidas, descartarFotosDeComunidad);
             subidaRef.current = { files: elegidas, rutas };
           } catch (fallo) {
-            return { fallo: mensajeDeSubida(fallo, SI_NO_SUBEN, { action: "subirFotosDelMuro" }) };
+            return { fallo: await mensajeDeSubida(fallo, SI_NO_SUBEN, { action: "subirFotosDelMuro" }) };
           }
         }
       }
@@ -323,7 +324,7 @@ export function PostComposer({
     <textarea
       value={texto}
       onChange={(e) => {
-        const siguiente = e.target.value.slice(0, COMMUNITY_POST_MAX);
+        const siguiente = cortarTexto(e.target.value, COMMUNITY_POST_MAX);
         setTexto(siguiente);
         setRecuperado(null);
         recordar(siguiente, imagenes.length > 0);

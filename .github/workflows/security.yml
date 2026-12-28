@@ -526,9 +526,13 @@ jobs:
       # scripts/test-comunidades-eventos-dos-organizadores-sql.ts (editar un
       # evento que cambio mientras tanto, 20261227001100) y
       # scripts/test-comunidades-buscar-y-mando-sql.ts (20261229001500: buscarlas
-      # por su nombre, pasarselas a alguien y quien las hereda), y
+      # por su nombre, pasarselas a alguien y quien las hereda),
       # scripts/test-comunidades-ver-y-nombrar-sql.ts (20261231002200: quien ve una
-      # publicacion y quien nombra moderadores).
+      # publicacion y quien nombra moderadores),
+      # scripts/test-comunidades-como-tiene-que-quedar-sql.ts (20261231003500:
+      # repetir «Unete» o «Me gusta» no lo deshace) y
+      # scripts/test-comunidades-descubrir-mas-sql.ts (20261231003600: lo que
+      # sigue en Descubrir despues de las primeras 30).
       # La de contratos importa modulos de apps/web que usan su alias @/: sin
       # --tsconfig apps/web/tsconfig.json no los resuelve.
       - name: Comunidades para organizadores
@@ -575,7 +579,9 @@ jobs:
 
       # Moderacion desde el panel (20261221201500, 20261221203500,
       # 20261221203600, 20261221220500, 20261222160000, 20261222170000,
-      # 20261223235930, 20261226000200, 20261226000300, 20261228000600, 20261231004200 y 20261231004300): quien
+      # 20261223235930, 20261226000200, 20261226000300, 20261228000600,
+      # 20261231004200, 20261231004300 y 20261231003400: una comunidad entera y
+      # una solicitud, que nunca se ocultan ni se cierran solas): quien
       # modera no decide sobre su propio contenido, los reportes cambian de estado
       # solo por los RPC, una verificacion se decide una vez y con lo que se enseno
       # (y cada persona tiene una por decidir),
@@ -601,6 +607,7 @@ jobs:
           pnpm exec tsx scripts/test-seguridad-infantil-lo-decide-un-admin-sql.ts
           pnpm exec tsx scripts/test-reportes-ritmo-por-motivo-sql.ts
           pnpm exec tsx scripts/test-reportes-otra-vez-sql.ts
+          pnpm exec tsx scripts/test-reportar-comunidad-y-solicitud-sql.ts
 
       # El consentimiento lo contesta solo a quien pregunta y al servidor, el sello nunca baja un nivel ganado, y un cambio de
       # estado hecho a mano en la base tambien deja su renglon (20261231001900).
@@ -906,6 +913,11 @@ jobs:
       # nombre de un administrador. Con la pura sesion de uno ya no se puede. La bitacora dice quien fue; quien esta, la lista.
       - name: La lista de tiendas de Mis redes, con la clave del panel
         run: pnpm exec tsx scripts/test-lista-de-tiendas-con-clave-sql.ts
+
+      # Conectar, pausar o reactivar desde el panel una cuenta de Instagram o Messenger deja su renglon en la bitacora
+      # (20261231003700), en la misma transaccion que el cambio. Lo que hace una tienda con las suyas no se anota ahi.
+      - name: La bitacora de las cuentas de redes
+        run: pnpm exec tsx scripts/test-cuentas-de-redes-bitacora-sql.ts
 
       # Lo que Meta avisa (20261229000300): quien conecto una cuenta quita el permiso o pide que se borre lo suyo. Se tiran
       # sus llaves y las de nadie mas, ni la que dio despues, y con el codigo de su solicitud no se sabe de quien es.

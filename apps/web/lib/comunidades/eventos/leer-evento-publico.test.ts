@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Metadata } from "next";
-import { cargarReal, sentryEspia } from "../../pruebas/cargar-real";
+import { buscarPorProp, cargarReal, sentryEspia } from "../../pruebas/cargar-real";
 import type { ResultadoEventoPublico } from "./leer-evento-publico";
 
 const COMUNIDAD = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
@@ -27,6 +27,8 @@ interface OpcionesFake {
   signedUrl?: string | null;
   signedError?: { message: string } | null;
   userId?: string | null;
+  /** Esta conexion ya abrio las paginas que caben en un minuto. */
+  alTope?: boolean;
 }
 
 function crearComunidadBase(overrides: Record<string, unknown> = {}) {
@@ -163,6 +165,7 @@ const navegacion = {
 async function cargarPagina(opciones: OpcionesFake) {
   const { adminClient, serverClient, consultas } = crearClientesFalsos(opciones);
   const sentry = sentryEspia();
+  const claves: Array<[unknown, string]> = [];
   const mod = await cargarReal<{
     default: (props: { params: Promise<{ id: string; eventId: string }> }) => Promise<unknown>;
     generateMetadata: (props: { params: Promise<{ id: string; eventId: string }> }) => Promise<Metadata>;
@@ -171,6 +174,15 @@ async function cargarPagina(opciones: OpcionesFake) {
       "next/navigation": navegacion,
       "@/lib/supabase/server": { createClient: async () => serverClient },
       "@/lib/supabase/admin": { createAdminClient: () => adminClient },
+      "@/lib/rate-limit": {
+        paginaRateLimit: "paginaRateLimit",
+        getClientIp: () => "203.0.113.7",
+        enforce: async (limitador: unknown, clave: string) => {
+          claves.push([limitador, clave]);
+          return opciones.alTope ? { ok: false, error: "Demasiadas solicitudes." } : { ok: true };
+        },
+      },
+      "next/headers": { headers: async () => new Headers() },
       "@sentry/nextjs": sentry,
     },
     aislarEntrada: {
@@ -184,7 +196,7 @@ async function cargarPagina(opciones: OpcionesFake) {
       ],
     },
   });
-  return { page: mod, consultas, sentry };
+  return { page: mod, consultas, sentry, claves };
 }
 
 async function cargarCalendario(opciones: OpcionesFake) {
@@ -328,6 +340,21 @@ test("pagina y .ics publicos: invitado ve EventoDetalle con CTA de cuenta, metad
   assert.equal(icsRes.headers.get("content-type"), "text/calendar; charset=utf-8");
   const cuerpo = await icsRes.text();
   assert.match(cuerpo, /SUMMARY:Mercado de Fin de Semana/);
+});
+
+test("la pagina de un evento cuenta por conexion, y al tope lo dice sin leer la base", async () => {
+  const params = () => ({ params: Promise.resolve({ id: COMUNIDAD, eventId: EVENTO }) });
+  const libre = await cargarPagina({});
+  await libre.page.default(params());
+  assert.deepEqual(libre.claves, [["paginaRateLimit", "evento:203.0.113.7"]]);
+
+  const { page, consultas, sentry } = await cargarPagina({ alTope: true });
+  const meta = await page.generateMetadata(params());
+  assert.equal(meta.title, "Evento — Comunidades");
+  const [aviso] = buscarPorProp(await page.default(params()), "titulo", "Demasiadas solicitudes.");
+  assert.ok(aviso, "dice por que no se ve");
+  assert.deepEqual(consultas, []);
+  assert.equal(sentry.captureException.llamadas.length, 0, "llegar al tope no es una falla");
 });
 
 test("evento cancelado publico: la vista previa del enlace lo dice antes que la fecha y el lugar", async () => {

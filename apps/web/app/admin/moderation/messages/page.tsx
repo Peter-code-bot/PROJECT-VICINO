@@ -176,7 +176,7 @@ export default async function MessagesModerationPage() {
                     targetId={rep.target_id}
                     targetHidden={message?.is_hidden ?? false}
                     isAdmin={isAdmin}
-                    seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
+                    seguridadInfantil={deSeguridadInfantil.get(rep.target_id) ?? false}
                   />
                 )}
               </div>

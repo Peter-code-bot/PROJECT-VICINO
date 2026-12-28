@@ -42,6 +42,7 @@ const RESTAURABLES = [
   ["message", "Restaurar mensaje", "Mensaje restaurado"],
   ["community_post", "Restaurar publicación", "Publicación restaurada"],
   ["community_event", "Restaurar evento", "Evento restaurado"],
+  ["community", "Restaurar comunidad", "Comunidad restaurada"],
 ] as const satisfies ReadonlyArray<readonly [ReportTargetType, string, string]>;
 
 const ConfirmarDialog = () => null;
@@ -51,7 +52,7 @@ async function pintarFila(
     targetType: ReportTargetType;
     targetHidden?: boolean;
     isAdmin?: boolean;
-    seguridadInfantil?: boolean;
+    seguridadInfantil?: boolean | "sin_comprobar";
     conservada?: boolean;
   },
   respuestas: Partial<Record<Accion, { error: string; yaResuelto?: true } | Error>> = {},
@@ -99,6 +100,26 @@ async function confirmarConClave(fila: ComponentePintado) {
   await new Promise((listo) => setImmediate(listo));
 }
 
+/** La pregunta que sale antes de algo que alcanza a mas gente o no se deshace: cancelar no hace nada, y luego confirma. */
+async function confirmarAntes(fila: ComponentePintado, llamadas: unknown[], boton: string, dice: RegExp) {
+  const pregunta = () => {
+    const [abierta] = buscarElementos(fila.arbol(), ConfirmarDialog).map(({ props }) => props as unknown as {
+      open: boolean; cuerpo: string; onOpenChange: (abierta: boolean) => void; onConfirmar: () => void;
+    });
+    assert.ok(abierta, "falta la pregunta");
+    return abierta;
+  };
+  assert.equal(pregunta().open, true);
+  assert.match(pregunta().cuerpo, dice);
+  pregunta().onOpenChange(false);
+  assert.equal(pregunta().open, false);
+  assert.deepEqual(llamadas, [], "sin confirmar no pasa nada");
+  await fila.tocar(boton);
+  pregunta().onConfirmar();
+  await new Promise((listo) => setImmediate(listo));
+  assert.equal(pregunta().open, false);
+}
+
 for (const [targetType, boton, aviso] of RESTAURABLES) {
   test(`${targetType} oculto: «${boton}» lo devuelve sin cerrar el reporte`, async () => {
     const { fila, llamadas, avisos, refrescos } = await pintarFila({ targetType, targetHidden: true });
@@ -128,6 +149,7 @@ for (const [targetType, boton, aviso] of RESTAURABLES) {
     const { fila, llamadas } = await pintarFila({ targetType, targetHidden: false });
     assert.deepEqual(fila.botones(), ["Resolver y ocultar", "Desestimar"]);
     await fila.tocar("Resolver y ocultar");
+    if (targetType === "community") await confirmarAntes(fila, llamadas, "Resolver y ocultar", /ni sus miembros/);
     assert.deepEqual(llamadas, [["resolveReport", REPORTE, { hideTarget: true }]]);
   });
 }
@@ -154,11 +176,40 @@ test("reportado por seguridad infantil y todavia a la vista: el moderador solo l
     assert.deepEqual(fila.botones(), ["Resolver y ocultar"], targetType);
     assert.match(textoDe(fila.arbol()), /seguridad infantil[^.]*ocultarlo[^.]*admin/i);
     await fila.tocar("Resolver y ocultar");
+    if (targetType === "community") await confirmarAntes(fila, llamadas, "Resolver y ocultar", /ni sus miembros/);
     assert.deepEqual(llamadas, [["resolveReport", REPORTE, { hideTarget: true }]]);
 
     const admin = await pintarFila({ ...props, isAdmin: true });
     assert.deepEqual(admin.fila.botones(), ["Resolver y ocultar", "Desestimar"]);
   }
+});
+
+test("si no se pudo comprobar, el moderador tiene los mismos botones, y la fila dice eso y no que se reporto por ese motivo", async () => {
+  for (const targetHidden of [true, false]) {
+    const { fila } = await pintarFila({ targetType: "listing", targetHidden, seguridadInfantil: "sin_comprobar" });
+    assert.deepEqual(fila.botones(), [targetHidden ? "Marcar resuelto" : "Resolver y ocultar"]);
+    assert.match(textoDe(fila.arbol()), /No se pudo comprobar si se reportó por seguridad infantil\. Recarga la página/);
+    assert.doesNotMatch(textoDe(fila.arbol()), /Reportado por|lo decide un admin/);
+  }
+  // Un admin decide igual en los dos casos.
+  const admin = await pintarFila({ targetType: "listing", targetHidden: true, isAdmin: true, seguridadInfantil: "sin_comprobar" });
+  assert.doesNotMatch(textoDe(admin.fila.arbol()), /comprobar/);
+});
+
+test("una solicitud no se oculta: se cierra, se pregunta antes, y cerrada ya no se restaura", async () => {
+  const abierta = await pintarFila({ targetType: "purchase_request", targetHidden: false });
+  assert.deepEqual(abierta.fila.botones(), ["Resolver y cerrar la solicitud", "Desestimar"]);
+  await abierta.fila.tocar("Resolver y cerrar la solicitud");
+  await confirmarAntes(abierta.fila, abierta.llamadas, "Resolver y cerrar la solicitud", /no se puede volver a abrir/);
+  assert.deepEqual(abierta.llamadas, [["resolveReport", REPORTE, { hideTarget: true }]]);
+  assert.deepEqual(abierta.avisos, [["bien", "Reporte resuelto y solicitud cerrada"]]);
+
+  const cerrada = await pintarFila({ targetType: "purchase_request", targetHidden: true, isAdmin: true, seguridadInfantil: true });
+  assert.deepEqual(cerrada.fila.botones(), ["Marcar resuelto", "Desestimar"]);
+
+  const moderador = await pintarFila({ targetType: "purchase_request", targetHidden: false, seguridadInfantil: true });
+  assert.deepEqual(moderador.fila.botones(), ["Resolver y cerrar la solicitud"]);
+  assert.match(textoDe(moderador.fila.arbol()), /seguridad infantil[^.]*cerrarla[^.]*admin/i);
 });
 
 test("lo que ya se elimino y se conserva no se restaura, y desestimarlo se confirma antes", async () => {

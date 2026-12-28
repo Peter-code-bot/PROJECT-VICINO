@@ -6,6 +6,7 @@ import Image from "next/image";
 import { createClient } from "@/lib/supabase/server";
 import { Clock, ImageOff, MessageSquare } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
+import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { CerrarSolicitud } from "@/components/solicitudes/cerrar-solicitud";
 import { OffersList } from "@/components/solicitudes/offers-list";
@@ -194,11 +195,22 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
           <h1 className="font-heading text-base font-bold text-foreground truncate">
             Solicitud
           </h1>
-          {!isOpen && (
-            <span className="ml-auto shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
-              {comoEsta}
-            </span>
-          )}
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {!isOpen && (
+              <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
+                {comoEsta}
+              </span>
+            )}
+            {user && !isOwner && (
+              <ReportMenuButton
+                targetType="purchase_request"
+                targetId={request.id}
+                targetLabel={request.title}
+                ariaLabel="Reportar solicitud"
+                className="flex min-h-11 min-w-11 items-center justify-center"
+              />
+            )}
+          </div>
         </div>
       </div>
 

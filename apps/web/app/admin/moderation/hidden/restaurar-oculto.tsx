@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import type { ReportTargetType } from "@vicino/shared";
+import type { TipoQueSeOculta } from "@/lib/admin/contenido-oculto";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { unsuspendUser } from "../actions";
 import { RESTAURAR } from "../report-row-actions";
@@ -11,7 +11,7 @@ import { RESTAURAR } from "../report-row-actions";
 const ESTILO_DE_BOTON = "px-2 py-1 rounded-md text-xs text-green-600 hover:bg-green-500/10 disabled:opacity-50";
 
 /** Restaura algo cuyo reporte ya se cerró. Una cuenta pide además la clave, como en su cola. */
-export function RestaurarOculto({ tipo, id }: { tipo: ReportTargetType; id: string }) {
+export function RestaurarOculto({ tipo, id }: { tipo: TipoQueSeOculta; id: string }) {
   const [pending, startTransition] = useTransition();
   const [clave, setClave] = useState("");
   const router = useRouter();

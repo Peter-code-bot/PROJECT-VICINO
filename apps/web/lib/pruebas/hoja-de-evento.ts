@@ -117,10 +117,12 @@ export async function abrir({
             fotos.push(`sube ${ruta}`);
             return [ruta];
           },
-          borrarImagenesComunidad: async (_: unknown, rutas: string[]) => {
+          esRutaDeAutor: (ruta: string) => ruta.startsWith(`${communityId}/${miUserId}/`),
+        },
+        "@/lib/comunidades/descartar-fotos": {
+          descartarFotosDeComunidad: async (rutas: string[]) => {
             fotos.push(...rutas.map((ruta) => `borra ${ruta}`));
           },
-          esRutaDeAutor: (ruta: string) => ruta.startsWith(`${communityId}/${miUserId}/`),
         },
         [ACCIONES_EVENTOS]: { crearEvento: guardar, editarEvento: guardar },
       },

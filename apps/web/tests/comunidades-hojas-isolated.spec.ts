@@ -53,6 +53,7 @@ const SUSTITUTOS: Record<string, string> = {
   "@/app/(marketplace)/comunidades/acciones-eventos": `
     export const crearEvento = async () => ({ error: "No se usa en esta prueba" });
     export const editarEvento = crearEvento;`,
+  "@/app/(marketplace)/comunidades/acciones-fotos": "export const descartarFotos = async () => {};",
   // De estas hojas, solo la lista de asistentes se pide por su ruta.
   "@/lib/net/segundo-plano": `
     const vecinas = (a, b) =>

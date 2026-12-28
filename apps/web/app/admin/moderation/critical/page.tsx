@@ -6,8 +6,17 @@ import { formatDate } from "@vicino/shared";
 import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
 import { CriticalReportForm } from "./critical-report-form";
 import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
+import type { Enums } from "@/types/database.types";
 
 export const metadata = { title: "Admin — Reportes críticos" };
+
+/** Como va el reporte en su cola. Que ya se haya decidido no lo quita de aqui: eso lo hace el folio. */
+const COMO_VA: Record<Enums<"report_status">, string> = {
+  pending: "Reporte abierto",
+  reviewed: "Reporte abierto",
+  resolved: "Reporte resuelto",
+  dismissed: "Reporte desestimado",
+};
 
 /**
  * Vista exclusiva para reportes child_safety (CSAM). Muestra entradas en
@@ -27,7 +36,7 @@ export default async function CriticalReportsPage() {
     .select(`
       id, created_at, notes,
       report:reports!report_id(
-        id, target_type, target_id, description, created_at, reporter_id
+        id, target_type, target_id, description, created_at, reporter_id, status
       )
     `)
     .is("authority_notified_at", null)
@@ -103,9 +112,9 @@ export default async function CriticalReportsPage() {
             const reporter = r.reporter_id === null ? undefined : reporterById.get(r.reporter_id);
             return (
               <div key={cr.id} className="rounded-lg border border-red-500/40 p-4 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs text-muted-foreground">
-                    Recibido {formatDate(cr.created_at)}
+                    Recibido {formatDate(cr.created_at)} · <strong>{COMO_VA[r.status as Enums<"report_status">]}</strong>
                   </span>
                   <span className="text-xs px-2 py-0.5 rounded-full bg-red-500/10 text-red-600 font-semibold">
                     CHILD_SAFETY

@@ -55,6 +55,8 @@ const TEXTOS: Record<ReportTargetType, string> = {
   review: "Reportar reseña",
   community_post: "Reportar publicación",
   community_event: "Reportar evento",
+  community: "Reportar comunidad",
+  purchase_request: "Reportar solicitud",
 };
 
 for (const [targetType, texto] of Object.entries(TEXTOS) as Array<[ReportTargetType, string]>) {

@@ -61,6 +61,8 @@ interface Escena {
   sinFirma?: string[];
   /** Lo que se reporto por seguridad infantil. */
   infantiles?: string[];
+  /** Eso no se pudo comprobar. */
+  sinComprobar?: boolean;
   /** De eso, lo que sigue a la vista. */
   aLaVista?: string[] | RespuestaFalsa;
   /** Lo que ya se elimino y se conserva. */
@@ -77,6 +79,7 @@ async function pintarCola({
   publicaciones = [FILA],
   sinFirma = [],
   infantiles = [],
+  sinComprobar = false,
   aLaVista = [],
   conservadas = [],
 }: Escena = {}) {
@@ -131,7 +134,9 @@ async function pintarCola({
         "@/lib/supabase/admin": { createAdminClient: () => ({ ...servidor.cliente, storage }) },
         "../report-row-actions": { ReportRowActions },
         // Lo prueba colas-de-contenido.test.ts.
-        "@/lib/admin/seguridad-infantil": { reportadosPorSeguridadInfantil: async () => new Set(infantiles) },
+        "@/lib/admin/seguridad-infantil": {
+          reportadosPorSeguridadInfantil: async () => new Map(infantiles.map((id) => [id, sinComprobar ? "sin_comprobar" : true])),
+        },
       },
     },
   );
@@ -208,6 +213,15 @@ test("lo reportado por seguridad infantil no se le pide, ni se le pinta ni se le
   assert.deepEqual(cola.delServidor.map((consulta) => [consulta.get("select"), consulta.get("id"), consulta.get("is_hidden")]),
     [["id", `in.(${PUBLICACION})`, "eq.false"]]);
   assert.equal(cola.preguntas, 0);
+});
+
+test("si no se pudo comprobar, tampoco se enseña, y se dice eso y no que se reporto por ese motivo", async () => {
+  const cola = await pintarCola({ infantiles: [PUBLICACION], sinComprobar: true });
+  assert.equal(cola.consulta.size, 0);
+  // El motivo lo dice la fila, que recibe «sin_comprobar».
+  assert.match(cola.texto, /No se muestra aquí\.$/);
+  assert.doesNotMatch(cola.texto, /solo lo ve un admin|no encontrada/);
+  assert.deepEqual(cola.acciones.map(({ seguridadInfantil }) => seguridadInfantil), ["sin_comprobar"]);
 });
 
 test("si todo es de seguridad infantil, no se lee ninguna publicacion con la sesion de quien no es admin", async () => {

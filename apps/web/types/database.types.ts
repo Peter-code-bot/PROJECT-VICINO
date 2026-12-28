@@ -5610,6 +5610,25 @@ export type Database = {
           ultima_publicacion_at: string
         }[]
       }
+      descubrir_mas_comunidades: {
+        Args: { p_desde: number; p_lat: number; p_lng: number }
+        Returns: {
+          categoria_id: string
+          descripcion: string
+          distancia_m: number
+          es_privada: boolean
+          foto_path: string
+          id: string
+          mi_rol: string
+          miembros_count: number
+          nombre: string
+          publicaciones_count: number
+          puedo_entrar: boolean
+          solicitud_pendiente: boolean
+          soy_miembro: boolean
+          ultima_publicacion_at: string
+        }[]
+      }
       detalle_comunidad: {
         Args: { p_community_id: string }
         Returns: {
@@ -5779,6 +5798,14 @@ export type Database = {
       es_moderador_de_comunidad: {
         Args: { p_community_id: string }
         Returns: boolean
+      }
+      establecer_like_publicacion: {
+        Args: { p_like: boolean; p_post_id: string }
+        Returns: Json
+      }
+      establecer_membresia_comunidad: {
+        Args: { p_community_id: string; p_miembro: boolean }
+        Returns: Json
       }
       establecer_publicacion_guardada: {
         Args: { p_guardada: boolean; p_post_id: string }
@@ -8538,6 +8565,8 @@ export type Database = {
         | "review"
         | "community_post"
         | "community_event"
+        | "community"
+        | "purchase_request"
       request_status: "open" | "closed" | "expired"
       review_type: "buyer_to_seller" | "seller_to_buyer"
       sale_status:
@@ -8722,6 +8751,8 @@ export const Constants = {
         "review",
         "community_post",
         "community_event",
+        "community",
+        "purchase_request",
       ],
       request_status: ["open", "closed", "expired"],
       review_type: ["buyer_to_seller", "seller_to_buyer"],

@@ -32,6 +32,8 @@ const REALES = [
   "@/lib/comunidades/confirmar-nombre",
   "@/lib/comunidades/invitaciones",
   "@/lib/comunidades/miembros",
+  "@/lib/comunidades/muro-al-dia",
+  "@/lib/comunidades/relacion",
   "@vicino/shared",
 ];
 
@@ -79,7 +81,7 @@ export async function pantalla<P>(
   let montando = primerEfecto;
   const modulo = await cargarReal<Record<string, (props: P) => unknown>>(`components/comunidades/${archivo}`, {
     aislarEntrada: { reales: REALES },
-    globales: { document: { body: null, addEventListener() {}, removeEventListener() {} }, sessionStorage },
+    globales: { window: new EventTarget(), document: { body: null, addEventListener() {}, removeEventListener() {} }, sessionStorage },
     stubs: {
       react: {
         ...pintor.react,
