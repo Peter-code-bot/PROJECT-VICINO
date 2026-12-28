@@ -1114,8 +1114,7 @@ jobs:
   # Hasta el 26-dic-2026 solo corrian si alguien se acordaba.
   #
   # En su propio trabajo para no alargar type-check. Entre todos tardan un minuto.
-  # Fuera a proposito: test-adversarial-challenger1 y test-nombre-tienda, que todavia
-  # no son de fiar, y test-s05-map-server, que prueba la ruta del mapa como era antes;
+  # Fuera a proposito: test-s05-map-server, que prueba la ruta del mapa como era antes;
   # lo que cuidaba esta en app/api/products/location-map.route.test.ts.
   guiones:
     name: Guiones sin navegador
@@ -1141,6 +1140,7 @@ jobs:
           GUIONES: |
             scripts/staging/fixtures.test.mjs
             scripts/test-adjuntos-chat.ts
+            scripts/test-adversarial-challenger1.ts
             scripts/test-catalogo-chat.ts
             scripts/test-destino-seguro.ts
             scripts/test-frontend-lifecycle.ts
@@ -1154,6 +1154,7 @@ jobs:
             scripts/test-mcs-geo-privacy.ts
             scripts/test-navigation-metrics.ts
             scripts/test-nombre-tienda-search.ts
+            scripts/test-nombre-tienda.ts
             scripts/test-onboarding-flow.ts
             scripts/test-onboarding-journal.ts
             scripts/test-onboarding-username-format.ts
