@@ -5,6 +5,7 @@ import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Star, ImagePlus, X } from "lucide-react";
+import { EnlaceExterno } from "@/components/comunidades/enlace-externo";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import { normalizarError, traducirError } from "@/lib/errores/traducir";
@@ -23,6 +24,8 @@ interface ReviewFormProps {
   reviewedId: string;
   reviewType: "buyer_to_seller" | "seller_to_buyer";
   returnHref: string;
+  /** El enlace de reseñas de Google del negocio, ya comprobado. Se ofrece igual con cualquier calificación. */
+  resenaGoogle: string | null;
 }
 
 export function ReviewForm({
@@ -31,6 +34,7 @@ export function ReviewForm({
   reviewedId,
   reviewType,
   returnHref,
+  resenaGoogle,
 }: ReviewFormProps) {
   const [rating, setRating] = useState(0);
   const [hoveredRating, setHoveredRating] = useState(0);
@@ -44,13 +48,14 @@ export function ReviewForm({
   const supabase = createClient();
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!success) return;
+    // Con el botón de Google a la vista no regresa sola: la persona decide si lo toca o vuelve.
+    if (!success || resenaGoogle) return;
     const timer = window.setTimeout(() => {
       router.replace(returnHref);
       router.refresh();
     }, 2000);
     return () => window.clearTimeout(timer);
-  }, [success, returnHref, router]);
+  }, [success, resenaGoogle, returnHref, router]);
 
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
@@ -216,13 +221,27 @@ export function ReviewForm({
           <span className="text-3xl">✅</span>
         </div>
         <h2 className="text-lg font-heading font-bold">¡Reseña enviada con éxito!</h2>
-        <p className="text-sm text-muted-foreground">Gracias por tu feedback. Redirigiendo al historial...</p>
+        {resenaGoogle ? (
+          <>
+            <p className="text-sm text-muted-foreground">
+              Gracias por tu feedback. Este negocio también recibe reseñas en Google. Si quieres, escribe la tuya ahí.
+            </p>
+            <EnlaceExterno
+              href={resenaGoogle}
+              className="flex min-h-11 w-full items-center justify-center rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              Escribir en Google<span className="sr-only"> (se abre fuera de VICINO)</span>
+            </EnlaceExterno>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">Gracias por tu feedback. Redirigiendo al historial...</p>
+        )}
         <button
           onClick={() => {
             router.replace(returnHref);
             router.refresh();
           }}
-          className="inline-flex items-center gap-2 text-sm font-medium text-brand-texto hover:underline"
+          className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-brand-texto hover:underline"
         >
           ← Volver al historial
         </button>
@@ -233,7 +252,7 @@ export function ReviewForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       {error && (
-        <div className="rounded-md bg-red-50 dark:bg-red-950 p-3 text-sm text-red-600 dark:text-red-400">
+        <div role="alert" className="rounded-md bg-red-50 dark:bg-red-950 p-3 text-sm text-red-600 dark:text-red-400">
           {error}
         </div>
       )}
