@@ -47,8 +47,9 @@ implementar o revisar trabajo en este repositorio. Antes de delegar, leer su
 - Mantener RLS y validar entradas; autenticar Server Actions con `supabase.auth.getUser()`.
 - Conservar identidad verde, Outfit/Inter, tokens y márgenes aprobados. Las skills no sustituyen decisiones de diseño.
 - Verificar cambios antes de declararlos terminados. Distinguir prueba aislada, prueba real y despliegue.
-- Los cambios de esta entrega necesitan validación funcional en dispositivos/cuentas de prueba.
+- Los cambios que se ven en pantalla necesitan validación funcional en dispositivos o cuentas de prueba.
 - No ejecutar seeds ni migraciones remotas como parte de preparar la Mac.
 - Documentar avances significativos en la Bitácora de Notion y alinear `PROGRESS.md`.
-- Esta entrega se sube a `master` por instrucción de Javier. La retención de producción (`ignoreCommand` + `hold-production-for-s04.mjs`) **ya no existe**: se retiró en `6ee06be` (26-sep, 23:26 UTC) y el script se borró el 27-sep. Cada push a `master` despliega a producción.
-- S04 (`20260925010000`) y la vuelta de `sale_confirmations` a Realtime (`20260926100000`) están aplicadas en producción desde el 26-sep (~23:45 UTC). Reversión conjunta: `docs/rollback/` + Instant Rollback de Vercel. El historial y las instrucciones de continuidad están en Notion y en `docs/PENDIENTES-2026-09-26.md`.
+- Cada push a `master` publica en producción, sin ninguna retención. Se trabaja en una rama por tema y se llega a `master` con pull request.
+- Las migraciones no se aplican solas al publicar: hay que aplicarlas a producción aparte, y en el orden que diga cada una.
+- Para regresar un cambio: Instant Rollback de Vercel para la web y `docs/rollback/` para la base. El historial está en `PROGRESS.md` y en Notion.
