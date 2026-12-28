@@ -84,14 +84,15 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
     },
     subscribe: () => canal,
   };
-  /** La relectura de los ultimos mensajes propios, con los filtros que se le pidan. */
-  const consulta = (filtros: Record<string, unknown> = {}) => ({
-    select: () => consulta(filtros),
-    eq: (campo: string, valor: unknown) => consulta({ ...filtros, [campo]: valor }),
-    order: () => consulta(filtros),
+  /** La relectura de los ultimos mensajes propios, con los filtros y las columnas que se le pidan. */
+  const consulta = (filtros: Record<string, unknown> = {}, columnas: string[] = []) => ({
+    select: (pedidas: string) => consulta(filtros, pedidas.split(", ")),
+    eq: (campo: string, valor: unknown) => consulta({ ...filtros, [campo]: valor }, columnas),
+    order: () => consulta(filtros, columnas),
     limit: async () => servidor.falla
       ? { data: null, error: { message: "TypeError: Failed to fetch" } }
-      : { data: servidor.mensajes.filter((m) => Object.entries(filtros).every(([campo, valor]) => m[campo as keyof Mensaje] === valor)).reverse(), error: null },
+      : { data: servidor.mensajes.filter((m) => Object.entries(filtros).every(([campo, valor]) => m[campo as keyof Mensaje] === valor))
+        .map((m) => Object.fromEntries(Object.entries(m).filter(([campo]) => columnas.includes(campo)))).reverse(), error: null },
   });
   const conOyentes = { addEventListener: nada, removeEventListener: nada };
   const matchMedia = (consulta: string) => ({ matches: consulta === "(pointer: fine)" && punteroFino });
@@ -193,7 +194,7 @@ async function abrirChat(enviar: Enviar, iniciales: Mensaje[] = [], subir = asyn
     aislarEntrada: {
       reales: [
         "@vicino/shared", "@/lib/navigation/ruta-de-ficha", "@/hooks/use-optimistic-mutation", "@/lib/auth/con-tope", "@/lib/chat/borrador-guardado", "@/lib/chat/envio-sin-confirmar",
-        "@/lib/chat/producto-activo", "@/lib/chat/sin-texto-del-fallo", "@/lib/sin-lanzar", "@/lib/utils",
+        "@/lib/chat/producto-activo", "@/lib/chat/sin-texto-del-fallo", "@/lib/nuevo-uuid", "@/lib/sin-lanzar", "@/lib/utils",
         "@/hooks/use-respuestas-rapidas", "@/lib/chat/respuestas-rapidas", "@/lib/chat/bandera-fichas", "@/lib/perfil/confianza", "@/lib/perfil/inicial-de-nombre", "@/hooks/use-seguir-lo-ultimo",
       ],
     },
@@ -530,6 +531,57 @@ test("de dos iguales que fallaron, el que aparece guardado solo quita uno", asyn
   assert.equal(chat.sinSalir().length, 1, "releer el mismo no quita el otro");
   await chat.reintentar();
   assert.equal(envios.length, 3);
+});
+
+const LAS_CLAVES = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** El chat con `textos` mandados y cortados, y la clave que llevo cada envio. */
+async function cortadosConClave(textos: string[]) {
+  const claves: string[] = [];
+  const enviar = async (...datos: unknown[]) => {
+    claves.push(String(datos[5]));
+    throw new TypeError("Failed to fetch");
+  };
+  const chat = await abrirChat(enviar, [SALUDO]);
+  for (const texto of textos) {
+    chat.escribir(texto);
+    chat.enviar();
+    await asentar();
+  }
+  return { chat, claves };
+}
+
+test("cada mensaje lleva su clave, y «Reintentar» manda la misma", async () => {
+  const { chat, claves } = await cortadosConClave([TEXTO, OTRO]);
+  await chat.reintentar();
+  await chat.reintentar();
+  assert.equal(claves.length, 4);
+  for (const clave of claves) assert.match(clave, LAS_CLAVES);
+  assert.notEqual(claves[0], claves[1]);
+  assert.deepEqual(claves.slice(2), [claves[0], claves[0]]);
+});
+
+for (const via of ["llega", "reintentar"] as const) {
+  test(`de dos iguales, el que quedo guardado se reconoce por su clave y el otro se queda: ${via}`, async () => {
+    const { chat, claves } = await cortadosConClave(["Hola", "Hola"]);
+    const [, primero, segundo] = chat.globos();
+    const elSegundo = guardado("m1", "Hola", { clave_idempotencia: claves[1] });
+    if (via === "llega") await chat.llega(elSegundo);
+    else {
+      chat.servidor.mensajes.push(elSegundo);
+      await chat.reintentar();
+      assert.equal(claves[2], claves[0], "el primero no salio: se manda");
+      await chat.reintentar(1);
+      assert.equal(claves.length, 3, "el segundo ya estaba");
+    }
+    const ids = chat.globos().map((g) => g.id);
+    assert.ok(ids.includes(primero!.id) && ids.includes("m1") && !ids.includes(segundo!.id), ids.join());
+  });
+}
+
+test("si la clave dice que es el mismo, lo es aunque el servidor guarde el texto de otro modo", async () => {
+  const { chat, claves } = await cortadosConClave([TEXTO]);
+  await chat.llega(guardado("m1", "Hola, todavia lo tienes", { clave_idempotencia: claves[0] }));
+  assert.deepEqual(chat.globos().map((g) => g.id), ["m0", "m1"]);
 });
 
 test("dos iguales reintentados a la vez: el guardado es de uno y el otro se manda", async () => {

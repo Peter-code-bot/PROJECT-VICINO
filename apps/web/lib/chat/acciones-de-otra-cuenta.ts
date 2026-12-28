@@ -37,6 +37,8 @@ export interface AccionesDelChat {
     adjuntos: ChatAttachment[],
     inquiryProductId?: string | null,
     replyToMessageId?: string | null,
+    /** La misma en cada intento del mismo mensaje. */
+    clave?: string | null,
   ): Promise<ResultadoEnviar>;
   anteriores(chatId: string, cursor: string, limit?: number): Promise<ResultadoAnteriores>;
 }
@@ -99,6 +101,7 @@ type CuerpoDeLaRuta =
       adjuntos: ChatAttachment[];
       inquiryProductId?: string | null;
       replyToMessageId?: string | null;
+      clave?: string | null;
     }
   | { accion: "leer"; chatId: string }
   | { accion: "ocultar"; chatId: string };
@@ -227,9 +230,9 @@ export function accionesDeOtraCuenta(deps: DepsAcciones): AccionesDeOtraCuenta {
   }
 
   return {
-    async enviar(chatId, texto, adjuntos, inquiryProductId, replyToMessageId) {
+    async enviar(chatId, texto, adjuntos, inquiryProductId, replyToMessageId, clave) {
       // El texto va tal cual: el nucleo lo limpia una sola vez en el servidor.
-      const intento = await intentar({ accion: "enviar", chatId, texto, adjuntos, inquiryProductId, replyToMessageId });
+      const intento = await intentar({ accion: "enviar", chatId, texto, adjuntos, inquiryProductId, replyToMessageId, clave });
       if (intento.tipo === "aviso") return { error: intento.texto };
       if (intento.tipo === "rechazado") return { error: NO_SE_PUDO_ENVIAR };
       if (intento.respuesta.status !== 200) return errorDeLaRuta(intento.respuesta, "enviar");

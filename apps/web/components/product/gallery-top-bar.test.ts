@@ -40,12 +40,13 @@ async function tocar(nombre: string | null, ficha: Partial<Parameters<Barra["Gal
       "@/lib/navigation/volver-o-salir": { useVolverOSalir: () => () => estados.push(["vuelve o sale"]) },
       "@/app/(marketplace)/vender/actions": { toggleProductStatus: async (...datos: unknown[]) => { estados.push(datos); return contesta(); } },
       sonner: { toast: { success: (texto: string) => avisos.push(`bien: ${texto}`), error: (texto: string) => avisos.push(`mal: ${texto}`) } },
+      "@/lib/avisar-error": { avisarError: (texto: string) => avisos.push(`mal: ${texto}`) },
       "@/components/auth/muro-sesion": { useMuroSesion: () => ({ pedirSesion: () => true }) },
       "@/components/shared/publication-options-sheet": { PublicationOptionsSheet: Hoja },
     },
     aislarEntrada: { reales: ["@/lib/publicaciones/agotada", "@/lib/sin-lanzar"] },
     globales: {
-      window: { location: new URL(`${ENLACE}?from=publication`), alert: (texto: string) => avisos.push(`alerta: ${texto}`) },
+      window: { location: new URL(`${ENLACE}?from=publication`), alert: () => assert.fail("el aviso es el de la app, no el del navegador") },
       navigator: {
         ...(aparato.share && { share: aparato.share }),
         ...(copiar && { clipboard: { writeText: async (texto: string) => { await copiar(); copiado.push(texto); } } }),
@@ -105,9 +106,9 @@ test("una agotada se muestra: no ofrece ocultarla ni volver a agotarla", async (
 test("si se corta la red no dice que falló, porque pudo quedar hecho; si dice que no, da el motivo", async () => {
   const cortada = await tocar("Marcar agotada", { isOwner: true }, {}, async () => { throw new TypeError("Failed to fetch"); });
   assert.equal(cortada.avisos.length, 1);
-  assert.match(cortada.avisos[0] ?? "", /^alerta: No sabemos si el cambio se hizo/);
+  assert.match(cortada.avisos[0] ?? "", /^mal: No sabemos si el cambio se hizo/);
   const negada = await tocar("Marcar agotada", { isOwner: true }, {}, async () => ({ error: "Esa publicación ya no está disponible." }));
-  assert.deepEqual(negada.avisos, ["alerta: Esa publicación ya no está disponible."]);
+  assert.deepEqual(negada.avisos, ["mal: Esa publicación ya no está disponible."]);
 });
 
 test("ni un servicio ni quien visita ven «Marcar agotada»", async () => {

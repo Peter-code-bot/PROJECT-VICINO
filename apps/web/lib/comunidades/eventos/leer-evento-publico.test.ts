@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Metadata } from "next";
-import { buscarPorProp, cargarReal, sentryEspia } from "../../pruebas/cargar-real";
+import { buscarElementos, cargarReal, sentryEspia } from "../../pruebas/cargar-real";
 import type { ResultadoEventoPublico } from "./leer-evento-publico";
 
 const COMUNIDAD = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
@@ -162,6 +162,9 @@ const navegacion = {
   },
 };
 
+const DemasiadasVisitas = () => null;
+const ComunidadNoDisponible = () => null;
+
 async function cargarPagina(opciones: OpcionesFake) {
   const { adminClient, serverClient, consultas } = crearClientesFalsos(opciones);
   const sentry = sentryEspia();
@@ -183,6 +186,8 @@ async function cargarPagina(opciones: OpcionesFake) {
         },
       },
       "next/headers": { headers: async () => new Headers() },
+      "@/components/shared/demasiadas-visitas": { DemasiadasVisitas },
+      "@/components/comunidades/no-disponible": { ComunidadNoDisponible },
       "@sentry/nextjs": sentry,
     },
     aislarEntrada: {
@@ -351,8 +356,9 @@ test("la pagina de un evento cuenta por conexion, y al tope lo dice sin leer la 
   const { page, consultas, sentry } = await cargarPagina({ alTope: true });
   const meta = await page.generateMetadata(params());
   assert.equal(meta.title, "Evento — Comunidades");
-  const [aviso] = buscarPorProp(await page.default(params()), "titulo", "Demasiadas solicitudes.");
-  assert.ok(aviso, "dice por que no se ve");
+  const pantalla = await page.default(params());
+  assert.equal(buscarElementos(pantalla, DemasiadasVisitas).length, 1, "dice que espere");
+  assert.equal(buscarElementos(pantalla, ComunidadNoDisponible).length, 0, "el evento sigue ahi: no se dice que ya no exista");
   assert.deepEqual(consultas, []);
   assert.equal(sentry.captureException.llamadas.length, 0, "llegar al tope no es una falla");
 });

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cargarReal, buscarPorProp, sentryEspia } from "../../../lib/pruebas/cargar-real";
 import { crearSupabaseFalso } from "../../../lib/pruebas/supabase-falso";
+import { visitaQueCabe } from "../../../lib/pruebas/visita-que-cabe";
 
 type Pagina = { default: (props: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, never>> }) => Promise<unknown> };
 
@@ -25,11 +26,12 @@ async function reportar(quien: string | null, status = "open") {
   });
   const { default: Solicitud } = await cargarReal<Pagina>("app/(marketplace)/solicitudes/[id]/page.tsx", {
     stubs: {
+      ...visitaQueCabe,
       "@sentry/nextjs": sentryEspia(),
       "@/lib/supabase/server": { createClient: async () => cliente },
       "next/navigation": { notFound: () => { throw new Error("notFound"); } },
     },
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/solicitudes/mis-solicitudes", "@/lib/solicitudes/request-navigation", "@/lib/perfil/inicial-de-nombre"] },
+    aislarEntrada: { reales: ["react", "@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/solicitudes/mis-solicitudes", "@/lib/solicitudes/request-navigation", "@/lib/perfil/inicial-de-nombre"] },
   });
   const arbol = await Solicitud({ params: Promise.resolve({ id: ID }), searchParams: Promise.resolve({}) });
   return buscarPorProp(arbol, "targetType", "purchase_request").map(({ targetId, targetLabel, ariaLabel }) => ({ targetId, targetLabel, ariaLabel }));

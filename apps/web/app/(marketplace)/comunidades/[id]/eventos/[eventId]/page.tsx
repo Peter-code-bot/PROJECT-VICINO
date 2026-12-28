@@ -12,6 +12,7 @@ import { HiloConservado } from "@/components/comunidades/hilo-conservado";
 import { HiloPublicacion } from "@/components/comunidades/hilo-publicacion";
 import { FalloDePagina } from "@/components/comunidades/fallo-de-pagina";
 import { ComunidadNoDisponible } from "@/components/comunidades/no-disponible";
+import { DemasiadasVisitas } from "@/components/shared/demasiadas-visitas";
 import { EventoDetalle } from "@/components/comunidades/eventos/evento-detalle";
 import { conFotosFirmadas, leerHiloDeEvento } from "@/lib/comunidades/eventos/leer-eventos";
 import { leerEventoPublico } from "@/lib/comunidades/eventos/leer-evento-publico";
@@ -39,7 +40,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  */
 const leerEventoPublicoDelRequest = cache(async (id: string, eventId: string) => {
   const freno = await enforce(paginaRateLimit, `evento:${getClientIp(await headers())}`);
-  if (!freno.ok) return { estado: "tope" as const, error: freno.error };
+  if (!freno.ok) return { estado: "tope" as const };
   return leerEventoPublico(id, eventId);
 });
 
@@ -111,7 +112,7 @@ export default async function EventoPage({ params }: Props) {
     const resultado = await leerEventoPublicoDelRequest(id, eventId);
     if (resultado.estado === "privada") redirect(loginPara(rutaEvento(id, eventId)));
     if (resultado.estado === "no_encontrado") notFound();
-    if (resultado.estado === "tope") return <ComunidadNoDisponible titulo={resultado.error} error={resultado} />;
+    if (resultado.estado === "tope") return <DemasiadasVisitas />;
     if (resultado.estado === "error") {
       Sentry.captureException(resultado.error, { tags: { action: "leer_evento_publico", area: "comunidades" } });
       return <ComunidadNoDisponible error={resultado.error} />;

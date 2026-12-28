@@ -28,6 +28,7 @@ import { sendMessage } from "../actions";
 import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { attributionCaptureEnabled } from "@/lib/atribucion/flags";
 import { hapticMedium } from "@/lib/haptics";
+import { nuevoUuid } from "@/lib/nuevo-uuid";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
@@ -119,6 +120,7 @@ interface Message {
   intent_status?: string | null;
   publicacion_id?: string | null;
   sale_confirmation_id?: string | null;
+  clave_idempotencia?: string | null;
   /** Solo en los globos que aun no son un mensaje guardado (id temp-). */
   envio?: Envio;
 }
@@ -535,7 +537,7 @@ export function ChatWindow({
   function mandar({ id: tempId, texto, attachments, envio }: Message) {
     mandadosRef.current++;
     const llamada = sinLanzar(
-      acciones.enviar(chatId, texto, leerAdjuntos(attachments), envio?.inquiryProduct ?? null, envio?.replyMessageId ?? null),
+      acciones.enviar(chatId, texto, leerAdjuntos(attachments), envio?.inquiryProduct ?? null, envio?.replyMessageId ?? null, envio?.clave ?? null),
       SIN_CONFIRMAR,
     ).then((resultado) => {
       const id = idGuardado(resultado);
@@ -993,6 +995,8 @@ export function ChatWindow({
     // do not collide. Math.random suffix guards against same-millisecond
     // multiple sends from a fast user.
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    // Viaja con el globo: «Reintentar» manda la misma y el mensaje se guarda una sola vez.
+    const clave = nuevoUuid();
 
     const globoCon = (attachments: ChatAttachment[]): Message => ({
       id: tempId,
@@ -1007,7 +1011,7 @@ export function ChatWindow({
       created_at: new Date().toISOString(),
       leido_por_comprador: isBuyer,
       leido_por_vendedor: !isBuyer,
-      envio: { desde: recoveredCursorRef.current, inquiryProduct: inquiryProductId, replyMessageId, fallo: null },
+      envio: { desde: recoveredCursorRef.current, inquiryProduct: inquiryProductId, replyMessageId, clave, fallo: null },
     });
     const mandarCon = (attachments: ChatAttachment[]) => sendMutation.mutate({ otraVez: false, globo: globoCon(attachments) });
 

@@ -41,6 +41,7 @@ const cuerpoSchema = z.discriminatedUnion("accion", [
     adjuntos: z.array(chatAttachmentSchema).max(20).optional(),
     inquiryProductId: uuidOpcional,
     replyToMessageId: uuidOpcional,
+    clave: uuidOpcional,
   }),
   z.object({ accion: z.literal("leer"), chatId: uuid }),
   z.object({ accion: z.literal("ocultar"), chatId: uuid }),
@@ -97,6 +98,7 @@ async function enviar(ctx: ContextoChat, cuerpo: CuerpoEnviar): Promise<Response
     adjuntos: cuerpo.adjuntos ?? [],
     inquiryProductId: cuerpo.inquiryProductId,
     replyToMessageId: cuerpo.replyToMessageId,
+    clave: cuerpo.clave,
   });
   if ("error" in resultado) return responder(422, { error: resultado.error });
   return responder(200, { ok: true, datos: { id: resultado.data.id } });

@@ -1,9 +1,12 @@
+import { cache } from "react";
+import { headers } from "next/headers";
 import { formatPrice, publicProfileName } from "@vicino/shared";
 import { notFound } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/server";
+import { enforce, getClientIp, paginaRateLimit } from "@/lib/rate-limit";
 import { Clock, ImageOff, MessageSquare } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
@@ -16,6 +19,7 @@ import { safeRequestReturn } from "@/lib/solicitudes/request-navigation";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
+import { DemasiadasVisitas } from "@/components/shared/demasiadas-visitas";
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -24,7 +28,11 @@ interface Props {
 
 export const dynamic = "force-dynamic";
 
+/** La visita, contada una vez por peticion con el limite por IP de las demas paginas publicas, en su propio cubo. */
+const contarVisita = cache(async () => enforce(paginaRateLimit, `solicitud:${getClientIp(await headers())}`));
+
 export async function generateMetadata({ params }: Props) {
+  if (!(await contarVisita()).ok) return { title: "Solicitud" };
   const { id } = await params;
   const supabase = await createClient();
   const { data } = await supabase
@@ -75,6 +83,7 @@ function timeLeft(dateStr: string): string {
 }
 
 export default async function SolicitudDetailPage({ params, searchParams }: Props) {
+  if (!(await contarVisita()).ok) return <DemasiadasVisitas />;
   const { id } = await params;
   const returnTo = safeRequestReturn((await searchParams).returnTo);
   const supabase = await createClient();

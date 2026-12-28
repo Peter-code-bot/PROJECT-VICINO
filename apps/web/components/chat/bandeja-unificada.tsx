@@ -34,8 +34,10 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cleanDisplayName, publicProfileName } from "@vicino/shared";
 import { ChatItemCard } from "@/app/(marketplace)/chat/chat-item-card";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { SkeletonLista } from "@/components/shared/loading-skeletons";
 import { useNoLeidosPorCuenta } from "@/hooks/use-no-leidos-cuentas";
+import { pideActualizar } from "@/lib/avisar-error";
 import { accionesDeOtraCuenta } from "@/lib/chat/acciones-de-otra-cuenta";
 import {
   contenidoDeBandeja,
@@ -158,6 +160,8 @@ export function BandejaUnificada({
   ].filter(({ cuenta }) => elegido === "todas" || cuenta === elegido);
   const filas = filasDe(bandeja, elegido, aMedias);
   const porTraer = porTraerDe(aMedias);
+  // Ahi pedirlos otra vez no sirve: hay que volver a cargar la pagina, como en ChatList.
+  const hayQueActualizar = porTraer?.error && pideActualizar(porTraer.error) ? porTraer.error : null;
   // Las dormidas que aun no contestan por primera vez (ni ok, ni fallo); el
   // filtro mostrado solo espera a las que le tocan.
   const sinResponder = dormidas.filter((cuenta) => !listas.has(cuenta.userId)).map((cuenta) => cuenta.userId);
@@ -206,7 +210,12 @@ export function BandejaUnificada({
             />
           ))}
         </div>
-        {porTraer && <VerMasChats {...porTraer} />}
+        {hayQueActualizar ? (
+          <div role="alert" className="mt-4 text-center text-sm text-[color:var(--fg-muted)]">
+            <p className="mb-3">{hayQueActualizar}</p>
+            <BotonActualizar mensaje={hayQueActualizar} />
+          </div>
+        ) : porTraer && <VerMasChats {...porTraer} />}
         </>
       ) : contenido === "esqueleto" ? (
         <SkeletonLista etiqueta="Cargando tus chats" sinRelleno />

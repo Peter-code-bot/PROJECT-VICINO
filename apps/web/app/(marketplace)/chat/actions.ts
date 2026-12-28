@@ -221,8 +221,9 @@ export async function sendMessage(
   attachments: ChatAttachment[] = [],
   inquiryProductId?: string | null,
   replyToMessageId?: string | null,
+  clave?: string | null,
 ) {
-  return guardarMensaje({ chatId, texto, attachments, inquiryProductId, replyToMessageId });
+  return guardarMensaje({ chatId, texto, attachments, inquiryProductId, replyToMessageId, clave });
 }
 
 async function guardarMensaje({
@@ -231,6 +232,7 @@ async function guardarMensaje({
   attachments = [],
   inquiryProductId,
   replyToMessageId,
+  clave,
   avisoAutomatico = false,
 }: {
   chatId: string;
@@ -238,6 +240,7 @@ async function guardarMensaje({
   attachments?: ChatAttachment[];
   inquiryProductId?: string | null;
   replyToMessageId?: string | null;
+  clave?: string | null;
   avisoAutomatico?: boolean;
 }) {
   // Antes de Auth y del rate limit, como siempre: un texto que no pasa no gasta
@@ -258,7 +261,7 @@ async function guardarMensaje({
   // una sola vez (ver prevalidarTexto).
   const resultado = await enviarMensaje(
     { supabase, userId: user.id },
-    { chatId, texto, adjuntos: attachments, inquiryProductId, replyToMessageId, avisoAutomatico },
+    { chatId, texto, adjuntos: attachments, inquiryProductId, replyToMessageId, clave, avisoAutomatico },
   );
   if ("error" in resultado) return { error: resultado.error };
   return { success: true as const, data: { id: resultado.data.id } };

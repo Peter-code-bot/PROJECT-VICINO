@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { cargarReal, buscarElementos, buscarPorProp, sentryEspia } from "../../../lib/pruebas/cargar-real";
 import { textoDe } from "../../../lib/pruebas/pintar-cliente";
 import { crearSupabaseFalso, type Fila } from "../../../lib/pruebas/supabase-falso";
+import { visitaQueCabe } from "../../../lib/pruebas/visita-que-cabe";
 
 type Pagina = { default: (props: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, never>> }) => Promise<unknown> };
 
@@ -25,12 +26,13 @@ async function abrir(quien: string | null, solicitud: Fila = {}) {
   const CerrarSolicitud = () => null;
   const { default: Solicitud } = await cargarReal<Pagina>("app/(marketplace)/solicitudes/[id]/page.tsx", {
     stubs: {
+      ...visitaQueCabe,
       "@sentry/nextjs": sentryEspia(),
       "@/lib/supabase/server": { createClient: async () => cliente },
       "next/navigation": { notFound: () => { throw new Error("notFound"); } },
       "@/components/solicitudes/cerrar-solicitud": { CerrarSolicitud },
     },
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/solicitudes/mis-solicitudes", "@/lib/solicitudes/request-navigation", "@/lib/perfil/inicial-de-nombre"] },
+    aislarEntrada: { reales: ["react", "@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/solicitudes/mis-solicitudes", "@/lib/solicitudes/request-navigation", "@/lib/perfil/inicial-de-nombre"] },
   });
   const arbol = await Solicitud({ params: Promise.resolve({ id: ID }), searchParams: Promise.resolve({}) });
   return { boton: buscarElementos(arbol, CerrarSolicitud).map(({ props }) => props), texto: textoDe(arbol), titulo: buscarPorProp(arbol, "id", "ofertas-titulo") };

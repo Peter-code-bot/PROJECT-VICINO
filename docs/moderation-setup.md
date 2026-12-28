@@ -449,8 +449,8 @@ base (`20261222230000`) y 30 por minuto en la ruta.
 ### 6.4 Migrar ReportModal a Drawer
 **Cuándo:** cuando se ejecute el bloque de a11y estructural (Bloque 7).
 **Qué:** reemplazar la implementación inline de `report-modal.tsx` por el
-componente `<Drawer>` consolidado + `<FormError>`. Marcar grep
-`TODO(bloque-7)` en el código del modal.
+componente `<Drawer>` consolidado + `<FormError>`. Ninguno de los dos existe
+todavía; mientras, el modal es propio y su cabecera dice cómo se abre.
 
 ### 6.5 Bump Aviso de Privacidad v2.1 → v2.2
 **Cuándo:** corrida documental separada.
