@@ -707,6 +707,11 @@ jobs:
       - name: La cita dice que es y donde aunque la publicacion este en pausa
         run: pnpm exec tsx scripts/test-citas-con-publicacion-en-pausa-sql.ts
 
+      # Al quitar una publicacion con citas por venir, a cada persona le llega a su campana que su
+      # cita sigue en pie (20261231003900): solo las confirmadas que no han empezado, y una vez.
+      - name: Al quitar un servicio, quien tiene cita se entera
+        run: pnpm exec tsx scripts/test-aviso-al-quitar-un-servicio-sql.ts
+
       # Lo guardado que se pauso, se agoto o se elimino dice que era y que paso (20261229001600):
       # solo a quien lo guardo, y nada de borradores, de lo oculto por moderacion, de cuentas
       # suspendidas ni entre bloqueados.
