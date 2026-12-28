@@ -15,20 +15,20 @@ import { conTextosLegales } from "../../lib/pruebas/textos-legales";
 
 type Errores = NonNullable<OpcionesSupabaseFalso["errores"]>;
 /** Lo demás que encuentra la pantalla: filas en la base y módulos de prueba. */
-interface Entorno { tablas?: OpcionesSupabaseFalso["tablas"]; stubs?: Record<string, object> }
+interface Entorno { tablas?: OpcionesSupabaseFalso["tablas"]; rpc?: OpcionesSupabaseFalso["rpc"]; stubs?: Record<string, object> }
 
 const CAIDA = { status: 500, body: { code: "57014", message: "canceling statement due to statement timeout", details: null, hint: null } };
 const CatalogQueryState = () => null;
 const Contenido = () => null;
 
 /** Abre esa pantalla y cuenta que enseña: el aviso, lo que diga, y si llega a montar su contenido. */
-async function abrir(archivo: string, contenido: string, exporta: string, errores: Errores = {}, { tablas, stubs }: Entorno = {}) {
+async function abrir(archivo: string, contenido: string, exporta: string, errores: Errores = {}, { tablas, rpc, stubs }: Entorno = {}) {
   const sentry = sentryEspia();
   const { cliente } = crearSupabaseFalso({
     usuario: { id: "10000000-0000-4000-8000-000000000001" },
     tablas,
     errores,
-    rpc: { tiene_consentimiento_biometrico: () => ({ status: 200, body: true }) },
+    rpc: { tiene_consentimiento_biometrico: () => ({ status: 200, body: true }), ...rpc },
   });
   const { default: Pagina } = await cargarReal<{ default: () => Promise<unknown> }>(archivo, {
     stubs: {
@@ -38,7 +38,7 @@ async function abrir(archivo: string, contenido: string, exporta: string, errore
       "@/components/shared/catalog-query-state": { CatalogQueryState },
       [contenido]: { [exporta]: Contenido },
     },
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/legal/vigentes", "@/lib/precio/leer-unidades"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/lealtad/datos", "@/lib/legal/vigentes", "@/lib/precio/leer-unidades"] },
   });
   const arbol = await Pagina();
   return {
@@ -87,6 +87,27 @@ for (const tabla of ["seller_verification", "trust_level_verification"]) {
     assert.deepEqual(caida.reportado, ["verificacion-de-quien-vende"]);
   });
 }
+
+const programa = (errores?: Errores, respuesta: { status: number; body: unknown } = { status: 200, body: { program: null } }) =>
+  abrir("app/seller/lealtad/editar/page.tsx", "./programa-form", "ProgramaForm", errores, { rpc: { loyalty_resumen_negocio: () => respuesta } });
+
+test("«Editar programa»: si no se puede leer el que ya tiene, no se abre el formulario de crear", async () => {
+  const caida = await programa({}, CAIDA);
+  assert.deepEqual([caida.aviso, caida.seMonta], ["tu programa", false], "guardarlo vacío reemplaza el programa en uso");
+  assert.doesNotMatch(caida.texto, /Crear programa/);
+  assert.deepEqual(caida.reportado, ["seller_lealtad_editar"]);
+});
+
+test("«Editar programa»: sin poder leer cómo se llama el negocio tampoco se abre", async () => {
+  const caida = await programa({ profiles: CAIDA });
+  assert.deepEqual([caida.aviso, caida.seMonta, caida.reportado], ["tu programa", false, ["seller_lealtad_editar"]]);
+});
+
+test("«Editar programa»: quien de verdad no tiene, puede crear el suyo", async () => {
+  const nueva = await programa();
+  assert.deepEqual([nueva.aviso, nueva.seMonta, nueva.reportado], [undefined, true, []]);
+  assert.match(nueva.texto, /Crear programa de lealtad/);
+});
 
 test("«Verificación»: sin saber qué Aviso vale abre igual, con el que ya estaba publicado", async () => {
   const abierta = await verificacion({ legal_documents: CAIDA });
