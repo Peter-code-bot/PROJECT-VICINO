@@ -179,7 +179,7 @@ export default async function CommunitiesModerationPage() {
                     targetId={rep.target_id}
                     targetHidden={una?.is_hidden ?? false}
                     isAdmin={isAdmin}
-                    seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
+                    seguridadInfantil={deSeguridadInfantil.get(rep.target_id) ?? false}
                   />
                 )}
               </div>

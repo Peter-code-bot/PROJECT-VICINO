@@ -340,10 +340,15 @@ for (const tipo of TIPOS.filter((cada) => cada !== "user")) {
     const comun = await abrir({ ...escena, infantiles: [] });
     assert.match(comun.html, /<details[^>]* open/);
     if (soloAdmin) return;
-    // Tampoco cuando no se puede saber cuales son.
-    for (const cambio of [{}, { infantiles: [], fallanEnElServidor: ["reports"] }]) {
+    // Tampoco cuando no se puede saber cuales son; entonces no dice que se reporto por eso.
+    const casos: Array<[Escena, RegExp]> = [
+      [{}, /Hay 1 que, por seguridad infantil, solo ve y decide un admin\./],
+      [{ infantiles: [], fallanEnElServidor: ["reports"] }, /No se pudo leer esta lista/],
+    ];
+    for (const [cambio, aviso] of casos) {
       const modera = await abrir({ ...escena, ...cambio, rol: "moderator" });
-      assert.match(modera.html, /Hay 1 que, por seguridad infantil, solo ve y decide un admin\./);
+      assert.match(modera.html, aviso);
+      assert.equal(/seguridad infantil/.test(modera.html), !cambio.infantiles);
       assert.doesNotMatch(modera.html, /RESTAURAR|<img|<details/);
       // Ni en la pantalla ni en lo que React manda con ella, y sus fotos ni se firman.
       for (const dato of [...dice, UNO, RUTA]) {

@@ -118,6 +118,9 @@ por email y flujo CSAM.
   Restaurar, Desestimar (o las dos a la vez), Suspender (admin-only). Lo que se
   reportó por seguridad infantil lo decide un admin, y la fila lo dice: un moderador
   solo puede ocultarlo, si sigue a la vista. En `/community-posts` tampoco lo ve.
+  Si eso no se pudo comprobar, se trata igual y la fila pide recargar.
+- `/critical` dice si el reporte sigue abierto, se resolvió o se desestimó. Solo sale de
+  ahí al registrar el folio.
 - Una publicación de comunidad que ya se eliminó y se conserva va marcada: no se
   restaura, y desestimar su reporte pide confirmar porque la borra del todo.
 - `/hidden` («Contenido oculto»): lo que sigue oculto y ya no tiene un reporte

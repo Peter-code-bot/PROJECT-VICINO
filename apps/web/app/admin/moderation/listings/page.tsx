@@ -133,7 +133,7 @@ export default async function ListingsModerationPage() {
                     targetId={rep.target_id}
                     targetHidden={listing?.is_hidden ?? false}
                     isAdmin={isAdmin}
-                    seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
+                    seguridadInfantil={deSeguridadInfantil.get(rep.target_id) ?? false}
                   />
                 )}
               </div>

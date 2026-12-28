@@ -39,7 +39,7 @@ const reporte = (numero: number, target_id: string): Fila => ({
 });
 
 /** Lo que recibe cada fila de la cola: `servidor` es lo que lee el cliente de servidor. */
-async function marcas(cola: string, tabla: string, servidor: Record<string, Fila[]>) {
+async function marcas(cola: string, tabla: string, servidor: Record<string, Fila[]>, errores: Record<string, { status: number; body: unknown }> = {}) {
   const sesion = crearSupabaseFalso({
     usuario: { id: MODERADOR },
     tablas: {
@@ -67,7 +67,7 @@ async function marcas(cola: string, tabla: string, servidor: Record<string, Fila
         "@sentry/nextjs": sentryEspia(),
         "@/lib/supabase/server": { createClient: async () => sesion.cliente },
         "@/lib/supabase/admin": {
-          createAdminClient: () => crearSupabaseFalso({ usuario: null, tablas: servidor }).cliente,
+          createAdminClient: () => crearSupabaseFalso({ usuario: null, tablas: servidor, errores }).cliente,
         },
         "../report-row-actions": { ReportRowActions },
       },
@@ -80,6 +80,11 @@ for (const [cola, tabla] of Object.entries(COLAS)) {
   test(`${cola}: marca todo lo reportado por seguridad infantil, y solo eso`, async () => {
     // El de UNO ya esta cerrado: no viene en la cola, solo en la lectura de la marca.
     assert.deepEqual(await marcas(cola, tabla, { community_events: [], reports: [{ target_id: UNO }] }), [true, true, false]);
+  });
+
+  test(`${cola}: si no se pudo comprobar, la fila lo sabe`, async () => {
+    const fallo = { reports: { status: 500, body: { code: "XX000", message: "fallo sintetico" } } };
+    assert.deepEqual(await marcas(cola, tabla, { community_events: [] }, fallo), ["sin_comprobar", "sin_comprobar", "sin_comprobar"]);
   });
 }
 
@@ -136,11 +141,12 @@ test("una reseña reportada enseña sus fotos, y las de seguridad infantil solo 
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://supabase-falso.invalid";
   const FOTO = "https://supabase-falso.invalid/storage/v1/object/public/review-media/u1/v1/1-0.jpg";
   const resena = { id: UNO, rating: 1, comentario: "Mal", fotos: [FOTO], is_hidden: false, visible: true, created_at: null, reviewer: null, reviewed: null };
-  const abrir = async (role: string, infantil: boolean) => {
+  const abrir = async (role: string, infantil: boolean | "sin_comprobar") => {
     const sesion = crearSupabaseFalso({
       usuario: { id: MODERADOR }, tablas: { user_roles: [{ role }], reports: [reporte(1, UNO)], profiles: [], reviews: [resena] },
     });
-    const servidor = { reports: infantil ? [{ target_id: UNO }] : [], community_events: [] };
+    const servidor = { reports: infantil === true ? [{ target_id: UNO }] : [], community_events: [] };
+    const errores: Record<string, { status: number; body: unknown }> = infantil === "sin_comprobar" ? { reports: { status: 500, body: { code: "XX000", message: "fallo sintetico" } } } : {};
     const { default: Pagina } = await cargarReal<{ default: () => Promise<ReactElement> }>("app/admin/moderation/reviews/page.tsx", {
       aislarEntrada: {
         reales: [
@@ -151,14 +157,16 @@ test("una reseña reportada enseña sus fotos, y las de seguridad infantil solo 
       stubs: {
         "@sentry/nextjs": sentryEspia(),
         "@/lib/supabase/server": { createClient: async () => sesion.cliente },
-        "@/lib/supabase/admin": { createAdminClient: () => crearSupabaseFalso({ usuario: null, tablas: servidor }).cliente },
+        "@/lib/supabase/admin": { createAdminClient: () => crearSupabaseFalso({ usuario: null, tablas: servidor, errores }).cliente },
       },
     });
     const pedidas = () => new URL(sesion.peticiones.find(({ recurso }) => recurso === "reviews")!.url).searchParams.get("select") ?? "";
     const html = renderToStaticMarkup(await Pagina());
     assert.match(pedidas(), /(^|,)fotos(,|$)/);
+    if (infantil === "sin_comprobar") assert.match(html, /Trae fotos que no se muestran aquí: no se pudo comprobar/);
     return { foto: html.includes(`src="${FOTO}"`), aviso: /Trae fotos que no se muestran aquí/.test(html) };
   };
+  assert.deepEqual(await abrir("moderator", "sin_comprobar"), { foto: false, aviso: true });
   assert.deepEqual(await abrir("moderator", false), { foto: true, aviso: false });
   assert.deepEqual(await abrir("moderator", true), { foto: false, aviso: true });
   assert.deepEqual(await abrir("admin", true), { foto: true, aviso: false });

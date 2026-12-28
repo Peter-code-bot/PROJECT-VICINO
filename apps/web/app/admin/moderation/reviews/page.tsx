@@ -101,7 +101,10 @@ export default async function ReviewsModerationPage() {
                       <FotosDeResena fotos={review.fotos} />
                     ) : fotosNuestras(review.fotos).length > 0 && (
                       <p className="text-xs italic text-muted-foreground">
-                        Trae fotos que no se muestran aquí: lo que se reportó por seguridad infantil solo lo ve un admin.
+                        Trae fotos que no se muestran aquí:{" "}
+                        {deSeguridadInfantil.get(rep.target_id) === "sin_comprobar"
+                          ? "no se pudo comprobar si solo las ve un admin."
+                          : "lo que se reportó por seguridad infantil solo lo ve un admin."}
                       </p>
                     )}
                     <span
@@ -126,7 +129,7 @@ export default async function ReviewsModerationPage() {
                     targetId={rep.target_id}
                     targetHidden={review?.is_hidden ?? false}
                     isAdmin={isAdmin}
-                    seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
+                    seguridadInfantil={deSeguridadInfantil.get(rep.target_id) ?? false}
                   />
                 )}
               </div>

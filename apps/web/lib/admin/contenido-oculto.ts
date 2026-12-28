@@ -3,7 +3,7 @@ import { publicProfileName, type ReportReason, type ReportTargetType } from "@vi
 import { fotosNuestras } from "@/components/shared/fotos-de-resena";
 import { leerCuentasInternas } from "@/lib/admin/cuentas-internas";
 import { publicacionesConservadas } from "@/lib/admin/publicaciones-conservadas";
-import { otrasMitades, reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
+import { otrasMitades, reportadosPorSeguridadInfantil, type MarcaInfantil } from "@/lib/admin/seguridad-infantil";
 import { firmarAdjuntos, leerAdjuntos } from "@/lib/chat/attachments";
 import { textoHorario } from "@/lib/comunidades/eventos/vista-evento";
 import { COMMUNITY_PHOTO_BUCKET, readCommunityPhotoPath } from "@/lib/comunidades/group-photo";
@@ -302,7 +302,9 @@ export async function leerOcultos(
     .sort((a, b) => (b.cerradoAt ?? "").localeCompare(a.cerradoAt ?? ""));
 
   const infantiles =
-    tipo === "user" ? new Set<string>() : await reportadosPorSeguridadInfantil(tipo, cerrados.map(({ id }) => id));
+    tipo === "user" ? new Map<string, MarcaInfantil>() : await reportadosPorSeguridadInfantil(tipo, cerrados.map(({ id }) => id));
+  // Sin poder comprobarlo no se dice que sean de ese motivo. El aviso ya lo dejo ella.
+  if (!isAdmin && [...infantiles.values()].includes("sin_comprobar")) return { fallo: true };
   const suyos = isAdmin ? cerrados : cerrados.filter(({ id }) => !infantiles.has(id));
   const firmas = await firmar?.(sesion, suyos.flatMap(({ fotos }) => fotos), avisar);
 

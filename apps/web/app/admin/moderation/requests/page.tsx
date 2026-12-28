@@ -148,7 +148,7 @@ export default async function RequestsModerationPage() {
                     targetId={rep.target_id}
                     targetHidden={una !== undefined && una.status !== "open"}
                     isAdmin={isAdmin}
-                    seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
+                    seguridadInfantil={deSeguridadInfantil.get(rep.target_id) ?? false}
                   />
                 )}
               </div>

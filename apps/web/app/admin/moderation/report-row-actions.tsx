@@ -30,8 +30,8 @@ interface ReportRowActionsProps {
   targetHidden?: boolean;
   /** Solo se muestra cuando targetType === 'user' y el actor es admin */
   isAdmin?: boolean;
-  /** Ese contenido tiene un reporte de seguridad infantil: lo decide un admin */
-  seguridadInfantil?: boolean;
+  /** Ese contenido tiene un reporte de seguridad infantil, o no se pudo comprobar: lo decide un admin */
+  seguridadInfantil?: boolean | "sin_comprobar";
   /** Ya se eliminó y se conserva por ese reporte: no se restaura, y desestimarlo lo borra */
   conservada?: boolean;
 }
@@ -220,9 +220,11 @@ export function ReportRowActions({
 
       {loDecideUnAdmin ? (
         <span className="px-2 py-1 text-muted-foreground">
-          {targetHidden
-            ? "Reportado por seguridad infantil: lo decide un admin."
-            : `Reportado por seguridad infantil: puedes ${esSolicitud ? "cerrarla" : "ocultarlo"}; lo demás lo decide un admin.`}
+          {seguridadInfantil === "sin_comprobar"
+            ? "No se pudo comprobar si se reportó por seguridad infantil. Recarga la página en un momento."
+            : targetHidden
+              ? "Reportado por seguridad infantil: lo decide un admin."
+              : `Reportado por seguridad infantil: puedes ${esSolicitud ? "cerrarla" : "ocultarlo"}; lo demás lo decide un admin.`}
         </span>
       ) : (
         <button

@@ -52,7 +52,7 @@ async function pintarFila(
     targetType: ReportTargetType;
     targetHidden?: boolean;
     isAdmin?: boolean;
-    seguridadInfantil?: boolean;
+    seguridadInfantil?: boolean | "sin_comprobar";
     conservada?: boolean;
   },
   respuestas: Partial<Record<Accion, { error: string; yaResuelto?: true } | Error>> = {},
@@ -182,6 +182,18 @@ test("reportado por seguridad infantil y todavia a la vista: el moderador solo l
     const admin = await pintarFila({ ...props, isAdmin: true });
     assert.deepEqual(admin.fila.botones(), ["Resolver y ocultar", "Desestimar"]);
   }
+});
+
+test("si no se pudo comprobar, el moderador tiene los mismos botones, y la fila dice eso y no que se reporto por ese motivo", async () => {
+  for (const targetHidden of [true, false]) {
+    const { fila } = await pintarFila({ targetType: "listing", targetHidden, seguridadInfantil: "sin_comprobar" });
+    assert.deepEqual(fila.botones(), [targetHidden ? "Marcar resuelto" : "Resolver y ocultar"]);
+    assert.match(textoDe(fila.arbol()), /No se pudo comprobar si se reportó por seguridad infantil\. Recarga la página/);
+    assert.doesNotMatch(textoDe(fila.arbol()), /Reportado por|lo decide un admin/);
+  }
+  // Un admin decide igual en los dos casos.
+  const admin = await pintarFila({ targetType: "listing", targetHidden: true, isAdmin: true, seguridadInfantil: "sin_comprobar" });
+  assert.doesNotMatch(textoDe(admin.fila.arbol()), /comprobar/);
 });
 
 test("una solicitud no se oculta: se cierra, se pregunta antes, y cerrada ya no se restaura", async () => {

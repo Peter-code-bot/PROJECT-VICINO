@@ -88,10 +88,15 @@ async function abrir(
   const infantiles = reportes.filter(({ reason }) => reason === "child_safety");
   const servidor = { ...base, tablas: { ...base.tablas, reports: infantiles } };
   const conteos: string[] = [];
+  const criticos: string[] = [];
   const conFotos = (usuario: { id: string } | null) => {
     const { cliente } = crearSupabaseFalso({
       usuario, ...(usuario ? base : servidor),
-      alPedir: ({ recurso, url }) => { if (usuario && recurso === "reports") conteos.push(url); return undefined; },
+      alPedir: ({ recurso, url }) => {
+        if (usuario && recurso === "reports") conteos.push(url);
+        if (recurso === "critical_reports") criticos.push(url);
+        return undefined;
+      },
     });
     return { ...cliente, storage };
   };
@@ -133,6 +138,7 @@ async function abrir(
     errores: sentry.captureException.llamadas.map(([error]) => (error as { message?: string } | null)?.message),
     /** Lo que se pidio de los reportes con la sesion. */
     pedidos: conteos.map((url) => new URL(url).searchParams),
+    pedidosCriticos: criticos.map((url) => new URL(url).searchParams),
   };
 }
 
@@ -224,6 +230,21 @@ test("reportes criticos: si no se puede leer el historial, lo dice sin tapar los
   assert.match(html, /role="alert"[^>]*>No se pudo cargar el historial de denuncias/);
   assert.doesNotMatch(html, /No se pudieron cargar los reportes|fallo sintetico/);
   assert.deepEqual(avisados, ["critical_reports@historial"]);
+});
+
+test("reportes criticos: cada uno dice si su reporte sigue abierto, se resolvió o se desestimó", async () => {
+  const critico = (numero: number, status: string) => ({
+    id: `00000000-0000-4000-8000-00000000020${numero}`, created_at: "2026-12-21T18:00:00Z", notes: null,
+    authority_notified_at: null, authority_notification_reference: null,
+    report: { ...REPORTE, target_type: "listing", status },
+  });
+  const estados = { pending: "Reporte abierto", reviewed: "Reporte abierto", resolved: "Reporte resuelto", dismissed: "Reporte desestimado" };
+  for (const [status, dice] of Object.entries(estados)) {
+    const { html, pedidosCriticos } = await abrir("critical/page.tsx", { rol: "admin", contenido: { critical_reports: [critico(1, status)] } });
+    assert.equal(cuantas(html, dice), 1, status);
+    for (const otro of new Set(Object.values(estados))) if (otro !== dice) assert.equal(cuantas(html, otro), 0, `${status}: ${otro}`);
+    assert.match(pedidosCriticos[0]?.get("select") ?? "", /report:reports!report_id\([^)]*\bstatus\b/);
+  }
 });
 
 test("reportes criticos: sin ninguno, lo dice", async () => {
