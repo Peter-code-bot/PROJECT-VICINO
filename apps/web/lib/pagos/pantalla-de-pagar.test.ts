@@ -146,8 +146,16 @@ async function montar(guion: Guion) {
       assert.ok(aparece, "nadie escucha si el recuadro aparece");
       aparece();
     },
-    /** Toca «Apartar el pago» tantas veces seguidas, antes de que React vuelva a pintar. */
+    /** Lo que haria un toque o un Enter antes de que aparezca el recuadro. */
+    enviarSinRecuadro: async () => {
+      assert.match(pintar(), /disabled=""[^>]*>(?:(?!<\/button>)[^])*Apartar el pago/, "sin recuadro no hay que pagar");
+      enviar?.({ preventDefault: () => {} });
+      await siguiente();
+    },
+    /** Con el recuadro ya puesto, toca «Apartar el pago» tantas veces seguidas, antes de que React vuelva a pintar. */
     pagar: async (veces = 1) => {
+      pintar();
+      aparece?.();
       const html = pintar();
       assert.match(html, FORMULARIO);
       assert.doesNotMatch(html, /disabled=""/, "el boton no responde");
@@ -326,6 +334,18 @@ test("si el recuadro de la tarjeta nunca aparece ni da error, a los 20 segundos 
   await pantalla.pagar();
 });
 
+test("mientras el recuadro no aparece no se puede pagar, y tocar el botón no esconde que nunca llegó", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pantalla = await montar({ sincronizar: "pendiente_pago", tarjeta: "no contesta" });
+  pantalla.ponerElRecuadro();
+  await pantalla.enviarSinRecuadro();
+  assert.deepEqual(pantalla.llamadas, ["sincronizar", "preparar"], "no se confirma un pago sin tarjeta");
+  t.mock.timers.tick(TOPE_ACCION_MS);
+  await siguiente();
+  assert.match(pantalla.pintar(), /No pudimos abrir el formulario de la tarjeta/);
+  assert.match(pantalla.pintar(), REINTENTAR);
+});
+
 test("si el recuadro ya apareció, se quitó o se está pagando, su plazo no interrumpe", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const pasa = async () => {
@@ -343,8 +363,10 @@ test("si el recuadro ya apareció, se quitó o se está pagando, su plazo no int
   assert.equal(listo.avisosASentry.length, 0);
 
   const pagando = await montar({ sincronizar: "pendiente_pago", tarjeta: "no contesta" });
-  pagando.ponerElRecuadro();
+  const quitarElDeAntes = pagando.ponerElRecuadro();
   await pagando.pagar();
+  quitarElDeAntes();
+  pagando.ponerElRecuadro();
   await pasa();
   assert.match(pagando.pintar(), FORMULARIO, "su banco puede estar preguntándole algo");
   assert.equal(pagando.avisosASentry.length, 0);

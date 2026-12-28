@@ -269,18 +269,17 @@ function Formulario(p: FormularioProps) {
   const [aparecio, setAparecio] = useState(false);
   const { alNoCargar } = p;
 
-  // El recuadro puede no aparecer nunca sin decir por que: se espera lo mismo que a Stripe.js. Si ya se esta pagando, no se quita.
+  // El recuadro puede no aparecer nunca sin decir por que: se espera lo mismo que a Stripe.js. Mientras, no se puede pagar:
+  // asi este plazo nunca corre con un pago en camino.
   useEffect(() => {
     if (aparecio) return;
-    const reloj = setTimeout(() => {
-      if (!enCurso.current) void alNoCargar(new Error("payment_element no_aparecio"));
-    }, TOPE_ACCION_MS);
+    const reloj = setTimeout(() => void alNoCargar(new Error("payment_element no_aparecio")), TOPE_ACCION_MS);
     return () => clearTimeout(reloj);
   }, [aparecio, alNoCargar]);
 
   async function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    if (!stripe || !elements || enCurso.current) return;
+    if (!stripe || !elements || !aparecio || enCurso.current) return;
     enCurso.current = true;
     setEnviando(true);
     setError(null);
@@ -309,7 +308,7 @@ function Formulario(p: FormularioProps) {
           {error}
         </p>
       )}
-      <button type="submit" disabled={!stripe || !elements || enviando} className={cn(boton, "bg-brand text-white")}>
+      <button type="submit" disabled={!stripe || !elements || !aparecio || enviando} className={cn(boton, "bg-brand text-white")}>
         {enviando ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Lock className="h-4 w-4" aria-hidden />}
         Apartar el pago
       </button>
