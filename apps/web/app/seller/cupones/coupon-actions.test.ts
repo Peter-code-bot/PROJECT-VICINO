@@ -1,7 +1,7 @@
 /** Eliminar un cupón pregunta con la hoja de la app: dice cuál es y qué pasa, y se puede cancelar. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buscarPorProp, cargarReal } from "../../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente } from "../../../lib/pruebas/pintar-cliente";
 
 interface Hoja {
@@ -48,4 +48,11 @@ test("si dice que sí, se cierra la hoja y se borra ese cupón", async () => {
   assert.equal(hoja(), undefined);
   await new Promise((listo) => setImmediate(listo));
   assert.deepEqual([borrados, avisos], [["c1"], ["Cupón eliminado"]]);
+});
+
+test("en el teléfono, donde solo se ve su dibujo, los dos botones miden 44 px", async () => {
+  const { pantalla } = await abrir();
+  const clases = buscarElementos(pantalla.arbol(), "button").map((boton) => String(boton.props?.className));
+  assert.equal(clases.length, 2);
+  for (const clase of clases) assert.match(clase, /\bmin-h-11 min-w-11 justify-center\b/);
 });

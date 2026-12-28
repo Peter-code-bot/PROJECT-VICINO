@@ -60,7 +60,7 @@ export function CouponActions({ id, codigo, activo }: CouponActionsProps) {
       <button
         onClick={handleToggle}
         disabled={loading}
-        className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--fg-muted)] hover:text-[color:var(--fg)] disabled:opacity-50 transition-colors"
+        className="flex min-h-11 min-w-11 justify-center items-center gap-1.5 text-xs font-medium text-[color:var(--fg-muted)] hover:text-[color:var(--fg)] disabled:opacity-50 transition-colors"
         title={activo ? "Desactivar" : "Activar"}
       >
         {activo ? <Pause className="h-4 w-4 sm:hidden" /> : <Play className="h-4 w-4 sm:hidden" />}
@@ -69,7 +69,7 @@ export function CouponActions({ id, codigo, activo }: CouponActionsProps) {
       <button
         onClick={() => setPreguntando(true)}
         disabled={loading}
-        className="flex items-center gap-1.5 text-xs font-medium text-[color:var(--danger)] hover:text-[color:var(--danger)]/80 disabled:opacity-50 transition-colors"
+        className="flex min-h-11 min-w-11 justify-center items-center gap-1.5 text-xs font-medium text-[color:var(--danger)] hover:text-[color:var(--danger)]/80 disabled:opacity-50 transition-colors"
         title="Eliminar"
       >
         <Trash2 className="h-4 w-4 sm:hidden" />
