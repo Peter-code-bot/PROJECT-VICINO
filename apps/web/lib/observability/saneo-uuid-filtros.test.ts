@@ -6,6 +6,7 @@ import { CHAT_BUCKET } from "../chat/attachments";
 import { cargarReal } from "../pruebas/cargar-real";
 import { REDACTADO, sanearConsultaPostgrest } from "./saneo-coordenadas";
 import { sanearFiltrosSupabase } from "./saneo-filtros";
+import { sanearEventoDeGrabacion } from "./saneo-replay";
 import { sanitizeBodySupabase } from "./saneo-supabase";
 import { sanearUrl } from "./saneo-url";
 import { sanearBreadcrumb, sanearEvento, sanearSpanEnviado } from "./saneo-ubicacion";
@@ -424,4 +425,14 @@ test("con la bandeja encendida, un span suelto y una miga de la integracion tamb
     assert.deepEqual(sanearSpanEnviado(span).data["db.query"], span.data["db.query"]);
     assert.deepEqual(sanearBreadcrumb(miga)?.data.query, miga.data.query);
   });
+});
+
+test("con la bandeja encendida, la grabacion tampoco lleva el id de un mensaje en sus atributos", async () => {
+  const mutacion = { type: 3, data: { attributes: [{ id: 7, attributes: { "data-message-id": ID_CHAT, class: "flex" } }] } };
+  await conInterruptor("1", () => {
+    assert.deepEqual(sanearEventoDeGrabacion(mutacion), {
+      type: 3, data: { attributes: [{ id: 7, attributes: { "data-message-id": REDACTADO, class: "flex" } }] },
+    });
+  });
+  await conInterruptor(undefined, () => assert.equal(sanearEventoDeGrabacion(mutacion), mutacion));
 });

@@ -50,10 +50,11 @@
  *   ("Key (col)=(valor) already exists.", "Failing row contains (...)"), en
  *   `contexts.supabase.{details,hint}`, que las Server Actions llenan a mano:
  *   lo describe saneo-postgres.ts. Quedan la columna, la tabla y la frase.
- * - `extra`, a cualquier profundidad: coordenadas (como un cuerpo) y valores
- *   de fila. Las acciones copian ahi el details, y supabase-js devuelve el
- *   error como objeto plano, que el SDK copia entero a `extra.__serialized__`
- *   al capturarlo (@sentry/core utils/eventbuilder.js).
+ * - `extra`, a cualquier profundidad: coordenadas (como un cuerpo), valores
+ *   de fila y, del texto libre, lo que describe saneo-extra.ts. Las acciones
+ *   copian ahi el details, y supabase-js devuelve el error como objeto plano,
+ *   que el SDK copia entero a `extra.__serialized__` al capturarlo
+ *   (@sentry/core utils/eventbuilder.js).
  * - La cabecera next-router-state-tree, en `request.headers` y como atributo
  *   (`http.request.header.next_router_state_tree`): el router de Next la manda
  *   en cada Server Action y cada navegacion RSC con el valor de cada segmento
@@ -83,9 +84,11 @@ import {
   redactarCoordenadas,
 } from "./saneo-coordenadas";
 import { ATRIBUTO_CON_ELEMENTO, esDeInterfaz, sinNombreDeElemento } from "./saneo-elementos";
+import { sanearExtra } from "./saneo-extra";
 import { redactarDatosDeFila } from "./saneo-postgres";
 import { sinOrdenesDeUpstash } from "./saneo-upstash";
 import {
+  antesDeQuery,
   esHostSinQuery,
   esParametroFuera,
   esUrlDeAdmin,
@@ -126,7 +129,9 @@ const CABECERA_EN_ATRIBUTO = /^http\.(?:request|response)\.header\./i;
 const CLAVES_DE_RUTA: readonly string[] = [...CLAVES_CON_URL, "url.path", "http.route", "url.template"];
 
 /** Cookies copiadas como atributo: la cabecera entera o `...cookie.<nombre>`. */
-const COOKIE_EN_ATRIBUTO = /^http\.(?:request|response)\.header\.(?:cookie|set_cookie)(?:\..+)?$/i;
+const COOKIE_EN_ATRIBUTO = /^http\.(?:request|response)\.header\.(?:set[-_])?cookie2?(?:\..+)?$/i;
+/** La cookie que manda el navegador y la que pone el servidor, en `headers`. */
+const CABECERA_DE_COOKIE = /^(?:set[-_])?cookie2?$/;
 /** El cuerpo como atributo: el SDK lo escribe en `http.request.body.data` con span streaming. */
 const CUERPO_EN_ATRIBUTO = /^http\.request\.body(?:\..+)?$/i;
 /**
@@ -210,13 +215,13 @@ function esObjeto(valor: unknown): valor is Datos {
 }
 
 /**
- * `extra` y el details/hint de un error: sin coordenadas ni valores de fila, a
- * cualquier profundidad. Primero las coordenadas: se reconocen por el texto
+ * `extra` y el details/hint de un error: sin coordenadas, ni valores de fila, ni
+ * datos de una persona o llaves (saneo-extra.ts), a cualquier profundidad. Primero las coordenadas: se reconocen por el texto
  * entero ("coordinates":, SRID=) y el corte de la fila podria llevarse el
  * marcador. La redaccion de filas solo recorta, asi que no devuelve nada.
  */
 function sinDatosDeFila(valor: unknown): unknown {
-  return redactarDatosDeFila(redactarCoordenadas(valor));
+  return sanearExtra(redactarDatosDeFila(redactarCoordenadas(valor)));
 }
 
 /**
@@ -461,14 +466,14 @@ function sanearCabecera(valor: unknown): unknown {
 }
 
 /**
- * Fuera enteras: la cabecera cookie, las que llevan credenciales, la
+ * Fuera enteras: las cookies de ida y de vuelta, las que llevan credenciales, la
  * geolocalizacion por IP de Vercel, los parametros de ruta de una revalidacion
  * y el arbol de rutas de Next.
  */
 function esCabeceraFuera(nombre: string): boolean {
   const minusculas = nombre.trim().toLowerCase();
   return (
-    minusculas === "cookie" ||
+    CABECERA_DE_COOKIE.test(minusculas) ||
     minusculas === CABECERA_DE_RUTA_DE_VERCEL ||
     minusculas === CABECERA_ARBOL_DE_RUTAS ||
     CABECERA_CON_CREDENCIAL.test(minusculas) ||
@@ -562,6 +567,12 @@ function sanearContexto(nombre: string, contexto: unknown, delPanel: boolean): u
     const limpio = sanearUrl(valor);
     if (limpio !== valor) cambios[clave] = limpio;
   }
+  // Un contexto con una peticion o una respuesta (contexts.response) sigue la regla de `request`.
+  if (esObjeto(contexto.headers)) {
+    const cabeceras = sanearCabeceras(contexto.headers);
+    if (cabeceras !== contexto.headers) cambios.headers = cabeceras;
+  }
+  if (contexto.cookies !== undefined) cambios.cookies = undefined;
   if (nombre === "trace" && esObjeto(contexto.data)) {
     const datos = sanearDatos(contexto.data, delPanel);
     if (datos !== contexto.data) cambios.data = datos;
@@ -709,7 +720,7 @@ function contextosSinUrl(contextos: unknown): Datos | undefined {
 
 /** Para el respaldo: la ruta sin query y sin el dispositivo de Wallet, sin pasar por el saneo completo. */
 function nombreSinQuery(nombre: unknown): unknown {
-  return typeof nombre === "string" ? sanearRuta(nombre.split(/[?#]/, 1)[0] ?? "") : nombre;
+  return typeof nombre === "string" ? sanearRuta(antesDeQuery(nombre)) : nombre;
 }
 
 /**

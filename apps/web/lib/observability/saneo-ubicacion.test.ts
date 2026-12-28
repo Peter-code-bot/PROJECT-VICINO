@@ -779,3 +779,22 @@ test("si el saneo revienta, el respaldo tampoco deja extra", () => {
   assert.equal(resultado.event_id, evento.event_id);
   assert.equal(resultado.extra, undefined);
 });
+
+test("la cookie que pone el servidor tampoco sale: ni en las cabeceras de la peticion ni en las de una respuesta", () => {
+  const cookie = "sb-sintetico-auth-token=base64-SINTETICO";
+  for (const nombre of ["set-cookie", "Set-Cookie", "set_cookie", "cookie2", " Cookie "]) {
+    assert.deepEqual(
+      sanearEvento({
+        request: { url: "/", headers: { [nombre]: cookie, accept: "*/*" } },
+        contexts: { response: { status_code: 500, headers: { [nombre]: [cookie], server: "Vercel" }, cookies: { a: cookie } } },
+      }),
+      {
+        request: { url: "/", headers: { accept: "*/*" } },
+        contexts: { response: { status_code: 500, headers: { server: "Vercel" }, cookies: undefined } },
+      },
+      nombre,
+    );
+  }
+  const span = { data: { "http.response.header.set-cookie": cookie, "http.response.header.set_cookie.a": cookie, "http.status_code": 200 } };
+  assert.deepEqual(sanearEvento({ spans: [span] }).spans, [{ data: { "http.status_code": 200 } }]);
+});
