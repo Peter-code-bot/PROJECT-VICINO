@@ -596,10 +596,14 @@ test("con el interruptor apagado, un admin sin segundo factor hace lo mismo que 
 test("los reportes se atienden como siempre, sin clave ni segundo factor", async () => {
   for (const role of ["moderator", "admin"]) {
     for (const target_type of ["listing", "review", "message", "community_post", "community_event"]) {
-      const { mod, rpcCalls } = await cargarAcciones({ roles: [{ role }], aal: "aal1", reportes: [{ target_type }] });
+      const { mod, rpcCalls, acabar } = await cargarAcciones({
+        roles: [{ role }], aal: "aal1", reportes: [{ target_type, reporter_id: ANA, reason: "spam" }],
+      });
       assert.deepEqual(await mod.resolveReport(ID, { hideTarget: true }), { success: true }, `${role} ${target_type}`);
       assert.deepEqual(await mod.restoreReport(ID, false), { success: true }, `${role} restaura ${target_type}`);
       assert.equal(rpcCalls.length, 2);
+      await acabar();
+      assert.deepEqual(soloAvisos(rpcCalls), [avisoPara(ANA)], `${role} cierra el de ${target_type} y quien lo mando se entera`);
     }
     const { mod } = await cargarAcciones({ roles: [{ role }], aal: "aal1", reportes: [{ target_type: "user" }] });
     assert.deepEqual(await mod.resolveReport(ID), { success: true }, `${role} cierra el de una cuenta`);

@@ -172,6 +172,11 @@ const BASE = `
     actor_id uuid, action text NOT NULL, target_type text, target_id text, metadata jsonb DEFAULT '{}'::jsonb
   );
   ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
+  CREATE TABLE public.notifications (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL REFERENCES public.profiles(id),
+    tipo text NOT NULL, titulo text NOT NULL, mensaje text NOT NULL, leida boolean DEFAULT false
+  );
+  ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
   CREATE FUNCTION public.handle_updated_at() RETURNS trigger LANGUAGE plpgsql
     AS $$ BEGIN NEW.updated_at = now(); RETURN NEW; END $$;
   -- has_role como esta en produccion (ver scripts/test-roles-sin-atajos.ts).
@@ -240,10 +245,11 @@ async function baseComoHoy(): Promise<PGlite> {
     "public.moderate_resolve_report_atomic",
     "public.handle_child_safety_report",
   ])) await db.exec(sql);
-  // Lo que ya hay sobre las mismas tablas: que columnas de reports manda el cliente, y el aviso a la
-  // autoridad que se anota solo en audit_log.
+  // Lo que ya hay sobre las mismas tablas: que columnas de reports manda el cliente, el aviso a la
+  // autoridad que se anota solo en audit_log, y la campana de cada admin cuando algo entra a la cola.
   await db.exec(await leer("supabase/migrations/20261221190500_reports_columnas_del_cliente.sql"));
   await db.exec(await leer("supabase/migrations/20261221220500_reportes_ritmo_y_aviso_anotado.sql"));
+  await db.exec(await leer("supabase/migrations/20261231006800_campana_del_reporte_critico.sql"));
   await db.exec("RESET check_function_bodies; RESET ROLE");
   await db.exec(DATOS);
   return db;
@@ -565,10 +571,13 @@ async function main() {
       const reportar = (tipo: string, objetivo: string) => como(db, { sub: quien, aal: "aal1" }, () => uno<string>(db,
         `INSERT INTO public.reports (reporter_id, target_type, target_id, reason)
          VALUES ($1, $2::public.report_target_type, $3, 'child_safety') RETURNING id AS v`, [quien, tipo, objetivo]));
+      await db.query("UPDATE public.notifications SET leida = true");
       for (const reporte of [await reportar("listing", producto), await reportar("user", vecino)]) {
         assert.equal(await uno(db, "SELECT count(*)::int AS v FROM public.critical_reports WHERE report_id = $1", [reporte]), 1,
           "el reporte queda en critical_reports");
       }
+      assert.equal(await uno(db, "SELECT string_agg(user_id::text, ' ') AS v FROM public.notifications WHERE NOT leida"), admin,
+        "y a quien administra le llega a la campana");
       await como(db, { sub: persona, aal: "aal1" }, () =>
         db.query("UPDATE public.profiles SET nombre = 'Persona nueva' WHERE id = $1", [persona]));
       assert.equal(await uno(db, "SELECT nombre AS v FROM public.profiles WHERE id = $1", [persona]), "Persona nueva");
