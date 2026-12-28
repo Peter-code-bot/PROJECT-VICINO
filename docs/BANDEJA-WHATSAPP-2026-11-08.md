@@ -1,11 +1,9 @@
 # Bandeja de WhatsApp (fase 2 de INT-CRM-20261104)
 
-> Estado al 8-nov-2026: rama `feat/bandeja-whatsapp-20261108` sobre `master` `4c8e56b`.
-> PR #98. Codigo completo con pruebas y una revision adversarial aplicada (53 hallazgos
-> sostenidos: 48 corregidos del todo y 5 en parte, ver abajo); build de produccion en
-> verde en el preview de Vercel; **nada aplicado en produccion** (migracion pendiente de Pedro) y
-> **sin app en Meta todavia** (la crea Pedro con la cuenta de administracion de VICINO; ver
-> la lista de clics). La pantalla esta detras de una bandera de build y apagada.
+> Estado al 28-dic-2026: el codigo esta en produccion, **apagado por una bandera de build**, y
+> sus cambios de base estan aplicados. Lo que falta se hace en Meta y en Vercel: ver la lista
+> de clics. Nacio el 8-nov-2026 en el PR #98, con pruebas y una revision adversarial (53
+> hallazgos sostenidos: 48 corregidos del todo y 5 en parte, ver abajo).
 
 ## Que es (y que no es) en el piloto
 
@@ -98,7 +96,7 @@ Negocio abre /seller/bandeja
 | Bandeja del vendedor | `apps/web/app/seller/bandeja/{page.tsx,[id]/page.tsx,hilo-whatsapp.tsx,refresco-bandeja.tsx,actions.ts}` |
 | Admin: conectar, pausar/reactivar, desconectar | `apps/web/app/admin/whatsapp/{page.tsx,actions.ts,conectar-form.tsx}` |
 | Menus | `components/layout/seller-sidebar.tsx`, `components/layout/admin-sidebar.tsx` |
-| Tipos | `apps/web/types/database.types.ts` (editados a mano; regenerar tras aplicar la migracion) |
+| Tipos | `apps/web/types/database.types.ts` (se generan desde produccion con `node scripts/gen-types.mjs`) |
 | Simular un aviso firmado contra la ruta | `scripts/whatsapp-simular-webhook.mjs` |
 | Pruebas (61 casos nuevos) | `lib/whatsapp/*.test.ts`, `lib/cubeta-ip.test.ts`, `app/api/webhooks/whatsapp/route.test.ts`, `app/seller/bandeja/actions.test.ts`, `app/admin/whatsapp/actions.test.ts` |
 | CI | job `unitarias` en `.github/workflows/security.yml` (`pnpm test` en apps/web) |
@@ -282,7 +280,8 @@ El token de "Generate access token" de API Setup caduca en horas; no sirve para 
 
 **C. Supabase (desde el clon principal, que tiene el `.env`)**
 
-9. Aplicar la migracion y regenerar tipos:
+9. **Hecho en produccion**, con las que vinieron despues. Solo sirve para una base nueva:
+   aplicar la migracion y regenerar tipos:
 
    ```bash
    node scripts/apply-migration.mjs supabase/migrations/20261217100000_bandeja_whatsapp.sql --dry-run

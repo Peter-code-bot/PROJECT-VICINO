@@ -1,7 +1,8 @@
 # Bandeja de Instagram y Messenger
 
-> Estado al 22-dic-2026: código, migración y pruebas listos, **apagado por bandera**. Lo que
-> falta para usarlo se hace en Meta, en Vercel y en Supabase, y está en la lista de clics.
+> Estado al 28-dic-2026: el código está en producción, **apagado por bandera**, y todos sus cambios de base
+> están aplicados; el último, `20261231001300`. En la base ya no falta nada: lo que queda se hace en Meta y en
+> Vercel, y está en la lista de clics.
 
 Lo que le escriben a un negocio en su Instagram profesional o en su página de Facebook llega a su
 lista de chats de VICINO, junto a los de WhatsApp, y lo contesta desde ahí.
@@ -65,15 +66,15 @@ sistema. Los tokens se copian directo de Meta a Vercel; nunca pasan por un chat 
    privacidad, `https://vicinomarket.com/privacidad`, y la eliminación de datos,
    `https://vicinomarket.com/eliminar-cuenta`.
 
-   Cuando `20261229000300_avisos_de_meta.sql` esté aplicada y la web que la usa, publicada, hay otras
-   dos. Por ellas Meta le avisa a VICINO que quien conectó una cuenta desde «Mis redes» se arrepintió.
-   Solo aceptan lo que Meta firma con el App Secret:
-   - Quitó el permiso. Se agrega en ese momento: **Facebook Login for Business → Settings →
-     Deauthorize callback URL**, `https://vicinomarket.com/api/redes/meta/desautorizar`.
-   - Pidió que se borre lo suyo. Esta espera a que también esté aplicada
-     `20261231001100_borrar_en_las_redes.sql`: sin ella se desconectan sus cuentas, pero nada borra solo lo
-     que se guardó. Cambia la de eliminación: **Settings → Basic → User Data Deletion**, como **Data Deletion
-     Request URL** y no como dirección de instrucciones, `https://vicinomarket.com/api/redes/meta/borrado`.
+   Hay otras dos, y las dos se pueden poner desde ahora: sus cambios de base (`20261229000300` y
+   `20261231001100`) ya están aplicados y la web que los usa, publicada. Por ellas Meta le avisa a VICINO que
+   quien conectó una cuenta desde «Mis redes» se arrepintió. Solo aceptan lo que Meta firma con el App Secret,
+   y contestan aunque la bandeja esté apagada:
+   - Quitó el permiso: **Facebook Login for Business → Settings → Deauthorize callback URL**,
+     `https://vicinomarket.com/api/redes/meta/desautorizar`.
+   - Pidió que se borre lo suyo. Cambia la de eliminación: **Settings → Basic → User Data Deletion**, como
+     **Data Deletion Request URL** y no como dirección de instrucciones,
+     `https://vicinomarket.com/api/redes/meta/borrado`.
 
 **C. El token** (`https://business.facebook.com/latest/settings` → Usuarios → Usuarios del sistema
 → `vicino-bandeja`)
@@ -88,8 +89,8 @@ sistema. Los tokens se copian directo de Meta a Vercel; nunca pasan por un chat 
 
 **D. Supabase y Vercel**
 
-8. Aplicar las migraciones `20261222235500_bandeja_meta.sql` y
-   `20261223235800_redes_edicion_y_visto.sql`, en ese orden. Van **antes** de encender la bandera.
+8. **Hecho.** Las migraciones de la bandeja ya están aplicadas en producción (`20261222235500` y
+   `20261223235800`, y las que vinieron después). Aquí no hay que hacer nada.
 9. En Vercel: `META_ACCESS_TOKEN` con el token nuevo y `NEXT_PUBLIC_VICINO_BANDEJA_META` = `1`.
    `WHATSAPP_ACCESS_TOKEN` **no se reemplaza**: es el que usan los negocios que contestan por
    WhatsApp. Después, **Redeploy**.
@@ -197,7 +198,7 @@ un administrador ve qué cuenta es de qué negocio, no los mensajes.
 Se borra solo: los avisos a los 7 días; los mensajes a los 180; las conversaciones, a los 180 sin
 actividad. También al darse de baja el negocio, o cuando el equipo quita la cuenta en `/admin/redes`.
 
-Con `20261231001100_borrar_en_las_redes.sql` el negocio también borra, sin pedírselo a nadie:
+El negocio también borra, sin pedírselo a nadie (`20261231001100_borrar_en_las_redes.sql`, ya aplicada):
 
 - **Un mensaje.** Queda su hueco, que dice que se eliminó.
 - **Una conversación.** Se van sus mensajes y el nombre de la persona. La fila vacía dura 8 días, para que

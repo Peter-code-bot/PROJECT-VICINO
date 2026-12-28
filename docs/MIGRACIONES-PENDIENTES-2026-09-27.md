@@ -4,8 +4,11 @@
 > de Pedro en el chat. Ledger de prod: 184 versiones, máxima `20260927180000`.
 > `gen-types --check` en verde. Verificación de cada una en solo lectura y humo con
 > la clave anon (abajo). Lo que sigue es la guía original, como registro.
+>
+> **Cerrado.** Aquí ya no hay nada por aplicar. Al 28-dic-2026 producción lleva 366 cambios de base y el
+> más alto es `20261231001300`. La lista completa está en `supabase/migrations`.
 
-Ninguna está aplicada en producción. Todas salieron de hallazgos confirmados en
+Cuando se escribió esta guía, el 27-sep, ninguna estaba aplicada. Todas salieron de hallazgos confirmados en
 solo lectura contra prod (revisión adversarial del 27-sep con verificación
 escéptica). El código que las acompaña ya está en `master`.
 

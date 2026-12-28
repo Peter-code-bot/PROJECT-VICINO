@@ -1,6 +1,10 @@
 # Pendientes técnicos — jornada 26-sep-2026
 
-Lista viva. Fuente: plan técnico PT00–PT10 que Javier dejó en Notion
+> **Registro histórico, cerrado el 28-dic-2026.** Ya no es la lista de trabajo: lo vigente está en
+> `PROGRESS.md` y en Notion. Las casillas sin marcar quedaron como estaban y no prueban que algo siga
+> pendiente. Los números de línea que citan los planes de `docs/planes-2026-09-26` son de aquella fecha.
+
+Fuente: plan técnico PT00–PT10 que Javier dejó en Notion
 (`3de98e8a0cfa81cc812ef86a0ca65263`, exportado sin conexión) + lo encontrado en
 la investigación del 26-sep. La conexión de Notion de Pedro no llega a esa
 página: los resultados se registran aquí y en el informe para que Javier los
@@ -157,7 +161,7 @@ PT09 es conciliación de antecedentes; PT10 no bloquea.
 
 ## PT04 — Auth y correo
 - [ ] Cuenta nueva/existente, OTP incorrecto/vencido, reenvío, recuperación, sesión activa.
-- [ ] SMTP/Resend y límites de Auth (hoy `smtp_host` null, 2 correos/h, sin captcha).
+- [ ] Correo propio (Resend) y límites de Auth. El detalle de la configuración, en el registro privado del equipo.
 - [x] Matriz de acceso S02-B (solo lo funcional).
       **Cerrado el 27-sep-2026:** `scripts/staging/e2e-s02b-acceso.mjs` (`3d6adbd`).
 
@@ -269,7 +273,7 @@ PT09 es conciliación de antecedentes; PT10 no bloquea.
 - [x] Rate limiting: Vercel sin `UPSTASH_*` (todos los limitadores son no-op).
       **Cerrado el 4-oct-2026:** producción frena desde el PR #52 (la petición 21 a
       `/auth/callback-server` se rechazó), y desde `6eb060c` el build de producción falla sin ellas.
-- [x] Repo PÚBLICO + claves legacy encendidas (service_role de `8416eee` viva). Decisión del titular.
+- [x] Retiro de las claves antiguas de la base. Decisión del titular.
       **Cerrado el 22-nov-2026:** claves legacy apagadas y secreto HS256 revocado.
 - [x] `delete-account` desplegada **v14** el 27-sep (`5874496`, verify_jwt=true; humo 401
       sin sesión). Además la migración `20260927100000` (sin FK de `audit_log.actor_id`)
