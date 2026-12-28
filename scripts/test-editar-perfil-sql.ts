@@ -22,6 +22,24 @@ const links = [
   "youtube_ruta", "x_usuario", "linkedin_ruta", "threads_usuario", "pinterest_usuario", "telegram_usuario",
 ];
 
+/** Lo que una migración puede cambiar: funciones, permisos, políticas, disparadores y tablas. */
+async function estado(db: PGlite): Promise<string[]> {
+  const { rows } = await db.query<{ x: string }>(`
+    SELECT 'funcion ' || p.oid::regprocedure::text || ' ' || pg_get_functiondef(p.oid) || ' ' || coalesce((
+             SELECT string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, ',' ORDER BY a.grantee::regrole::text)
+               FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a), '') AS x
+      FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace, 'vicino_private'::regnamespace)
+    UNION ALL SELECT 'politica ' || schemaname || '.' || tablename || ' ' || policyname || ' ' || cmd || ' ' || roles::text || ' '
+             || coalesce(qual, '') || ' ' || coalesce(with_check, '') FROM pg_policies
+    UNION ALL SELECT 'disparador ' || pg_get_triggerdef(oid) FROM pg_trigger WHERE NOT tgisinternal
+    UNION ALL SELECT 'tabla ' || oid::regclass::text || ' ' || coalesce(relacl::text, '') FROM pg_class
+             WHERE relkind = 'r' AND relnamespace IN ('public'::regnamespace, 'vicino_private'::regnamespace)
+    UNION ALL SELECT 'columna ' || attrelid::regclass::text || '.' || attname || ' ' || attacl::text FROM pg_attribute WHERE attacl IS NOT NULL
+             AND attrelid IN (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace)
+    ORDER BY 1`);
+  return rows.map(({ x }) => x);
+}
+
 async function main() {
   const db = new PGlite();
   try {
@@ -29,6 +47,8 @@ async function main() {
       CREATE ROLE anon;
       CREATE ROLE authenticated;
       CREATE ROLE service_role;
+      -- Lo que Supabase da por defecto a una función nueva de public.
+      ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
       CREATE SCHEMA auth;
       CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE
       AS 'SELECT NULLIF(current_setting(''request.jwt.claim.sub'', true), '''')::uuid';
@@ -89,6 +109,9 @@ async function main() {
       ["consultar_usuarios_onboarding", "$lookup$"]]) {
       await db.exec(definition(handles, name, delimiter));
     }
+    const permisosDelId = handles.match(/^(?:REVOKE ALL|GRANT EXECUTE) ON FUNCTION public\.(?:set_username|consultar_usuarios_onboarding)\(.*;$/gm) ?? [];
+    assert.equal(permisosDelId.length, 4);
+    await db.exec(permisosDelId.join("\n"));
     // Aplicar los antecedentes reales de master que comparten estas funciones
     // y privilegios antes de la migración nueva.
     await db.exec(source("20260714000001_fix_handle_new_user_fail_loudly.sql"));
@@ -98,8 +121,45 @@ async function main() {
         WITH CHECK (auth.uid() = id);`);
     await db.exec(source("20261214014119_el_cliente_no_crea_perfiles.sql"));
     await db.exec(source("20261221182000_perfiles_topes_de_largo.sql"));
+    // Las dos últimas piezas de antes: la lectura de avatares y el esquema privado, que ya existían.
+    const lecturas = source("20261206234923_review_media_y_avatars_sin_listado.sql");
+    const lectura = lecturas.indexOf('CREATE POLICY "avatar_read"');
+    await db.exec(lecturas.slice(lectura, lecturas.indexOf(");", lecturas.indexOf("USING", lectura)) + 2));
+    await db.exec("CREATE SCHEMA vicino_private; CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY)");
+    const antes = await estado(db);
+
     const integration = source("20261230006000_editar_perfil_parcial.sql");
+    const regreso = readFileSync(path.join(migrations, "../../docs/rollback/20261230006000_editar_perfil_parcial_rollback.sql"), "utf8");
+    const seDetiene = async (motivo: RegExp) => {
+      await assert.rejects(db.exec(regreso), motivo);
+      await db.exec("ROLLBACK");
+    };
+    // Aplicar, regresar dos veces y volver a aplicar: cada estado sale igual que la primera vez.
     await db.exec(integration);
+    const despues = await estado(db);
+    assert.notDeepEqual(despues, antes);
+    await db.exec("INSERT INTO supabase_migrations.schema_migrations VALUES ('20261221182000'), ('20261230006000')");
+    for (let vez = 0; vez < 2; vez++) {
+      await db.exec(regreso);
+      assert.deepEqual(await estado(db), antes);
+    }
+    assert.deepEqual((await db.query("SELECT version FROM supabase_migrations.schema_migrations")).rows, [{ version: "20261221182000" }]);
+    await db.exec(integration);
+    assert.deepEqual(await estado(db), despues);
+    // Con una versión posterior de cualquiera de sus funciones, o con el ID a medias, no deshace nada.
+    for (const firma of ["public.guardar_edicion_perfil(jsonb)", "public.handle_new_user()", "public.set_username(text)",
+      "vicino_private.set_username(text)", "vicino_private.validar_foto_perfil()"]) {
+      const { rows } = await db.query<{ d: string }>("SELECT pg_get_functiondef($1::regprocedure) AS d", [firma]);
+      const viva = rows[0]?.d ?? "";
+      await db.exec(viva.replace(/\nBEGIN\r?\n/, "\nBEGIN\n  -- Otra versión.\n"));
+      await seDetiene(/FRENO: \S+ no es la de 20261230006000/);
+      await db.exec(viva);
+    }
+    await db.exec("ALTER FUNCTION vicino_private.set_username(text) RENAME TO guardada");
+    await seDetiene(/a medias/);
+    await db.exec("ALTER FUNCTION vicino_private.guardada(text) RENAME TO set_username");
+    assert.deepEqual(await estado(db), despues);
+
     await db.exec(`
       INSERT INTO auth.users VALUES ('${signupId}', 'soy-nuevo@example.test', '{"name":"Nuevo"}', '{"provider":"email"}');
       INSERT INTO public.profiles (id,nombre,bio,ubicacion,es_vendedor,seller_type,nombre_negocio,metodos_pago_aceptados,facebook_ruta,facebook_messenger,username,has_seen_onboarding)
@@ -315,7 +375,26 @@ async function main() {
     await db.query("UPDATE vicino_private.cuotas_id_perfil SET desde = now() - interval '2 hours' WHERE usuario_id = $1", [profileId]);
     assert.equal(await setId(profileId, "nuevo_id_6"), "nuevo_id_6");
     assert.equal((await checkId(profileId, "ahora_disponible"))?.status, "available");
-    console.log("Edición de perfil SQL aprobada en PGlite: permisos, guardado parcial, vendedor, rollback, cuotas de ID y equivalencia con master y staging.");
+
+    // Regresar con la base en uso: nadie pierde un dato, lo de antes contesta y lo nuevo ya no está.
+    const datos = async () => [await profile(), await profile(otherId), await states(), await states(otherId),
+      (await db.query("SELECT * FROM public.legal_acceptances ORDER BY user_id, documento")).rows];
+    const enUso = await datos();
+    await db.exec(regreso);
+    assert.deepEqual(await datos(), enUso);
+    assert.deepEqual(await estado(db), antes);
+    await assert.rejects(edit({ bio: "Otra" }), { code: "42883" });
+    for (let n = 1; n <= 7; n++) assert.equal(await setId(profileId, `regreso_${n}`), `regreso_${n}`);
+    assert.equal((await checkId(profileId, "otro_id"))?.status, "taken");
+    await assert.rejects(legacy(true, otherId), /Confirma los Términos/);
+    assert.deepEqual((await legacy(false)).rows, [{ value: { profile_updated: true, products_paused: 0 } }]);
+    await db.query("INSERT INTO auth.users VALUES ('00000000-0000-4000-8000-000000000005', 'otra@example.test', '{\"name\":\"Otra\"}', '{\"provider\":\"email\"}')");
+    assert.equal((await profile("00000000-0000-4000-8000-000000000005"))?.nombre, "Otra");
+    await db.exec(integration);
+    assert.deepEqual(await estado(db), despues);
+    await edit({ bio: "De vuelta" });
+    assert.equal((await profile())?.bio, "De vuelta");
+    console.log("Edición de perfil SQL aprobada en PGlite: permisos, guardado parcial, vendedor, rollback, cuotas de ID, equivalencia con master y staging, y regreso.");
   } finally {
     await db.close();
   }
