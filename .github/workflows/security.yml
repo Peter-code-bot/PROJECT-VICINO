@@ -542,6 +542,10 @@ jobs:
       - name: Rutas, permisos de disparadores y reglas de acceso
         run: pnpm exec tsx scripts/test-ruta-permisos-y-reglas-sql.ts
 
+      # 20261231002700: al irse una cuenta, una publicacion, un chat o una venta, la base busca por indice a quien la citaba.
+      - name: Indices para dar de baja una cuenta o una publicacion
+        run: pnpm exec tsx scripts/test-indices-para-borrar-sql.ts
+
       # Huecos del chat (20261206200000): con bloqueo no entran mensajes, el
       # cliente no crea chats ni mueve updated_at, y en messages solo escribe
       # las columnas de sendMessage. Corre sobre la cadena real de migraciones.
