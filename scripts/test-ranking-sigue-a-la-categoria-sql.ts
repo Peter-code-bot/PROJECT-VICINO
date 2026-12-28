@@ -124,6 +124,26 @@ test("el regreso deja las dos funciones como estaban, y se puede repetir", async
   assert.deepEqual(await filas(), ["2026-11 comida: ana 1", "2026-12 comida: ana 1", "2026-12 comida: beto 2"]);
 });
 
+test("también va encima de la del desempate (20261231006300), y el regreso la devuelve", async () => {
+  const firma = "public.get_ranking_hiperlocal(uuid,text,float8,float8,integer,integer)";
+  const sinDesempate = await definicion(db, firma);
+  const conDesempate = sinDesempate.replace(/( {17})f\.computed_at {12}ASC\r?\n/, (_, margen: string) => [
+    "f.computed_at            ASC,", "-- Todas las filas de una corrida llevan la misma hora: sin esto, dos que",
+    "-- empatan en todo cambian de lugar entre una visita y otra.", "f.seller_id              ASC", ""].map((linea) => linea && margen + linea).join("\n"));
+  await db.exec(conDesempate);
+  const puesta = await foto(db);
+  await aplicar(db, MIGRACION);
+  assert.match(await definicion(db, firma), /f\.seller_id +ASC/);
+  await recalcula("2026-12");
+  assert.deepEqual([await podio(ROPA), await podio(COMIDA)], [["Ana"], ["Beto"]]);
+  const encima = await foto(db);
+  await aplicar(db, MIGRACION);
+  assert.deepEqual(await foto(db), encima, "otra vez, nada");
+  await revertir(db, REGRESO);
+  assert.deepEqual(await foto(db), puesta);
+  await db.exec(sinDesempate);
+});
+
 test("con otra versión de una función no cambia ninguna de las dos", async () => {
   await db.exec(conOtraLinea(await definicion(db, "public.get_ranking_hiperlocal(uuid,text,float8,float8,integer,integer)")));
   const puestas = await foto(db);
