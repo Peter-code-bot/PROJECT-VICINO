@@ -76,3 +76,11 @@
 # existe en ninguna cuenta de Stripe, de prueba o real.
 69c995742ae9dfc5e54e32e634ab24b239735345:supabase/functions/_shared/pagos/proveedor-stripe.test.ts:generic-api-key:26
 69c995742ae9dfc5e54e32e634ab24b239735345:supabase/functions/_shared/pagos/proveedor-stripe.test.ts:generic-api-key:70
+
+# --- cd15627: el saneo de Sentry oculta las llaves escritas en un texto ---
+#
+# Un JWT SINTETICO de una prueba unitaria: su contenido es la palabra
+# «sintetico» y su firma tambien, asi que ningun servidor lo acepta. La prueba
+# comprueba que una llave asi sale tapada. Desde un commit posterior la prueba
+# lo arma al correr y ya no hay literal; esta huella solo perdona aquel commit.
+cd15627c0955bb8b3a67254202de6645cd5fb7c5:apps/web/lib/observability/saneo-extra.test.ts:jwt:10

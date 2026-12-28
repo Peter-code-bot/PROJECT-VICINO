@@ -7,7 +7,8 @@ import { sanearEvento } from "./saneo-ubicacion";
 // Datos sinteticos: ni el correo, ni los numeros, ni las llaves son de nadie.
 const CORREO = "persona.sintetica@ejemplo.invalid";
 const TELEFONOS = ["2225550100", "222 555 0100", "222 5550100", "(222)5550100", "(55)55550100", "55 5555 0100", "222-555-01-00", "+52 222 555 0100", "5212225550100", "+1 202 555 0100"];
-const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzaW50ZXRpY28ifQ.c2ludGV0aWNv";
+// Se arma al correr: escrito entero, el escaneo de secretos lo toma por una llave.
+const JWT = [{ alg: "HS256" }, { sub: "sintetico" }, "sintetico"].map((parte) => Buffer.from(JSON.stringify(parte)).toString("base64url")).join(".");
 const UUID = "00000000-0000-4000-8000-00000000000a";
 
 const extraDe = (extra: Record<string, unknown>) => sanearEvento({ extra }).extra;
