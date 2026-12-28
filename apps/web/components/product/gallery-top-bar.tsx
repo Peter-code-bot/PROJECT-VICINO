@@ -24,6 +24,7 @@ import { ReportModal } from "@/components/moderation/report-modal";
 import { toggleProductStatus } from "@/app/(marketplace)/vender/actions";
 import { useVolverOSalir } from "@/lib/navigation/volver-o-salir";
 import { AVISO_AGOTADA } from "@/lib/publicaciones/agotada";
+import { avisarError } from "@/lib/avisar-error";
 import { DeleteListingDialog } from "./delete-listing-dialog";
 import { sinLanzar } from "@/lib/sin-lanzar";
 
@@ -98,7 +99,7 @@ export function GalleryTopBar({
       try {
         const res = await sinLanzar(toggleProductStatus(productId, nuevo));
         if (res && "error" in res && res.error) {
-          window.alert(res.error);
+          avisarError(res.error);
           return;
         }
         if (nuevo === "agotado") toast.success(AVISO_AGOTADA, { duration: 8000 });
@@ -184,7 +185,7 @@ export function GalleryTopBar({
           onSelect: () => cambiarEstado(seVe ? "pausado" : "disponible"),
         },
         ...(seVe && tipo === "producto" ? [{
-          label: "Marcar como agotada",
+          label: "Marcar agotada",
           icon: <PackageX aria-hidden="true" />,
           disabled: statusPending,
           onSelect: () => cambiarEstado("agotado"),

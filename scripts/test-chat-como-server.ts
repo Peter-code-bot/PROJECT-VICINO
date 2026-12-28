@@ -386,6 +386,7 @@ test("cuerpo inválido 400", { timeout: 10_000 }, async () => {
     ["un adjunto sin forma", JSON.stringify(enviar("hola", { adjuntos: [{ path: 5 }] }))],
     ["inquiryProductId que no es uuid", JSON.stringify(enviar("hola", { inquiryProductId: "x" }))],
     ["replyToMessageId que no es uuid", JSON.stringify(enviar("hola", { replyToMessageId: 7 }))],
+    ["clave que no es uuid", JSON.stringify(enviar("hola", { clave: "x" }))],
     ["mas de 16 KB", deLargo(16_385)],
   ];
   for (const [nombre, crudo] of casos) {
@@ -609,6 +610,15 @@ test("enviar pasa inquiryProductId y replyToMessageId al nucleo (atribucion ence
     assert.deepEqual(rutas(estado), ["GET /auth/v1/user", "POST /rest/v1/messages"]);
     assert.deepEqual(cuerpoDe(estado.peticiones[1]), { chat_id: CHAT, autor_id: B, texto: "hola", attachments: [] });
   }
+});
+
+test("enviar guarda la clave del mensaje, para que otro intento no lo duplique", async () => {
+  const estado = nuevoEstado();
+  const r = await pedir(estado, peticion({ cuerpo: enviar("hola", { clave: RESPUESTA_A }) }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(cuerpoDe(estado.peticiones[1]), {
+    chat_id: CHAT, autor_id: B, texto: "hola", attachments: [], clave_idempotencia: RESPUESTA_A,
+  });
 });
 
 test("enviar: el error del nucleo sale 422 con el texto de la acción", async () => {

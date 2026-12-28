@@ -120,10 +120,10 @@ export async function RankingsHomeStripSection() {
     // si no hay ninguna categoria con ranking del periodo, la lista de las 42
     // categorias no se usa para nada y esta seccion devuelve null igual.
     //
-    // No es un caso raro: el cron que deberia poblar seller_rankings esta
-    // declarado en vercel.json y no existe en pg_cron, asi que la tabla no se
-    // llena y hoy esta consulta desperdiciada ocurre en cada carga. Primero se pregunta si hay algo que pintar; solo entonces se
-    // pide el catalogo.
+    // seller_rankings la llena cada dia el cron de vercel.json
+    // (/api/cron/recompute-rankings). Al empezar el mes, y hasta que corre, no
+    // hay filas del periodo. Primero se pregunta si hay algo que pintar; solo
+    // entonces se pide el catalogo.
     const activeCategoryIds = await getActiveCategoryIdsForPeriod(period);
     if (activeCategoryIds.length === 0) return null;
 

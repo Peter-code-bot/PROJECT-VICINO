@@ -55,14 +55,19 @@ export default async function SellerOverviewPage() {
       .throwOnError()
       .eq("creador_id", user.id)
       .eq("is_hidden", enRevision)
-      .in("estatus", estatus);
+      .in("estatus", estatus)
+      .then(({ count }) => {
+        // Puede llegar sin error y sin número, y eso no es un cero.
+        if (count === null) throw new Error("No se pudieron contar las publicaciones");
+        return count;
+      });
 
   const [
     { data: profile },
     { data: monthlySales },
-    { count: activeListings },
-    { count: inactiveListings },
-    { count: listingsEnRevision },
+    activeListings,
+    inactiveListings,
+    enRevision,
     { data: completedSales },
     { data: sellerReviews },
     pendientes,
@@ -113,8 +118,7 @@ export default async function SellerOverviewPage() {
   const sinResenas = !profile?.reviews_count;
 
   const cuentaEnRevision = profile?.is_hidden === true;
-  const enRevision = listingsEnRevision ?? 0;
-  const activas = cuentaEnRevision ? 0 : activeListings ?? 0;
+  const activas = cuentaEnRevision ? 0 : activeListings;
 
   const { verificada, nivel } = leerConfianza(profile);
   const trustConfig = TRUST_LEVELS[nivel];
@@ -146,7 +150,7 @@ export default async function SellerOverviewPage() {
 
       {/* Con la cuenta en revisión, publicar o compartir la tienda no lleva a nadie a verla. */}
       {!cuentaEnRevision && (
-        <SiguientePaso vendedorId={user.id} activas={activas} sinVerse={(inactiveListings ?? 0) + enRevision} />
+        <SiguientePaso vendedorId={user.id} activas={activas} sinVerse={inactiveListings + enRevision} />
       )}
 
       {/* 4 Métricas en Grid 2x2 sin iconos con títulos grandes y números centrados */}

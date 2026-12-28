@@ -7,6 +7,11 @@
 //   SUPABASE_SERVICE_ROLE_KEY=... \
 //   node apps/web/scripts/qa-delete-account.mjs
 //
+// SUPABASE_SERVICE_ROLE_KEY keeps its old name, but the value is the secret key
+// of the project (sb_secret_...), the same one lib/supabase/admin.ts reads. In
+// the Supabase panel it is under API Keys > Secret keys. Edge Functions call
+// theirs SB_SECRET_KEY: that name does nothing here.
+//
 // QA_DELETE_ACCOUNT_UUID = the protected staging account UUID that this
 // script must NEVER touch. Read from env so the staging UUID is not
 // hardcoded in source. The script CREATES its own throw-away test user

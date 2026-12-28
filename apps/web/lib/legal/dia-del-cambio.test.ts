@@ -201,7 +201,7 @@ async function marco(anunciados: object[], usuario: { id: string } | null, web: 
       "@/components/legal/cambio-legal-en-pantalla": { CambioLegalEnPantalla },
     },
     aislarEntrada: {
-      reales: ["react", "@/lib/navigation/rutas-legales", "@/lib/auth/confirmacion-legal", "@/lib/chat/nucleos/no-leidos", "@/lib/legal/textos-que-faltan"],
+      reales: ["react", "@/lib/navigation/rutas-legales", "@/lib/auth/confirmacion-legal", "@/lib/chat/nucleos/no-leidos", "@/lib/legal/avisos-para-visitas", "@/lib/legal/textos-que-faltan"],
     },
   });
   const arbol = await Marco({ children: null });

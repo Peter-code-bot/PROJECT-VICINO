@@ -51,9 +51,10 @@ const bundle = await build({
  alias:{'@':web,'@vicino/shared':resolve(root,'packages/shared/src/index.ts')},
  plugins:[{name:'synthetic-boundaries',setup(b){
  if(mode==='before') b.onLoad({filter:/historial[\\/](page|historial-tabs)\.tsx$/},a=>({loader:'tsx',resolveDir:dirname(a.path),contents:execFileSync('git',['show',`${process.env.HISTORIAL_BASE_REF||'733721753c552e315bb98d51d711fe5db5f18ad4'}:apps/web/app/(account)/historial/${a.path.split(/[\\/]/).pop()}`],{cwd:root,encoding:'utf8'})}));
- b.onResolve({filter:/^(next\/link|next\/navigation|next\/image|@\/lib\/supabase\/(?:server|client)|(?:@\/lib|\.\.)\/observability\/reportar)$/},a=>({path:a.path,namespace:'fixture'}));
+ b.onResolve({filter:/^(@sentry\/nextjs|next\/link|next\/navigation|next\/image|@\/lib\/supabase\/(?:server|client)|(?:@\/lib|\.\.)\/observability\/reportar)$/},a=>({path:a.path,namespace:'fixture'}));
  b.onLoad({filter:/.*/,namespace:'fixture'},a=>({loader:'tsx',resolveDir:web,contents:
  a.path.endsWith('/observability/reportar') ? `export const reportarError=()=>{};export const reportarMensaje=()=>{}` :
+ a.path==='@sentry/nextjs' ? `export const captureException=()=>{};export const captureMessage=()=>{}` :
  a.path==='next/link' ? `export default function Link(props){return <a {...props}/>}` :
  a.path==='next/navigation' ? navigation : a.path==='next/image' ? `export default function Image({fill,...props}){return <img {...props}/>} ` : fixture}));
  }}]

@@ -3,14 +3,18 @@ import { publicProfileName, type ReportReason, type ReportTargetType } from "@vi
 import { fotosNuestras } from "@/components/shared/fotos-de-resena";
 import { leerCuentasInternas } from "@/lib/admin/cuentas-internas";
 import { publicacionesConservadas } from "@/lib/admin/publicaciones-conservadas";
-import { otrasMitades, reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
+import { otrasMitades, reportadosPorSeguridadInfantil, type MarcaInfantil } from "@/lib/admin/seguridad-infantil";
 import { firmarAdjuntos, leerAdjuntos } from "@/lib/chat/attachments";
 import { textoHorario } from "@/lib/comunidades/eventos/vista-evento";
+import { COMMUNITY_PHOTO_BUCKET, readCommunityPhotoPath } from "@/lib/comunidades/group-photo";
 import { firmarImagenesComunidad, leerImagenes } from "@/lib/comunidades/media";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { createClient } from "@/lib/supabase/server";
 
 type Sesion = Awaited<ReturnType<typeof createClient>>;
+
+/** Una solicitud reportada no se oculta: se cierra, y no hay nada que restaurar. */
+export type TipoQueSeOculta = Exclude<ReportTargetType, "purchase_request">;
 
 /** Cuantos se miran de cada tipo: sus ids tienen que caber en la direccion de una consulta. */
 export const ULTIMOS_REPORTES = 100;
@@ -60,7 +64,7 @@ const firmarDeComunidad: Lector["firmar"] = (_sesion, rutas, alFallar) =>
 
 const juntar = (...partes: Array<string | null | undefined>) => partes.filter(Boolean).join(" · ");
 
-const LECTORES: Record<ReportTargetType, Lector> = {
+const LECTORES: Record<TipoQueSeOculta, Lector> = {
   listing: {
     leer: async (sesion, ids) => {
       const { data, error } = await sesion
@@ -201,6 +205,34 @@ const LECTORES: Record<ReportTargetType, Lector> = {
     },
     firmar: firmarDeComunidad,
   },
+  community: {
+    // La sesion de quien modera no lee una comunidad oculta ni una privada ajena.
+    leer: async (_sesion, ids) => {
+      const { data, error } = await createAdminClient()
+        .from("communities")
+        .select(`
+          id, owner_id, nombre, descripcion, foto_path,
+          administra:profiles!owner_id(nombre, es_vendedor, seller_type, nombre_negocio)
+        `)
+        .in("id", ids)
+        .eq("is_hidden", true)
+        .is("archived_at", null);
+      const leidos = (data ?? []).map(({ id, owner_id, nombre, descripcion, foto_path, administra }) => {
+        const foto = readCommunityPhotoPath(foto_path, id);
+        return {
+          id,
+          dueno: owner_id,
+          titulo: nombre,
+          texto: descripcion,
+          detalle: `Administra: ${publicProfileName(administra, "nadie")}`,
+          fotos: foto ? [foto] : [],
+        };
+      });
+      return { leidos, error };
+    },
+    firmar: (_sesion, rutas, alFallar) =>
+      firmarImagenesComunidad(createAdminClient(), rutas, alFallar, COMMUNITY_PHOTO_BUCKET),
+  },
 };
 
 const ABIERTOS: ReadonlySet<string> = new Set(["pending", "reviewed"]);
@@ -215,11 +247,11 @@ const ABIERTOS: ReadonlySet<string> = new Set(["pending", "reviewed"]);
  * Lo reportado por seguridad infantil lo restaura un admin: a quien no lo es solo
  * se le dice cuantos hay, sin firmar sus fotos.
  *
- * Los eventos y las fotos de comunidades se leen con el cliente de servidor:
+ * Las comunidades, sus eventos y sus fotos se leen con el cliente de servidor:
  * llamar SOLO despues de comprobar el rol.
  */
 export async function leerOcultos(
-  tipo: ReportTargetType,
+  tipo: TipoQueSeOculta,
   sesion: Sesion,
   isAdmin: boolean,
 ): Promise<LecturaDeOcultos> {
@@ -270,7 +302,9 @@ export async function leerOcultos(
     .sort((a, b) => (b.cerradoAt ?? "").localeCompare(a.cerradoAt ?? ""));
 
   const infantiles =
-    tipo === "user" ? new Set<string>() : await reportadosPorSeguridadInfantil(tipo, cerrados.map(({ id }) => id));
+    tipo === "user" ? new Map<string, MarcaInfantil>() : await reportadosPorSeguridadInfantil(tipo, cerrados.map(({ id }) => id));
+  // Sin poder comprobarlo no se dice que sean de ese motivo. El aviso ya lo dejo ella.
+  if (!isAdmin && [...infantiles.values()].includes("sin_comprobar")) return { fallo: true };
   const suyos = isAdmin ? cerrados : cerrados.filter(({ id }) => !infantiles.has(id));
   const firmas = await firmar?.(sesion, suyos.flatMap(({ fotos }) => fotos), avisar);
 

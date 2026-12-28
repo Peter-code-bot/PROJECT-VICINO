@@ -91,7 +91,8 @@ interface ProfileHeaderProps {
   /** Id del usuario autenticado. Se usa para esconder el botón de reportar
    *  cuando el perfil mostrado es el del propio usuario. */
   currentUserId?: string | null;
-  isFollowing?: boolean;
+  /** null: no se pudo saber, y no se ofrece «Seguir» a quien quizá ya la sigue. */
+  isFollowing?: boolean | null;
   followersCount?: ReactNode;
   followingCount?: ReactNode;
 }
@@ -263,10 +264,10 @@ export function ProfileHeader({
       {/* Action buttons */}
       {isPublic ? (
         <div className="flex items-center gap-2.5 w-full">
-          {currentUserId && currentUserId !== profile.id && profile.es_vendedor && (
+          {currentUserId && currentUserId !== profile.id && profile.es_vendedor && isFollowing !== null && (
             <FollowButton
               storeId={profile.id}
-              following={isFollowing ?? false}
+              following={isFollowing}
               variant="profile"
             />
           )}

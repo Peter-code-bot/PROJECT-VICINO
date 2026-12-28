@@ -23,10 +23,10 @@
  * tiene el escalon de las ventanas fijas (dos rafagas seguidas a caballo del
  * corte no pasan como una).
  */
-type Cubeta = { tramos: Map<number, number>; visto: number };
+type Cubeta = { tramos: Map<number, number> };
 
 const cubetas = new Map<string, Cubeta>();
-/** Cuantas cubetas distintas se recuerdan; por encima, se olvida la mas vieja. */
+/** Cuantas cubetas distintas se recuerdan; por encima, se olvida la que lleva mas sin usarse. */
 const MAX_CUBETAS = 5_000;
 
 export interface FrenoEnMemoria {
@@ -46,15 +46,17 @@ export function frenoEnMemoria({ tope, ventanaMs }: { tope: number; ventanaMs: n
       const tramoActual = Math.floor(ahora / 1000);
       const desde = tramoActual - Math.ceil(ventanaMs / 1000);
       let cubeta = cubetas.get(identificador);
-      if (!cubeta) {
+      if (cubeta) {
+        // Al final de la fila: si se llena, sale quien lleva mas sin venir.
+        cubetas.delete(identificador);
+      } else {
         if (cubetas.size >= MAX_CUBETAS) {
           const masVieja = cubetas.keys().next().value;
           if (masVieja !== undefined) cubetas.delete(masVieja);
         }
-        cubeta = { tramos: new Map(), visto: ahora };
-        cubetas.set(identificador, cubeta);
+        cubeta = { tramos: new Map() };
       }
-      cubeta.visto = ahora;
+      cubetas.set(identificador, cubeta);
       let total = 0;
       for (const [tramo, cuantas] of cubeta.tramos) {
         if (tramo <= desde) cubeta.tramos.delete(tramo);

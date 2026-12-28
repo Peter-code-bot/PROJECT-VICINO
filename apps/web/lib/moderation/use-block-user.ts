@@ -68,10 +68,10 @@ export function useUnblockUser() {
     const userId = await comprobarSesion(supabase);
     if (!userId) return false;
 
-    const { error } = await conTope(
-      Promise.resolve(supabase.from("user_blocks").delete().eq("blocker_id", userId).eq("blocked_id", blockedId)),
+    const { error, count } = await conTope(
+      Promise.resolve(supabase.from("user_blocks").delete({ count: "exact" }).eq("blocker_id", userId).eq("blocked_id", blockedId)),
       TOPE_MS,
-    ).catch(sinRespuesta);
+    ).catch(() => ({ ...sinRespuesta(), count: null }));
 
     if (error) {
       toast.error(error.code
@@ -80,9 +80,10 @@ export function useUnblockUser() {
       return false;
     }
 
-    // Si no había nada que quitar, un intento anterior ya la había desbloqueado.
     invalidateSessionData();
-    toast.success("Persona desbloqueada.");
+    // Sin nada que quitar, ya se había desbloqueado: en otro dispositivo o en un intento anterior.
+    if (count === 0) toast.info("Esta persona ya no estaba bloqueada.");
+    else toast.success("Persona desbloqueada.");
     return true;
   }, []);
 }

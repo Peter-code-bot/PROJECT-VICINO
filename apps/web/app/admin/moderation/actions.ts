@@ -32,6 +32,8 @@ const MODERATION_TARGET: Record<ReportTargetType, string> = {
   user: "profile",
   community_post: "community_post",
   community_event: "community_event",
+  community: "community",
+  purchase_request: "purchase_request",
 };
 
 async function requireAdminSafe() {
@@ -383,7 +385,8 @@ export async function unsuspendUser(userId: string, claveDeSeguridad?: string) {
  * suspender y restaurar personas es de admin y pide la clave.
  */
 async function setContentHidden(
-  targetType: Exclude<ReportTargetType, "user">,
+  // Una cuenta pide la clave, y una solicitud no se oculta: se cierra al resolver.
+  targetType: Exclude<ReportTargetType, "user" | "purchase_request">,
   targetId: string,
   hidden: boolean,
   accion: string,
@@ -439,6 +442,10 @@ export async function unhideCommunityPost(postId: string): Promise<ResultadoMode
 
 export async function unhideCommunityEvent(eventId: string): Promise<ResultadoModeracion> {
   return setContentHidden("community_event", eventId, false, "unhideCommunityEvent", "No se pudo restaurar el evento.");
+}
+
+export async function unhideCommunity(communityId: string): Promise<ResultadoModeracion> {
+  return setContentHidden("community", communityId, false, "unhideCommunity", "No se pudo restaurar la comunidad.");
 }
 
 // =============================================================================

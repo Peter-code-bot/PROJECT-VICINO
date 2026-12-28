@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { formatDate, REPORT_REASON_LABELS, type ReportTargetType } from "@vicino/shared";
+import { formatDate, REPORT_REASON_LABELS } from "@vicino/shared";
 import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
-import { leerOcultos, ULTIMOS_REPORTES, type LecturaDeOcultos, type Oculto } from "@/lib/admin/contenido-oculto";
+import {
+  leerOcultos, ULTIMOS_REPORTES, type LecturaDeOcultos, type Oculto, type TipoQueSeOculta,
+} from "@/lib/admin/contenido-oculto";
 import { faltaSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 import { AVISO_DE_CONSERVADA } from "@/lib/admin/publicaciones-conservadas";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
@@ -12,26 +14,27 @@ import { RestaurarOculto } from "./restaurar-oculto";
 export const metadata: Metadata = { title: "Admin — Contenido oculto" };
 
 /** Una sección por tipo, en este orden. Un tipo nuevo sin la suya no compila. */
-const SECCIONES: Record<ReportTargetType, string> = {
+const SECCIONES: Record<TipoQueSeOculta, string> = {
   listing: "Productos",
   user: "Cuentas suspendidas",
   message: "Mensajes",
   review: "Reseñas",
   community_post: "Publicaciones de comunidad",
   community_event: "Eventos",
+  community: "Comunidades",
 };
 
 /**
  * Las cuentas las restaura un admin. Y un moderador solo puede leer un mensaje
  * mientras su reporte sigue abierto (block_aware_messages_select).
  */
-const SOLO_ADMIN: ReadonlySet<ReportTargetType> = new Set(["user", "message"]);
+const SOLO_ADMIN: ReadonlySet<TipoQueSeOculta> = new Set(["user", "message"]);
 
 /** Lo que se ocultó y ya no sale en ninguna cola, porque sus reportes están cerrados. */
 export default async function HiddenContentPage() {
   const { supabase, isAdmin } = await requireAdminOrModeratorPage();
 
-  const tipos = (Object.keys(SECCIONES) as ReportTargetType[]).filter((tipo) => isAdmin || !SOLO_ADMIN.has(tipo));
+  const tipos = (Object.keys(SECCIONES) as TipoQueSeOculta[]).filter((tipo) => isAdmin || !SOLO_ADMIN.has(tipo));
   const lecturas = await Promise.all(
     tipos.map(async (tipo) => ({ tipo, lectura: await leerOcultos(tipo, supabase, isAdmin) })),
   );
@@ -81,7 +84,7 @@ export default async function HiddenContentPage() {
   );
 }
 
-function Lista({ tipo, lectura }: { tipo: ReportTargetType; lectura: LecturaDeOcultos }) {
+function Lista({ tipo, lectura }: { tipo: TipoQueSeOculta; lectura: LecturaDeOcultos }) {
   if (lectura.fallo) {
     return (
       <p role="alert" className="text-sm">

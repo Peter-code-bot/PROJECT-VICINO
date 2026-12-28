@@ -12,8 +12,8 @@
  * cuenta de otra:
  *   - lo que la persona tiene que leer sale como { error };
  *   - red, 5xx o una respuesta que la ruta no da rechazan la promesa, igual que
- *     una accion de servidor caida. El mensaje se queda en su globo, con
- *     «No se envió» y «Reintentar».
+ *     una accion de servidor caida. El mensaje se queda en su globo, que dice
+ *     que no se pudo confirmar, con «Reintentar».
  * `leer` nunca lanza: marcar leido es un efecto secundario de abrir el chat.
  *
  * Los metodos no usan `this`: se pueden pasar sueltos.
@@ -24,7 +24,7 @@ import { z } from "zod";
 import { SesionDeCuentaNoDisponible } from "@/lib/cuentas/llavero";
 import { reportarMensaje } from "@/lib/observability/reportar";
 import type { Database } from "@/types/database.types";
-import { mensajesAnteriores, type ResultadoAnteriores } from "./nucleos/anteriores";
+import { mensajesAnteriores, SIN_LOS_ANTERIORES, type ResultadoAnteriores } from "./nucleos/anteriores";
 import type { ResultadoEnviar } from "./nucleos/enviar";
 import type { ResultadoOcultar } from "./nucleos/ocultar";
 import { CUENTA_YA_NO_ESTA, sesionVencida } from "./textos-de-cuenta";
@@ -37,6 +37,8 @@ export interface AccionesDelChat {
     adjuntos: ChatAttachment[],
     inquiryProductId?: string | null,
     replyToMessageId?: string | null,
+    /** La misma en cada intento del mismo mensaje. */
+    clave?: string | null,
   ): Promise<ResultadoEnviar>;
   anteriores(chatId: string, cursor: string, limit?: number): Promise<ResultadoAnteriores>;
 }
@@ -99,6 +101,7 @@ type CuerpoDeLaRuta =
       adjuntos: ChatAttachment[];
       inquiryProductId?: string | null;
       replyToMessageId?: string | null;
+      clave?: string | null;
     }
   | { accion: "leer"; chatId: string }
   | { accion: "ocultar"; chatId: string };
@@ -227,9 +230,9 @@ export function accionesDeOtraCuenta(deps: DepsAcciones): AccionesDeOtraCuenta {
   }
 
   return {
-    async enviar(chatId, texto, adjuntos, inquiryProductId, replyToMessageId) {
+    async enviar(chatId, texto, adjuntos, inquiryProductId, replyToMessageId, clave) {
       // El texto va tal cual: el nucleo lo limpia una sola vez en el servidor.
-      const intento = await intentar({ accion: "enviar", chatId, texto, adjuntos, inquiryProductId, replyToMessageId });
+      const intento = await intentar({ accion: "enviar", chatId, texto, adjuntos, inquiryProductId, replyToMessageId, clave });
       if (intento.tipo === "aviso") return { error: intento.texto };
       if (intento.tipo === "rechazado") return { error: NO_SE_PUDO_ENVIAR };
       if (intento.respuesta.status !== 200) return errorDeLaRuta(intento.respuesta, "enviar");
@@ -274,12 +277,14 @@ export function accionesDeOtraCuenta(deps: DepsAcciones): AccionesDeOtraCuenta {
 
     async anteriores(chatId, cursor, limit) {
       // El cliente de la cuenta pide su token por su cuenta y, si el llavero no lo da, la causa se
-      // pierde dentro de mensajesAnteriores. Se le pregunta antes, como a las demas acciones, solo
-      // para reportar: el resultado para quien llama es el mismo de siempre.
+      // pierde dentro de mensajesAnteriores. Se le pregunta antes, como a las demas acciones: sin
+      // token no hay que leer, y tokenOAviso ya lo reporto.
       try {
-        await tokenOAviso(() => token(userId), nombre, "anteriores");
-      } catch {
-        // Lo que no es del llavero lo vuelve a encontrar el cliente; lo del llavero ya se reporto.
+        const pedido = await tokenOAviso(() => token(userId), nombre, "anteriores");
+        if ("aviso" in pedido) return { items: [], nextCursor: null, error: pedido.aviso };
+      } catch (error) {
+        if (error instanceof SesionDeCuentaNoDisponible) return { items: [], nextCursor: null, error: SIN_LOS_ANTERIORES };
+        // Lo que no es del llavero lo vuelve a encontrar el cliente, y ahi se reporta.
       }
       return mensajesAnteriores({ supabase, userId }, { chatId, cursor, limit });
     },

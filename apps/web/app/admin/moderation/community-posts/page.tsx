@@ -207,7 +207,9 @@ export default async function CommunityPostsModerationPage() {
                 ) : (
                   <p className="text-xs text-muted-foreground italic">
                     {reservada
-                      ? "No se muestra aquí: lo que se reportó por seguridad infantil solo lo ve un admin."
+                      ? deSeguridadInfantil.get(rep.target_id) === "sin_comprobar"
+                        ? "No se muestra aquí."
+                        : "No se muestra aquí: lo que se reportó por seguridad infantil solo lo ve un admin."
                       : errorPosts
                         ? "No se pudo leer la publicación. Recarga la página en un momento."
                         : "Publicación no encontrada (borrada)"}
@@ -222,7 +224,7 @@ export default async function CommunityPostsModerationPage() {
                     targetId={rep.target_id}
                     targetHidden={reservada ? !aLaVista.has(rep.target_id) : (post?.is_hidden ?? false)}
                     isAdmin={isAdmin}
-                    seguridadInfantil={deSeguridadInfantil.has(rep.target_id)}
+                    seguridadInfantil={deSeguridadInfantil.get(rep.target_id) ?? false}
                     conservada={conservada}
                   />
                 )}

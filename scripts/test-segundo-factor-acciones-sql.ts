@@ -99,7 +99,9 @@ const BASE = `
   ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE TRUNCATE ON TABLES FROM anon, authenticated;
   CREATE TYPE public.app_role AS ENUM ('admin', 'moderator', 'user');
   CREATE TYPE public.dispute_status AS ENUM ('open', 'under_review', 'resolved_buyer', 'resolved_seller', 'closed');
-  CREATE TYPE public.report_target_type AS ENUM ('listing', 'user', 'message', 'review', 'community_post', 'community_event');
+  CREATE TYPE public.report_target_type AS ENUM ('listing', 'user', 'message', 'review', 'community_post', 'community_event',
+    'community', 'purchase_request');
+  CREATE TYPE public.request_status AS ENUM ('open', 'closed', 'expired');
   CREATE TYPE public.report_status AS ENUM ('pending', 'reviewed', 'resolved', 'dismissed');
   CREATE TYPE public.report_reason AS ENUM ('spam', 'harassment', 'fake_profile', 'child_safety', 'other');
 
@@ -141,10 +143,17 @@ const BASE = `
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), community_id uuid, author_id uuid, parent_post_id uuid,
     cuerpo text, is_hidden boolean NOT NULL DEFAULT false
   );
-  -- Ninguna funcion de hoy la lee; la moderacion de eventos mira aqui de quien es el hilo.
+  -- De aqui la moderacion saca de quien es cada evento, comunidad o solicitud.
   CREATE TABLE public.community_events (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), community_id uuid, post_id uuid, creado_por uuid,
     oculto_por_moderacion boolean NOT NULL DEFAULT false
+  );
+  CREATE TABLE public.communities (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), owner_id uuid, archived_at timestamptz, is_hidden boolean NOT NULL DEFAULT false
+  );
+  CREATE TABLE public.community_members (community_id uuid NOT NULL, user_id uuid NOT NULL, role text NOT NULL, left_at timestamptz);
+  CREATE TABLE public.purchase_requests (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), buyer_id uuid, status public.request_status NOT NULL DEFAULT 'open'
   );
   CREATE TABLE public.reports (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -518,6 +527,7 @@ async function main() {
         ["review", "reviews", "INSERT INTO public.reviews (reviewer_id) VALUES ($1) RETURNING id AS v"],
         ["message", "messages", "INSERT INTO public.messages (autor_id) VALUES ($1) RETURNING id AS v"],
         ["community_post", "community_posts", "INSERT INTO public.community_posts (author_id) VALUES ($1) RETURNING id AS v"],
+        ["community", "communities", "INSERT INTO public.communities (owner_id) VALUES ($1) RETURNING id AS v"],
       ];
       for (const sub of [admin, moderador]) {
         for (const [tipo, tabla, alta] of contenido) {
@@ -528,6 +538,11 @@ async function main() {
           await como(db, { sub, aal: "aal1" }, () => moderar(db, tipo, id, false));
           assert.equal(await oculto(db, tabla, id), false, `${tipo} se restaura`);
         }
+        // Una solicitud no se oculta: se cierra.
+        const solicitud = await uno<string>(db, "INSERT INTO public.purchase_requests (buyer_id) VALUES ($1) RETURNING id AS v", [vecino]);
+        assert.ok(solicitud);
+        await como(db, { sub, aal: "aal1" }, () => moderar(db, "purchase_request", solicitud, true));
+        assert.equal(await uno(db, "SELECT status::text AS v FROM public.purchase_requests WHERE id = $1", [solicitud]), "closed");
         const producto = await uno<string>(db, "INSERT INTO public.products_services (creador_id) VALUES ($1) RETURNING id AS v", [vecino]);
         assert.ok(producto);
         const conOcultar = await nuevoReporte(db, "listing", producto);

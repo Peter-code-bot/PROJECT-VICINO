@@ -14,6 +14,7 @@ async function main() {
     "@/lib/geo/cobertura": "export const useReglaCobertura=()=>null;",
     "@/lib/geo/location-search": "export const clasificarResultado=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&p.lat>=14.5&&p.lat<=32.8&&p.lng>=-118.5&&p.lng<=-86.5?'ok':'fuera-de-mexico';export const searchLocations=async()=>({results:[]});export const resolveLocationCoordinates=async()=>null;",
     "@/lib/haptics": "export const hapticSelection=async()=>{};",
+    "@/lib/observability/reportar": "export const reportarError=()=>{};",
     "./change-location-map": "import React from 'react';export default function Map({lat,lng}){return <div data-testid='draft-map' data-lat={lat} data-lng={lng}>Mapa de prueba</div>;}",
   };
   const result = await esbuild.build({ stdin: { resolveDir: web, loader: "tsx", contents: `
@@ -46,7 +47,7 @@ async function main() {
     assert.equal(await page.evaluate(() => (window as any).fixture.writes.length), 0);
     console.log("PASS explicit URL center A opens editor at A while saved B stays unmodified");
     await page.getByRole("button", { name: "Usar mi ubicación actual" }).click();
-    await expect(page.getByText("Permiso de ubicación denegado")).toBeVisible();
+    await expect(page.getByText("No tenemos permiso para usar tu ubicación")).toBeVisible();
     await expect(page.getByTestId("draft-map")).toHaveAttribute("data-lat", "19.04");
     assert.equal(await page.evaluate(() => (window as any).fixture.writes.length), 0);
     assert.equal(await page.evaluate(() => (window as any).fixture.saved.lat), 17.99);

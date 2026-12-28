@@ -1,4 +1,5 @@
 import { cleanDisplayName, publicProfileName } from "@vicino/shared";
+import type { FichaDeCliente } from "./ficha-de-cliente";
 import type { ChatDeLista } from "./lista-core";
 
 /** Lo que pinta una fila de la lista de chats (lo que recibe ChatItemCard). */
@@ -11,6 +12,8 @@ export interface FilaDeChat {
   productoTitulo: string | null;
   /** El ultimo mensaje, ya en texto. Las de WhatsApp no lo traen: el suyo va en `vistaPrevia`. */
   ultimoMensaje?: string | null;
+  /** Las que quien vende le puso a este cliente; solo las ve esa persona. */
+  etiquetas?: string[];
 }
 
 /** El id de quien compra, si en ese chat vende `userId`; si no, null. */
@@ -18,6 +21,14 @@ export function clienteDelChat(chat: Pick<ChatDeLista, "comprador" | "vendedor">
   const vendedor = Array.isArray(chat.vendedor) ? chat.vendedor[0] : chat.vendedor;
   const comprador = Array.isArray(chat.comprador) ? chat.comprador[0] : chat.comprador;
   return vendedor?.id === userId ? comprador?.id ?? null : null;
+}
+
+/** Los chats de `userId`, cada uno con las etiquetas que esa cuenta le puso a su cliente. */
+export function conSusEtiquetas(chats: readonly ChatDeLista[], userId: string, fichas: ReadonlyMap<string, FichaDeCliente>): ChatDeLista[] {
+  return chats.map((chat) => {
+    const etiquetas = fichas.get(clienteDelChat(chat, userId) ?? "")?.etiquetas;
+    return etiquetas ? { ...chat, etiquetas } : chat;
+  });
 }
 
 /**
@@ -45,5 +56,6 @@ export function filaDeChat(chat: ChatDeLista, userId: string): FilaDeChat {
     unread: unread ?? 0,
     productoTitulo: producto?.titulo ?? null,
     ultimoMensaje: chat.ultimo_mensaje,
+    ...(chat.etiquetas && { etiquetas: chat.etiquetas }),
   };
 }

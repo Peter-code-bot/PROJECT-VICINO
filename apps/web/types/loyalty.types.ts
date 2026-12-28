@@ -20,9 +20,6 @@ export type ClienteLealtad = SupabaseClient<Database>;
 
 export type WalletPassRow = Filas["wallet_passes"]["Row"];
 
-/** La tarjeta propia que pinta el perfil publico (lib/lealtad/datos.ts). */
-export type MembresiaPropia = Pick<Filas["loyalty_memberships"]["Row"], "id" | "sellos_disponibles" | "status">;
-
 /** Identidad: el cliente generado ya ve las tablas y RPC de lealtad. */
 export function conLealtad(cliente: ClienteLealtad): ClienteLealtad {
   return cliente;

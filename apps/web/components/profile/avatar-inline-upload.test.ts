@@ -55,6 +55,7 @@ async function cargarFoto(auth: { data: { user: { id: string } | null }; error: 
           useEffect: (efecto: () => void, deps: unknown[]) => enPantalla.useEffect(efecto, deps),
         },
         "next/dynamic": { default: () => "recortador" },
+        "@/components/home/pestana-diferida": { bajarPestana: () => Object.assign(async () => null, { yaLlego: () => true }) },
         "@/lib/crop-image": { fileToDataURL: async () => "data:image/jpeg;base64,AA==" },
         "@/lib/observability/reportar": { reportarError },
         "@/lib/supabase/client": {

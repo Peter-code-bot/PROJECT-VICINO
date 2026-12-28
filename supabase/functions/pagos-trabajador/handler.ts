@@ -15,8 +15,7 @@ import { type PagoDeOrden, sincronizarPago } from "../_shared/pagos/sincronizar-
 import type { DepsBase, EventoPendiente, TipoOperacion } from "../_shared/pagos/tipos.ts";
 
 export const LIMITE_LOTE = 20;
-/** Todo lo que da pagos_por_vencer. Cada pasada vence hasta 20, las de plazo mas viejo, pero esa lista empieza por las
- * de plazo mas nuevo: con un tope menor se quedan fuera justo las que vencen. */
+/** Todo lo que da pagos_por_vencer. */
 export const LIMITE_POR_VENCER = 100;
 
 export interface DepsTrabajador extends DepsBase {
@@ -57,9 +56,9 @@ export function crearManejadorTrabajador(deps: DepsTrabajador): (req: Request) =
     }
 
     // 2. Antes de vencer, se pregunta como va el pago de las que ya tienen uno: el banco pudo apartar el monto y el
-    // aviso perderse. De la de plazo mas viejo a la mas nueva: asi el presupuesto se gasta primero en las que vencen
-    // en esta pasada. Las que ya fallaron al vencer tambien quedan al frente, porque la lista no las distingue
-    // (design sec. 8). Si la lista falla, lo demas sigue; el error sale al final.
+    // aviso perderse. La lista viene en el orden contrario: al darle la vuelta queda de la de plazo mas viejo a la mas
+    // nueva, y al final las que ya fallaron al vencer. Asi el presupuesto se gasta primero en las que vencen en esta
+    // pasada. Si la lista falla, lo demas sigue; el error sale al final.
     let fallo: unknown = null;
     let porVencer: PagoDeOrden[] = [];
     if (queda()) {

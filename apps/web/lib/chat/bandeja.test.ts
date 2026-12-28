@@ -61,6 +61,24 @@ function chat(
   } as unknown as ChatDeLista;
 }
 
+test("cada fila lleva las etiquetas de la cuenta con la que se ve; un chat entre dos cuentas, las de la que se queda con el", () => {
+  const con = (deEste: ChatDeLista, ...etiquetas: string[]): ChatDeLista => ({ ...deEste, etiquetas });
+  const entreLasDos = chat("ab", "2026-12-03T00:00:00Z", B, A);
+  const { filas } = unirBandeja(
+    new Map([
+      [A, [con(entreLasDos, "Socia"), con(chat("a", "2026-12-02T00:00:00Z", X, A), "Mayoreo")]],
+      [B, [entreLasDos, con(chat("b", "2026-12-01T00:00:00Z", X, B), "Vecina")]],
+    ]),
+    A,
+    [cuenta(A, 1), cuenta(B, 2)],
+  );
+  assert.deepEqual(filas.map(({ cuenta: { userId }, fila }) => [fila.id, userId, fila.etiquetas]), [
+    ["ab", A, ["Socia"]],
+    ["a", A, ["Mayoreo"]],
+    ["b", B, ["Vecina"]],
+  ]);
+});
+
 /** La fila en la posicion i; falla con un mensaje claro si no existe. */
 function en(filas: readonly FilaDeBandeja[], i: number): FilaDeBandeja {
   const fila = filas[i];

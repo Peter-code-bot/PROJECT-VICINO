@@ -58,3 +58,13 @@ test("devolver lo que no se gasto no regala cupo", () => {
   freno.devolver("cuenta-c", t);
   assert.equal(freno.permitir("cuenta-b", t + 100), false, "sigue contando el gastado");
 });
+
+test("al llenarse olvida a quien lleva mas sin venir, no a quien sigue insistiendo", () => {
+  const freno = frenoEnMemoria({ tope: 1, ventanaMs: 60_000 });
+  const t = 5_000_000;
+  assert.equal(freno.permitir("insiste", t), true);
+  for (let n = 0; n < 12_000; n += 1) {
+    freno.permitir(`de-paso-${n}`, t + 10);
+    if (n % 1_000 === 0) assert.equal(freno.permitir("insiste", t + 10), false, `tras ${n}`);
+  }
+});

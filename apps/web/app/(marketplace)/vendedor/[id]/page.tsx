@@ -47,7 +47,7 @@ async function leerLealtad(supabase: Awaited<ReturnType<typeof createClient>>, t
   try {
     programa = await programaActivoDe(supabase, tienda);
     if (programa && visitante && visitante !== tienda) {
-      membresia = await membresiaPropiaEn(supabase, programa.id, visitante);
+      membresia = await membresiaPropiaEn(supabase, programa.id);
     }
   } catch (error) {
     Sentry.captureException(error, { tags: { surface: "vendedor", query: "loyalty_programs" } });
@@ -100,9 +100,9 @@ export default async function VendedorPage({ params }: Props) {
   const [
     { data: products, error: errorProductos },
     resenas,
-    { data: followData },
+    { data: followData, error: errorSeguir },
     { data: conteo },
-    { count: comprasAlNegocio },
+    { count: comprasAlNegocio, error: errorCompras },
     { programa: programaLealtad, membresia: membresiaLealtad },
   ] = await Promise.all([
     // MP#08 #5c-4: SELECT expandido con product_categories embed para que la
@@ -132,7 +132,7 @@ export default async function VendedorPage({ params }: Props) {
           .select("id")
           .match({ follower_id: currentUserId, store_id: id })
           .maybeSingle()
-      : { data: null },
+      : { data: null, error: null },
     supabase.rpc("contar_seguidores", { p_cuenta: id }).maybeSingle(),
     compradorId
       ? supabase
@@ -141,13 +141,14 @@ export default async function VendedorPage({ params }: Props) {
           .eq("buyer_id", compradorId)
           .eq("seller_id", id)
           .eq("status", "completed")
-      : { count: null },
+      : { count: null, error: null },
     publicProfile.es_vendedor ? leerLealtad(supabase, id, currentUserId) : { programa: null, membresia: null },
   ]);
 
   const falloProductos = falloDe(errorProductos, "products_services");
   const falloResenas = "fallo" in resenas ? resenas.fallo : null;
-  const isFollowing = Boolean(followData);
+  const isFollowing = falloDe(errorSeguir, "store_follows") ? null : Boolean(followData);
+  falloDe(errorCompras, "sale_confirmations");
   const puedeResenarEnGoogle = (comprasAlNegocio ?? 0) > 0;
 
   return (

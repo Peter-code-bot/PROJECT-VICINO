@@ -22,9 +22,10 @@ type Valor = {
   universityFailure: unknown;
   masProductosInitialCursor: string | null;
   cercaDeTiResultado: { products: Lista; error?: string };
+  fueraDeTuZona: { products: Lista; error?: string };
 };
 type Inicio = { getHomeSession: (busqueda: object, contexto: never) => Promise<{ value: Valor }> };
-type Argumentos = { sort_by_distance?: boolean; result_limit?: number; restrict_seller_mode?: boolean; seller_ids?: string[] };
+type Argumentos = { radius_meters: number; sort_by_distance?: boolean; result_limit?: number; restrict_seller_mode?: boolean; seller_ids?: string[] };
 type Publicada = { id: string; minutos: number; metros: number; categoria: string; tienda: string };
 
 /** Una publicación de hace tantos minutos, a tantos metros. */
@@ -48,18 +49,25 @@ interface Caso {
   ubicacion?: string | null;
   universidad?: string | null;
   distanciaCaida?: boolean;
+  /** Los metros a la redonda que la persona eligió. */
+  radio?: string;
+  /** Desde qué radio la base ya no contesta. */
+  caidaDesde?: number;
+  /** Aquí se apunta cada búsqueda por distancia: «radio×cuántas». */
+  busquedas?: string[];
 }
 
-async function inicio(publicadas: readonly Publicada[], { usuario = { id: "yo" }, ubicacion = "19.0437,-98.1987", universidad = null, distanciaCaida = false }: Caso = {}) {
+async function inicio(publicadas: readonly Publicada[], { usuario = { id: "yo" }, ubicacion = "19.0437,-98.1987", universidad = null, distanciaCaida = false, radio, caidaDesde = Infinity, busquedas = [] }: Caso = {}) {
   const { cliente } = crearSupabaseFalso({
     usuario,
     tablas: { profiles: [{ es_vendedor: false }], products_services: publicadas.toSorted(porFecha).map((p) => fila(p, false)) },
     rpc: {
       search_nearby_products_v4: (cuerpo) => {
-        const { sort_by_distance: porDistancia = false, result_limit: pedidas = 150, restrict_seller_mode: soloTiendas = false, seller_ids: tiendas = [] } = cuerpo as Argumentos;
-        if (porDistancia && distanciaCaida) return { status: 500, body: { code: "57014", message: "canceling statement due to statement timeout" } };
+        const { radius_meters: alrededor, sort_by_distance: porDistancia = false, result_limit: pedidas = 150, restrict_seller_mode: soloTiendas = false, seller_ids: tiendas = [] } = cuerpo as Argumentos;
+        if (porDistancia && !soloTiendas) busquedas.push(`${alrededor}×${pedidas}`);
+        if (porDistancia && (distanciaCaida || alrededor >= caidaDesde)) return { status: 500, body: { code: "57014", message: "canceling statement due to statement timeout" } };
         const filas = publicadas
-          .filter(({ tienda }) => !soloTiendas || tiendas.includes(tienda))
+          .filter(({ tienda, metros }) => metros <= alrededor && (!soloTiendas || tiendas.includes(tienda)))
           .toSorted((a, b) => (porDistancia ? a.metros - b.metros : 0) || porFecha(a, b))
           .slice(0, Math.min(pedidas, 300));
         return { status: 200, body: filas.map((p) => fila(p, porDistancia)) };
@@ -68,7 +76,7 @@ async function inicio(publicadas: readonly Publicada[], { usuario = { id: "yo" }
   });
   const { getHomeSession } = await cargarReal<Inicio>("lib/home-session-data.ts", {
     stubs: {
-      "next/headers": { cookies: async () => ({ get: (nombre: string) => (nombre === "vicino_location" && ubicacion ? { value: ubicacion } : undefined) }) },
+      "next/headers": { cookies: async () => ({ get: (nombre: string) => ({ vicino_location: ubicacion, vicino_radius: radio } as Record<string, string | null | undefined>)[nombre] ? { value: nombre === "vicino_radius" ? radio : ubicacion } : undefined }) },
       "@/lib/supabase/server": { createClient: async () => cliente },
       "@/lib/university-data": { getViewerUniversity: async () => universidad, getUniversitySellerIds: async () => ["campus"] },
       "@sentry/nextjs": sentryEspia(),
@@ -149,6 +157,37 @@ test("sin sesión es igual: con ubicación, lo más cercano; sin ella, lo más n
     const { categoryCarousels } = await inicio(alReves(30), { usuario: null, ubicacion });
     assert.equal(leer(categoryCarousels[0]?.[1] ?? []), esperadas);
   }
+});
+
+const LEJOS = [publicada("cholula", 1, 12_000), publicada("atlixco", 2, 31_000), publicada("tehuacan", 3, 110_000)];
+
+test("con la zona vacía va lo más cercano fuera de ella, con su distancia y hasta donde llega la búsqueda", async () => {
+  const busquedas: string[] = [];
+  const { all, cercaDeTiResultado, fueraDeTuZona } = await inicio(LEJOS, { busquedas });
+  assert.deepEqual([all, cercaDeTiResultado.products], [[], []]);
+  assert.deepEqual(fueraDeTuZona.products.map(({ id, distance_meters }) => [id, distance_meters]), [["cholula", 12_000], ["atlixco", 31_000]]);
+  assert.deepEqual(busquedas, ["10100×300", "50100×20"], "una búsqueda más, con solo las que se enseñan");
+});
+
+test("con algo en la zona, sin ubicación o con la distancia al máximo no se busca de más", async () => {
+  const casos: [Publicada[], Caso, string[]][] = [
+    [[...LEJOS, publicada("aqui", 4, 500)], {}, ["10100×300"]],
+    [LEJOS, { ubicacion: null }, []],
+    [[publicada("tehuacan", 3, 110_000)], { radio: "50000" }, ["50100×300"]],
+    [LEJOS, { distanciaCaida: true }, ["10100×300"]],
+  ];
+  for (const [publicadas, caso, esperadas] of casos) {
+    const busquedas: string[] = [];
+    const { fueraDeTuZona } = await inicio(publicadas, { ...caso, busquedas });
+    assert.deepEqual([busquedas, fueraDeTuZona], [esperadas, { products: [] }]);
+  }
+});
+
+test("si lo de fuera de la zona no se pudo consultar, lo dice y lo demás sale igual", async () => {
+  const { cercaDeTiResultado, fueraDeTuZona } = await inicio(LEJOS, { caidaDesde: 20_000 });
+  assert.deepEqual(cercaDeTiResultado, { products: [] });
+  assert.deepEqual(fueraDeTuZona.products, []);
+  assert.ok(fueraDeTuZona.error);
 });
 
 test("si la distancia no se pudo consultar, las categorías salen por fecha, y el campus y «Cerca de ti» lo dicen", async () => {

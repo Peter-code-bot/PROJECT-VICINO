@@ -276,6 +276,7 @@ test("quien modera oculta o restaura cada contenido por su tipo y su id", async 
     ["hideCommunityPost", "community_post", true],
     ["unhideCommunityPost", "community_post", false],
     ["unhideCommunityEvent", "community_event", false],
+    ["unhideCommunity", "community", false],
   ] as const) {
     const moderador = await cargarAcciones({ roles: [{ role: "moderator" }] });
     assert.deepEqual(await moderador.mod[accion](id), { success: true }, accion);

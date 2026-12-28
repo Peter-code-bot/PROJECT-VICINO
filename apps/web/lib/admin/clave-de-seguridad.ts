@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash, timingSafeEqual } from "node:crypto";
+import * as Sentry from "@sentry/nextjs";
 import { enforce, adminSecurityRateLimit } from "@/lib/rate-limit";
 import { frenoEnMemoria } from "@/lib/freno-en-memoria";
 
@@ -34,11 +35,13 @@ export interface OpcionesClaveDeSeguridad {
 }
 
 type AuditSelectBuilder = {
-  select: (cols: string, opts: { count: "exact"; head: boolean }) => {
+  select: (cols: string, opts: { count: "exact" }) => {
     eq: (col: string, val: string) => {
       eq: (col2: string, val2: string) => {
         gte: (col3: string, val3: string) => {
-          lte: (col4: string, val4: string) => PromiseLike<{ count: number | null; error: unknown }>;
+          lte: (col4: string, val4: string) => {
+            limit: (filas: number) => PromiseLike<{ count: number | null; error: unknown }>;
+          };
         };
       };
     };
@@ -120,14 +123,17 @@ export async function comprobarClaveDeSeguridad(
   );
 
   if (auditCapaz && clienteAudit) {
+    // Sin head: true, un fallo llega siempre con su motivo. Y un conteo que no llego no es cero.
     const { count, error: countError } = await (clienteAudit.from("audit_log") as AuditSelectBuilder)
-      .select("id", { count: "exact", head: true })
+      .select("id", { count: "exact" })
       .eq("actor_id", adminId)
       .eq("action", "admin_security_key_failed")
       .gte("created_at", new Date(ahora - VENTANA_MS).toISOString())
-      .lte("created_at", new Date(ahora + MARGEN_RELOJ_MS).toISOString());
+      .lte("created_at", new Date(ahora + MARGEN_RELOJ_MS).toISOString())
+      .limit(1);
 
-    if (countError && process.env.VERCEL_ENV === "production") {
+    if ((countError || count === null) && process.env.VERCEL_ENV === "production") {
+      Sentry.captureException(countError ?? new Error("conteo nulo"), { tags: { action: "audit_log@clave_de_seguridad" } });
       return {
         ok: false,
         error: "No pudimos verificar el historial de intentos de seguridad. Intenta de nuevo en unos minutos.",

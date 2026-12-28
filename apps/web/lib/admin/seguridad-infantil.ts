@@ -34,14 +34,17 @@ export async function otrasMitades(
  *
  * Va con el cliente de servidor porque community_events no se puede leer con
  * ninguna sesion: llamar SOLO despues de comprobar el rol. Si algo no se pudo
- * leer, van todos: a un moderador le faltan los botones hasta que recargue.
+ * leer, van todos como «sin_comprobar»: a un moderador le faltan los botones hasta
+ * que recargue, y la pantalla dice por que.
  */
+export type MarcaInfantil = true | "sin_comprobar";
+
 export async function reportadosPorSeguridadInfantil(
   tipo: Exclude<ReportTargetType, "user">,
   ids: ReadonlyArray<string>,
-): Promise<Set<string>> {
+): Promise<Map<string, MarcaInfantil>> {
   const unicos = [...new Set(ids)];
-  if (unicos.length === 0) return new Set();
+  if (unicos.length === 0) return new Map();
 
   const { mitades, error: errorMitades } = await otrasMitades(tipo, unicos);
   if (errorMitades) return todosPorSiAcaso(errorMitades, unicos);
@@ -52,10 +55,10 @@ export async function reportadosPorSeguridadInfantil(
     .eq("reason", "child_safety")
     .in("target_id", [...unicos, ...mitades.keys()]);
   if (error) return todosPorSiAcaso(error, unicos);
-  return new Set(data.map(({ target_id }) => mitades.get(target_id) ?? target_id));
+  return new Map(data.map(({ target_id }) => [mitades.get(target_id) ?? target_id, true]));
 }
 
-function todosPorSiAcaso(error: unknown, ids: string[]): Set<string> {
+function todosPorSiAcaso(error: unknown, ids: string[]): Map<string, MarcaInfantil> {
   Sentry.captureException(error, { tags: { action: "seguridad_infantil@moderation" } });
-  return new Set(ids);
+  return new Map(ids.map((id) => [id, "sin_comprobar"]));
 }

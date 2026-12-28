@@ -38,6 +38,7 @@ import { mensajesAnteriores, SIN_LOS_ANTERIORES, type ResultadoAnteriores } from
 import { contarNoLeidos, type ResultadoNoLeidos } from "@/lib/chat/nucleos/no-leidos";
 import { avisarSolicitudRechazada, avisarVentaCerrada } from "@/lib/chat/avisar-venta-cerrada";
 import { hayBloqueoEntre } from "@/lib/chat/bloqueo-entre";
+import { diaYHora } from "@/lib/citas/dia-y-hora";
 import type { ContextoChat } from "@/lib/chat/contexto";
 import { LIMITE_POR_RED } from "@/lib/chat/fila-externa";
 
@@ -220,8 +221,9 @@ export async function sendMessage(
   attachments: ChatAttachment[] = [],
   inquiryProductId?: string | null,
   replyToMessageId?: string | null,
+  clave?: string | null,
 ) {
-  return guardarMensaje({ chatId, texto, attachments, inquiryProductId, replyToMessageId });
+  return guardarMensaje({ chatId, texto, attachments, inquiryProductId, replyToMessageId, clave });
 }
 
 async function guardarMensaje({
@@ -230,6 +232,7 @@ async function guardarMensaje({
   attachments = [],
   inquiryProductId,
   replyToMessageId,
+  clave,
   avisoAutomatico = false,
 }: {
   chatId: string;
@@ -237,6 +240,7 @@ async function guardarMensaje({
   attachments?: ChatAttachment[];
   inquiryProductId?: string | null;
   replyToMessageId?: string | null;
+  clave?: string | null;
   avisoAutomatico?: boolean;
 }) {
   // Antes de Auth y del rate limit, como siempre: un texto que no pasa no gasta
@@ -257,7 +261,7 @@ async function guardarMensaje({
   // una sola vez (ver prevalidarTexto).
   const resultado = await enviarMensaje(
     { supabase, userId: user.id },
-    { chatId, texto, adjuntos: attachments, inquiryProductId, replyToMessageId, avisoAutomatico },
+    { chatId, texto, adjuntos: attachments, inquiryProductId, replyToMessageId, clave, avisoAutomatico },
   );
   if ("error" in resultado) return { error: resultado.error };
   return { success: true as const, data: { id: resultado.data.id } };
@@ -303,12 +307,9 @@ export async function avisarCitaEnChat(params: {
     return { error: "error" in chat ? chat.error : "No se pudo abrir el chat" };
   }
 
-  const [anio, mes, dia] = params.fecha.split("-");
-  const cuando = dia && mes ? `${dia}/${mes}` : params.fecha;
-  void anio;
-
+  // Lo reconocen por este texto send-push (CITA_EN_EL_CHAT, avisos.ts) y activacion_revisar_dia (20261231002500).
   const texto =
-    `Agende una cita para "${params.tituloProducto}" el ${cuando} a las ${params.hora}.`;
+    `Agendé una cita para "${params.tituloProducto}" el ${diaYHora(params.fecha, params.hora)}.`;
 
   return guardarMensaje({ chatId: chat.chatId, texto, avisoAutomatico: true });
 }
@@ -501,7 +502,7 @@ export async function cancelSale(saleConfirmationId: string, reason?: string) {
     })
     .eq("id", parsed.data.sale_confirmation_id)
     .eq("status", "pending_confirmation")
-    .select("id, chat_id, buyer_id, seller_id, initiated_by, terms_snapshot")
+    .select("id, chat_id, product_id, buyer_id, seller_id, initiated_by, terms_snapshot")
     .maybeSingle();
 
   if (error) {

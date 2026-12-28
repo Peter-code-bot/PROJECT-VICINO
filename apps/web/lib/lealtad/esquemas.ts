@@ -69,7 +69,19 @@ export const eventoSchema = z.object({
 });
 export type Evento = z.infer<typeof eventoSchema>;
 
+/**
+ * Sellos que cuesta el premio para una tarjeta: la meta vigente o la que acepto, la menor. La decide la base
+ * (loyalty_meta_canje). Puede faltar: antes de 20261231002400 la lista y los pases no la traian.
+ */
+const metaCanje = z.number().int().optional();
+
+/** La meta con la que cuenta esa tarjeta en cualquier pantalla o pase. */
+export function metaQueSeCobra(tarjeta: { meta_canje?: number; program: { meta_sellos: number } }): number {
+  return tarjeta.meta_canje ?? tarjeta.program.meta_sellos;
+}
+
 export const snapshotSchema = z.object({
+  meta_canje: metaCanje,
   membership: z.object({
     id: z.string().uuid(),
     public_id: z.string(),
@@ -98,7 +110,7 @@ export const snapshotSchema = z.object({
 export type SnapshotMembresia = z.infer<typeof snapshotSchema>;
 
 export const miTarjetaSchema = snapshotSchema.extend({
-  /** Sellos que cuesta el premio para ESTA tarjeta (la meta vigente o la que acepto, la menor). */
+  // Aqui siempre viene.
   meta_canje: z.number().int(),
   canje_pendiente: z
     .object({
@@ -119,6 +131,7 @@ export type MiTarjeta = z.infer<typeof miTarjetaSchema>;
 export const misTarjetasSchema = z.array(
   z.object({
     id: z.string().uuid(),
+    meta_canje: metaCanje,
     public_id: z.string(),
     status: z.enum(["activa", "revocada"]),
     sellos_disponibles: z.number().int(),

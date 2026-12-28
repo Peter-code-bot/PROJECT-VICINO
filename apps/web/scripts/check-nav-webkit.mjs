@@ -2,8 +2,8 @@
 /**
  * Comprueba la barra inferior EN WEBKIT, que es el motor del iPhone.
  *
- *   node scripts/check-nav-webkit.mjs
- *   node scripts/check-nav-webkit.mjs --url http://localhost:3000
+ *   node scripts/check-nav-webkit.mjs                 # http://localhost:3000
+ *   node scripts/check-nav-webkit.mjs --url https://…
  *
  * POR QUE EXISTE. La app de movil es un WebView que carga vicinomarket.com, asi
  * que la barra "de iPhone" y la "de Android" son EL MISMO CSS. Pero eso es un
@@ -20,27 +20,30 @@
 
 import { webkit } from '@playwright/test';
 
-const BASE_POR_DEFECTO = 'https://vicinomarket.com';
+const BASE_POR_DEFECTO = 'http://localhost:3000';
 const VIEWPORT = { width: 375, height: 812 };
 
-const leerBarra = () => {
+// La capa de vidrio de glisse, dentro de la barra de components/layout/bottom-nav.tsx.
+const VIDRIO = '.barra-vidrio .lg-tab-bar-glass';
+
+const leerBarra = (selector) => {
   const nav = document.querySelector('nav[aria-label="Navegación principal"]');
   if (!nav) return { encontrada: false };
-  const pildora = nav.querySelector('.liquid-nav');
-  if (!pildora) return { encontrada: true, pildora: false };
-  const cs = getComputedStyle(pildora);
-  const caja = pildora.getBoundingClientRect();
+  const vidrio = nav.querySelector(selector);
+  if (!vidrio) return { encontrada: true, vidrio: false };
+  const cs = getComputedStyle(vidrio);
+  const caja = vidrio.getBoundingClientRect();
   return {
     encontrada: true,
-    pildora: true,
+    vidrio: true,
     tema: document.documentElement.classList.contains('dark') ? 'oscuro' : 'claro',
     alto: Math.round(caja.height),
     // -webkit-backdrop-filter es el que WebKit entiende. Si aqui sale "none",
     // el vidrio NO se esta pintando en el iPhone por mucho que se vea en el
     // portatil.
     desenfoque: cs.webkitBackdropFilter || cs.backdropFilter || 'none',
-    tieneGradiente: cs.backgroundImage.startsWith('linear-gradient'),
-    capasDeSombra: cs.boxShadow.split(/,(?![^(]*\))/).length,
+    // Con «Reducir transparencia» pasa a opaco a proposito; aqui no se pide.
+    fondo: cs.backgroundColor,
     // El hueco bajo la barra: en un iPhone con indicador de inicio, esto tiene
     // que dejar sitio o la barra queda debajo del gesto del sistema.
     separacionDelBorde: Math.round(window.innerHeight - caja.bottom),
@@ -75,15 +78,15 @@ const main = async () => {
         });
       }
       await pagina.goto(base, { waitUntil: 'networkidle' });
-      const r = await pagina.evaluate(leerBarra);
+      const r = await pagina.evaluate(leerBarra, VIDRIO);
 
       const etiqueta = `webkit ${tema}`;
       if (!r.encontrada) problemas.push(`${etiqueta}: no hay barra inferior`);
-      else if (!r.pildora) problemas.push(`${etiqueta}: la barra existe pero sin .liquid-nav`);
+      else if (!r.vidrio) problemas.push(`${etiqueta}: la barra existe pero sin ${VIDRIO}`);
       else {
         console.log(
           `  ${etiqueta.padEnd(14)} tema=${r.tema}  alto=${r.alto}  ` +
-            `separacion=${r.separacionDelBorde}  sombras=${r.capasDeSombra}\n` +
+            `separacion=${r.separacionDelBorde}  fondo=${r.fondo}\n` +
             `  ${''.padEnd(14)} desenfoque=${r.desenfoque}\n` +
             `  ${''.padEnd(14)} enlaces=${r.enlaces.join(', ')}`,
         );
@@ -95,8 +98,9 @@ const main = async () => {
             `${etiqueta}: el filtro referencia url(), que WebKit ignora — invalida el filtro entero`,
           );
         }
-        if (!r.tieneGradiente) problemas.push(`${etiqueta}: sin gradiente de cuerpo`);
-        if (r.capasDeSombra < 4) problemas.push(`${etiqueta}: faltan capas de sombra`);
+        if (r.tema !== (tema === 'dark' ? 'oscuro' : 'claro')) problemas.push(`${etiqueta}: se pinto en ${r.tema}`);
+        if (!/^rgba\(|\/ 0?\.\d/.test(r.fondo)) problemas.push(`${etiqueta}: fondo opaco (${r.fondo}), no deja ver lo de atras`);
+        if (r.enlaces.length < 4) problemas.push(`${etiqueta}: solo ${r.enlaces.length} pestañas`);
         if (r.separacionDelBorde < 8) {
           problemas.push(`${etiqueta}: la barra queda pegada al borde (${r.separacionDelBorde}px)`);
         }

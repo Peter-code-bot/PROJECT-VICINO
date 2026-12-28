@@ -1,4 +1,5 @@
 import type { Stripe } from "@stripe/stripe-js";
+import { conTope, esTope } from "../auth/con-tope";
 import { rutaDePago } from "./acciones";
 import type { EstadoOrden } from "./tipos";
 
@@ -25,19 +26,29 @@ type CargarStripe = (llave: string, opciones: { stripeAccount: string }) => Prom
 const enMemoria = new Map<string, Promise<Stripe | null>>();
 
 /**
+ * loadStripe espera su script sin limite, y mientras tanto otra llamada se cuelga de esa misma descarga. Con este aviso
+ * la da por perdida y lo pide otra vez: asi el reintento no espera a una conexion que ya se cayo.
+ */
+function darPorPerdidaLaDescarga(): void {
+  if (typeof document === "undefined") return;
+  document.querySelectorAll('script[src^="https://js.stripe.com/"]').forEach((script) => script.dispatchEvent(new Event("error")));
+}
+
+/**
  * Stripe.js para la cuenta del vendedor (cargos directos): `stripeAccount` va
  * en la carga, no en cada llamada. Una sola carga por llave y cuenta, porque
  * <Elements> exige que la promesa no cambie entre renders. `cargar` se inyecta
  * en las pruebas; en la pantalla es loadStripe de @stripe/stripe-js/pure, que
- * no mete el script de Stripe hasta que se llama.
+ * no mete el script de Stripe hasta que se llama. Si no termina en 20 segundos, falla como si no hubiera conexion.
  */
 export function cargarStripeDeCuenta(llave: string, cuenta: string, cargar: CargarStripe): Promise<Stripe | null> {
   const clave = `${llave}\u0000${cuenta}`;
   let promesa = enMemoria.get(clave);
   if (!promesa) {
-    promesa = cargar(llave, { stripeAccount: cuenta }).catch((error: unknown) => {
+    promesa = conTope(cargar(llave, { stripeAccount: cuenta })).catch((error: unknown) => {
       // Una carga fallida (red, bloqueador) no se queda en memoria: el reintento vuelve a pedirla.
       enMemoria.delete(clave);
+      if (esTope(error)) darPorPerdidaLaDescarga();
       throw error;
     });
     enMemoria.set(clave, promesa);

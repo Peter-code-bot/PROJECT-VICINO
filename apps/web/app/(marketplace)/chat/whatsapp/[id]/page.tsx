@@ -1,3 +1,4 @@
+import { PostgrestError } from "@supabase/supabase-js";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 
@@ -36,9 +37,11 @@ export default async function ConversacionWhatsAppPage({ params, searchParams }:
   if (!user) redirect(`/login?next=/chat/whatsapp/${id}`);
 
   // La RLS solo devuelve conversaciones del negocio con sesion: una ajena es un 404.
-  // Todas las columnas, aqui, en los mensajes y en el numero: pedir por su nombre las de
-  // 20261227000700, 20261227000800, 20261228000000 y 20261231001100 fallaria en la base de antes.
-  const { data: conversacion } = await supabase.from("conversaciones_whatsapp").select("*").eq("id", id).maybeSingle();
+  // Todas las columnas, aqui y en el numero: pedir por su nombre las de 20261227000700,
+  // 20261228000000 y 20261231001100 fallaria en la base de antes.
+  const { data: conversacion, error } = await supabase.from("conversaciones_whatsapp").select("*").eq("id", id).maybeSingle();
+  // Un fallo no es que no exista: va a la pantalla que deja reintentar.
+  if (error) throw new PostgrestError(error);
   if (!conversacion) notFound();
   // Era de la misma persona que otra y se juntaron: sus mensajes estan en la que quedo.
   if (conversacion.unida_a) redirect(`/chat/whatsapp/${conversacion.unida_a}`);
@@ -51,7 +54,7 @@ export default async function ConversacionWhatsAppPage({ params, searchParams }:
   // se pinta: dice que hay anteriores y desde que hora seguir.
   const recientes = supabase
     .from("mensajes_whatsapp")
-    .select("*")
+    .select("id, direccion, tipo, texto, estado, error_codigo, marca_tiempo, editado_at, eliminado_at")
     .eq("conversacion_id", id)
     .order("marca_tiempo", { ascending: false })
     .order("created_at", { ascending: false })
@@ -63,7 +66,7 @@ export default async function ConversacionWhatsAppPage({ params, searchParams }:
     antes ? recientes.lte("marca_tiempo", antes) : recientes,
   ]);
 
-  // Al navegador va solo lo que se pinta: ni quien respondio ni el detalle de un error.
+  // Al navegador va solo lo que se pinta: ni quien respondio ni el detalle de un error se piden.
   const filas = (mensajesConsulta.data ?? []).map((m): MensajeHilo => ({
     id: m.id,
     direccion: m.direccion as MensajeHilo["direccion"],
@@ -72,8 +75,8 @@ export default async function ConversacionWhatsAppPage({ params, searchParams }:
     estado: m.estado,
     error_codigo: m.error_codigo,
     marca_tiempo: m.marca_tiempo,
-    editado_at: m.editado_at ?? null,
-    eliminado_at: m.eliminado_at ?? null,
+    editado_at: m.editado_at,
+    eliminado_at: m.eliminado_at,
   }));
   // Su fecha cambia con cada mensaje que entra. Ver los anteriores, o que no
   // carguen, no es haber leido los nuevos.

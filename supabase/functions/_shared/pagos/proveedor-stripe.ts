@@ -92,7 +92,9 @@ export function crearProveedorStripe(c: {
   }
 
   async function leerPago(pagoId: string, cuentaId: string): Promise<PagoNormalizado> {
-    const pi = await stripe.paymentIntents.retrieve(pagoId, { expand: ["latest_charge"] }, { stripeAccount: cuentaId });
+    const pi = await stripe.paymentIntents.retrieve(pagoId, { expand: ["latest_charge", "latest_charge.refunds"] }, {
+      stripeAccount: cuentaId,
+    });
     return normalizarPagoStripe(pi);
   }
 
@@ -185,11 +187,18 @@ export function crearProveedorStripe(c: {
     },
 
     async reembolsar({ pagoId, cuentaId, monto, clave }) {
+      let devolucion: Awaited<ReturnType<typeof stripe.refunds.create>>;
       try {
-        await stripe.refunds.create({ payment_intent: pagoId, amount: monto }, { stripeAccount: cuentaId, idempotencyKey: clave });
+        devolucion = await stripe.refunds.create({ payment_intent: pagoId, amount: monto }, { stripeAccount: cuentaId, idempotencyKey: clave });
       } catch (e) {
         anotar("reembolsar", e);
         return clasificarErrorStripe(e);
+      }
+      // Tambien puede nacer rechazado, sin lanzar.
+      if (devolucion.status === "failed" || devolucion.status === "canceled") {
+        const error = { type: "StripeInvalidRequestError", code: devolucion.failure_reason };
+        anotar("reembolsar", error);
+        return clasificarErrorStripe(error);
       }
       // El reembolso existe; el pago se relee para registrar lo reembolsado.
       try {

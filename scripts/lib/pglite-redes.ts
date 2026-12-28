@@ -37,6 +37,14 @@ export const REVERSION_DE_CON_CLAVE = "docs/rollback/20261231001300_lista_de_tie
 /** Y la de borrar: un mensaje, una conversacion, o una cuenta con todo lo suyo. */
 export const BORRAR = "supabase/migrations/20261231001100_borrar_en_las_redes.sql";
 export const REVERSION_DE_BORRAR = "docs/rollback/20261231001100_borrar_en_las_redes_rollback.sql";
+/** Y la de marcar leida una de WhatsApp con la cuenta suspendida. */
+export const LEIDA = "supabase/migrations/20261231004400_whatsapp_leida_con_la_cuenta_suspendida.sql";
+/** Y la de las respuestas automaticas: no dejan leida la conversacion. */
+export const AUTOMATICAS = "supabase/migrations/20261231004500_redes_respuestas_automaticas.sql";
+export const REVERSION_DE_AUTOMATICAS = "docs/rollback/20261231004500_redes_respuestas_automaticas_rollback.sql";
+/** Y la de atender desde el panel a quien pide que se borre lo suyo. */
+export const EN_EL_PANEL = "supabase/migrations/20261231006100_solicitudes_de_borrado_en_el_panel.sql";
+export const REVERSION_DE_EN_EL_PANEL = "docs/rollback/20261231006100_solicitudes_de_borrado_en_el_panel_rollback.sql";
 
 export const PAPELES = ["anon", "authenticated", "service_role"] as const;
 export type Papel = (typeof PAPELES)[number];
@@ -196,7 +204,7 @@ export async function crearBaseDeRedes(): Promise<PGlite> {
  * Las de «Mis redes», en el orden en que se ponen en la base de verdad: con la ultima quedan las funciones de hoy. BORRAR lleva un
  * numero menor que CON_CLAVE, pero se pone despues. No escriben las mismas funciones.
  */
-const HASTA_HOY: readonly string[] = [MIGRACION, SOLTAR, AVISOS, AL_DIA, A_TODOS, CON_CLAVE, BORRAR];
+const HASTA_HOY: readonly string[] = [MIGRACION, SOLTAR, AVISOS, AL_DIA, A_TODOS, CON_CLAVE, BORRAR, LEIDA, AUTOMATICAS, EN_EL_PANEL];
 
 /**
  * Las que le faltan a una base para tener las funciones de hoy: todas, o las que van despues de esa. Se detiene si otra migracion

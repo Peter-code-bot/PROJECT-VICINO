@@ -41,8 +41,8 @@
 -- nada; sin la app, nadie tiene donde configurar su segundo factor y el interruptor
 -- no se deja prender.
 --
--- NUMERO. Se llamo 20261223100000. Lleva uno mayor que el de todas las aplicadas
--- para que una base nueva la corra en el mismo orden que produccion.
+-- NUMERO. Se llamo 20261223100000. En produccion entra despues de otras de numero
+-- mayor y en una base nueva, antes: da igual, porque ninguna escribe lo que toca esta.
 --
 -- OBLIGACION. Una funcion que oculte cuentas dentro de la sesion de una persona
 -- (por ejemplo, un disparador de reports) recibira este rechazo si esa sesion no

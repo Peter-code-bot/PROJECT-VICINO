@@ -10,6 +10,7 @@ import {
   type ColorLealtad,
   type PlantillaLealtad,
 } from "@vicino/shared";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { conTope } from "@/lib/auth/con-tope";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { cn } from "@/lib/utils";
@@ -119,6 +120,7 @@ export function ProgramaForm({ negocio, inicial }: ProgramaFormProps) {
             {error}
           </div>
         ) : null}
+        <BotonActualizar mensaje={error} />
 
         <div className="space-y-1.5">
           <label htmlFor="nombre" className="text-sm font-medium text-[color:var(--fg)]">

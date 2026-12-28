@@ -19,11 +19,19 @@
  * mitad de la consulta. Con throwOnError (lista-core.ts) ese error llega tal
  * cual, verificado en @supabase/postgrest-js 2.99.3, y se clasifica igual.
  *
+ * A quien vende en alguno de sus chats se le piden tambien las etiquetas de sus
+ * clientes, con el mismo cliente. Si no llegan, la lista sale sin ellas: el
+ * error ya se reporto y no estorba a leer mensajes (igual que en
+ * use-fichas-de-clientes.ts).
+ *
  * Sin React ni navegador, para probarlo con node:test.
  */
 import { PostgrestError, type SupabaseClient } from "@supabase/supabase-js";
 import { RETRASOS_REINTENTO_MS, SesionDeCuentaNoDisponible } from "@/lib/cuentas/llavero";
 import type { Database } from "@/types/database.types";
+import { FICHAS_DE_CLIENTE_ACTIVAS } from "./bandera-fichas";
+import { leerFichas } from "./ficha-de-cliente";
+import { clienteDelChat, conSusEtiquetas } from "./fila-de-chat";
 import { listaDeChats, type ChatDeLista, type CorteDeChats } from "./lista-core";
 
 export type EstadoLista =
@@ -75,7 +83,13 @@ export async function cargarListaDeCuenta(userId: string, deps: DepsListaDeCuent
 
 async function leer(userId: string, { supabase, leidos }: DepsListaDeCuenta): Promise<EstadoLista> {
   const { value } = await listaDeChats({ supabase, userId }, leidos);
-  return { estado: "ok", chats: value.visibleChats, siguiente: value.siguiente };
+  return { estado: "ok", chats: await conLasSuyas(value.visibleChats, userId, supabase), siguiente: value.siguiente };
+}
+
+async function conLasSuyas(chats: ChatDeLista[], userId: string, supabase: SupabaseClient<Database>): Promise<ChatDeLista[]> {
+  if (!FICHAS_DE_CLIENTE_ACTIVAS || !chats.some((chat) => clienteDelChat(chat, userId) !== null)) return chats;
+  const fichas = await leerFichas({ supabase, userId });
+  return fichas.ok ? conSusEtiquetas(chats, userId, fichas.datos) : chats;
 }
 
 function esRechazoDeSesion(error: unknown): boolean {

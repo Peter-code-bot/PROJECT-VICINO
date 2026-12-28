@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from
 import Link from "next/link";
 import { AlertCircle, Check, CheckCheck, Clock, Send } from "lucide-react";
 
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
 import { Button } from "@/components/ui/button";
 import { useVisibleWhatsAppRead } from "@/hooks/use-visible-whatsapp-read";
@@ -350,8 +351,13 @@ export function HiloWhatsApp({
         </Link>
       ) : null}
 
+      {estadoCanal === "desconocido" && !viendoAnteriores ? <BotonActualizar mensaje={canal.avisos.desconocido} /> : null}
+
       {errorCarga ? (
-        <p className="text-sm text-[color:var(--danger)]">No se pudieron cargar los mensajes. Intenta de nuevo.</p>
+        <div role="alert" className="flex flex-wrap items-center gap-x-3 text-sm">
+          <p className="text-[color:var(--danger)]">No se pudieron cargar los mensajes.</p>
+          <button type="button" onClick={() => router.refresh()} className="min-h-12 font-semibold text-brand-texto">Reintentar</button>
+        </div>
       ) : null}
 
       {anterioresDesde ? (

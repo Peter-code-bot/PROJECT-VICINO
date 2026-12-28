@@ -171,6 +171,7 @@ const OPERADORES: Record<string, (columna: string, n: number) => string> = {
   ilike: (columna, n) => `${columna}::text ilike $${n}`,
   in: (columna, n) => `${columna}::text = any($${n})`,
   gte: (columna, n) => `${columna} >= $${n}`,
+  lte: (columna, n) => `${columna} <= $${n}`,
 };
 
 /** Lo que pide supabase-js de una tabla, en SQL. Solo lo que usa la app aqui: con otra cosa truena, en vez de no filtrar. */
@@ -220,6 +221,10 @@ export interface Acciones {
 type Conexiones = typeof import("../../apps/web/lib/redes/conexiones");
 type AccionesDelPanel = typeof import("../../apps/web/app/admin/redes/actions") & typeof import("../../apps/web/app/admin/whatsapp/actions");
 type Habilitadas = typeof import("../../apps/web/app/admin/redes/tiendas-habilitadas");
+type AccionesDeBorrado = typeof import("../../apps/web/app/admin/redes/acciones-de-borrado");
+type Solicitudes = typeof import("../../apps/web/app/admin/redes/solicitudes-de-borrado");
+/** Lo que el equipo puede tocar en el panel, y lo que lee. */
+type Panel = AccionesDelPanel & AccionesDeBorrado & Solicitudes & { habilitadas: () => ReturnType<Habilitadas["tiendasHabilitadas"]> };
 const RUTAS = {
   "/api/redes/boleto": ["app/api/redes/boleto/route.ts", {}],
   "/api/redes/vuelta": ["app/api/redes/vuelta/route.ts", {}],
@@ -412,13 +417,15 @@ export async function encender(
   }
 
   /** El panel del equipo, con las dos bandejas encendidas y la sesion de ese navegador. */
-  async function enElPanel<T>(navegador: Navegador, hacer: (panel: AccionesDelPanel & { habilitadas: () => ReturnType<Habilitadas["tiendasHabilitadas"]> }) => Promise<T>): Promise<T> {
-    const [acciones, deWhatsApp, { tiendasHabilitadas }] = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: "1", [BANDEJA_DE_WHATSAPP]: "1" }, () => Promise.all([
+  async function enElPanel<T>(navegador: Navegador, hacer: (panel: Panel) => Promise<T>): Promise<T> {
+    const [acciones, deWhatsApp, { tiendasHabilitadas }, deBorrado, solicitudes] = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: "1", [BANDEJA_DE_WHATSAPP]: "1" }, () => Promise.all([
       cargarReal<AccionesDelPanel>("app/admin/redes/actions.ts", opciones),
       cargarReal<AccionesDelPanel>("app/admin/whatsapp/actions.ts", opciones),
       cargarReal<Habilitadas>("app/admin/redes/tiendas-habilitadas.ts", opciones),
+      cargarReal<AccionesDeBorrado>("app/admin/redes/acciones-de-borrado.ts", opciones),
+      cargarReal<Solicitudes>("app/admin/redes/solicitudes-de-borrado.ts", opciones),
     ]));
-    return enMisRedes(navegador, async () => hacer({ ...acciones, ...deWhatsApp, habilitadas: async () => tiendasHabilitadas((await createClient()) as never) }));
+    return enMisRedes(navegador, async () => hacer({ ...acciones, ...deWhatsApp, ...deBorrado, ...solicitudes, habilitadas: async () => tiendasHabilitadas((await createClient()) as never) }));
   }
 
   /** La revision de cada dia, como la pide el reloj de Vercel. `aLaVez`: cuantas corridas empiezan juntas. */

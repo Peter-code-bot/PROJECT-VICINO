@@ -10,7 +10,7 @@ import * as React from "react";
 import type { EstadoLista } from "../../lib/chat/cargar-lista-de-cuenta";
 import { CHATS_POR_PAGINA, MAX_CHATS_LEIDOS, type ChatDeLista, type CorteDeChats } from "../../lib/chat/lista-core";
 import { buscarElementos, cargarReal, espia } from "../../lib/pruebas/cargar-real";
-import { conEfectos, pintorDeCliente, type ComponentePintado, type PintorDeCliente } from "../../lib/pruebas/pintar-cliente";
+import { conEfectos, pintorDeCliente, textoDe, type ComponentePintado, type PintorDeCliente } from "../../lib/pruebas/pintar-cliente";
 
 const A = "00000000-0000-4000-8000-00000000000a"; // la activa
 const B = "00000000-0000-4000-8000-00000000000b"; // una dormida
@@ -43,7 +43,7 @@ async function abrir({ tope = MAX_CHATS_LEIDOS } = {}) {
   const esperas: number[] = [];
   let revision = new Map<string, number>();
   const verMasDeActiva = espia<[]>();
-  const [Fila, VerMas, Filtros] = [() => null, () => null, () => null];
+  const [Fila, VerMas, Filtros, Actualizar] = [() => null, () => null, () => null, () => null];
 
   // Cada componente guarda su estado en su propio pintor, como en React.
   let enTurno: PintorDeCliente;
@@ -55,6 +55,7 @@ async function abrir({ tope = MAX_CHATS_LEIDOS } = {}) {
       "@/app/(marketplace)/chat/chat-item-card": { ChatItemCard: Fila },
       "./ver-mas-chats": { VerMasChats: VerMas },
       "./filtros-cuentas": { FiltrosCuentas: Filtros },
+      "@/components/shared/boton-actualizar": { BotonActualizar: Actualizar },
       "@/lib/chat/lista-core": { CHATS_POR_PAGINA, MAX_CHATS_LEIDOS: tope },
       "@/hooks/use-no-leidos-cuentas": { useNoLeidosPorCuenta: () => ({ porCuenta: new Map(), revision }) },
       "@/lib/chat/cargar-lista-de-cuenta": {
@@ -95,6 +96,8 @@ async function abrir({ tope = MAX_CHATS_LEIDOS } = {}) {
   await calma();
   return {
     cargas, esperas, verMasDeActiva, alFinal,
+    actualizar: () => buscarElementos(pintar(), Actualizar).map(({ props }) => props?.mensaje),
+    avisos: () => buscarElementos(pintar(), "div").filter(({ props }) => props?.role === "alert").map(({ props }) => textoDe(props?.children)),
     pedidas: () => cargas.map(({ cuenta, leidos }) => [cuenta, leidos]),
     contesta: async (estado: EstadoLista) => { cargas.at(-1)!.contestar(estado); await calma(); },
     filas: () => buscarElementos(pintar(), Fila).map((fila) => (fila.props!.chat as { id: string }).id),
@@ -161,6 +164,21 @@ test("si la página de una dormida falla se dice, no detiene a las demás, y «R
   assert.equal(bandeja.alFinal()!.cargando, true);
   await bandeja.contesta(ok(chats(B, 1, 60, 0.5), corte(30)));
   assert.deepEqual([bandeja.filas(), bandeja.alFinal()!.error], [mezcla(30), null]);
+});
+
+test("si en este navegador ya entró otra cuenta lo dice con «Actualizar»: pedir la página otra vez no serviría", async () => {
+  const OTRA_CUENTA = "Tu sesión cambió a otra cuenta. Recarga la página para ver con cuál estás.";
+  const bandeja = await abrir();
+  await bandeja.contesta(ok(chats(B, 1, 30, 0.5), corte(15)));
+  assert.deepEqual(bandeja.actualizar(), []);
+  const masDeActiva = { siguiente: corte(30), cargando: false, error: OTRA_CUENTA, verMas: bandeja.verMasDeActiva };
+  await bandeja.conProps({ masDeActiva });
+  assert.deepEqual([bandeja.alFinal(), bandeja.actualizar(), bandeja.avisos()], [undefined, [OTRA_CUENTA], [OTRA_CUENTA]]);
+  assert.deepEqual(bandeja.filas(), mezcla(15), "lo cargado se queda");
+
+  // Con otro fallo, «Reintentar» como siempre.
+  await bandeja.conProps({ masDeActiva: { ...masDeActiva, error: "No pudimos cargar más chats. Inténtalo de nuevo." } });
+  assert.deepEqual([bandeja.alFinal()?.error, bandeja.actualizar()], ["No pudimos cargar más chats. Inténtalo de nuevo.", []]);
 });
 
 test("si lo que falla es una relectura, la bandeja avisa arriba como siempre y «Ver más» sigue disponible", async () => {

@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { PAGO_CON_TARJETA } from "../../../../lib/ayuda/pago-con-tarjeta";
 import { datosEstadoAltaSchema, type DatosEstadoAlta } from "../../../../lib/pagos/tipos";
 import { buscarElementos, cargarReal } from "../../../../lib/pruebas/cargar-real";
 
@@ -121,8 +122,26 @@ test("antes de mandar a Stripe dice lo que pide, y que ese teléfono lo verán s
     for (const dato of [/Stripe/, /unos minutos/, /RFC/, /CLABE/, /identificación oficial/, /A qué te dedicas/, /teléfono que verán tus clientes/]) {
       assert.match(lista, dato, `${estado}: antes de «${boton}»`);
     }
-    assert.match(lista, /página donde se vea lo que vendes\. Si no tienes, .*perfil de Facebook o Instagram, si se ve sin contraseña/);
+    assert.match(lista, /página donde se vea lo que vendes\. Si no tienes, .*página de Facebook o Instagram, si se ve sin contraseña/);
   }
+});
+
+test("a quien no tiene página web le propone primero la suya de VICINO, con las mismas palabras que la ayuda", async () => {
+  const lista = (await abrirPantalla(false)).texto();
+  const ayuda = PAGO_CON_TARJETA.preguntas.find(({ id }) => id === "pagina-web-para-stripe");
+  const enLaAyuda = [...(ayuda?.pasos ?? []), ayuda?.texto].join(" ").toLowerCase();
+  const palabras = [
+    "pon el enlace de tu página pública de VICINO",
+    "abre tu perfil, toca los tres puntos y elige «Compartir perfil»",
+    "al menos una publicación activa",
+    "también puedes poner el enlace completo de tu página de Facebook o Instagram, si se ve sin contraseña",
+  ];
+  const lugares = palabras.map((frase) => {
+    assert.ok(enLaAyuda.includes(frase.toLowerCase()), `la ayuda ya no dice «${frase}»`);
+    return lista.toLowerCase().indexOf(frase.toLowerCase());
+  });
+  assert.ok(!lugares.includes(-1), lista);
+  assert.deepEqual(lugares, [...lugares].sort((a, b) => a - b), "primero la de VICINO");
 });
 
 test("a quien ya no tiene nada que llenar no se le pide nada", async () => {

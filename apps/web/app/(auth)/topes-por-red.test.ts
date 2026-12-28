@@ -47,6 +47,9 @@ async function abrir(t: TestContext, { llaves = true, contador, reservar, buscar
     static slidingWindow(tope: number, ventana: string) {
       return { tope, dura: VENTANA[ventana] };
     }
+    static tokenBucket(_cadaVez: number, ventana: string, tope: number) {
+      return { tope, dura: VENTANA[ventana] };
+    }
     async limit(cubeta: string, { rate = 1 }: { rate?: number } = {}) {
       if (contador) return contador(cubeta);
       const { prefix, limiter: { tope, dura } } = this.opciones;

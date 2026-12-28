@@ -1,7 +1,8 @@
 # Bandeja de Instagram y Messenger
 
-> Estado al 22-dic-2026: código, migración y pruebas listos, **apagado por bandera**. Lo que
-> falta para usarlo se hace en Meta, en Vercel y en Supabase, y está en la lista de clics.
+> Estado al 28-dic-2026: el código está en producción, **apagado por bandera**, y todos sus cambios de base
+> están aplicados hasta `20261231001300`. De esa lista ya no falta nada en la base: lo que queda se hace en Meta y en
+> Vercel, y está en la lista de clics.
 
 Lo que le escriben a un negocio en su Instagram profesional o en su página de Facebook llega a su
 lista de chats de VICINO, junto a los de WhatsApp, y lo contesta desde ahí.
@@ -13,7 +14,8 @@ lista de chats de VICINO, junto a los de WhatsApp, y lo contesta desde ahí.
 - Contesta con texto dentro de las **24 horas** siguientes al último mensaje de la persona. Es la
   regla de Meta: fuera de ese plazo la pantalla lo dice antes de escribir y la base lo rechaza.
 - Lo que el negocio contesta desde su teléfono, en Instagram o en Facebook, también aparece, y deja
-  leída la conversación.
+  leída la conversación. Lo que sale en los primeros 15 segundos puede ser un saludo automático: se ve, pero
+  la conversación sigue sin leer (migración `20261231004500`).
 - Muestra entregado y leído (Instagram solo avisa de leído), las ediciones y los borrados: si la
   persona borra un mensaje, su texto se borra aquí también. Las ediciones de un Instagram que conectó
   su tienda desde «Mis redes» no llegan: con esa forma de entrar Meta no las avisa.
@@ -65,15 +67,15 @@ sistema. Los tokens se copian directo de Meta a Vercel; nunca pasan por un chat 
    privacidad, `https://vicinomarket.com/privacidad`, y la eliminación de datos,
    `https://vicinomarket.com/eliminar-cuenta`.
 
-   Cuando `20261229000300_avisos_de_meta.sql` esté aplicada y la web que la usa, publicada, hay otras
-   dos. Por ellas Meta le avisa a VICINO que quien conectó una cuenta desde «Mis redes» se arrepintió.
-   Solo aceptan lo que Meta firma con el App Secret:
-   - Quitó el permiso. Se agrega en ese momento: **Facebook Login for Business → Settings →
-     Deauthorize callback URL**, `https://vicinomarket.com/api/redes/meta/desautorizar`.
-   - Pidió que se borre lo suyo. Esta espera a que también esté aplicada
-     `20261231001100_borrar_en_las_redes.sql`: sin ella se desconectan sus cuentas, pero nada borra solo lo
-     que se guardó. Cambia la de eliminación: **Settings → Basic → User Data Deletion**, como **Data Deletion
-     Request URL** y no como dirección de instrucciones, `https://vicinomarket.com/api/redes/meta/borrado`.
+   Hay otras dos, y las dos se pueden poner desde ahora: sus cambios de base (`20261229000300` y
+   `20261231001100`) ya están aplicados y la web que los usa, publicada. Por ellas Meta le avisa a VICINO que
+   quien conectó una cuenta desde «Mis redes» se arrepintió. Solo aceptan lo que Meta firma con el App Secret,
+   y contestan aunque la bandeja esté apagada:
+   - Quitó el permiso: **Facebook Login for Business → Settings → Deauthorize callback URL**,
+     `https://vicinomarket.com/api/redes/meta/desautorizar`.
+   - Pidió que se borre lo suyo. Cambia la de eliminación: **Settings → Basic → User Data Deletion**, como
+     **Data Deletion Request URL** y no como dirección de instrucciones,
+     `https://vicinomarket.com/api/redes/meta/borrado`.
 
 **C. El token** (`https://business.facebook.com/latest/settings` → Usuarios → Usuarios del sistema
 → `vicino-bandeja`)
@@ -88,8 +90,8 @@ sistema. Los tokens se copian directo de Meta a Vercel; nunca pasan por un chat 
 
 **D. Supabase y Vercel**
 
-8. Aplicar las migraciones `20261222235500_bandeja_meta.sql` y
-   `20261223235800_redes_edicion_y_visto.sql`, en ese orden. Van **antes** de encender la bandera.
+8. **Hecho.** Las migraciones de la bandeja ya están aplicadas en producción (`20261222235500` y
+   `20261223235800`, y las que vinieron después). Aquí no hay que hacer nada.
 9. En Vercel: `META_ACCESS_TOKEN` con el token nuevo y `NEXT_PUBLIC_VICINO_BANDEJA_META` = `1`.
    `WHATSAPP_ACCESS_TOKEN` **no se reemplaza**: es el que usan los negocios que contestan por
    WhatsApp. Después, **Redeploy**.
@@ -197,7 +199,7 @@ un administrador ve qué cuenta es de qué negocio, no los mensajes.
 Se borra solo: los avisos a los 7 días; los mensajes a los 180; las conversaciones, a los 180 sin
 actividad. También al darse de baja el negocio, o cuando el equipo quita la cuenta en `/admin/redes`.
 
-Con `20261231001100_borrar_en_las_redes.sql` el negocio también borra, sin pedírselo a nadie:
+El negocio también borra, sin pedírselo a nadie (`20261231001100_borrar_en_las_redes.sql`, ya aplicada):
 
 - **Un mensaje.** Queda su hueco, que dice que se eliminó.
 - **Una conversación.** Se van sus mensajes y el nombre de la persona. La fila vacía dura 8 días, para que
@@ -272,7 +274,20 @@ lee la tienda. En corto:
 
 No es un fallo: es una solicitud, y hay que ver que se termine. Si se encontró algo suyo la termina la
 tarea `limpiar-mis-redes`, en la madrugada; si no, alguien del equipo. Mientras siga abierta, la página que
-Meta le dio a esa persona lo dice. En Supabase, las abiertas:
+Meta le dio a esa persona lo dice.
+
+**Desde el panel.** En `/admin/redes`, «Quien pide que se borre lo suyo» trae las abiertas, de la más vieja a
+la más nueva, con sus redes, su fecha, los días que lleva, qué le falta y su código. Solo las ve un
+administrador, y no dice de quién son. Según lo que diga:
+
+- «Lo que se guardó de ellas se borra solo, de madrugada»: no hay que hacer nada.
+- «Ya debió borrarse»: revisar la tarea, como se explica abajo en «Con `encontrada`».
+- «No queda nada que borrar»: «Cerrar», con la clave de seguridad del panel. Queda en la bitácora.
+- «Hay cuentas conectadas sin anotar de quién son»: ver cuáles y si alguna es suya, como se explica abajo en
+  «Sin `encontrada`». Mientras haya una, no se deja cerrar.
+- «Repite la solicitud»: ya se anotó una cuenta a su nombre, y falta la segunda consulta de ese mismo paso.
+
+Lo que sigue es para esos casos, y para cuando el panel no se pueda usar. En Supabase, las abiertas:
 
 ```sql
 SELECT codigo, encontrada, recibida_at, cortada_at
@@ -316,7 +331,7 @@ SELECT id, red, negocio_id, created_at
   FROM redes_privadas.llaves WHERE estado = 'activa' AND usuario_meta_id IS NULL;
 ```
 
-Si no sale ninguna, no queda nada que borrar: la solicitud se termina a mano, como dice abajo.
+Si no sale ninguna, no queda nada que borrar: la solicitud se cierra desde el panel, o a mano, como dice abajo.
 
 Si la persona escribe con su código y se comprueba que una es suya, se anota y se repite la solicitud.
 Con eso se desconecta y ya sale como `encontrada`: de ahí la termina la tarea.
@@ -328,7 +343,7 @@ SELECT public.pedir_borrado_de_meta(usuario_meta_id, now())
   FROM redes_privadas.solicitudes_de_borrado WHERE codigo = '<código>';
 ```
 
-**Si se acabó a mano**, se termina la solicitud. Su página lo dice, y la base quita de quién era, también
+**Si no se puede desde el panel**, se termina a mano. Su página lo dice, y la base quita de quién era, también
 de las llaves que se le tiraron:
 
 ```sql
@@ -340,7 +355,21 @@ UPDATE redes_privadas.solicitudes_de_borrado SET terminada_at = now(), usuario_m
 
 La borra la tienda, en el menú de esa conversación: «Borrar conversación». `/eliminar-cuenta` y la página de
 cada solicitud dicen que se le puede pedir a ella, o escribirnos a nosotros, aunque la persona no tenga cuenta
-de VICINO. Si nos escribe, la borra el equipo en Supabase, igual para las tres redes.
+de VICINO. Si nos escribe, la borra el equipo, igual para las tres redes.
+
+**Desde el panel**, en `/admin/redes`, «Quien pide que se borre lo suyo». Solo un administrador, y cada paso pide
+la clave de seguridad del panel:
+
+1. Se le pide que, desde su cuenta, le mande a esa tienda una palabra que se inventa en ese momento, de 8 a
+   40 letras y sin espacios. Una de todos los días saldría en conversaciones de otras personas.
+2. «Buscar su conversación», con esa palabra. Sale su nombre, la red, la tienda y, en WhatsApp, cómo termina su
+   número. Lo que escribió no se enseña. Se busca en lo que llegó en los últimos 7 días.
+3. «Vaciar», y confirmar. Se borran su nombre y todos sus mensajes con esa tienda. No se puede deshacer.
+4. Contestarle, como en el paso 3 de abajo.
+
+En la bitácora queda quién buscó y cuántas salieron, y quién vació cuál. La palabra no se guarda ahí.
+
+**A mano**, en Supabase, si el panel no se puede usar o si con la palabra no sale:
 
 **1. Comprobar que la cuenta es suya.** Se le pide que desde ella le mande a esa tienda una palabra que
 se inventa en ese momento. Con la palabra sale su conversación:
@@ -380,13 +409,16 @@ aviso que Meta repita no la llene otra vez, y la quita la tarea `limpiar-mis-red
 - El aviso de privacidad tiene que nombrar los datos que llegan de WhatsApp, Instagram y Messenger, y
   que se guardan 180 días. Va en el aviso nuevo que se está redactando.
 - `/eliminar-cuenta` y la página de cada solicitud ya dicen cómo se borra lo de las redes. La primera,
-  con cualquiera de los tres interruptores prendido. Falta ensayarlo una vez con alguien que no tiene
-  cuenta de VICINO y solo escribió por Instagram o Messenger.
-- Falta ver qué pasa con las respuestas automáticas de Instagram, de la página y de WhatsApp Business.
-  Meta no dice si contestó una persona: si las manda como las demás, también dejan leída la
-  conversación, y nadie la ha visto.
-- `/api/cron/whatsapp-latido`, que avisa si una cuenta deja de recibir, solo mira WhatsApp, y
-  `/api/cron/redes-revision` comprueba que Meta siga mandando los mensajes de las cuentas que conectó
+  con cualquiera de los tres interruptores prendido. Los pasos del panel y los de a mano se ensayan en cada
+  cambio con datos inventados (`scripts/test-panel-de-redes.ts`). Falta hacerlo una vez con alguien de verdad
+  que no tiene cuenta de VICINO y solo escribió por Instagram o Messenger.
+- Meta no documenta cómo avisa de una respuesta automática (de Instagram, de la página o de WhatsApp
+  Business), ni dice si contestó una persona. Por eso se decide por la hora: lo de los primeros 15 segundos
+  no la deja leída. Una automática que tarde más sí la dejaría: al probar con una cuenta de verdad, ver a los
+  cuántos segundos llega el saludo.
+- `/api/cron/whatsapp-latido` avisa a Sentry si Meta deja de mandar, o si una cuenta deja de recibir
+  mientras las demás reciben. Mira Instagram y Messenger solo con «Mis redes» encendida.
+- `/api/cron/redes-revision` comprueba que Meta siga mandando los mensajes de las cuentas que conectó
   cada tienda desde «Mis redes» y de las de Instagram y Messenger que conectó el equipo. De las del
   equipo solo avisa a Sentry: se arreglan con «Conectar» en `/admin/redes`, con la misma página.
 - El paso 15 es también la prueba de algo que no se pudo confirmar sin Meta: que en Instagram el

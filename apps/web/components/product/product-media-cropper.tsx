@@ -46,6 +46,22 @@ interface ProductMediaCropperProps {
 /*  Component                                                          */
 /* ------------------------------------------------------------------ */
 
+/** El fotograma que se ve, recortado al encuadre. */
+async function sacarPortada(v: HTMLVideoElement, area: CropArea, signal: AbortSignal): Promise<Blob> {
+  const canvas = document.createElement("canvas");
+  canvas.width = v.videoWidth;
+  canvas.height = v.videoHeight;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("No canvas context");
+  ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+  try {
+    return await getCroppedProductBlob(dataUrl, area, { signal });
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
+
 export function ProductMediaCropper({
   open,
   mediaSrc,
@@ -174,20 +190,15 @@ export function ProductMediaCropper({
           return;
         }
 
-        const canvas = document.createElement("canvas");
-        canvas.width = v.videoWidth;
-        canvas.height = v.videoHeight;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          toast.error("No pudimos leer este video, intenta con otro", { duration: 2000 });
-          onCancelRef.current();
-          return;
+        // Sin portada el video sale igual: reintentar da lo mismo, y cancelar lo quita.
+        let portada: Blob | null = null;
+        try {
+          portada = await sacarPortada(v, croppedArea, controller.signal);
+        } catch (err) {
+          if (controller.signal.aborted) return;
+          console.error("Crop failed:", err);
+          toast("No pudimos usar la portada que encuadraste. El video se publica igual.", { duration: 5000 });
         }
-        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
-
-        const portada = await getCroppedProductBlob(dataUrl, croppedArea, { signal: controller.signal });
-        canvas.width = canvas.height = 0;
         if (controller.signal.aborted) return;
         onCropComplete({
           type: "video",
@@ -199,11 +210,7 @@ export function ProductMediaCropper({
     } catch (err) {
       if (controller.signal.aborted) return;
       console.error("Crop failed:", err);
-      setError(
-        mediaType === "video"
-          ? "No se pudo recortar el video. Intenta de nuevo u omite el recorte."
-          : "No se pudo recortar la imagen. Intenta de nuevo o cancela y elige otra.",
-      );
+      setError("No se pudo recortar la imagen. Intenta de nuevo o cancela y elige otra.");
     } finally {
       if (!controller.signal.aborted) setSaving(false);
     }

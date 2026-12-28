@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buscarElementos, cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
 import { crearSupabaseFalso, type Fila, type RespuestaFalsa } from "../../../lib/pruebas/supabase-falso";
+import { versionDePublicacion } from "./version-de-publicacion";
 
 const VENDEDOR = { id: "00000000-0000-4000-8000-0000000000b1" };
 const PUBLICACION = "00000000-0000-4000-8000-0000000000c1";
@@ -83,6 +84,8 @@ test("abre con todas las categorias y la ubicacion guardada", async () => {
     { slug: "regalos", is_primary: false },
   ]);
   assert.deepEqual([valores?.ubicacion_lat, valores?.ubicacion_lng, valores?.ubicacion_precision], [19.04, -98.2, "exacta"]);
+  // Para avisar al guardar si cambió mientras tanto.
+  assert.equal(valores?.version, versionDePublicacion({ ...PRODUCTO, product_categories: CATEGORIAS } as unknown as Parameters<typeof versionDePublicacion>[0]));
 });
 
 test("si no se pueden leer las categorias, no abre con una sola", async () => {

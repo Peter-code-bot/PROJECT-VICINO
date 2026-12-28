@@ -1,19 +1,25 @@
+import { cache } from "react";
+import { headers } from "next/headers";
 import { formatPrice, publicProfileName } from "@vicino/shared";
 import { notFound } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/server";
+import { enforce, getClientIp, paginaRateLimit } from "@/lib/rate-limit";
 import { Clock, ImageOff, MessageSquare } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
+import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { CerrarSolicitud } from "@/components/solicitudes/cerrar-solicitud";
 import { OffersList } from "@/components/solicitudes/offers-list";
 import { VolverAPedir } from "@/components/solicitudes/volver-a-pedir";
+import { leerEstado } from "@/lib/solicitudes/mis-solicitudes";
 import { safeRequestReturn } from "@/lib/solicitudes/request-navigation";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
+import { DemasiadasVisitas } from "@/components/shared/demasiadas-visitas";
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -22,7 +28,11 @@ interface Props {
 
 export const dynamic = "force-dynamic";
 
+/** La visita, contada una vez por peticion con el limite por IP de las demas paginas publicas, en su propio cubo. */
+const contarVisita = cache(async () => enforce(paginaRateLimit, `solicitud:${getClientIp(await headers())}`));
+
 export async function generateMetadata({ params }: Props) {
+  if (!(await contarVisita()).ok) return { title: "Solicitud" };
   const { id } = await params;
   const supabase = await createClient();
   const { data } = await supabase
@@ -65,7 +75,6 @@ function EtiquetasCategoria({
 
 function timeLeft(dateStr: string): string {
   const diff = new Date(dateStr).getTime() - Date.now();
-  if (diff <= 0) return "Expirada";
   const hrs = Math.floor(diff / (1000 * 60 * 60));
   if (hrs < 1) return "Menos de 1h";
   if (hrs < 24) return `${hrs}h restantes`;
@@ -74,6 +83,7 @@ function timeLeft(dateStr: string): string {
 }
 
 export default async function SolicitudDetailPage({ params, searchParams }: Props) {
+  if (!(await contarVisita()).ok) return <DemasiadasVisitas />;
   const { id } = await params;
   const returnTo = safeRequestReturn((await searchParams).returnTo);
   const supabase = await createClient();
@@ -116,7 +126,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
   }
 
   // Fetch categories for this request
-  const { data: categories } = await supabase
+  const { data: categories, error: errorCategorias } = await supabase
     .from("purchase_request_categories")
     .select(
       `
@@ -127,6 +137,8 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
     `
     )
     .eq("request_id", id);
+  // Sin ellas pareceria que no tiene, y «Volver a pedir» la publicaria asi.
+  if (errorCategorias) throw new Error("No se pudo cargar la solicitud. Intenta de nuevo.");
 
   // Las ofertas y cuántas son. La base le entrega todas a quien publicó la solicitud, y a
   // los demás solo la suya: ellos ven el número.
@@ -174,7 +186,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
 
   // Nulo si no se pudo contar: el título se queda sin número y no se dice que no hay.
   const total = isOwner ? (responses?.length ?? 0) : conteo.data;
-  const isOpen = request.status === "open" && new Date(request.expires_at) > new Date();
+  const { abierta: isOpen, comoEsta } = leerEstado(request.status, request.expires_at, new Date());
 
   const buyerProfile = request.profiles as unknown as {
     nombre: string;
@@ -194,11 +206,22 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
           <h1 className="font-heading text-base font-bold text-foreground truncate">
             Solicitud
           </h1>
-          {!isOpen && (
-            <span className="ml-auto rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
-              {request.status === "closed" ? "Cerrada" : "Expirada"}
-            </span>
-          )}
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {!isOpen && (
+              <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
+                {comoEsta}
+              </span>
+            )}
+            {user && !isOwner && (
+              <ReportMenuButton
+                targetType="purchase_request"
+                targetId={request.id}
+                targetLabel={request.title}
+                ariaLabel="Reportar solicitud"
+                className="flex min-h-11 min-w-11 items-center justify-center"
+              />
+            )}
+          </div>
         </div>
       </div>
 
@@ -312,7 +335,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
 
         {/* ─── Offers section ─────────────────────────── */}
         <div className="mb-4 flex items-center justify-between">
-          <h3 className="font-heading text-lg font-bold text-foreground inline-flex items-center gap-2">
+          <h3 id="ofertas-titulo" tabIndex={-1} className="font-heading text-lg font-bold text-foreground inline-flex items-center gap-2">
             <MessageSquare className="h-5 w-5" />
             {responsesFailure || total === null ? "Ofertas" : `Ofertas (${total})`}
           </h3>

@@ -122,8 +122,9 @@
 - [ ] T-33 — Push para todas las cuentas del dispositivo (D6=b): tabla
       `dispositivos_push` + `send-push`. **Es un change OpenSpec propio** con
       migración, grants por columna y RLS.
-- [ ] T-34 — CSP a modo de bloqueo (`next.config.ts`). Change propio; aquí
-      solo se anota que es la mitigación real del riesgo de la bóveda.
+- [x] T-34 — CSP a modo de bloqueo (`next.config.ts`). Change propio; aquí
+      solo se anota que es la mitigación real del riesgo de la bóveda. Hecho: la política
+      bloquea (`docs/CSP-BLOQUEO-2026-12-21.md`).
 - [x] T-35 — **Reautenticación para acciones destructivas.** Con el cambio de
       cuenta, una dormida queda a un toque y con todos sus privilegios: quien
       tenga el teléfono desbloqueado puede borrar la cuenta de otra persona o

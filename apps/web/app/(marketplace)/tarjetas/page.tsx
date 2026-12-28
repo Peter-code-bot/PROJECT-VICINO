@@ -3,9 +3,11 @@ import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { Stamp } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { catalogFailure, type CatalogFailure } from "@/lib/catalogo/estado-consulta";
 import { misTarjetas } from "@/lib/lealtad/datos";
-import type { TarjetaResumen } from "@/lib/lealtad/esquemas";
+import { metaQueSeCobra, type TarjetaResumen } from "@/lib/lealtad/esquemas";
 import { TarjetaLealtad } from "@/components/lealtad/tarjeta-lealtad";
+import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 
 export const metadata = { title: "Mis tarjetas de lealtad" };
 
@@ -17,11 +19,11 @@ export default async function TarjetasPage() {
   if (!user) redirect("/login?next=/tarjetas");
 
   let tarjetas: TarjetaResumen[] = [];
-  let fallo = false;
+  let fallo: CatalogFailure | null = null;
   try {
     tarjetas = await misTarjetas(supabase);
   } catch (error) {
-    fallo = true;
+    fallo = catalogFailure(error);
     Sentry.captureException(error, { tags: { surface: "tarjetas", query: "loyalty_mis_tarjetas" } });
   }
 
@@ -33,9 +35,9 @@ export default async function TarjetasPage() {
       </div>
 
       {fallo ? (
-        <p className="rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)] px-4 py-6 text-center text-sm text-[color:var(--fg-muted)]">
-          No pudimos cargar tus tarjetas. Revisa tu conexión e inténtalo de nuevo.
-        </p>
+        <div className="rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)] px-4 py-6 text-center text-sm text-[color:var(--fg)]">
+          <CatalogQueryState failure={fallo} section="tus tarjetas" />
+        </div>
       ) : tarjetas.length === 0 ? (
         <div className="space-y-3 rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)] px-4 py-10 text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[color:var(--bg-elev-2)]">
@@ -55,7 +57,7 @@ export default async function TarjetasPage() {
                   negocio={t.negocio.nombre}
                   nombre={t.program.nombre}
                   premio={t.program.premio}
-                  metaSellos={t.program.meta_sellos}
+                  metaSellos={metaQueSeCobra(t)}
                   sellos={t.sellos_disponibles}
                   color={t.program.color}
                   plantilla={t.program.plantilla}

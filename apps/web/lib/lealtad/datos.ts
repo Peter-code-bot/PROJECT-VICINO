@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database.types";
-import { conLealtad, type MembresiaPropia } from "@/types/loyalty.types";
+import { conLealtad } from "@/types/loyalty.types";
 import {
   miTarjetaSchema,
   misTarjetasSchema,
@@ -50,18 +50,7 @@ export async function programaActivoDe(supabase: Cliente, sellerId: string): Pro
   return data ? programaPublicoSchema.parse(data) : null;
 }
 
-/** La membresia de ESTA persona en un programa (el filtro por cliente evita que el dueño vea las ajenas aqui). */
-export async function membresiaPropiaEn(
-  supabase: Cliente,
-  programId: string,
-  userId: string,
-): Promise<MembresiaPropia | null> {
-  const { data, error } = await conLealtad(supabase)
-    .from("loyalty_memberships")
-    .select("id, sellos_disponibles, status")
-    .eq("program_id", programId)
-    .eq("customer_profile_id", userId)
-    .maybeSingle();
-  if (error) throw error;
-  return data;
+/** La tarjeta de quien pregunta en un programa. Sale de su lista porque ahi viene la meta que se le cobra. */
+export async function membresiaPropiaEn(supabase: Cliente, programId: string): Promise<TarjetaResumen | null> {
+  return (await misTarjetas(supabase)).find(({ program }) => program.id === programId) ?? null;
 }

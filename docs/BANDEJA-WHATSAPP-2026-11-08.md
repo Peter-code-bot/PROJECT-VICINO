@@ -1,11 +1,9 @@
 # Bandeja de WhatsApp (fase 2 de INT-CRM-20261104)
 
-> Estado al 8-nov-2026: rama `feat/bandeja-whatsapp-20261108` sobre `master` `4c8e56b`.
-> PR #98. Codigo completo con pruebas y una revision adversarial aplicada (53 hallazgos
-> sostenidos: 48 corregidos del todo y 5 en parte, ver abajo); build de produccion en
-> verde en el preview de Vercel; **nada aplicado en produccion** (migracion pendiente de Pedro) y
-> **sin app en Meta todavia** (la crea Pedro con la cuenta de administracion de VICINO; ver
-> la lista de clics). La pantalla esta detras de una bandera de build y apagada.
+> Estado al 28-dic-2026: el codigo esta en produccion, **apagado por una bandera de build**, y
+> sus cambios de base estan aplicados. Lo que falta se hace en Meta y en Vercel: ver la lista
+> de clics. Nacio el 8-nov-2026 en el PR #98, con pruebas y una revision adversarial (53
+> hallazgos sostenidos: 48 corregidos del todo y 5 en parte, ver abajo).
 
 ## Que es (y que no es) en el piloto
 
@@ -49,7 +47,8 @@ Cliente escribe al numero del negocio
                     (unico por wamid), no_leidos+1, ultimo_entrante_at = ventana de 24 h.
                     message_echoes[] (campo smb_message_echoes: lo que el negocio contesta en
                     su telefono) entra igual, como saliente, sin tocar la ventana. Si es de
-                    despues de lo ultimo que escribio el cliente, no_leidos queda en 0.
+                    mas de 15 s despues de lo ultimo que escribio el cliente, no_leidos queda
+                    en 0; antes puede ser un saludo automatico, y no cuenta.
                     type edit / revoke cambian el mensaje de original_message_id
                  4. por cada statuses[]: avanza el estado del mensaje saliente (nunca
                     retrocede); si nadie tiene ese wamid, busca el envio pendiente por el id
@@ -81,7 +80,7 @@ Negocio abre /seller/bandeja
 | Pieza | Archivo |
 | --- | --- |
 | Migracion (5 tablas, RLS, 7 RPC, realtime, 4 purgas) | `supabase/migrations/20261217100000_bandeja_whatsapp.sql` |
-| Arnes que la ejecuta en un Postgres embebido, con las que la cambian despues (185 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
+| Arnes que la ejecuta en un Postgres embebido, con las que la cambian despues (201 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
 | Pruebas de base de lo que vino despues | `scripts/test-whatsapp-sin-numero-sql.ts`, `scripts/test-whatsapp-telefono-sql.ts`, `scripts/test-borrar-avisos-de-whatsapp-sql.ts` |
 | Webhook (GET verificacion, POST avisos) | `apps/web/app/api/webhooks/whatsapp/route.ts` |
 | Revision diaria: avisa si Meta, o un numero, deja de mandar durante 24 h | `apps/web/app/api/cron/whatsapp-latido/route.ts` (Vercel Cron, `apps/web/vercel.json`) |
@@ -98,7 +97,7 @@ Negocio abre /seller/bandeja
 | Bandeja del vendedor | `apps/web/app/seller/bandeja/{page.tsx,[id]/page.tsx,hilo-whatsapp.tsx,refresco-bandeja.tsx,actions.ts}` |
 | Admin: conectar, pausar/reactivar, desconectar | `apps/web/app/admin/whatsapp/{page.tsx,actions.ts,conectar-form.tsx}` |
 | Menus | `components/layout/seller-sidebar.tsx`, `components/layout/admin-sidebar.tsx` |
-| Tipos | `apps/web/types/database.types.ts` (editados a mano; regenerar tras aplicar la migracion) |
+| Tipos | `apps/web/types/database.types.ts` (se generan desde produccion con `node scripts/gen-types.mjs`) |
 | Simular un aviso firmado contra la ruta | `scripts/whatsapp-simular-webhook.mjs` |
 | Pruebas (61 casos nuevos) | `lib/whatsapp/*.test.ts`, `lib/cubeta-ip.test.ts`, `app/api/webhooks/whatsapp/route.test.ts`, `app/seller/bandeja/actions.test.ts`, `app/admin/whatsapp/actions.test.ts` |
 | CI | job `unitarias` en `.github/workflows/security.yml` (`pnpm test` en apps/web) |
@@ -282,7 +281,8 @@ El token de "Generate access token" de API Setup caduca en horas; no sirve para 
 
 **C. Supabase (desde el clon principal, que tiene el `.env`)**
 
-9. Aplicar la migracion y regenerar tipos:
+9. **Hecho en produccion**, con las que vinieron despues. Solo sirve para una base nueva:
+   aplicar la migracion y regenerar tipos:
 
    ```bash
    node scripts/apply-migration.mjs supabase/migrations/20261217100000_bandeja_whatsapp.sql --dry-run
@@ -431,7 +431,8 @@ node scripts/whatsapp-simular-webhook.mjs --url https://vicinomarket.com/api/web
 Esperado: `HTTP 200` con `"ok":true`, `"duplicado":false`, `"sin_canal":1` y las demas cuentas en 0.
 Con `--phone-number-id <el conectado>` el mensaje aparece en la bandeja de ese negocio
 (es un mensaje de prueba real para el). Con `--estado <wamid>:delivered` se simula un
-estado de un mensaje enviado.
+estado de un mensaje enviado; con `--desde-telefono`, una respuesta desde el celular del negocio; y con
+`--editar <wamid> --texto "como quedo"`, un mensaje editado (el id lo imprime el guion al mandarlo).
 
 Respuestas y su causa: 401 firma invalida (el secreto del entorno no es el de Vercel; o, si
 Sentry recibio "secretos distintos", Vercel y el Vault no coinciden), 503 falta
@@ -634,7 +635,7 @@ Quien conserva la app WhatsApp Business en su teléfono contesta también desde 
 - **La conversación:** en el menú, junto al nombre. Se van sus mensajes y el nombre, y deja de salir en la lista.
 - **Solo en VICINO:** en la app de la otra persona sigue. Lo que decía no se queda en ninguna tabla, tampoco en el aviso crudo de Meta.
 - **No regresa:** Meta repite un aviso hasta 7 días. La fila vacía dura 8, solo con el número y la hora hasta la que se borró, y nada de antes vuelve a entrar. Lo que el cliente escriba después sí abre la conversación.
-- **Lo contestado desde el teléfono** la deja leída, si fue después de lo último que escribió el cliente: así el siguiente mensaje vuelve a sonar. Falta ver qué pasa con las respuestas automáticas antes de abrirla a negocios de verdad.
+- **Lo contestado desde el teléfono** la deja leída, si fue más de 15 segundos después de lo último que escribió el cliente: así el siguiente mensaje vuelve a sonar. Lo de antes puede ser un mensaje de bienvenida o de ausencia: se ve, pero la conversación sigue sin leer (migración `20261231004500_redes_respuestas_automaticas.sql`).
 - **Si quien lo pide es la persona que escribió**, la borra la tienda, o el equipo con una sola llamada: `SELECT redes_privadas.vaciar_conversacion('whatsapp', '<id>');`. Cómo se comprueba que es suya y de dónde sale el `id`, en `docs/BANDEJA-INSTAGRAM-MESSENGER-2026-12-22.md`.
 - **El número entero:** «Quitar y borrar», en «Mis redes», se lo lleva en ese momento con sus conversaciones. El que solo se desconecta se borra a los 30 días.
 - **Los avisos guardados de un número** se vacían solos al quitarlo: lo quite su tienda, el equipo, la tarea de la madrugada o la baja de la cuenta. Los de otra tienda no se tocan. Si un aviso trae también el número de otra, se vacía entero, y lo que ella ya guardó sigue.

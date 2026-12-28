@@ -393,28 +393,28 @@ describe('R2 (C01) Adversarial Chat Vendor Selector & Concurrency Tests', () => 
     // Simulate React Component Disposed Pattern from ChatProductSelector:
     let activeCatalog: any = null;
     let effectCleanup: (() => void) | null = null;
+    const settled: string[] = [];
 
-    function triggerSelect(sellerId: string) {
+    function triggerSelect(sellerId: string): Promise<void> {
       if (effectCleanup) effectCleanup(); // triggers disposed = true
       let disposed = false;
       effectCleanup = () => { disposed = true; };
 
-      loadChatCatalog(client, [sellerA, sellerB], sellerId)
+      return loadChatCatalog(client, [sellerA, sellerB], sellerId)
         .then(result => {
+          settled.push(sellerId);
           if (disposed) return; // Stale request dropped!
           activeCatalog = result;
         });
     }
 
-    // User triggers Seller A
-    triggerSelect(sellerA);
+    // User triggers Seller A, then clicks Seller B before Seller A completes
+    const slow = triggerSelect(sellerA);
+    const fast = triggerSelect(sellerB);
 
-    // After 20ms, user clicks Seller B before Seller A completes
-    await new Promise(r => setTimeout(r, 20));
-    triggerSelect(sellerB);
-
-    // Wait 150ms for all promises to settle
-    await new Promise(r => setTimeout(r, 150));
+    // Both answers, not a fixed wait: the late one must have arrived to prove it is dropped
+    await Promise.all([slow, fast]);
+    assert.deepEqual(settled, [sellerB, sellerA], 'Seller A answers last');
 
     // The active catalog MUST belong to Seller B, NOT overwritten by Seller A!
     assert.ok(activeCatalog !== null);
@@ -434,6 +434,8 @@ describe('R2 (C01) Adversarial Chat Vendor Selector & Concurrency Tests', () => 
     let cleanup: (() => void) | null = null;
 
     let expectedFinalSeller = '';
+    let accepted = 0;
+    const requests: Promise<void>[] = [];
 
     for (let i = 0; i < 50; i++) {
       const chooseSeller = i % 2 === 0 ? sellerA : sellerB;
@@ -445,19 +447,21 @@ describe('R2 (C01) Adversarial Chat Vendor Selector & Concurrency Tests', () => 
 
       // Give each request a random execution jitter
       const jitter = Math.floor(Math.random() * 20);
-      void (async (curDisposed, target) => {
+      requests.push((async (curDisposed, target) => {
         await new Promise(r => setTimeout(r, jitter));
         const res = await loadChatCatalog(client, [sellerA, sellerB], target);
         if (!curDisposed()) {
+          accepted++;
           currentSelected = res;
         }
-      })(() => disposed, chooseSeller);
+      })(() => disposed, chooseSeller));
     }
 
     // Wait for all jittered executions to finish
-    await new Promise(r => setTimeout(r, 100));
+    await Promise.all(requests);
 
-    // Must strictly match the 50th request
+    // Only the 50th answer counts, whatever order they arrive in
+    assert.equal(accepted, 1);
     assert.equal(currentSelected.sellerId, expectedFinalSeller);
   });
 

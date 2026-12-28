@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { TOPE_ACCION_MS } from "../../lib/auth/con-tope";
-import { buscarElementos, cargarReal, espia } from "../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
 
 /** Deja correr las promesas pendientes sin mover el reloj de la prueba. */
@@ -17,15 +17,16 @@ const vuelta = () => new Promise<void>((listo) => setImmediate(listo));
 const FOTOS = ["https://fotos.test/uno.jpg", "https://fotos.test/dos.jpg"];
 
 interface Boton {
+  "aria-label"?: string;
   className?: string;
   disabled?: boolean;
-  onClick(): unknown;
+  onClick(evento?: object): unknown;
 }
 
 /** La galería de quien vende, con el diseño abierto y la base esperando a que la prueba conteste. */
 async function editarGaleria() {
   const guardados: object[] = [];
-  const respuestas: Array<(respuesta: { error: object | null }) => void> = [];
+  const respuestas: Array<{ contestar: (respuesta: { error?: string }) => void; cortar: (error: Error) => void }> = [];
   const refrescar = espia();
   const avisar = espia<[string]>();
   const pintor = pintorDeCliente();
@@ -34,20 +35,14 @@ async function editarGaleria() {
       react: pintor.react,
       sonner: { toast: { error: avisar } },
       "next/navigation": { useRouter: () => ({ refresh: refrescar }) },
-      "@/lib/supabase/client": {
-        createClient: () => ({
-          from: () => ({
-            update: (fila: object) => ({
-              eq: () => new Promise((contestar) => {
-                guardados.push(fila);
-                respuestas.push(contestar);
-              }),
-            }),
-          }),
+      "@/app/(marketplace)/vender/guardar-galeria": {
+        guardarDisenoDeGaleria: (pedido: object) => new Promise((contestar, cortar) => {
+          guardados.push(pedido);
+          respuestas.push({ contestar, cortar });
         }),
       },
     },
-    aislarEntrada: { reales: ["@/lib/auth/con-tope", "@/lib/utils"] },
+    aislarEntrada: { reales: ["@/lib/auth/con-tope", "@/lib/sin-lanzar", "@/lib/utils"] },
   });
   const galeria = pintor.montar(ProductGallery, { images: FOTOS, title: "Pozol", isOwner: true, productId: "p1" });
   await galeria.tocar("Editar diseño");
@@ -62,12 +57,17 @@ async function editarGaleria() {
     /** Los botones que responden al toque, sin contar los apagados. */
     activos: () => botones().filter(({ props }) => !props.disabled).map(({ nombre }) => nombre),
     apagados: () => botones().filter(({ props }) => props.disabled),
+    /** Las clases de lo que envuelve a los tamaños de la primera foto. */
+    renglonDeTamanos: () => String(buscarPorProp(galeria.arbol(), "role", "group")[0]?.className ?? ""),
     guardar: () => {
       const boton = botones().find(({ nombre }) => nombre === "Guardar");
       assert.ok(boton, "se ve el botón Guardar");
       return boton.props;
     },
-    contestar: (error: object | null) => respuestas.splice(0).forEach((responder) => responder({ error })),
+    contestar: (error?: string) => respuestas.splice(0).forEach(({ contestar }) => contestar(error ? { error } : {})),
+    cortar: (error: Error) => respuestas.splice(0).forEach(({ cortar }) => cortar(error)),
+    /** Los que se tocan sobre cada foto, con su etiqueta. */
+    sobreLasFotos: () => botones().filter(({ nombre }) => !["Guardar", "Cancelar", "Editar diseño"].includes(nombre)),
   };
 }
 
@@ -78,7 +78,7 @@ test("dos toques seguidos en Guardar mandan un solo guardado", async () => {
   const toques = [boton.onClick(), boton.onClick()];
   assert.equal(galeria.guardados.length, 1);
 
-  galeria.contestar(null);
+  galeria.contestar();
   await Promise.all(toques);
   assert.equal(galeria.refrescar.llamadas.length, 1);
   assert.equal(galeria.abierta(), false, "al guardar se cierra la edición");
@@ -90,7 +90,7 @@ test("mientras guarda no se puede acomodar, cancelar ni volver a guardar", async
   const guardado = galeria.guardar().onClick();
   assert.deepEqual(galeria.activos(), []);
 
-  galeria.contestar(null);
+  galeria.contestar();
   await guardado;
   assert.deepEqual(galeria.activos(), ["Editar diseño"]);
 });
@@ -121,7 +121,7 @@ test("si la respuesta no llega, los botones vuelven y el aviso no dice que fall�
   assert.equal(galeria.abierta(), true, "lo acomodado sigue ahí");
 
   const segundo = galeria.guardar().onClick();
-  galeria.contestar(null);
+  galeria.contestar();
   await segundo;
   assert.deepEqual(galeria.guardados[1], galeria.guardados[0]);
   assert.equal(galeria.abierta(), false);
@@ -130,15 +130,55 @@ test("si la respuesta no llega, los botones vuelven y el aviso no dice que fall�
 test("si no se pudo guardar, avisa y deja volver a intentarlo sin perder lo acomodado", async () => {
   const galeria = await editarGaleria();
   const primero = galeria.guardar().onClick();
-  galeria.contestar({ message: "sin red" });
+  galeria.contestar("Aviso sintético de la acción");
   await primero;
-  assert.equal(galeria.avisar.llamadas.length, 1);
+  assert.deepEqual(galeria.avisar.llamadas, [["Aviso sintético de la acción"]]);
   assert.equal(galeria.abierta(), true);
 
   const segundo = galeria.guardar().onClick();
-  galeria.contestar(null);
+  galeria.contestar();
   await segundo;
   assert.equal(galeria.guardados.length, 2);
   assert.deepEqual(galeria.guardados[1], galeria.guardados[0]);
   assert.equal(galeria.abierta(), false);
+});
+
+test("manda las fotos como quedaron y como estaban al abrir el diseño", async () => {
+  const galeria = await editarGaleria();
+  const [derecha] = galeria.sobreLasFotos().filter(({ props }) => props["aria-label"] === "Mover la foto 1 a la derecha");
+  assert.ok(derecha);
+  derecha.props.onClick({ stopPropagation: () => {} });
+  const guardado = galeria.guardar().onClick();
+  assert.deepEqual(galeria.guardados, [{
+    id: "p1", fotos: [FOTOS[1], FOTOS[0]], antes: FOTOS, tamanos: [{ colSpan: 1, rowSpan: 1 }, { colSpan: 3, rowSpan: 2 }],
+  }]);
+  galeria.contestar();
+  await guardado;
+});
+
+test("si la petición se corta o la página es de otra versión, avisa y deja volver a intentarlo", async () => {
+  const deOtraVersion = Object.assign(new Error("sintetico"), { name: "UnrecognizedActionError" });
+  for (const [error, aviso] of [[new TypeError("Failed to fetch"), /^No sabemos si se guardó/], [deOtraVersion, /^VICINO se actualizó/]] as const) {
+    const galeria = await editarGaleria();
+    const guardado = galeria.guardar().onClick();
+    galeria.cortar(error);
+    await guardado;
+    assert.match(galeria.avisar.llamadas[0]![0], aviso);
+    assert.deepEqual([galeria.abierta(), galeria.activos().includes("Guardar")], [true, true]);
+  }
+});
+
+test("a 375 px, los botones sobre una foto de una columna miden 44 y caben", async () => {
+  const galeria = await editarGaleria();
+  const botones = galeria.sobreLasFotos();
+  assert.deepEqual(botones.map(({ nombre, props }) => nombre || props["aria-label"]), [
+    "S", "M", "L", "XL", "Mover la foto 1 a la derecha", "S", "M", "L", "XL", "Mover la foto 2 a la izquierda",
+  ]);
+  for (const { nombre, props } of botones) {
+    assert.match(props.className ?? "", /(?=.*\bh-11\b)(?=.*\bw-11\b)(?=.*\bshrink-0\b)/, nombre || props["aria-label"]);
+    // Agrandar el elegido lo sacaba de la foto.
+    assert.doesNotMatch(props.className ?? "", /scale-/);
+  }
+  // Una columna deja 117 × 136: un renglón de flechas y dos de dos tamaños (88 + 4 de ancho, 44 + 88 de alto).
+  assert.match(galeria.renglonDeTamanos(), /(?=.*\bflex-wrap\b)(?=.*\bgap-x-1\b)(?!.*\bgap-y?-\d)/);
 });

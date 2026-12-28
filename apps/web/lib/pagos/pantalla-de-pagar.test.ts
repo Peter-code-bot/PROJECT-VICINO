@@ -9,6 +9,7 @@ import { inspect } from "node:util";
 import { createElement, type ElementType, type ReactNode } from "react";
 import * as runtime from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TOPE_ACCION_MS } from "../auth/con-tope";
 import { cargarReal, espia } from "../pruebas/cargar-real";
 import type { DatosPrepararPago, EstadoOrden } from "./tipos";
 
@@ -20,13 +21,13 @@ interface Guion {
   /** Como esta la orden cuando la pantalla pregunta. */
   sincronizar: EstadoOrden | Fallo;
   /** Lo que contesta Stripe.js al tocar «Apartar el pago»; `null` es que si. */
-  tarjeta?: { type: string; code?: string; message?: string } | "revienta" | null;
-  /** Stripe.js no se pudo descargar: sin conexion o con un bloqueador. */
-  sinStripe?: boolean;
+  tarjeta?: { type: string; code?: string; message?: string } | "revienta" | "no contesta" | null;
+  /** Stripe.js no se pudo descargar (sin conexion o con un bloqueador), o la descarga se queda a medias. */
+  sinStripe?: boolean | "no termina";
 }
 
 const siguiente = () => new Promise((listo) => setImmediate(listo));
-const REINTENTAR = /Intentar de nuevo/;
+const REINTENTAR = /Reintentar/;
 const FORMULARIO = /Apartar el pago/;
 const APARTADO = /Listo: el monto quedó apartado/;
 const SIN_RED: Fallo = { ok: false, error: "proveedor_no_disponible" };
@@ -42,12 +43,14 @@ async function montar(guion: Guion) {
   let efectos: Array<() => unknown> = [];
   let enviar: ((evento: { preventDefault: () => void }) => void) | undefined;
   let noCarga: ((evento: { error: { type: string; code?: string; payment_intent?: object } }) => void) | undefined;
+  let aparece: (() => void) | undefined;
   let opcionesDelRecuadro: unknown;
   let botones = new Map<unknown, () => void>();
   const crear = (como: "jsx" | "jsxs") => (tipo: ElementType, props: Record<string, unknown>, clave?: string) => {
     if (tipo === "form") enviar = props.onSubmit as typeof enviar;
     if (props.onLoadError) {
       noCarga = props.onLoadError as typeof noCarga;
+      aparece = props.onReady as typeof aparece;
       opcionesDelRecuadro = props.options;
     }
     if (tipo === "button" && props.onClick) botones.set(props.children, props.onClick as () => void);
@@ -75,6 +78,7 @@ async function montar(guion: Guion) {
       "@/lib/observability/reportar": { reportarError },
       "@stripe/stripe-js/pure": {
         loadStripe: async () => {
+          if (guion.sinStripe === "no termina") return new Promise(() => {});
           if (guion.sinStripe) throw new Error("Failed to load Stripe.js");
           return null;
         },
@@ -86,6 +90,7 @@ async function montar(guion: Guion) {
           confirmPayment: async () => {
             llamadas.push("confirmar");
             if (guion.tarjeta === "revienta") throw new Error("elements should have a mounted Payment Element");
+            if (guion.tarjeta === "no contesta") return new Promise(() => {});
             return { error: guion.tarjeta ?? undefined };
           },
         }),
@@ -115,6 +120,7 @@ async function montar(guion: Guion) {
     return renderToStaticMarkup(PagarOrden({ ordenId: "o1", rutaChat: "/chat/c1", montoCentavos: 10_000 }));
   };
   pintar();
+  const DE_LA_PANTALLA = efectos.length;
   for (const efecto of efectos) efecto();
   await siguiente();
   return {
@@ -130,8 +136,26 @@ async function montar(guion: Guion) {
       assert.doesNotMatch(pintar(), FORMULARIO, "mientras se pregunta como quedo no hay un boton que no responde");
       await siguiente();
     },
-    /** Toca «Apartar el pago» tantas veces seguidas, antes de que React vuelva a pintar. */
+    /** Pone el recuadro en la pantalla: corre lo que deja puesto el formulario, sin repetir lo de la pantalla. */
+    ponerElRecuadro: () => {
+      assert.match(pintar(), FORMULARIO);
+      const quitar = efectos.slice(DE_LA_PANTALLA).map((efecto) => efecto());
+      return () => quitar.forEach((fn) => { if (typeof fn === "function") fn(); });
+    },
+    apareceElRecuadro: () => {
+      assert.ok(aparece, "nadie escucha si el recuadro aparece");
+      aparece();
+    },
+    /** Lo que haria un toque o un Enter antes de que aparezca el recuadro. */
+    enviarSinRecuadro: async () => {
+      assert.match(pintar(), /disabled=""[^>]*>(?:(?!<\/button>)[^])*Apartar el pago/, "sin recuadro no hay que pagar");
+      enviar?.({ preventDefault: () => {} });
+      await siguiente();
+    },
+    /** Con el recuadro ya puesto, toca «Apartar el pago» tantas veces seguidas, antes de que React vuelva a pintar. */
     pagar: async (veces = 1) => {
+      pintar();
+      aparece?.();
       const html = pintar();
       assert.match(html, FORMULARIO);
       assert.doesNotMatch(html, /disabled=""/, "el boton no responde");
@@ -176,13 +200,13 @@ test("antes de pedir la tarjeta se pregunta como va el pago: el banco pudo apart
   assert.deepEqual(pendiente.llamadas, ["sincronizar", "preparar"]);
 });
 
-test("si no se pudo saber como va el pago, no pide la tarjeta: «Intentar de nuevo» vuelve a preguntar", async () => {
+test("si no se pudo saber como va el pago, no pide la tarjeta: «Reintentar» vuelve a preguntar", async () => {
   const guion: Guion = { sincronizar: SIN_RED };
   const pantalla = await montar(guion);
   assert.match(pantalla.pintar(), REINTENTAR);
   assert.doesNotMatch(pantalla.pintar(), FORMULARIO);
   guion.sincronizar = "autorizada";
-  await pantalla.tocar("Intentar de nuevo");
+  await pantalla.tocar("Reintentar");
   assert.match(pantalla.pintar(), APARTADO);
   assert.deepEqual(pantalla.llamadas, ["sincronizar", "sincronizar"]);
 });
@@ -201,7 +225,7 @@ test("un pago que ya avanzo no dice que quedo apartado, ni manda por un codigo q
     const { html } = await abrir({ sincronizar: estado });
     assert.match(html, /Este pago ya avanzó\. Mira cómo va en el chat\./, estado);
     assert.match(html, /<a href="\/chat\/c1">Volver al chat/, estado);
-    assert.doesNotMatch(html, /quedó apartado|Ya estoy con el vendedor|Intentar de nuevo|text-danger/, estado);
+    assert.doesNotMatch(html, /quedó apartado|Ya estoy con el vendedor|Reintentar|text-danger/, estado);
   }
 });
 
@@ -259,7 +283,21 @@ test("si el formulario de la tarjeta no se pudo descargar, lo dice y deja intent
   assert.doesNotMatch(pantalla.pintar(), FORMULARIO, "un boton que no responde");
   assert.equal(pantalla.avisosASentry.length, 1, "tambien puede ser una regla nuestra que bloquea el script");
   guion.sinStripe = false;
-  await pantalla.tocar("Intentar de nuevo");
+  await pantalla.tocar("Reintentar");
+  await pantalla.pagar();
+});
+
+test("si el formulario de la tarjeta no termina de cargar, a los 20 segundos lo dice y ofrece «Reintentar»", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const guion: Guion = { sincronizar: "pendiente_pago", sinStripe: "no termina" };
+  const pantalla = await montar(guion);
+  assert.match(pantalla.pintar(), /Preparando el pago/);
+  t.mock.timers.tick(TOPE_ACCION_MS);
+  await siguiente();
+  assert.match(pantalla.pintar(), /No pudimos abrir el formulario de la tarjeta\. Revisa tu conexión/);
+  assert.match(pantalla.pintar(), REINTENTAR);
+  guion.sinStripe = false;
+  await pantalla.tocar("Reintentar");
   await pantalla.pagar();
 });
 
@@ -272,11 +310,66 @@ test("si Stripe.js cargo pero el recuadro de la tarjeta no, tambien lo dice, y a
   const avisado = inspect(pantalla.avisosASentry, { depth: 9 });
   assert.match(avisado, /api_connection_error/);
   assert.doesNotMatch(avisado, /secreto-sintetico/);
-  await pantalla.tocar("Intentar de nuevo");
+  await pantalla.tocar("Reintentar");
   // El recuadro tampoco abre un pago que ya se aparto en otra pestaña: no es la conexion.
   guion.sincronizar = "autorizada";
   await pantalla.fallaElRecuadro();
   assert.match(pantalla.pintar(), APARTADO);
+});
+
+test("si el recuadro de la tarjeta nunca aparece ni da error, a los 20 segundos lo dice y ofrece «Reintentar»", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const guion: Guion = { sincronizar: "pendiente_pago" };
+  const pantalla = await montar(guion);
+  pantalla.ponerElRecuadro();
+  t.mock.timers.tick(TOPE_ACCION_MS - 1);
+  await siguiente();
+  assert.match(pantalla.pintar(), FORMULARIO, "todavía puede aparecer");
+  t.mock.timers.tick(1);
+  await siguiente();
+  assert.match(pantalla.pintar(), /No pudimos abrir el formulario de la tarjeta\. Revisa tu conexión/);
+  assert.doesNotMatch(pantalla.pintar(), FORMULARIO, "un boton que no responde");
+  assert.match(inspect(pantalla.avisosASentry, { depth: 9 }), /payment_element no_aparecio/);
+  await pantalla.tocar("Reintentar");
+  await pantalla.pagar();
+});
+
+test("mientras el recuadro no aparece no se puede pagar, y tocar el botón no esconde que nunca llegó", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pantalla = await montar({ sincronizar: "pendiente_pago", tarjeta: "no contesta" });
+  pantalla.ponerElRecuadro();
+  await pantalla.enviarSinRecuadro();
+  assert.deepEqual(pantalla.llamadas, ["sincronizar", "preparar"], "no se confirma un pago sin tarjeta");
+  t.mock.timers.tick(TOPE_ACCION_MS);
+  await siguiente();
+  assert.match(pantalla.pintar(), /No pudimos abrir el formulario de la tarjeta/);
+  assert.match(pantalla.pintar(), REINTENTAR);
+});
+
+test("si el recuadro ya apareció, se quitó o se está pagando, su plazo no interrumpe", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pasa = async () => {
+    t.mock.timers.tick(TOPE_ACCION_MS * 2);
+    await siguiente();
+  };
+  const listo = await montar({ sincronizar: "pendiente_pago" });
+  // Al aparecer se vuelve a pintar: el plazo de antes se quita y no se pone otro.
+  const quitar = listo.ponerElRecuadro();
+  listo.apareceElRecuadro();
+  quitar();
+  listo.ponerElRecuadro();
+  await pasa();
+  assert.match(listo.pintar(), FORMULARIO);
+  assert.equal(listo.avisosASentry.length, 0);
+
+  const pagando = await montar({ sincronizar: "pendiente_pago", tarjeta: "no contesta" });
+  const quitarElDeAntes = pagando.ponerElRecuadro();
+  await pagando.pagar();
+  quitarElDeAntes();
+  pagando.ponerElRecuadro();
+  await pasa();
+  assert.match(pagando.pintar(), FORMULARIO, "su banco puede estar preguntándole algo");
+  assert.equal(pagando.avisosASentry.length, 0);
 });
 
 test("fallar o cerrar el reto del banco se dice como es: ni la conexion ni los datos de la tarjeta", async () => {
@@ -344,7 +437,7 @@ test("con el si de Stripe.js, si la orden no ha cambiado o no se pudo saber, se 
     await pantalla.pagar();
     for (let vez = 0; vez < 2; vez++) {
       assert.match(pantalla.pintar(), /Todavía no tenemos la respuesta de tu banco/);
-      assert.doesNotMatch(pantalla.pintar(), /Apartar el pago|Intentar de nuevo/);
+      assert.doesNotMatch(pantalla.pintar(), /Apartar el pago|Reintentar/);
       await pantalla.tocar("Revisar otra vez");
     }
     guion.sincronizar = "autorizada";

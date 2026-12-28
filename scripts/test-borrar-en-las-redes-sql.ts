@@ -14,7 +14,8 @@ import { CLIENTA, conversacionesEn, hace, nuevoId, tabla, unico, type Suceso, ty
 import { MOTIVOS, revisarLimpieza } from "./lib/limpieza-de-redes.mjs";
 import { aplicar, leerDelRepo, revertir } from "./lib/pglite-moderacion";
 import {
-  ADMIN, AL_DIA, AVISOS, A_TODOS, BORRAR, CON_CLAVE, MIGRACION, PAPELES, REVERSION_DE_AL_DIA, REVERSION_DE_AVISOS, REVERSION_DE_BORRAR, SOLTAR, TEXTOS,
+  ADMIN, AL_DIA, AUTOMATICAS, AVISOS, A_TODOS, BORRAR, CON_CLAVE, EN_EL_PANEL, MIGRACION, PAPELES, REVERSION_DE_AL_DIA, REVERSION_DE_AUTOMATICAS, REVERSION_DE_AVISOS, REVERSION_DE_BORRAR,
+  REVERSION_DE_EN_EL_PANEL, SOLTAR, TEXTOS,
   avisoDeCuentaDeWhatsApp, avisoDeWhatsApp, cargarCofre, crearBaseDeRedes, foto, idDeMeta, lasQueSiguen, llamar, nuevaLlave, nuevaTienda,
   rechaza, type Fila, type Papel, type Red,
 } from "./lib/pglite-redes";
@@ -52,7 +53,11 @@ before(async () => {
   const cofre = await cargarCofre();
   [db, deAntes] = [await crear(), await crear()];
   await aplicar(db, BORRAR);
-  for (const siguiente of lasQueSiguen(BORRAR)) await aplicar(db, siguiente);
+  // Las que siguieron van en las dos: asi, entre una y otra, lo que cambia es solo de esta. Menos las que se ponen encima de esta,
+  // que en la base de antes no caben: se revierten antes de comparar.
+  for (const siguiente of lasQueSiguen(BORRAR)) {
+    for (const base of siguiente === AUTOMATICAS || siguiente === EN_EL_PANEL ? [db] : [db, deAntes]) await aplicar(base, siguiente);
+  }
   [r, antes] = [conversacionesEn(db, cofre, SECRETO), conversacionesEn(deAntes, cofre, SECRETO)];
 });
 after(async () => { await Promise.all([db?.close(), deAntes?.close()]); });
@@ -1038,6 +1043,13 @@ const COLUMNAS = ["canales_whatsapp conectada_at", "conversaciones_meta borrada_
 type Foto = Awaited<ReturnType<typeof foto>>;
 const sinCuerpos = ({ funciones, ...resto }: Foto) => ({ ...resto, funciones: funciones.map(({ cuerpo: _, ...ficha }) => ficha) });
 const cuerpos = ({ funciones }: Foto) => new Map(funciones.map(({ firma, cuerpo }) => [firma, cuerpo]));
+
+// Desde aqui se mira solo lo de esta migracion: se quita la que vino despues.
+test("las que le siguen se revierten primero", async () => {
+  await rechaza(revertir(db, REVERSION_DE_BORRAR), "P0001");
+  await revertir(db, REVERSION_DE_EN_EL_PANEL);
+  await revertir(db, REVERSION_DE_AUTOMATICAS);
+});
 
 test("cambia once funciones por dentro y agrega tres; las columnas, y nada mas", async () => {
   const [de, a] = [await foto(deAntes), await foto(db)];

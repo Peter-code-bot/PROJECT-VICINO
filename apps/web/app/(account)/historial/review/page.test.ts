@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { cargarReal } from "../../../../lib/pruebas/cargar-real";
-import { crearSupabaseFalso, type Fila } from "../../../../lib/pruebas/supabase-falso";
+import { cargarReal, sentryEspia } from "../../../../lib/pruebas/cargar-real";
+import { crearSupabaseFalso, errorNoEsUnaFila, type Fila, type RespuestaFalsa } from "../../../../lib/pruebas/supabase-falso";
 
 const COMPRADOR = { id: "00000000-0000-4000-8000-0000000000a1" };
 const VENTA = {
@@ -18,9 +18,11 @@ const RESENA = { rating: 4, comentario: "Llegó a tiempo.\nMuy amable.", fotos: 
 
 const DEL_HISTORIAL = { sale: "v1", type: "buyer_to_seller", tab: "compras", comprasPage: "2" };
 
-async function abrir(resena?: Fila, params: Record<string, string> = DEL_HISTORIAL, usuario = COMPRADOR) {
+async function abrir(resena?: Fila, params: Record<string, string> = DEL_HISTORIAL, usuario = COMPRADOR, perfil?: RespuestaFalsa) {
+  const sentry = sentryEspia();
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario,
+    errores: perfil ? { profiles: perfil } : {},
     tablas: { sale_confirmations: [VENTA], reviews: resena ? [resena] : [], profiles: [{ nombre: "Vendedora de prueba" }] },
   });
   const { default: Pagina } = await cargarReal<{
@@ -30,13 +32,27 @@ async function abrir(resena?: Fila, params: Record<string, string> = DEL_HISTORI
       "next/navigation": { redirect: (a: string) => { throw new Error(`redirige a ${a}`); } },
       "next/link": { default: ({ href, className, children }: { href: string; className: string; children: ReactNode }) => createElement("a", { href, className }, children) },
       "@/lib/supabase/server": { createClient: async () => cliente },
+      "@sentry/nextjs": sentry,
       "./review-form": { ReviewForm: ({ reviewType, returnHref }: Record<string, string>) => `FORMULARIO ${reviewType} ${returnHref}` },
     },
   });
   const html = renderToStaticMarkup(await Pagina({ searchParams: Promise.resolve(params) }));
   const lectura = new URL(peticiones.find(({ recurso }) => recurso === "reviews")!.url).searchParams;
-  return { html, lectura };
+  return { html, lectura, reportes: sentry.captureException.llamadas.length };
 }
+
+test("sin poder leer el nombre de la otra persona la reseña se escribe igual, y el fallo se reporta", async () => {
+  for (const [perfil, reportes] of [
+    [undefined, 0],
+    // Su perfil ya no se puede ver: no es un fallo.
+    [{ status: 406, body: errorNoEsUnaFila(0) }, 0],
+    [{ status: 500, body: { code: "57014", message: "corte" } }, 1],
+  ] as const) {
+    const abierta = await abrir(undefined, DEL_HISTORIAL, COMPRADOR, perfil);
+    assert.match(abierta.html, /FORMULARIO/);
+    assert.equal(abierta.reportes, reportes);
+  }
+});
 
 test("una venta ya reseñada enseña esa reseña, con estrellas, texto y fotos, y deja volver", async () => {
   const { html, lectura } = await abrir(RESENA);
@@ -49,9 +65,11 @@ test("una venta ya reseñada enseña esa reseña, con estrellas, texto y fotos, 
   assert.equal(lectura.get("reviewer_id"), `eq.${COMPRADOR.id}`, "solo se enseña la propia");
 });
 
-test("si la reseña está oculta lo dice, y no la da por publicada", async () => {
+// También nace oculta la de una cuenta del equipo, sin que nadie la moderara.
+test("si la reseña está oculta lo dice, sin decir quién la ocultó, y no la da por publicada", async () => {
   const { html } = await abrir({ ...RESENA, visible: false });
-  assert.match(html, /Está oculta por moderación/);
+  assert.match(html, /Está oculta: solo tú la ves\./);
+  assert.doesNotMatch(html, /moderaci/);
   assert.match(html, /Llegó a tiempo/);
   assert.doesNotMatch(html, /publicada/);
 });

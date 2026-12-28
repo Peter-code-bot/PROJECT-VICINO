@@ -91,9 +91,10 @@ async function main() {
   });
 
   await prueba("TRANSICIONES coincide con pagos_transicion_valida en los 81 pares", async () => {
-    const sql = readFileSync(join(MIGRACIONES, archivosPagos.find((f) => f.startsWith("20261217090100"))!), "utf8");
-    const m = sql.match(/CREATE FUNCTION public\.pagos_transicion_valida[\s\S]*?\$\$[\s\S]*?\$\$;/);
-    assert.ok(m, "no se encontro pagos_transicion_valida en la migracion 120100");
+    // La ultima definicion: es la que queda viva.
+    const m = archivosPagos.flatMap((f) => [...readFileSync(join(MIGRACIONES, f), "utf8")
+      .matchAll(/CREATE (?:OR REPLACE )?FUNCTION public\.pagos_transicion_valida[\s\S]*?\$\$[\s\S]*?\$\$;/g)]).at(-1);
+    assert.ok(m, "no se encontro pagos_transicion_valida en las migraciones");
     const db = new PGlite();
     try {
       await db.exec(m[0]);

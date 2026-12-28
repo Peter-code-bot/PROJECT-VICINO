@@ -20,7 +20,7 @@ async function montarFormulario(
   profile: object,
   respuesta: object = { saved: {}, fieldErrors: {} },
   tieneConfirmacionVisibilidad = false,
-  { sesionCerrada = false } = {},
+  { sesionCerrada = false, activeProductCount = 0 }: { sesionCerrada?: boolean; activeProductCount?: number | null } = {},
 ) {
   const pintor = pintorDeCliente();
   const guardar = espia<[FormData]>();
@@ -50,7 +50,7 @@ async function montarFormulario(
       window: { location, history: { pushState: cambiarRuta, replaceState: cambiarRuta }, scrollTo: () => {}, addEventListener: () => {}, removeEventListener: () => {} },
     },
   });
-  const props = { profile, activeProductCount: 0, tieneConfirmacionVisibilidad };
+  const props = { profile, activeProductCount, tieneConfirmacionVisibilidad };
   const pintado = pintor.montar(ProfileForm, props);
   const cambiarCampo = (campo: string, valor: string, seccion = "datos-personales") => {
     ruta = `?seccion=${seccion}&campo=${campo}`;
@@ -160,7 +160,7 @@ test("los saltos de línea de Windows cuentan una vez y no marcan un cambio", as
 });
 
 test("el aviso de desactivar exige confirmación, Escape lo cierra y cancelar conserva los cambios pendientes", async () => {
-  const formulario = await montarFormulario(VENDEDOR, { saved: { es_vendedor: false, seller_type: "casual" }, fieldErrors: {} });
+  const formulario = await montarFormulario(VENDEDOR, { saved: { es_vendedor: false, seller_type: "casual" }, fieldErrors: {} }, false, { activeProductCount: 2 });
   formulario.cambiarCampo("bio", "La bio nueva");
   formulario.editarModo(false);
   await formulario.tocar("Guardar cambios");
@@ -182,6 +182,23 @@ test("el aviso de desactivar exige confirmación, Escape lo cierra y cancelar co
   formulario.ruta("?seccion=datos-personales&campo=bio");
   assert.equal(buscarPorProp(formulario.arbol(), "field", "bio")[0]?.value, "La bio nueva");
 });
+
+for (const [cuantas, dice] of [
+  [3, "Tus 3 publicaciones activas se pausarán y dejarán de verse; se conservarán."],
+  [1, "Tu publicación activa se pausará y dejará de verse; se conservará."],
+  [0, ""],
+  [null, "Si tienes publicaciones activas, se pausarán y dejarán de verse; se conservarán."],
+] as const) {
+  test(`al desactivar con ${cuantas ?? "no se sabe cuántas"} activas, dice una sola vez qué les pasa`, async () => {
+    const formulario = await montarFormulario(VENDEDOR, undefined, false, { activeProductCount: cuantas });
+    formulario.editarModo(false);
+    await formulario.tocar("Guardar cambios");
+    const [descripcion] = buscarPorProp(formulario.arbol(), "id", "disable-seller-description");
+    const texto = textoDe(descripcion?.children);
+    assert.ok(texto.startsWith(`${dice}Tus enlaces de contacto y redes se quitarán de tu perfil público.`), texto);
+    assert.doesNotMatch(texto.slice(dice.length), /pausar|activas?\b/);
+  });
+}
 
 test("useSalirSinGuardar refleja cambios pendientes y Volver al perfil usa ConfirmacionCuenta", async () => {
   const formulario = await montarFormulario(COMPRADOR, { saved: { bio: "Bio actualizada" }, fieldErrors: {} });
@@ -256,7 +273,7 @@ test("el fallo general del guardado no se borra al quitar el aviso de la foto", 
 });
 
 /** La página, con lo que contesta la lectura del perfil. */
-async function abrirPagina(lectura: { data: object | null; error: object | null }) {
+async function abrirPagina(lectura: { data: object | null; error: object | null }, conteo: object = { count: 3, error: null }) {
   const Formulario = () => null;
   const sentry = sentryEspia();
   let columnas: string[] = [];
@@ -271,7 +288,7 @@ async function abrirPagina(lectura: { data: object | null; error: object | null 
       return consulta;
     },
     single: async () => lectura,
-    then: (seguir: (valor: object) => void) => seguir({ count: 3 }),
+    then: (seguir: (valor: object) => void) => seguir(conteo),
   };
   const { default: Pagina } = await cargarReal<{ default: (props: object) => Promise<unknown> }>("app/(marketplace)/perfil/editar/page.tsx", {
     stubs: {
@@ -304,6 +321,15 @@ for (const [caso, error] of [["falla", CORTE], ["no trae nada", null]] as const)
     assert.equal(sentry.captureException.llamadas.length, 1);
   });
 }
+
+test("si no se pudieron contar las activas, el formulario se abre sin decir que son cero, y se reporta", async () => {
+  // Al contar sin pedir filas, la respuesta puede llegar sin número y sin error.
+  for (const [error, reportes] of [[CORTE, 1], [null, 0]] as const) {
+    const { sentry, formularios } = await abrirPagina({ data: VENDEDOR, error: null }, { count: null, error });
+    assert.equal(formularios[0]?.props?.activeProductCount, null);
+    assert.equal(sentry.captureException.llamadas.length, reportes);
+  }
+});
 
 test("la página pide si la identidad está verificada", async () => {
   const { columnas } = await abrirPagina({ data: VENDEDOR, error: null });

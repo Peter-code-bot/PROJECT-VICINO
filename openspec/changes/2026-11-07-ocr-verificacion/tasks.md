@@ -1,5 +1,9 @@
 # Tasks — OCR de documentos de verificación
 
+> **Estado al 28-dic-2026.** La fase 1 está en `master` desde el 16-dic (`588eb9c9`) y no lee ningún
+> documento: sigue sin haber lector. T-16 era previa a unir la rama. Lo demás espera las decisiones de T-00
+> y T-01.
+
 > `[x]` = escrito y probado en la rama `feat/verificacion-ocr-20261107`. No
 > significa fusionado ni activado en producción. Cada fase de código cierra con
 > el CODEX Adversarial Review Loop (`CLAUDE.md`), `pnpm build` local y la
@@ -46,7 +50,7 @@
       analizador de URL los quita o los codifica) cuenta como repetida. No
       detecta el mismo contenido subido con dos nombres: eso pediría comparar
       los bytes.
-- [ ] T-15 — Que la CI corra las pruebas de `apps/web/lib` (lo agrega otra rama;
+- [x] T-15 — Que la CI corra las pruebas de `apps/web/lib` (lo agrega otra rama;
       las de esta están escritas con imports relativos para eso).
 - [ ] T-16 — Fase secuencial: `pnpm type-check`, `pnpm lint` y `pnpm build` de
       la app con estos cambios. Hecho el 7-nov en esta rama: `tsc --noEmit` del

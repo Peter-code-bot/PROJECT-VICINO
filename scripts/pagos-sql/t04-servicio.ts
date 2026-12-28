@@ -969,8 +969,8 @@ export async function pruebasServicio(): Promise<void> {
       const de = (orden_id: string, pago_externo_id: string) =>
         ({ orden_id, proveedor: "falso", cuenta_externa_id: "acct_falso_B", pago_externo_id });
       assert.deepEqual(await porVencer(), [de(casi, "pi_casi"), de(sinPagar, "pi_sin_pagar"), de(apartada, "pi_apartada")]);
-      // La de plazo mas nuevo primero: una vieja que no puede vencer no le quita el lugar.
-      for (const n of [1, 0, -5]) assert.deepEqual(await porVencer(n), [de(casi, "pi_casi")], `con limite ${n}`);
+      // Si no caben todas, se queda la de plazo mas viejo: es la que vence primero.
+      for (const n of [1, 0, -5]) assert.deepEqual(await porVencer(n), [de(apartada, "pi_apartada")], `con limite ${n}`);
       assert.equal((await porVencer(null)).length, 3);
 
       // Lo que hace el trabajador con cada una, y despues vence.

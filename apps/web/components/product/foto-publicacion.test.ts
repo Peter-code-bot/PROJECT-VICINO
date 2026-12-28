@@ -155,6 +155,12 @@ for (const [donde, tarjeta] of Object.entries(TARJETAS)) {
   });
 }
 
+test("la publicacion de una resena que ya no se ve: dice lo que se vendio, y si no se sabe, que no esta", async () => {
+  const resena = TARJETAS["la publicacion de una resena"]!;
+  assert.equal(textoDe((await pintar(resena, { product: null, titulo: "Pan de ayer" })).arbol()), "Pan de ayer");
+  assert.equal(textoDe((await pintar(resena, { product: null })).arbol()), "Producto no disponible");
+});
+
 test("si despues cambian la foto, la nueva si se intenta", async () => {
   const pintor = pintorDeCliente();
   const { FotoPublicacion } = await cargarReal<{ FotoPublicacion: (p: unknown) => unknown }>("components/product/foto-publicacion.tsx", {

@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { COMMUNITY_POST_MAX } from "@vicino/shared";
 import { cortarTexto } from "./cortar-texto";
 import { buscarElementos, buscarPorProp, cargarReal, sentryEspia, WEB } from "./pruebas/cargar-real";
 import { pintorDeCliente } from "./pruebas/pintar-cliente";
@@ -203,6 +204,14 @@ test("al pegar un texto largo en un reporte, lo que queda no termina en medio em
   assert.equal(quedaAl("Me cobró dos veces 😡 "), "Me cobró dos veces 😡 ", "mientras se escribe no se toca nada");
 });
 
+test("al pegar un texto largo en el muro, lo que queda no termina en medio emoji", async () => {
+  const { montar } = await pantalla("components/comunidades/post-composer.tsx");
+  const cuadro = montar("PostComposer", { placeholder: "Comparte algo", communityId: "c1", autorId: "yo", autor: { nombre: "Yo", foto: null }, onEnviar: async () => null });
+  const campo = () => buscarElementos(cuadro.arbol(), "textarea")[0]?.props as { value: string; onChange(e: object): void };
+  campo().onChange({ target: { value: `${letras(COMMUNITY_POST_MAX - 1)}😀 y sigue` } });
+  assert.equal(campo().value, letras(COMMUNITY_POST_MAX - 1));
+});
+
 /** Cortar a mano lo que alguien escribe o escribió. «slice(0, 5)» es la hora de un evento. */
 const A_MANO = [
   /\.target\.value\.slice\(0, (?!5\))/,
@@ -213,8 +222,7 @@ test("ninguna pantalla corta a mano lo que alguien escribe", () => {
   const cortes = ["app", "components"]
     .flatMap((carpeta) => readdirSync(path.join(WEB, carpeta), { recursive: true, encoding: "utf8" })
       .map((ruta) => `${carpeta}/${ruta.replaceAll("\\", "/")}`))
-    // El cuadro de publicar se queda fuera hasta que entre el #394, que lo está cambiando.
-    .filter((ruta) => ruta.endsWith(".tsx") && !ruta.endsWith(".test.tsx") && !ruta.endsWith("/post-composer.tsx"))
+    .filter((ruta) => ruta.endsWith(".tsx") && !ruta.endsWith(".test.tsx"))
     .flatMap((ruta) => readFileSync(path.join(WEB, ruta), "utf8").split("\n")
       .flatMap((linea, i) => (A_MANO.some((forma) => forma.test(linea)) ? [`${ruta}:${i + 1}`] : [])));
   assert.deepEqual(cortes, [], "usa cortarTexto()");

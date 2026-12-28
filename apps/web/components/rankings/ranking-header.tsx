@@ -12,6 +12,10 @@ interface RankingHeaderProps {
   periods: RankingPeriod[];
   currentCategoryId: string | undefined;
   currentPeriod: string;
+  /** El ranking es de la zona que dio la persona. */
+  cercaDeTi?: boolean;
+  /** De dónde es el ranking cuando no es de su zona, si tiene nombre. */
+  zona?: string | null;
 }
 
 const monthFormatter = new Intl.DateTimeFormat("es-MX", {
@@ -31,6 +35,8 @@ export function RankingHeader({
   periods,
   currentCategoryId,
   currentPeriod,
+  cercaDeTi = false,
+  zona = null,
 }: RankingHeaderProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -55,8 +61,9 @@ export function RankingHeader({
         Los Mejores de Vicino
       </h1>
       <p className="mt-1 text-sm text-muted-foreground">
-        Top de vendedores cerca de ti, mes con mes.
+        {cercaDeTi ? "Top de vendedores cerca de ti, mes con mes." : "Top de vendedores"}
       </p>
+      {!cercaDeTi && zona ? <p className="text-sm text-muted-foreground">Zona: {zona}</p> : null}
 
       <div className="mt-4">
         <Popover>

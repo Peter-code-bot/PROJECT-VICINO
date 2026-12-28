@@ -8,6 +8,8 @@ import { GuestAuthCta } from "@/components/home/guest-auth-cta";
 
 import { universitySearchUrl } from "@/lib/university";
 import Link from "@/components/auth/auth-link";
+import { FueraDeTuZona } from "@/components/home/fuera-de-tu-zona";
+import { ElegirZona } from "@/components/home/hoja-de-zona";
 import { ProductCarousel } from "@/components/home/product-carousel";
 import { MasProductos } from "@/components/home/mas-productos";
 import { LocationBar } from "@/components/shared/location-bar";
@@ -80,6 +82,10 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
   // Keep the location controls at a stable keyed position while data is
   // invalidated/refetched. Auto-applying a zone must not unmount its open sheet.
   const tabs = <HomeTabs key="home-tabs" active={activeFeed} onSelect={(feed) => void (userId ? conCuenta : sinCuenta)[feed]?.()} />;
+  // El margen de abajo compensa el relleno de arriba: lo que sigue baja un renglón, no más. A 13 px cabe en uno solo desde 360 px.
+  const queEsVicino = userId ? null : (
+    <p key="home-que-es" className="px-4 pt-2 -mb-2 text-[13px] leading-5 text-fg-muted">VICINO: compra, vende y conoce gente de tu zona</p>
+  );
   const locationPreview = activeFeed === "parati" ? (
     <section key="home-location" className="px-4 pt-4 pb-4"><div className="mx-auto max-w-7xl">
       <LocationMapPreview initialPosition={initial?.userLat != null && initial?.userLng != null ? { lat: initial.userLat, lng: initial.userLng } : null} viewerScope={initial?.user?.id ?? "guest"} conLaPagina={!!seed} />
@@ -93,12 +99,13 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
     return (
       <div className="w-full min-w-0 min-h-screen">
         {tabs}
+        {queEsVicino}
         {locationPreview}
         {error ? <div className="px-4 py-6"><DataRetry error={error} retry={retry} /></div> : esqueleto}
       </div>
     );
   }
-  const { feed, userLat, userLng, validRadius, hasLocation, viewerIsVendedor, viewerUniversity, universityProducts, universityFailure, universityCarousels, universityPoolTruncated, all, categoryCarousels, masProductosInitialCursor, feedRpcFailed, feedResultado, cercaDeTiResultado, showGeoEmptyState, comunidades, guestPreview, user } = data;
+  const { feed, userLat, userLng, validRadius, hasLocation, viewerIsVendedor, viewerUniversity, universityProducts, universityFailure, universityCarousels, universityPoolTruncated, all, categoryCarousels, masProductosInitialCursor, feedRpcFailed, feedResultado, cercaDeTiResultado, fueraDeTuZona, showGeoEmptyState, comunidades, guestPreview, user } = data;
   const subTabComunidades = search.get("tab") === "mias" ? "mias" : search.get("tab") === "descubrir" ? "descubrir" : "muro";
   const firstSelectedCategory = (search.get("cats") ?? "").split(",").find(slug => categoryCarousels.some(([available]) => available === slug));
   // Con esta marca se mide cuanto tarda en verse: la de una pestaña que baja aparte va con ella, no con su esqueleto.
@@ -136,6 +143,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
     <div {...(feed === "parati" ? marca : null)} className="w-full min-w-0 min-h-screen">
       <SessionScroll key="home-scroll" route="/" scope={`${key}:${search.toString()}`} />
       {tabs}
+      {queEsVicino}
       {locationPreview}
       <DataRetry error={error} retry={retry} />
 
@@ -298,8 +306,9 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
               <section className="px-4 pb-8"><CatalogQueryState failure={feedResultado.failure} section="los productos" /></section>
             ) : showGeoEmptyState ? (
             /* ─── EMPTY STATE GEO ─────────────────────────────── */
+            <>
             <section className="px-4 pb-8">
-              <div className="px-4 py-20 text-center">
+              <div className={`px-4 text-center ${fueraDeTuZona?.products.length ? "py-6" : "py-20"}`}>
                 <div className="mx-auto max-w-sm">
                   <div className="relative mx-auto mb-6 h-24 w-24">
                     <div className="absolute inset-0 rotate-6 rounded-3xl bg-muted" />
@@ -312,18 +321,15 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                     No hay vendedores cerca de ti
                   </h3>
                   <p className="mb-6 text-sm leading-relaxed text-[color:var(--fg-muted)]">
-                    Cambia tu ubicación para explorar otras zonas con más actividad.
+                    Elige otra zona o amplía la distancia para ver más publicaciones.
                   </p>
-                  <Link data-interaccion-control="explorar_mapa"
-                    href="/mapa"
-                    className="inline-flex items-center gap-2 rounded-xl bg-[color:var(--brand)] px-6 py-3 font-semibold text-white shadow-[var(--shadow-glow)] transition-all duration-200 hover:bg-[color:var(--brand-dark)] active:scale-[0.97]"
-                  >
-                    Explorar mapa
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
+                  <ElegirZona>Cambiar zona o distancia</ElegirZona>
                 </div>
               </div>
             </section>
+            {/* Lo guardado por una versión anterior no lo trae. */}
+            <FueraDeTuZona resultado={fueraDeTuZona} />
+            </>
           ) : (
             /* ─── EMPTY STATE ─────────────────────────────── */
             <section className="px-4 pb-8">

@@ -1,15 +1,19 @@
 import { cache } from "react";
+import { headers } from "next/headers";
 import type { Metadata } from "next";
 import { publicProfileName } from "@vicino/shared";
 import { notFound, redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { enforce, getClientIp, paginaRateLimit } from "@/lib/rate-limit";
 import { loginPara } from "@/lib/auth/acceso-invitado";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
+import { HiloConservado } from "@/components/comunidades/hilo-conservado";
 import { HiloPublicacion } from "@/components/comunidades/hilo-publicacion";
+import { FalloDePagina } from "@/components/comunidades/fallo-de-pagina";
 import { ComunidadNoDisponible } from "@/components/comunidades/no-disponible";
+import { DemasiadasVisitas } from "@/components/shared/demasiadas-visitas";
 import { EventoDetalle } from "@/components/comunidades/eventos/evento-detalle";
-import { traducirErrorComunidad } from "@/lib/comunidades/errores";
 import { conFotosFirmadas, leerHiloDeEvento } from "@/lib/comunidades/eventos/leer-eventos";
 import { leerEventoPublico } from "@/lib/comunidades/eventos/leer-evento-publico";
 import {
@@ -27,7 +31,18 @@ interface Props {
 export const dynamic = "force-dynamic";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const leerEventoPublicoDelRequest = cache(leerEventoPublico);
+
+/**
+ * La lectura publica, una por peticion y con el limite por IP de las demas
+ * paginas publicas (el .ics tiene el suyo). En su propio cubo: el enlace de un
+ * evento lo abre una sala entera desde la misma Wi-Fi, y eso no debe dejar sin
+ * inicio a nadie.
+ */
+const leerEventoPublicoDelRequest = cache(async (id: string, eventId: string) => {
+  const freno = await enforce(paginaRateLimit, `evento:${getClientIp(await headers())}`);
+  if (!freno.ok) return { estado: "tope" as const };
+  return leerEventoPublico(id, eventId);
+});
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id, eventId } = await params;
@@ -97,9 +112,10 @@ export default async function EventoPage({ params }: Props) {
     const resultado = await leerEventoPublicoDelRequest(id, eventId);
     if (resultado.estado === "privada") redirect(loginPara(rutaEvento(id, eventId)));
     if (resultado.estado === "no_encontrado") notFound();
+    if (resultado.estado === "tope") return <DemasiadasVisitas />;
     if (resultado.estado === "error") {
       Sentry.captureException(resultado.error, { tags: { action: "leer_evento_publico", area: "comunidades" } });
-      return <ComunidadNoDisponible titulo={traducirErrorComunidad(resultado.error)} />;
+      return <ComunidadNoDisponible error={resultado.error} />;
     }
 
     const destino = destinoAutenticadoSeguro(rutaEvento(resultado.evento.community_id, resultado.evento.id));
@@ -127,7 +143,7 @@ export default async function EventoPage({ params }: Props) {
 
   if (eventoR.error) {
     Sentry.captureException(eventoR.error, { tags: { action: "detalle_evento" } });
-    return <ComunidadNoDisponible titulo={traducirErrorComunidad(eventoR.error)} />;
+    return <ComunidadNoDisponible error={eventoR.error} />;
   }
   const fila: DetalleEventoLeido | undefined = eventoR.data?.[0];
   // El uuid de la ruta puede venir en mayusculas; la base lo da en minusculas.
@@ -141,26 +157,34 @@ export default async function EventoPage({ params }: Props) {
   const organizadorNombre = !organizadorR.error ? (organizadorR.data?.[0]?.nombre?.trim() || null) : null;
   const detalle = <EventoDetalle evento={evento} ahora={new Date()} organizadorNombre={organizadorNombre} />;
 
-  if (!hilo) {
-    return <div className="mx-auto w-full max-w-lg pb-28">{detalle}</div>;
+  if (!hilo || hilo === "fallo") {
+    return (
+      <div className="mx-auto w-full max-w-lg pb-28">
+        {detalle}
+        {hilo && <FalloDePagina error="No pudimos cargar los comentarios." />}
+      </div>
+    );
   }
 
   return (
-    <HiloPublicacion
-      post={hilo.post}
-      comentarios={hilo.comentarios}
-      cursor={hilo.cursor}
-      recientes={hilo.recientes}
-      currentUser={{ id: user.id, nombre: publicProfileName(perfilR.data, "Tú"), foto: perfilR.data?.foto ?? null }}
-      // detalle_evento ya exige la comunidad viva: basta con ser miembro.
-      puedoComentar={evento.soy_miembro === true}
-      puedoModerar={evento.soy_mando === true}
-      encabezado={
-        <>
-          {detalle}
-          <h2 className="mt-6 px-4 font-heading text-[15px] font-bold text-[color:var(--fg)]">Comentarios</h2>
-        </>
-      }
-    />
+    <HiloConservado fallo={hilo.falloComentarios}>
+      <HiloPublicacion
+        post={hilo.post}
+        comentarios={hilo.comentarios}
+        cursor={hilo.cursor}
+        recientes={hilo.recientes}
+        falloComentarios={hilo.falloComentarios}
+        currentUser={{ id: user.id, nombre: publicProfileName(perfilR.data, "Tú"), foto: perfilR.data?.foto ?? null }}
+        // detalle_evento ya exige la comunidad viva: basta con ser miembro.
+        puedoComentar={evento.soy_miembro === true}
+        puedoModerar={evento.soy_mando === true}
+        encabezado={
+          <>
+            {detalle}
+            <h2 className="mt-6 px-4 font-heading text-[15px] font-bold text-[color:var(--fg)]">Comentarios</h2>
+          </>
+        }
+      />
+    </HiloConservado>
   );
 }

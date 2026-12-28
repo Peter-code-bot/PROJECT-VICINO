@@ -64,13 +64,11 @@ export function ActivateLocationCard({ para = "ver el ranking de los mejores ven
         Activa tu ubicación
       </h2>
       <p className="mt-2 text-sm text-muted-foreground">
-        {/* Decia «No guardamos tus coordenadas», y si se guardan: en la cookie
-            de zona y en el almacenamiento del navegador. Tampoco promete «zona
-            aproximada, no tu ubicación exacta»: ese almacenamiento guarda mas
-            precision que la cookie (lib/geo/location-storage.ts). */}
+        {/* Lo que se guarda es la zona con tres decimales, en la cookie y en su
+            copia (lib/geo/location-storage.ts). Se quita en «Cambiar ubicación». */}
         Para {para}, necesitamos saber dónde estás.{" "}
-        Guardamos tu ubicación en este dispositivo para
-        mostrarte lo que tienes cerca. Puedes cambiarla cuando quieras.
+        Guardamos tu zona aproximada en este dispositivo, no tu ubicación
+        exacta. Puedes cambiarla o quitarla cuando quieras.
       </p>
       <div className="mt-5 flex flex-wrap justify-center gap-3">
         <Button

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { buscarElementos, cargarReal } from "../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
 
-async function montarDropdown(query: string, suggestions: string[] = []) {
+async function montarDropdown(query: string, suggestions: string[] = [], fallo = false) {
   const pintor = pintorDeCliente();
   const elegidasCategoria: Array<[string, string]> = [];
   const busquedasProducto: string[] = [];
@@ -13,7 +13,7 @@ async function montarDropdown(query: string, suggestions: string[] = []) {
     stubs: {
       react: pintor.react,
       "@/hooks/use-search-suggestions": {
-        useSearchSuggestions: () => ({ suggestions, loading: false }),
+        useSearchSuggestions: () => ({ suggestions, loading: false, fallo }),
       },
     },
     aislarEntrada: { reales: ["@vicino/shared", "@/lib/categories/icons"] },
@@ -60,6 +60,12 @@ for (const [escrito, slug, nombre] of [
     assert.deepEqual(busquedasProducto, [escrito]);
   });
 }
+
+test("si las sugerencias no llegaron no dice que no haya: ofrece buscar lo escrito", async () => {
+  const { texto } = await montarDropdown("zzzz", [], true);
+  assert.doesNotMatch(texto(), /Sin sugerencias/);
+  assert.match(texto(), /Buscar «zzzz» en publicaciones/);
+});
 
 test("sin coincidencias de categoría ni sugerencias muestra el estado vacío", async () => {
   const { texto } = await montarDropdown("zzzz", []);

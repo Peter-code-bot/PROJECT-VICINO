@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MENSAJE_SIN_RESPUESTA } from "../../lib/sin-lanzar";
-import { buscarElementos, cargarReal, sentryEspia } from "../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal, sentryEspia } from "../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
 
 type Componente = (props: object) => unknown;
@@ -30,7 +30,6 @@ async function abrir(archivo: string, componente: string, props: object, accione
   const modulo = await cargarReal<Record<string, Componente>>(`app/admin/${archivo}`, {
     aislarEntrada: { reales: ["@/lib/utils", "@/lib/sin-lanzar", "@/hooks/use-formulario-que-conserva", "../whatsapp/conectar-form"] },
     globales: {
-      window: { confirm: () => true },
       FormData: class {
         constructor(readonly formulario: unknown) {}
       },
@@ -54,6 +53,7 @@ async function abrir(archivo: string, componente: string, props: object, accione
         Dialog: "dialog", DialogContent: "div", DialogDescription: "p", DialogHeader: "header", DialogTitle: "h2", DialogTrigger: "span",
       },
       "@/components/shared/boton-actualizar": { BotonActualizar },
+      "@/components/comunidades/confirmar-dialog": { ConfirmarDialog: () => null },
       "./actions": acciones,
       "../actions": acciones,
     },
@@ -68,6 +68,13 @@ async function abrir(archivo: string, componente: string, props: object, accione
     avisos,
     refrescos,
     texto: () => textoDe(pintada.arbol()),
+    /** Si el boton pregunta antes de hacerlo, dice que si. */
+    confirmar: async () => {
+      const abiertos = buscarPorProp(pintada.arbol(), "open", true).filter((props) => props.onConfirmar);
+      for (const props of abiertos) (props.onConfirmar as () => void)();
+      await reposo();
+      return abiertos.length;
+    },
     campos: () =>
       (["input", "textarea"] as const).flatMap((tipo) =>
         buscarElementos(pintada.arbol(), tipo).map((campo) => campo.props as unknown as Campo),
@@ -174,12 +181,14 @@ for (const [boton, archivo, componente, props, accion] of [
       },
     });
     await pantalla.tocar(boton);
+    assert.equal(await pantalla.confirmar(), archivo.startsWith("whatsapp/") ? 1 : 0);
     const dicho = [...pantalla.avisos.map(([tipo, texto]) => `${tipo}: ${texto}`), pantalla.texto()];
     assert.ok(dicho.some((texto) => texto.includes(MENSAJE_SIN_RESPUESTA)));
     assert.ok(!dicho.some((texto) => texto.startsWith("bien")), "no se da por hecho");
     assert.deepEqual(pantalla.refrescos, []);
 
     await pantalla.tocar(boton);
+    await pantalla.confirmar();
     assert.equal(llamadas.length, 2);
   });
 }

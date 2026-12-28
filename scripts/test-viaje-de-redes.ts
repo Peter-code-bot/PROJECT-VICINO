@@ -652,6 +652,11 @@ test("al confirmar se dice por qué no: de otra tienda, ya tiene una, ya se usó
 
   const deBeto = await hastaListo(beto, { cuentas: [cuenta] });
   assert.deepEqual(await confirmar(beto, deBeto.comprobante, cuenta.cuenta_id), { error: `${TEXTOS.deOtraTienda} Si es tuya, escríbenos.` });
+  // El equipo se entera, y solo de en qué red fue: ni la cuenta, ni su nombre, ni de quién es.
+  const alEquipo = s.sentry.captureMessage.llamadas;
+  assert.equal(alEquipo.length, 1);
+  assert.deepEqual((alEquipo[0]![1] as { tags: Fila }).tags, { action: "viaje-de-redes", paso: "terminar", red: "instagram", motivo: "de_otra_tienda" });
+  for (const dato of [cuenta.cuenta_id, cuenta.nombre, ana.tienda, beto.tienda]) assert.equal(JSON.stringify(alEquipo).includes(String(dato)), false, String(dato));
 
   const otra = await hastaListo(ana);
   assert.deepEqual(await confirmar(ana, otra.comprobante, otra.cuentas[0]!.cuenta_id), {
@@ -670,6 +675,7 @@ test("al confirmar se dice por qué no: de otra tienda, ya tiene una, ya se usó
   await filas("update public.profiles set is_hidden = true where id = $1", [dani.tienda]);
   assert.deepEqual(await confirmar(dani, deDani.comprobante, deDani.cuentas[0]!.cuenta_id), { error: TEXTOS.suspendida });
   assert.deepEqual(s.sentry.captureException.llamadas, [], "que la base diga que no, no es una falla");
+  assert.equal(alEquipo.length, 1, "los demás rechazos los resuelve quien los lee");
 });
 
 // --- Apagado, frenado o roto ---

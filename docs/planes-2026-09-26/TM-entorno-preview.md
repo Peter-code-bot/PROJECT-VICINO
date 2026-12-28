@@ -14,7 +14,7 @@ Que Javier pueda abrir la app nativa (iOS Simulator o un iPhone con build Debug)
 
 ## Pasos
 
-1. 0. Verificación previa, solo lectura (Pedro, o Claude con su permiso): `vercel env ls preview` en el proyecto vicinomarket. RUNBOOK-claves-filtradas.md dice que NEXT_PUBLIC_SUPABASE_ANON_KEY tiene alcance Production, Preview y Development. Si también están la URL y la SUPABASE_SERVICE_ROLE_KEY de producción, HOY cada preview de rama lee y escribe en la base de prod. No se comparte ninguna URL de preview con Javier hasta terminar el paso 2.
+1. 0. Verificación previa, solo lectura (Pedro, o Claude con su permiso): `vercel env ls preview` en el proyecto vicinomarket, para saber contra qué base corre cada preview. No se comparte ninguna URL de preview con Javier hasta terminar el paso 2.
 2. 1. Decisión de Pedro y Javier (15-20 min), sobre cuatro puntos. (a) Opción A o B. (b) Deployment Protection de Vercel en Preview: token de bypass en la URL de la build Debug, o quitar la protección solo en Preview (staging solo tiene datos sintéticos). (c) URL: fija (rama `preview` con dominio preview.vicinomarket.com asignado a esa rama) o el alias de cada rama, `vicinomarket-git-<rama>-peters-projects-b65496a9.vercel.app`. (d) Qué ramas de Javier entran. Hoy feat/ios-design-handoff-20260926 y feat/bb03-piloto-regreso ya están fusionadas en master (0 commits por delante).
 3. 2. Pedro en Vercel (30-45 min). Variables SOLO con alcance Preview y apuntando a staging: NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY y SUPABASE_SERVICE_ROLE_KEY (se toman de .staging/staging.json y se pasan por canal seguro), NEXT_PUBLIC_SITE_URL con la URL elegida y VICINO_ENTORNO=staging. En Preview quedan vacías RESEND_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, SENTRY_DSN, NEXT_PUBLIC_SENTRY_DSN(_MOBILE) y UPSTASH_*, igual que en scripts/staging/dev-contra-staging.mjs. Production no se toca. Aplicar lo decidido en 1b/1c y volver a desplegar la preview: las NEXT_PUBLIC_ se fijan al compilar.
 4. 3. Claude, en staging, con assertNoProd de scripts/staging/lib.mjs. Añadir la URL de preview y vicino://auth/callback a las redirecciones de Auth del staging por la Management API. Crear 2-3 cuentas sintéticas persistentes @staging.vicino.test para Javier (comprador, vendedor, estudiante) con email_confirm, en un script nuevo scripts/staging/cuentas-revision.mjs. La contraseña se entrega por canal seguro y nunca va a Notion ni a Git.
@@ -55,7 +55,7 @@ Que Javier pueda abrir la app nativa (iOS Simulator o un iPhone con build Debug)
 
 ## Riesgos
 
-- Probable ya hoy: las previews de Vercel heredan las claves de la base de PRODUCCIÓN (el RUNBOOK lista la anon con alcance Preview), así que una rama de diseño leería y escribiría datos reales. Lo cierran los pasos 0 y 2.
+- Contra qué base corre una preview: se comprueba en el paso 0 y se resuelve en el 2.
 - Mandar a TestFlight o a Play un binario con server.url de la preview, o con el JSON sin url del laboratorio ios-local. Hoy nada lo impide; lo mitigan las guardas de Release de los pasos 7 y 8.
 - Con Deployment Protection activa, el WebView enseña el login de Vercel. Si se usa el token de bypass, queda dentro del binario Debug: no se versiona y se puede rotar.
 - OAuth de Google/Apple y los enlaces universales están ligados a vicinomarket.com (AASA, capacitor-init.tsx:158/183, oauth-url-listener.tsx:43). En la preview solo se entra con correo y contraseña/OTP usando cuentas sintéticas.

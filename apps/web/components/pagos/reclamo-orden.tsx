@@ -5,6 +5,8 @@ import { ImagePlus, Loader2 } from "lucide-react";
 import { MessagePhotos } from "@/app/(marketplace)/chat/[id]/message-photos";
 import { useFirmasAdjuntos } from "@/hooks/use-firmas-adjuntos";
 import { conTope, esTope } from "@/lib/auth/con-tope";
+import { hayConexion } from "@/lib/hay-conexion";
+import { reportarError } from "@/lib/observability/reportar";
 import { createClient } from "@/lib/supabase/client";
 import { CHAT_BUCKET, subirAdjuntos } from "@/lib/chat/attachments";
 import { crearClientePagos } from "@/lib/pagos/cliente";
@@ -54,13 +56,17 @@ function largoValido(texto: string): boolean {
 
 /**
  * Las fotos suben antes que el reclamo: si fallan, no se mando nada. Solo se les echa la culpa si una no se pudo abrir,
- * que llega sin causa, o si pesa de mas (413, suelto o dentro de un 400). Storage llama StorageUnknownError a un corte.
+ * que llega sin causa, o si pesa de mas (413, suelto o dentro de un 400). Storage llama StorageUnknownError a no tener
+ * respuesta: pasa sin red y tambien si el no contesta. Si VICINO contesta, no fue la red.
  */
-function porQueNoSubieron(error: unknown): string {
+async function porQueNoSubieron(error: unknown): Promise<string> {
   if (esTope(error)) return "error_interno";
   const causa = error instanceof Error ? (error.cause as { name?: string; status?: number; statusCode?: string } | undefined) : undefined;
   if (!causa || causa.status === 413 || causa.statusCode === "413") return "evidencia_invalida";
-  return causa.name === "StorageUnknownError" ? SIN_CONEXION : "error_interno";
+  if (causa.name !== "StorageUnknownError") return "error_interno";
+  if (!(await hayConexion())) return SIN_CONEXION;
+  reportarError(causa, { tags: { action: "fotosDelReclamo" } });
+  return "error_interno";
 }
 
 /**
@@ -70,6 +76,8 @@ function porQueNoSubieron(error: unknown): string {
 export function ReclamoOrden(i: {
   ordenId: string;
   reclamo: ReclamoVista | null;
+  /** Lo que lleva devuelto la orden, solo si no es lo que se decidio. */
+  regresaron: number | null;
   chatId: string;
   userId: string;
   puedeAbrir: boolean;
@@ -81,14 +89,14 @@ export function ReclamoOrden(i: {
   // Sin caja propia: en pausa y sin nada escrito no pinta nada, y una caja vacia abriria un hueco en la tarjeta.
   return (
     <>
-      {reclamo && <DetalleReclamo reclamo={reclamo} />}
+      {reclamo && <DetalleReclamo reclamo={reclamo} regresaron={i.regresaron} />}
       {(i.puedeAbrir || i.enPausa) && <AbrirReclamo ordenId={i.ordenId} chatId={i.chatId} userId={i.userId} enPausa={i.enPausa} onCambio={i.onCambio} />}
       {i.puedeResponder && reclamo && <ResponderReclamo reclamoId={reclamo.id} onCambio={i.onCambio} />}
     </>
   );
 }
 
-function DetalleReclamo({ reclamo }: { reclamo: ReclamoVista }) {
+function DetalleReclamo({ reclamo, regresaron }: { reclamo: ReclamoVista; regresaron: number | null }) {
   return (
     <div className="space-y-1 rounded-xl bg-card-2 p-3 text-sm break-words">
       <p className="font-semibold">{reclamo.estado === "abierto" ? "Reclamo en revisión" : "Reclamo resuelto"}</p>
@@ -106,6 +114,7 @@ function DetalleReclamo({ reclamo }: { reclamo: ReclamoVista }) {
         <p>
           {RESULTADOS[reclamo.resultado] ?? "Un admin resolvió el reclamo."}
           {reclamo.resultado === "reembolso_parcial" && reclamo.monto_reembolso !== null && ` Monto: ${formatearCentavos(reclamo.monto_reembolso)}.`}
+          {regresaron !== null && ` En total regresaron ${formatearCentavos(regresaron)}.`}
         </p>
       )}
     </div>
@@ -166,11 +175,12 @@ function AbrirReclamo({ ordenId, chatId, userId, enPausa, onCambio }: {
     try {
       rutas = await conTope(subida, TOPE_POR_FOTO_MS * Math.max(1, fotos.length));
     } catch (error: unknown) {
-      enCurso.current = false;
-      setEnviando(false);
-      setError(mensajePagos(porQueNoSubieron(error)));
       // Vencido el plazo la subida sigue; al terminar se borra.
       if (esTope(error)) void subida.then(borrarFotos, () => {});
+      const porque = await porQueNoSubieron(error);
+      enCurso.current = false;
+      setEnviando(false);
+      setError(mensajePagos(porque));
       return;
     }
     const resultado = await cliente.abrirReclamo({ ordenId, motivo, descripcion: descripcion.trim(), evidencia: rutas });

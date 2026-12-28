@@ -25,7 +25,7 @@ import {
   type DondeBorrador,
 } from "@/lib/comunidades/borrador-evento";
 import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
-import { borrarImagenesComunidad } from "@/lib/comunidades/media";
+import { descartarFotosDeComunidad } from "@/lib/comunidades/descartar-fotos";
 import {
   direccionDelBuscador,
   direccionTrasMoverElPunto,
@@ -449,7 +449,7 @@ function FormularioEvento({
     }
     if (!r.ok) {
       // Rechazo seguro: la foto recien subida no la usa nadie.
-      if (foto && foto !== subidaRef.current) void borrarImagenesComunidad(supabase, [foto.ruta]);
+      if (foto && foto !== subidaRef.current) void descartarFotosDeComunidad([foto.ruta]);
       // Vuelve a lo de antes: este no, pero un intento anterior pudo guardarse.
       setEnDuda(enDuda);
       if (!r.comoQuedo) {

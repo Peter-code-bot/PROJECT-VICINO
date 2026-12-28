@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { PALETA_LEALTAD } from "@vicino/shared";
 import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
-import { MENSAJE_SIN_RESPUESTA } from "../../../lib/sin-lanzar";
+import { MENSAJE_OTRA_VERSION, MENSAJE_SIN_RESPUESTA } from "../../../lib/sin-lanzar";
 
 const CORTE = new TypeError("Failed to fetch");
 /** La red se cae a medias y la llamada no vuelve nunca. */
@@ -22,6 +22,9 @@ async function montar(ruta: string, componente: string, props: object, acciones:
   const accion = espia<[unknown]>();
   const avisos: string[] = [];
   const refrescos = espia<[]>();
+  const BotonActualizar = () => null;
+  /** Los avisos flotantes que traen el botón «Actualizar». */
+  const conActualizar: string[] = [];
   let enEspera: Array<() => Promise<unknown>> = [];
   let alMontar: Array<() => void> = [];
   /** React no pinta lo que cambia en una transición hasta que acaba: aquí espera entera a `terminar`. */
@@ -29,8 +32,12 @@ async function montar(ruta: string, componente: string, props: object, acciones:
   const modulo = await cargarReal<Record<string, (props: object) => unknown>>(ruta, {
     stubs: {
       react: { ...pintor.react, startTransition, useEffect: (efecto: () => void) => { alMontar = [...alMontar, efecto]; } },
-      sonner: { toast: { success: (texto: string) => avisos.push(`bien: ${texto}`), error: (texto: string) => avisos.push(texto) } },
+      sonner: { toast: { success: (texto: string) => avisos.push(`bien: ${texto}`), error: (texto: string, opciones?: { action?: { label: string } }) => {
+        avisos.push(texto);
+        if (opciones?.action?.label === "Actualizar") conActualizar.push(texto);
+      } } },
       "next/navigation": { useRouter: () => ({ refresh: refrescos }) },
+      "@/components/shared/boton-actualizar": { BotonActualizar },
       // El tope real espera 20 segundos.
       "@/lib/auth/con-tope": {
         conTope: (promesa: Promise<unknown>) =>
@@ -77,6 +84,9 @@ async function montar(ruta: string, componente: string, props: object, acciones:
     ...pantalla,
     accion,
     avisos,
+    conActualizar,
+    /** Lo que se le pasa al botón «Actualizar» de la pantalla. */
+    actualizar: () => buscarElementos(pantalla.arbol(), BotonActualizar).map(({ props }) => props?.mensaje).filter(Boolean),
     refrescos,
     primero,
     boton,
@@ -147,6 +157,14 @@ for (const [nombre, abrir, cargando] of [["cupón", cupon, "Creando..."], ["prog
     assert.match(pantalla.leer(), /Revisa los datos/);
     assert.equal(buscarPorProp(pantalla.arbol(), "type", "submit")[0]?.disabled, false, "se puede volver a intentar");
     assert.equal((pantalla.accion.llamadas[0]?.[0] as FormData).get("codigo"), "NUEVO10");
+  });
+
+  test(`${nombre}: si la pantalla es de la versión anterior, el motivo trae con qué actualizarla`, async () => {
+    const pantalla = await abrir({ error: MENSAJE_OTRA_VERSION });
+    assert.deepEqual(pantalla.actualizar(), []);
+    await pantalla.enviar({ codigo: "NUEVO10", nombre: "Mi tarjeta" });
+    assert.ok(pantalla.leer().includes(MENSAJE_OTRA_VERSION));
+    assert.deepEqual(pantalla.actualizar(), [MENSAJE_OTRA_VERSION]);
   });
 
   test(`${nombre}: lo enviado antes de que cargue la página no se pierde`, async () => {
@@ -294,6 +312,7 @@ for (const [nombre, ruta, componente, props, accion, botones] of [
     for (const boton of botones) await pantalla.tocar(boton);
     assert.equal(pantalla.accion.llamadas.length, 1);
     assert.deepEqual(pantalla.avisos, [MENSAJE_SIN_RESPUESTA]);
+    assert.deepEqual(pantalla.conActualizar, [MENSAJE_SIN_RESPUESTA], "pide recargar: trae con qué");
     assert.deepEqual(pantalla.refrescos.llamadas, []);
     await pantalla.tocar(botones[botones.length - 1]!);
     assert.equal(pantalla.accion.llamadas.length, 2, "el botón sigue vivo");

@@ -9,15 +9,16 @@ import type { MapPreviewInput } from "./map-preview-cache";
  * lo lee. Cuando la app arranca, map-preview-cache toma esa imagen en vez de pedir
  * otra: sigue siendo una sola peticion por visita.
  *
- * Con una red lenta no se adelanta. La imagen pesa mas de 700 KB y le quitaria red
- * al codigo: medido con «Slow 4G», la app tardaba 1.2 s mas en responder. Con 4G
- * normal tarda 0.1 s mas y el mapa se ve mas de 2 s antes (22-dic-2026, 17 cargas de
- * cada una). Tampoco se adelanta si la persona pidio ahorrar datos.
+ * Pide el mapa ligero, en WebP: unos 80 a 100 KB, en vez de los 450 a 850 del PNG. Por eso
+ * se adelanta tambien con «3g»: medido con «Slow 4G» y una imagen de 175 KB, el mapa se
+ * vio a los 9.4 s en vez de 16.6, y el codigo termino de llegar 0.9 s despues (28-dic-2026,
+ * 3 cargas de cada una). Con «2g», o si la persona pidio ahorrar datos, no se adelanta:
+ * ahi si le quitaria red al codigo.
  *
  * Safari no dice como es la red. Ahi se mira lo que tardo en empezar a llegar esta misma
- * pagina, que es una ida y vuelta mas lo que tarda el servidor: «Slow 4G» no baja de
- * 560 ms y 4G normal ronda los 165. Si el lento fue el servidor el mapa llega como
- * antes, que es el error barato.
+ * pagina, que es una ida y vuelta mas lo que tarda el servidor, con la misma raya que usan
+ * los navegadores que si lo dicen: desde 1,400 ms es «2g». Si el lento fue el servidor el
+ * mapa llega cuando la app arranca, que es el error barato.
  *
  * Solo corre al cargar la pagina entera. Al volver al inicio desde otra pantalla
  * React no ejecuta guiones, y la cache pide como siempre.
@@ -40,7 +41,7 @@ declare global {
 }
 
 /** Desde aqui la red cuenta como lenta cuando el navegador no dice como es. */
-const RESPUESTA_LENTA_MS = 500;
+const RESPUESTA_LENTA_MS = 1400;
 
 /**
  * Va como texto porque corre antes que el codigo de la app: no puede importar nada.
@@ -49,7 +50,7 @@ const RESPUESTA_LENTA_MS = 500;
 const GUION = `(function (centro, guion) {
   try {
     var red = navigator.connection || {};
-    if (red.saveData || /[23]g/.test(red.effectiveType)) return;
+    if (red.saveData || /2g/.test(red.effectiveType)) return;
     if (!red.effectiveType) {
       var carga = performance.getEntriesByType("navigation")[0] || performance.timing;
       if (carga && carga.responseStart - carga.requestStart > ${RESPUESTA_LENTA_MS}) return;
@@ -62,10 +63,10 @@ const GUION = `(function (centro, guion) {
       imagen.hidden = !url; espera.hidden = !!url;
     };
     var url = fetch("/api/map-preview", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: cuerpo,
+      method: "POST", headers: { "Content-Type": "application/json", Accept: "image/webp,image/png" }, body: cuerpo,
       cache: "no-store", priority: "low", signal: corte.signal
     }).then(function (r) {
-      if (!r.ok || (r.headers.get("content-type") || "").indexOf("image/png") !== 0) throw new Error("Preview unavailable");
+      if (!r.ok || !/^image[/](webp|png)/.test(r.headers.get("content-type") || "")) throw new Error("Preview unavailable");
       return r.blob();
     }).then(function (b) {
       if (!b.size || b.size > 2097152 || corte.signal.aborted) throw new Error("Preview unavailable");

@@ -1,3 +1,4 @@
+import { PostgrestError } from "@supabase/supabase-js";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 
@@ -31,7 +32,8 @@ export default async function ConversacionDeRedPage({ params, searchParams }: Pr
   if (!user) redirect(`/login?next=/chat/redes/${id}`);
 
   // La RLS solo devuelve las del negocio con sesion: una ajena es un 404. Con «*»: `borrada_hasta` llega con 20261231001100.
-  const { data: conversacion } = await supabase.from("conversaciones_meta").select("*").eq("id", id).maybeSingle();
+  const { data: conversacion, error } = await supabase.from("conversaciones_meta").select("*").eq("id", id).maybeSingle();
+  if (error) throw new PostgrestError(error);
   if (!conversacion) notFound();
   if (conversacion.ultimo_mensaje_at === null) redirect("/chat");
 

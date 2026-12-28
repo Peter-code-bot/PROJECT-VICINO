@@ -64,6 +64,18 @@ test("el objeto lleva el saldo, el QR opaco y el titular; nada de correo ni ids 
   assert.equal(clase.programLogo.sourceUri.uri, "https://vicinomarket.com/vicino-logo.png");
 });
 
+test("el objeto cuenta con la meta que se cobra; si la base no la manda, con la vigente", async () => {
+  const api = await cargarReal<Api>("lib/wallet/google/api.ts");
+  const ids = api.idsGoogle(config, snapshot.program.id, snapshot.membership.id);
+  const progreso = (con: SnapshotMembresia) => {
+    const objeto = api.cuerpoObjetoGoogle(con, ids);
+    return [objeto.secondaryLoyaltyPoints.balance.int, objeto.textModulesData.find((m) => m.id === "progreso")?.body];
+  };
+  const subida = { ...snapshot, program: { ...snapshot.program, meta_sellos: 10 } };
+  assert.deepEqual(progreso({ ...subida, meta_canje: 5 }), [5, "3 de 5 sellos"]);
+  assert.deepEqual(progreso(subida), [10, "3 de 10 sellos"]);
+});
+
 // Datos inventados: el nombre no es de nadie y el dominio .invalid no resuelve.
 const NOMBRE = "Zacarías Inventado Pérez";
 const configPrueba = { ...config, serviceAccountEmail: "wallet@emisor.invalid" };

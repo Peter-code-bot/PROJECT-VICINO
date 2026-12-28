@@ -90,7 +90,7 @@ function LocalReviewSession({ onClose, sellerId, sellerName, sellerAvatar, ownRe
           <div className="space-y-4 py-5 text-center" role="status">
             <Check className="mx-auto h-8 w-8 text-emerald-trust" aria-hidden="true" />
             <p className="font-display font-semibold">Reseña guardada</p>
-            <p className="text-sm text-fg-muted">{saved.visible ? "Tu reseña ya está disponible en el local." : "Tu reseña se guardó y continúa oculta por moderación."}</p>
+            <p className="text-sm text-fg-muted">{saved.visible ? "Tu reseña ya está disponible en el local." : "Tu reseña se guardó, pero está oculta: solo tú la ves."}</p>
             <button type="button" onClick={close} className="min-h-12 w-full rounded-xl bg-brand px-4 font-semibold text-white focus-visible:ring-2 focus-visible:ring-brand">Cerrar</button>
           </div>
         ) : (
@@ -101,7 +101,7 @@ function LocalReviewSession({ onClose, sellerId, sellerName, sellerAvatar, ownRe
               </div>
               <p className="truncate text-sm font-semibold">{sellerName}</p>
             </div>
-            {ownReview && !ownReview.visible ? <p className="text-sm text-fg-muted">Esta reseña está oculta por moderación. Editarla no la vuelve pública.</p> : null}
+            {ownReview && !ownReview.visible ? <p className="text-sm text-fg-muted">Esta reseña está oculta: solo tú la ves. Editarla no la vuelve pública.</p> : null}
             {error ? <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{error}</p> : null}
             <fieldset disabled={loading}>
               <legend className="mb-2 w-full text-center text-sm font-medium">Calificación general</legend>
