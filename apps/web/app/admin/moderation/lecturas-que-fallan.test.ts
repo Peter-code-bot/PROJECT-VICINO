@@ -292,6 +292,10 @@ test("indice: si no se pudieron contar los criticos, el admin ve que falta revis
     // Lo que llega a Sentry dice que paso.
     assert.deepEqual(errores, ["fallo sintetico"], String(fallo.status));
   }
+  // Contesta bien, pero sin el total: tampoco es un cero.
+  const sinTotal = await abrir("page.tsx", { rol: "admin", fallan: ["critical_reports"], fallo: { status: 200, body: [] } });
+  assert.match(sinTotal.html, /No se pudieron contar los reportes críticos/);
+  assert.equal(sinTotal.avisados.length, 1);
 
   const sinCriticos = await abrir("page.tsx", { rol: "admin" });
   assert.equal(cuantas(sinCriticos.html, "/admin/moderation/critical"), 0);
