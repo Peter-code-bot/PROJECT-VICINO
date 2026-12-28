@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 /**
  * Comprueba POR COMPORTAMIENTO que el limite de peticiones de produccion esta
- * vivo. Mirar el panel de Vercel no cuenta: lib/rate-limit.ts falla abierto por
- * diseno (sin credenciales, o con credenciales muertas, deja pasar todo y
- * solo avisa a Sentry una vez).
+ * vivo. Mirar el panel de Vercel no cuenta: sin las credenciales de Upstash,
+ * lib/rate-limit.ts deja pasar.
+ *
+ * Que frene no prueba que Redis conteste: si no contesta, cada instancia cuenta
+ * en su memoria y tambien frena. Eso lo dice Sentry, con el aviso «[rate-limit]
+ * Redis no contesta».
  *
  *   node scripts/verificar-rate-limit.mjs https://vicinomarket.com
  *   node scripts/verificar-rate-limit.mjs https://otro    # contra un preview
@@ -16,7 +19,7 @@
  *
  * Es inofensivo: la ruta sin `code` no intercambia nada y responde con un
  * redirect de error. Medido el 27-ago-2026 y el 12-sep-2026: 48 de 48 sin
- * freno, porque Vercel no tiene UPSTASH_REDIS_REST_URL/TOKEN.
+ * freno, porque entonces Vercel no tenia UPSTASH_REDIS_REST_URL/TOKEN.
  */
 
 const base = process.argv[2]?.replace(/\/$/, "");

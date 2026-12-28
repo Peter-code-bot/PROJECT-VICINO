@@ -6,7 +6,7 @@
 
 | # | Tema | Cómo quedó |
 |---|---|---|
-| 1 | Upstash, el límite de peticiones | **Cerrado el 4-oct-2026.** Se comprueba con `node scripts/verificar-rate-limit.mjs` |
+| 1 | Upstash, el límite de peticiones | **Cerrado el 4-oct-2026.** Se comprueba con `node scripts/verificar-rate-limit.mjs https://vicinomarket.com` |
 | 2 | Correo propio con Resend | **Pendiente al 23-dic-2026, último dato anotado.** Pasos abajo |
 | 3 | Subir la app a Google Play | Esa versión (1.6) ya se reemplazó. Los pasos vigentes: [PUBLICAR-APPS-2026-12-21.md](PUBLICAR-APPS-2026-12-21.md) |
 | 4 | Cambiar el secreto de la base | **Cerrado el 22-nov-2026.** Procedimiento general: [RUNBOOK-claves-filtradas.md](RUNBOOK-claves-filtradas.md) |
