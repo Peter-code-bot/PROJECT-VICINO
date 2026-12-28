@@ -627,6 +627,10 @@ jobs:
       - name: Consentimiento, nivel de confianza y bitacora al verificar
         run: pnpm exec tsx scripts/test-verificacion-consentimiento-y-nivel-sql.ts
 
+      # Los documentos de una verificacion se suben con la constancia ya guardada; los demas buckets siguen igual (20261231007000).
+      - name: Los documentos se suben con la constancia guardada
+        run: pnpm exec tsx scripts/test-documentos-con-constancia-sql.ts
+
       # El nivel del sello llega al perfil tambien la primera vez, perder puntos no baja de el mientras siga puesto, y una sesion
       # entrega sus pruebas en su ficha sin escribir el nivel (20261231005130).
       - name: Nivel de confianza al aprobar y al perder puntos
