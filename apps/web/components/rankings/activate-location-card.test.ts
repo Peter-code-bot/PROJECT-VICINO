@@ -202,7 +202,8 @@ test("sin permiso no se refresca nada, y una zona que guarda otra parte de la ap
   const pagina = await abrirRankings();
   pagina.activar();
   pagina.gps({ code: 1 });
-  assert.equal(pagina.aviso(), "Permiso de ubicación denegado");
+  // Dice cómo salir de ahí: «Elegir mi zona» está en la misma tarjeta.
+  assert.equal(pagina.aviso(), "No tenemos permiso para usar tu ubicación. Actívalo en los ajustes de tu teléfono o elige tu zona a mano.");
   assert.deepEqual([pagina.refrescos, pagina.navegaciones], [[], []]);
 
   pagina.cambioDeZonaAjeno();

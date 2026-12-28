@@ -8,6 +8,7 @@ import { Search, LocateFixed, Check, Loader2, MapPin, MapPinOff, ChevronDown } f
 import { cn } from "@/lib/utils";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useGeolocation } from "@/hooks/useGeolocation";
+import { SIN_PERMISO_DE_UBICACION } from "@/lib/textos-de-error";
 import { bajarPestana } from "./pestana-diferida";
 import {
   clasificarResultado,
@@ -43,7 +44,6 @@ export interface SavedLocation {
   name: string;
   fullName: string;
   timestamp: number;
-  accuracy?: number;
 }
 
 interface Props {
@@ -450,7 +450,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
         setRequestingGps(false);
-        if (!selectLocation({ lat, lng, name: "Mi ubicación", fullName: "Mi ubicación", accuracy: pos.coords.accuracy, timestamp: Date.now() })) return;
+        if (!selectLocation({ lat, lng, name: "Mi ubicación", fullName: "Mi ubicación", timestamp: Date.now() })) return;
         const pending = { lat, lng, controller: new AbortController() };
         gpsLabelRef.current = pending;
         setCenterLabels({ zone: "Mi ubicación", city: null });
@@ -489,7 +489,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
         setRequestingGps(false);
         const message =
           err.code === 1
-            ? "Permiso de ubicación denegado"
+            ? SIN_PERMISO_DE_UBICACION
             : err.code === 2
               ? "Ubicación no disponible"
               : "Tiempo de espera agotado";

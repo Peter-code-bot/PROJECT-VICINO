@@ -47,7 +47,7 @@ async function main() {
     assert.equal(await page.evaluate(() => (window as any).fixture.writes.length), 0);
     console.log("PASS explicit URL center A opens editor at A while saved B stays unmodified");
     await page.getByRole("button", { name: "Usar mi ubicación actual" }).click();
-    await expect(page.getByText("Permiso de ubicación denegado")).toBeVisible();
+    await expect(page.getByText("No tenemos permiso para usar tu ubicación")).toBeVisible();
     await expect(page.getByTestId("draft-map")).toHaveAttribute("data-lat", "19.04");
     assert.equal(await page.evaluate(() => (window as any).fixture.writes.length), 0);
     assert.equal(await page.evaluate(() => (window as any).fixture.saved.lat), 17.99);

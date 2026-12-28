@@ -1,7 +1,7 @@
 ﻿/**
  * Módulo centralizado de persistencia de ubicación geográfica (P1-6).
  * La cookie `vicino_location` es la FUENTE DE VERDAD (leída por el servidor para el feed).
- * `localStorage` actúa como ESPEJO enriquecido en cliente (nombres, precisión, etc.).
+ * `localStorage` actúa como ESPEJO enriquecido en cliente (con los nombres).
  *
  * Nada de lo que se guarda lleva el punto exacto: tres decimales, unos 110 m, en la cookie,
  * en el espejo y en los lugares recientes.
@@ -10,7 +10,6 @@
 export interface GeoPosition {
   lat: number;
   lng: number;
-  accuracy?: number;
   radius?: number;
   name?: string;
   fullName?: string;
@@ -61,7 +60,7 @@ export function nombreDePunto(lat: number, lng: number): string {
 const nombreRedondeado = (nombre: unknown): unknown =>
   typeof nombre === "string" ? nombre.replace(/-?\d+\.\d{4,}/g, (numero) => Number(numero).toFixed(3)) : nombre;
 
-/** Lo que se guarda de un punto: sin la precisión del GPS, que solo sirve para el punto exacto. */
+/** Lo que se guarda de un punto. Lo de antes de 2027 puede traer la precisión del GPS: se quita. */
 export function redondearPunto<T extends { lat: number; lng: number; accuracy?: unknown; name?: unknown; fullName?: unknown }>(punto: T): T {
   return {
     ...punto,

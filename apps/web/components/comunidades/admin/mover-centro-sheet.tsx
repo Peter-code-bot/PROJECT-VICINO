@@ -10,10 +10,16 @@ import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { editarCentro } from "@/app/(marketplace)/comunidades/actions";
 import { sinLanzar } from "@/lib/sin-lanzar";
+import { SIN_PERMISO_PARA_EL_CENTRO } from "@/lib/textos-de-error";
+import { bajarPestana } from "@/components/home/pestana-diferida";
 import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 import type { CentroComunidad } from "@/lib/comunidades/tipos";
 
-const CentroMap = dynamic(() => import("./centro-map"), {
+const bajarMapa = bajarPestana(() => import("./centro-map").then((m) => m.default), {
+  aviso: "No pudimos cargar el mapa. Revisa tu conexión e intenta de nuevo, o usa tu ubicación actual.",
+  action: "comunidad_centro",
+});
+const CentroMap = dynamic(() => bajarMapa().then((Mapa) => ({ default: Mapa })), {
   ssr: false,
   loading: () => (
     <div className="flex h-[240px] items-center justify-center rounded-2xl bg-[color:var(--card-2)]">
@@ -95,7 +101,7 @@ export function MoverCentroSheet({ open, onClose, communityId, centro, onMovido 
       },
       (err) => {
         setBuscandoGps(false);
-        setError(err.code === 1 ? "Permiso de ubicación denegado" : "No se pudo obtener tu ubicación");
+        setError(err.code === 1 ? SIN_PERMISO_PARA_EL_CENTRO : "No se pudo obtener tu ubicación");
       },
       { enableHighAccuracy: false, timeout: 8000, maximumAge: 300_000 },
     );

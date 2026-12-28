@@ -118,7 +118,7 @@ test("label enrichment updates only the mirror and label consumers, preserving r
 const quedaElExacto = () => /07238|22414/.test(JSON.stringify([...storage, ...cookies]));
 
 test("the phone never keeps the exact point: neither when choosing it nor when naming it", () => {
-  assert.equal(writeLocation({ ...next, accuracy: 12 }), true);
+  assert.equal(writeLocation(next), true);
   assert.equal(quedaElExacto(), false);
   assert.doesNotMatch(storage.get(STORAGE_KEY)!, /accuracy/);
   assert.equal(updateLocationLabel(next, { name: "Dirección GPS", fullName: "Dirección GPS" }), true);

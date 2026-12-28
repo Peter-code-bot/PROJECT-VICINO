@@ -205,7 +205,7 @@ async function main() {
       await expect.poll(() => page.evaluate(() => (window as any).f.map().marker.coordinate.latitude)).toBe(19.04);
       await page.getByRole('button', { name: /Usar mi ubicación actual/ }).click();
       await page.evaluate(() => (window as any).f.gps[0].fail({code:1}));
-      await expect(page.getByText('Permiso de ubicación denegado')).toBeVisible();
+      await expect(page.getByText('No tenemos permiso para usar tu ubicación')).toBeVisible();
       assert.deepEqual(await writes(), []); pass('invalid drag restores marker; denied GPS preserves location');
       await page.screenshot({ path: path.join(out, `sheet-${viewport.width}.png`) });
 

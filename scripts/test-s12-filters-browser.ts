@@ -170,7 +170,7 @@ async function main() {
 
       await openLocation();
       await page.getByRole("button", { name: /Usar mi ubicación actual/ }).click();
-      await expect(page.getByText("Permiso de ubicación denegado", { exact: true })).toBeVisible();
+      await expect(page.getByText("No tenemos permiso para usar tu ubicación")).toBeVisible();
       assert.equal(await page.evaluate(() => (window as any).f.gpsCalls), 1);
       await returnWithEscape();
       assert.deepEqual(await snapshot(), before);

@@ -24,6 +24,7 @@ const REALES = [
   "@/lib/sin-lanzar",
   "@/lib/net/fallo-de-red",
   "@/lib/nuevo-uuid",
+  "@/lib/textos-de-error",
   "@/lib/comunidades/al-dia",
   "@/lib/comunidades/borrador-descripcion",
   "@/lib/comunidades/borrador-muro",
