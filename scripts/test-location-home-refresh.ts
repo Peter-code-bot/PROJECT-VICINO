@@ -32,6 +32,7 @@ async function main() {
     "@/components/home/guest-auth-cta": ["GuestAuthCta"],
     "@/components/home/guest-home-feeds": ["GuestRequestsFeed", "GuestCommunitiesFeed"],
     "@/components/home/product-carousel": ["ProductCarousel"],
+    "@/components/home/fuera-de-tu-zona": ["FueraDeTuZona"],
     "@/components/home/mas-productos": ["MasProductos"],
     "@/components/shared/location-bar": ["LocationBar"],
     "@/components/home/siguiendo-feed": ["SiguiendoFeed"],

@@ -19,6 +19,8 @@ interface CarouselProduct {
   // Obligatorio: sin él, la tarjeta dice «Consultar» y la ficha «Cotización».
   modo_precio: string | null;
   unidad_precio?: string | null;
+  /** «A unos 12 km», debajo de la tarjeta. Solo donde la distancia es la noticia. */
+  distancia?: string;
   profiles:
     | { nombre: string; trust_level: string; is_verified?: boolean | null; average_rating: number; reviews_count: number }
     | { nombre: string; trust_level: string; is_verified?: boolean | null; average_rating: number; reviews_count: number }[]
@@ -69,6 +71,7 @@ export function ProductCarousel({ products, priorityFirstItem = false, metricSur
                 categories={normalizeCardCategories(p.product_categories)}
                 priority={priorityFirstItem && index === 0}
               />
+              {p.distancia && <p className="mt-1.5 px-1 text-xs text-fg-muted">{p.distancia}</p>}
             </div>
           );
         })}

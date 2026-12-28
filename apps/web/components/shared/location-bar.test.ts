@@ -37,3 +37,10 @@ test("«Cerca de ti»: una publicación que se cobra por mes lo dice en su tarje
   }));
   assert.match(html, />\$6,000<span[^>]*>\/mes</);
 });
+
+test("«Cerca de ti» sin publicaciones dice hasta dónde buscó y deja cambiar la zona o la distancia", () => {
+  const html = renderToStaticMarkup(createElement(LocationBar, { managed: true, hayUbicacionEnServidor: true, productosIniciales: [] }));
+  assert.match(html, /Sin publicaciones en un radio de 10 km\./);
+  assert.match(html, /<button[^>]*aria-haspopup="dialog"[^>]*>Cambiar zona o distancia<\/button>/);
+  assert.doesNotMatch(html, /<a /, "el buscador usa la misma zona y tampoco tendría nada");
+});

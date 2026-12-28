@@ -81,9 +81,10 @@ async function routeFixture({ limited = false, providerError = false } = {}) {
   routeBundle ??= (async () => {
     const mocks: Record<string, string> = {
       "@/lib/geo/region-map-snapshot": "export const regionMapSnapshot=async(...args)=>globalThis.state.snapshot(...args);",
+      "@/lib/observability/reportar": "export const reportarError=()=>{};",
       "@/lib/rate-limit": "export const readHeavyRateLimit=null;export const getClientIp=h=>h.get('x-real-ip')||'test';export const enforce=async()=>({ok:!globalThis.state.limited});",
     };
-    const result = await esbuild.build({ entryPoints: [path.join(web, "app/api/map-preview/route.ts")], bundle: true, write: false, platform: "node", format: "cjs", tsconfig: path.join(web, "tsconfig.json"),
+    const result = await esbuild.build({ entryPoints: [path.join(web, "app/api/map-preview/route.ts")], bundle: true, write: false, platform: "node", format: "cjs", external: ["sharp"], tsconfig: path.join(web, "tsconfig.json"),
       plugins: [{ name: "transport", setup(b: any) {
         b.onResolve({ filter: /.*/ }, (a: any) => Object.hasOwn(mocks, a.path) ? { path: a.path, namespace: "mock" } : undefined);
         b.onLoad({ filter: /.*/, namespace: "mock" }, (a: any) => ({ contents: mocks[a.path], loader: "js" }));

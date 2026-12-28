@@ -16,7 +16,7 @@ import { consultarProductosCercanos, marcarVerificadas, type ConsultaCercanosRes
 import { ordenarPorCercania } from "@/lib/geo/orden-por-cercania";
 import { conUnidadDePrecio, leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
 import { catalogFailure, type CatalogFailure } from "@/lib/catalogo/estado-consulta";
-import { parseRadiusCookie } from "@/lib/geo/radius";
+import { parseRadiusCookie, RADIUS_MAX_METERS } from "@/lib/geo/radius";
 import { cursorDeUltimo, leerEstadoCuota } from "@/lib/comunidades/tipos";
 import { traducirErrorComunidad } from "@/lib/comunidades/errores";
 import { conAutoresVerificados } from "@/lib/comunidades/autores-verificados";
@@ -208,6 +208,16 @@ export async function getHomeSession(
     : Promise.resolve({ products: [] });
   // Quién tiene la identidad aprobada solo se lee de las que se enseñan.
   const cercaDeTiPromise = cercanasPromise.then(({ products }) => marcarVerificadas(supabase, products.slice(0, NEARBY_ROW_SIZE)));
+  // Con la zona vacía, lo más cercano hasta donde llega la búsqueda. Solo entonces se pide, y solo lo que se enseña.
+  const fueraDeTuZonaPromise = cercanasPromise.then(async ({ products, error }): Promise<ConsultaCercanosResult> => {
+    if (!hasLocation || feed !== "parati" || error || products.length > 0 || validRadius >= RADIUS_MAX_METERS) return { products: [] };
+    const fuera = await consultarProductosCercanos({ lat: userLat!, lng: userLng!, radiusMeters: RADIUS_MAX_METERS, limit: NEARBY_ROW_SIZE });
+    if (fuera.error) throw new Error(fuera.error);
+    return { products: await marcarVerificadas(supabase, fuera.products) };
+  }, () => ({ products: [] })).catch((error: unknown): ConsultaCercanosResult => {
+    Sentry.captureException(error, { tags: { action: "feed_nearby_products", section: "fuera_de_tu_zona" } });
+    return { products: [], error: "No se pudo consultar cercanía" };
+  });
 
   const [feedSettled, perfilSettled, verificacionSettled, cercanasSettled, cercaDeTiSettled] =
     await Promise.allSettled([
@@ -293,13 +303,15 @@ export async function getHomeSession(
     },
   );
 
-  // Por qué se cobra cada precio, en una sola petición para las tres listas: todas las filas de abajo salen de ellas.
+  // Por qué se cobra cada precio, en una sola petición para todas las listas: todas las filas de abajo salen de ellas.
   const cercaDeTi = cercaDeTiSettled.status === "fulfilled" ? cercaDeTiSettled.value : [];
+  const fuera = await fueraDeTuZonaPromise;
   const unidades = await leerUnidadesDePrecio(
-    supabase, [...(feedLeido.products ?? []), ...cercaDeTi, ...campusLeido.products].map(({ id }) => id),
+    supabase, [...(feedLeido.products ?? []), ...cercaDeTi, ...fuera.products, ...campusLeido.products].map(({ id }) => id),
   );
   const feedResultado = { ...feedLeido, products: feedLeido.products && conUnidadDePrecio(feedLeido.products, unidades) };
   const cercaDeTiResultado: ConsultaCercanosResult = { ...cercanas, products: conUnidadDePrecio(cercaDeTi, unidades) };
+  const fueraDeTuZona: ConsultaCercanosResult = { ...fuera, products: conUnidadDePrecio(fuera.products, unidades) };
   const universityResult = { ...campusLeido, products: conUnidadDePrecio(campusLeido.products, unidades) };
 
   // El carrusel "Lo mejor en tu universidad" sigue mostrando 20.
@@ -523,7 +535,7 @@ export async function getHomeSession(
   // app/api/session/[resource]/route.ts): asi la revalidacion en segundo
   // plano conserva lo que habia, y la primera visita explica que paso.
   const guestPreview = await guestPreviewPromise;
-  return { userId: user?.id ?? "", value: { feed, subTabComunidades, userLat, userLng, validRadius, hasLocation, viewerIsVendedor, viewerUniversity, universityProducts, universityFailure, universityCarousels, universityPoolTruncated, all, categoryCarousels, firstSelectedCategory, masProductosInitialCursor, feedRpcFailed, feedResultado, cercaDeTiResultado, showGeoEmptyState, followingPosts, followingTruncated, followedStoresData, noFollows, nearbyStores, comunidades, guestPreview, user: user ? { id: user.id } : null } };
+  return { userId: user?.id ?? "", value: { feed, subTabComunidades, userLat, userLng, validRadius, hasLocation, viewerIsVendedor, viewerUniversity, universityProducts, universityFailure, universityCarousels, universityPoolTruncated, all, categoryCarousels, firstSelectedCategory, masProductosInitialCursor, feedRpcFailed, feedResultado, cercaDeTiResultado, fueraDeTuZona, showGeoEmptyState, followingPosts, followingTruncated, followedStoresData, noFollows, nearbyStores, comunidades, guestPreview, user: user ? { id: user.id } : null } };
 }
 
 /**

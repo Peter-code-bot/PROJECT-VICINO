@@ -5,6 +5,7 @@ import { MapPin, Loader2 } from "lucide-react";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { useNearbyProducts } from "@/hooks/useNearbyProducts";
 import { RADIUS_DEFAULT_METERS } from "@/lib/geo/radius";
+import { ElegirZona } from "@/components/home/hoja-de-zona";
 import { ProductCarousel } from "@/components/home/product-carousel";
 import type { NearbyProduct } from "@/lib/geo/consulta-cercanos";
 import { catalogFailure, type CatalogFailure } from "@/lib/catalogo/estado-consulta";
@@ -30,6 +31,28 @@ interface LocationBarProps {
   /** Si el servidor ya sabia que hay ubicacion, por la misma cookie. */
   hayUbicacionEnServidor?: boolean;
   initialFailure?: CatalogFailure | null;
+}
+
+/** Una publicación de la búsqueda por distancia, como la pinta el carrusel. */
+export function tarjetaCercana(p: NearbyProduct) {
+  return {
+    id: p.id,
+    titulo: p.titulo,
+    precio: p.precio,
+    modo_precio: p.modo_precio,
+    unidad_precio: p.unidad_precio,
+    imagen_principal: p.imagen_principal,
+    categoria: p.categoria,
+    slug: p.slug,
+    product_categories: p.product_categories,
+    profiles: {
+      nombre: p.vendedor_nombre,
+      trust_level: p.vendedor_trust,
+      is_verified: p.vendedor_verificado,
+      average_rating: p.vendedor_rating,
+      reviews_count: p.vendedor_reviews,
+    },
+  };
 }
 
 export function LocationBar({
@@ -101,44 +124,22 @@ export function LocationBar({
           // O sea que los badges no faltaban por falta de datos: los datos
           // llegaban y se tiraban en el mapeo. Se pagaba el agregado en la
           // base y se descartaba antes de la pantalla.
-          <ProductCarousel
-            products={visibles.map((p) => ({
-              id: p.id,
-              titulo: p.titulo,
-              precio: p.precio,
-              modo_precio: p.modo_precio,
-              unidad_precio: p.unidad_precio,
-              imagen_principal: p.imagen_principal,
-              categoria: p.categoria,
-              slug: p.slug,
-              product_categories: p.product_categories,
-              profiles: {
-                nombre: p.vendedor_nombre,
-                trust_level: p.vendedor_trust,
-                is_verified: p.vendedor_verificado,
-                average_rating: p.vendedor_rating,
-                reviews_count: p.vendedor_reviews,
-              },
-            }))}
-          />
+          <ProductCarousel products={visibles.map(tarjetaCercana)} />
         ) : !loading && !failure ? (
-          <p className="py-4 text-sm text-[color:var(--fg-muted)]">
-            {/* El «1 km» estaba escrito a mano y llevaba mintiendo desde que
-                esta seccion dejo de pedir 1.000 m y paso a usar el radio del
-                usuario: con el default de 10 km, el aviso se equivocaba por
-                diez. Ahora dice el radio que de verdad se consulto. */}
-            Sin publicaciones en un radio de{" "}
-            {radioMetros >= 1000
-              ? `${Number.isInteger(radioMetros / 1000) ? radioMetros / 1000 : (radioMetros / 1000).toFixed(1)} km`
-              : `${radioMetros} m`}
-            .{" "}
-            <Link
-              href="/buscar"
-              className="font-medium text-brand-texto hover:underline"
-            >
-              Explorar todo
-            </Link>
-          </p>
+          <div className="py-4">
+            <p className="mb-3 text-sm text-[color:var(--fg-muted)]">
+              {/* El «1 km» estaba escrito a mano y llevaba mintiendo desde que
+                  esta seccion dejo de pedir 1.000 m y paso a usar el radio del
+                  usuario: con el default de 10 km, el aviso se equivocaba por
+                  diez. Ahora dice el radio que de verdad se consulto. */}
+              Sin publicaciones en un radio de{" "}
+              {radioMetros >= 1000
+                ? `${Number.isInteger(radioMetros / 1000) ? radioMetros / 1000 : (radioMetros / 1000).toFixed(1)} km`
+                : `${radioMetros} m`}
+              .
+            </p>
+            <ElegirZona>Cambiar zona o distancia</ElegirZona>
+          </div>
         ) : null}
       </div>
     </div>
