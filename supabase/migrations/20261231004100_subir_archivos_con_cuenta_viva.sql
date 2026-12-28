@@ -1,7 +1,7 @@
 -- Subir archivos: solo quien tiene su cuenta.
 --
 -- Una sesion abierta en otra pestana dura mas que la cuenta. Con esta regla, en cuanto los datos de la cuenta se borraron ya no
--- entra ningun archivo suyo, y lo que delete-account barre se queda barrido.
+-- entra ningun archivo suyo, y lo que barre la baja se queda barrido.
 --
 -- Es restrictiva: se suma a las reglas de cada bucket, no abre nada. Una cuenta oculta o suspendida no cambia aqui. El servidor
 -- (service_role) sube como siempre.
