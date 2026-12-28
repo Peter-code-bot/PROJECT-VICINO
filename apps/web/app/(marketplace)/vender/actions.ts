@@ -22,8 +22,17 @@ import { diasPorGuardar, guardarConDias, publicadaSinDias } from "./dias-al-guar
 
 const RETORNO_PUBLICACION = "/perfil?tab=products";
 
-/** Lo que contestan publicar y guardar cuando no abren la ficha. `guardada`: la publicación sí quedó y falta terminarla. */
+/**
+ * Lo que contestan publicar y guardar cuando no abren la ficha. `guardada`: la publicación sí quedó; con `error`, falta
+ * terminarla, y sin él, la persona ya había salido del formulario.
+ */
 type AvisoAlGuardar = { error?: string; guardada?: true };
+
+/** Abre la ficha en lugar del formulario. Quien ya salió manda `sin_abrir` y se queda donde está. */
+function abrirFicha(ficha: string, formData: FormData): AvisoAlGuardar {
+  if (formData.get("sin_abrir") === "1") return { guardada: true };
+  redirect(ficha, RedirectType.replace);
+}
 
 /** La publicación ya quedó guardada y sus categorías no: basta repetir, o hay que elegir otra. */
 type CategoriasPendientes = "sin guardar" | "no disponible";
@@ -531,7 +540,7 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
 
   // Sustituye el formulario completado; la ficha conserva un regreso explícito al perfil.
   // `nueva` abre ahí el aviso de recién publicada (AvisoRecienPublicada).
-  redirect(`/${primaryCategoria}/${data.slug}?from=publication&nueva=1`, RedirectType.replace);
+  return abrirFicha(`/${primaryCategoria}/${data.slug}?from=publication&nueva=1`, formData);
 }
 
 export async function updateProductFull(
@@ -847,7 +856,7 @@ export async function updateProductFull(
   const categoria = primarySlug(parsed.data.categories ?? []) ?? updated.categoria;
   // Solo el alta manda `publicacion_id`: es el reintento de una publicación que sí se había guardado.
   const nueva = formData.has("publicacion_id") ? "&nueva=1" : "";
-  redirect(`/${categoria}/${updated.slug}?from=publication${nueva}`, RedirectType.replace);
+  return abrirFicha(`/${categoria}/${updated.slug}?from=publication${nueva}`, formData);
 }
 
 export async function deleteProduct(id: string) {

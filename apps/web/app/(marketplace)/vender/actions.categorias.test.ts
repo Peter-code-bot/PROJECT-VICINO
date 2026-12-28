@@ -31,9 +31,11 @@ interface Caso {
   yaSalio?: boolean;
   /** Un formulario que no sabe quedarse abierto con la publicación ya guardada. */
   anterior?: boolean;
+  /** La persona ya salió del formulario. */
+  sinAbrir?: boolean;
 }
 
-async function guardar({ accion, rpc, falla, activas = ["comida", "postres"], yaSalio = false, anterior = false }: Caso) {
+async function guardar({ accion, rpc, falla, activas = ["comida", "postres"], yaSalio = false, anterior = false, sinAbrir = false }: Caso) {
   const tabla: Array<[string, unknown?]> = [];
   const llamadas: Array<[string, unknown]> = [];
   const revalidadas: string[] = [];
@@ -99,6 +101,7 @@ async function guardar({ accion, rpc, falla, activas = ["comida", "postres"], ya
     categories: JSON.stringify(ELEGIDAS), ubicacion_lat: "19.04", ubicacion_lng: "-98.21", estado: "", color: "", galeria_imagenes: "[]",
     ...(accion === "publicar" ? { publicacion_id: PID, sesion_interacciones: SESION } : {}),
     ...(anterior ? {} : { termina_lo_que_falte: "1" }),
+    ...(sinAbrir ? { sin_abrir: "1" } : {}),
   })) formData.set(nombre, valor);
   let fin: unknown;
   try {
@@ -125,6 +128,13 @@ for (const accion of ["publicar", "guardar"] as const) {
     assert.equal(fin, A_LA_FICHA[accion]);
     assert.deepEqual(funcion, [{ p_publicacion: PID, p_categorias: ["comida", "postres"] }]);
     assert.deepEqual([tabla, avisos], [[], []]);
+  });
+
+  test(`al ${accion}, quien ya salió del formulario no abre la ficha, y todo queda hecho`, async () => {
+    const { fin, funcion, revalidadas } = await guardar({ accion, sinAbrir: true });
+    assert.deepEqual([fin, funcion.length, revalidadas], [{ guardada: true }, 1, RUTAS]);
+    // Si falta algo, se dice igual.
+    assert.deepEqual((await guardar({ accion, sinAbrir: true, rpc: CORTADA })).fin, { error: FALTAN[accion], guardada: true });
   });
 
   test(`al ${accion}, si la base todavía no tiene la función, escribe las categorías como antes`, async () => {
@@ -179,6 +189,7 @@ test("si una categoría ya no está disponible, pide elegir otra: repetir no ser
 test("el segundo toque en «Publicar» termina la misma publicación y abre su ficha como recién publicada", async () => {
   const { fin, funcion, llamadas } = await guardar({ accion: "publicar", yaSalio: true });
   assert.equal(fin, A_LA_FICHA.publicar);
+  assert.deepEqual((await guardar({ accion: "publicar", yaSalio: true, sinAbrir: true })).fin, { guardada: true });
   assert.deepEqual(funcion, [{ p_publicacion: PID, p_categorias: ["comida", "postres"] }]);
   assert.ok(!llamadas.some(([nombre]) => nombre === "registrar_interaccion_panel"), "publicar se cuenta una vez");
   // Si vuelve a fallar, sigue hablando de publicar.

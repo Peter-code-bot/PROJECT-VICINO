@@ -397,6 +397,9 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const submittingRef = useRef(false);
+  // Se cumple cuando la persona sale del formulario.
+  const salidaRef = useRef<AbortController | null>(null);
+  const enCaminoRef = useRef<Promise<unknown> | null>(null);
   const idPublicacionRef = useRef<string | null>(null);
   const [error, setError] = useState("");
   // Un objeto nuevo en cada toque: el mismo rechazo vuelve a llevar a su campo.
@@ -526,6 +529,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     campo.scrollIntoView({ block: "center", behavior: "instant" });
     campo.focus({ preventScroll: true });
   }, [rechazo]);
+  useEffect(() => {
+    const salida = salidaRef.current = new AbortController();
+    return () => salida.abort();
+  }, []);
   useEffect(() => () => {
     preparationRef.current?.abort();
     objectUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
@@ -931,6 +938,35 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     submittingRef.current = false;
   }
 
+  const yaSalioDeAqui = () => salidaRef.current?.signal.aborted === true;
+
+  /**
+   * Next manda las acciones de una en una y abre la ficha en cuanto contestan, siga aquí la persona o no. La que tendría
+   * que hacer fila espera en este lado: así, al mandarla, se sabe si ya salió, y entonces pide que no se abra nada.
+   */
+  function mandar<T>(accion: (formData: FormData) => Promise<T>, formData: FormData): Promise<T> {
+    const ahora = () => {
+      if (yaSalioDeAqui()) formData.set("sin_abrir", "1");
+      return accion(formData);
+    };
+    const anterior = enCaminoRef.current;
+    const envio = anterior && !yaSalioDeAqui()
+      ? Promise.race([
+          anterior.catch(() => undefined),
+          new Promise<void>((salio) => salidaRef.current?.signal.addEventListener("abort", () => salio(), { once: true })),
+        ]).then(ahora)
+      : ahora();
+    enCaminoRef.current = envio;
+    const libre = () => { if (enCaminoRef.current === envio) enCaminoRef.current = null; };
+    envio.then(libre, libre);
+    return envio;
+  }
+
+  /** En vez de abrirle la ficha a quien ya está en otra pantalla. */
+  function avisarQueQuedo() {
+    toast.success(mode === "edit" ? "Tus cambios ya se guardaron." : "Tu publicación ya salió.");
+  }
+
   /** Deja reintentar. Si fue porque la sesión se cerró, repetir no sirve: se dice y se deja entrar. */
   async function avisarFallo(aviso: string) {
     setError(aviso);
@@ -978,8 +1014,9 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         formData.set("removed_urls", JSON.stringify(removedUrls));
 
         saveStarted = true;
-        const result = await conTope(updateProductFull(initialValues.id, formData), TOPE_GUARDAR_MS);
+        const result = await conTope(mandar((datos) => updateProductFull(initialValues.id, datos), formData), TOPE_GUARDAR_MS);
         if (result?.error) await atenderAviso(result.error, result.guardada);
+        else if (result?.guardada) avisarQueQuedo();
         // El guardado confirmado vuelve al perfil con la cuadricula visible.
       } else {
         const sesionInteracciones = idSesionParaPublicacion();
@@ -992,18 +1029,24 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         if (recuperadaRef.current) formData.set("recuperado", "1");
         saveStarted = true;
         respaldo.apuntarEnvio(id);
-        const envio = createProduct(formData);
+        const envio = mandar(createProduct, formData);
+        const terminar = () => { if (idPublicacionRef.current === id) respaldo.terminar(); };
         // Aparte del tope: la respuesta puede llegar despues.
-        envio.catch((err: unknown) => {
-          if (yaSePublico(err) && idPublicacionRef.current === id) respaldo.terminar();
-        });
+        envio.then(
+          (contesto) => { if (contesto?.guardada && !contesto.error) terminar(); },
+          (err: unknown) => { if (yaSePublico(err)) terminar(); },
+        );
         const result = await conTope(envio, TOPE_GUARDAR_MS);
         if (result?.error) await atenderAviso(result.error, result.guardada);
+        else if (result?.guardada) avisarQueQuedo();
       }
     } catch (err) {
       if (esNavegacionDeNext(err)) {
         if (!yaSePublico(err)) olvidarEsteEnvio();
-        throw err;
+        // Relanzarla abriria la pantalla aunque la persona ya este en otra.
+        if (!yaSalioDeAqui()) throw err;
+        if (yaSePublico(err)) avisarQueQuedo();
+        return;
       }
       if (esAccionDeOtraVersion(err)) {
         // La accion no llego a correr: lo que se subio en este intento no lo usa nadie.

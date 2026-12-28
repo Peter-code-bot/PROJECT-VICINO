@@ -69,12 +69,13 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
   let entradas = 0;
   let falla = fallaLaSubida;
   let soltarSubida = () => {};
+  let cortarGuardado = () => {};
   const subidaSuelta = subidaLenta ? new Promise<void>((soltar) => { soltarSubida = soltar; }) : Promise.resolve();
 
   const accion = async (formData: FormData) => {
     recibidos.push(formData);
     progresos.push(progreso());
-    if (seCuelga.guardar && recibidos.length === 1) await NUNCA;
+    if (seCuelga.guardar && recibidos.length === 1) await new Promise((_, cortar) => { cortarGuardado = () => cortar(new TypeError("Failed to fetch")); });
     if (sinRespuesta) throw new Error("An unexpected response was received from the server.");
     return respuestas.shift();
   };
@@ -176,6 +177,8 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
     tocar: pintado.tocar,
     yaNoFalla: () => { falla = undefined; },
     soltarSubida: () => soltarSubida(),
+    /** El guardado que no contestaba se cae al fin. */
+    cortarGuardado: () => cortarGuardado(),
     enviarSinEsperar: enviar,
     /** Toca Publicar y vuelve sin esperar a que termine. */
     empezarAEnviar: async () => {
@@ -538,7 +541,11 @@ for (const mode of ["create", "edit"] as const) {
 
     // Aunque el reintento se rechace, la primera pudo quedar con esa foto.
     formulario.respuestas.push({ error: "Aviso sintético de la acción" });
-    await formulario.enviar();
+    await formulario.empezarAEnviar();
+    // Las acciones salen de una en una: el reintento espera a que se caiga la primera.
+    assert.equal(formulario.recibidos.length, 1);
+    formulario.cortarGuardado();
+    await formulario.terminarDeEnviar();
     assert.deepEqual([formulario.quitadas, formulario.subidas.length], [[], 1]);
     assert.deepEqual(formulario.galeria(1), formulario.galeria(0));
     assert.equal(formulario.recibidos[1]?.get("publicacion_id"), formulario.recibidos[0]?.get("publicacion_id"));
