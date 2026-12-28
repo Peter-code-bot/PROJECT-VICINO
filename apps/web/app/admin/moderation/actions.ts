@@ -1,5 +1,6 @@
 "use server";
 
+import { after } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { revalidatePath } from "@/lib/revalidate-session";
 import { requireAdmin } from "@/lib/auth/require-admin";
@@ -97,7 +98,8 @@ function noSeAviso(error: ErrorPostgrest): void {
 /**
  * Avisa en la campana a quien mandó cada reporte que se acaba de cerrar. No dice qué se decidió, sobre qué ni quién lo
  * revisó, y no abre nada (lib/notificaciones/destino.ts). Un reporte se cierra una sola vez (PT409), así que sale un
- * aviso por reporte. Los de seguridad infantil y los de una cuenta que ya no existe no llevan.
+ * aviso por reporte. Los de seguridad infantil y los de una cuenta que ya no existe no llevan. Se manda con after(): quien
+ * modera no lo espera.
  */
 async function avisarAQuienReporto(
   supabase: Equipo["supabase"],
@@ -236,7 +238,7 @@ export async function resolveReport(
 
   if (error) return noSeDecidio(error, "resolveReport", "No se pudo resolver el reporte.");
 
-  await avisarReporteCerrado(ctx.supabase, parsed.data.report_id);
+  after(() => avisarReporteCerrado(ctx.supabase, parsed.data.report_id));
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
@@ -265,7 +267,7 @@ export async function dismissReport(reportId: string, notes?: string): Promise<R
 
   if (error) return noSeDecidio(error, "dismissReport", "No se pudo desestimar el reporte.");
 
-  await avisarReporteCerrado(ctx.supabase, parsed.data.report_id);
+  after(() => avisarReporteCerrado(ctx.supabase, parsed.data.report_id));
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
@@ -290,7 +292,7 @@ export async function restoreReport(reportId: string, desestimar: boolean): Prom
   });
   if (error) return noSeDecidio(error, "restoreReport", "No se pudo restaurar. Intenta de nuevo.");
 
-  if (desestimar === true) await avisarReporteCerrado(ctx.supabase, parsedId.data);
+  if (desestimar === true) after(() => avisarReporteCerrado(ctx.supabase, parsedId.data));
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
@@ -330,17 +332,19 @@ export async function dismissReportsForTarget(
 
   // Los que se acaban de cerrar son los últimos que desestimó esta persona, tantos como dijo la base.
   if (cuantos) {
-    const { data: cerrados, error: errorLectura } = await ctx.supabase
-      .from("reports")
-      .select("reporter_id, reason")
-      .eq("target_type", parsed.data.target_type)
-      .eq("target_id", parsed.data.target_id)
-      .eq("status", "dismissed")
-      .eq("reviewed_by", ctx.user.id)
-      .order("reviewed_at", { ascending: false })
-      .limit(cuantos);
-    if (errorLectura) noSeAviso(errorLectura);
-    else await avisarAQuienReporto(ctx.supabase, cerrados);
+    after(async () => {
+      const { data: cerrados, error: errorLectura } = await ctx.supabase
+        .from("reports")
+        .select("reporter_id, reason")
+        .eq("target_type", parsed.data.target_type)
+        .eq("target_id", parsed.data.target_id)
+        .eq("status", "dismissed")
+        .eq("reviewed_by", ctx.user.id)
+        .order("reviewed_at", { ascending: false })
+        .limit(cuantos);
+      if (errorLectura) noSeAviso(errorLectura);
+      else await avisarAQuienReporto(ctx.supabase, cerrados);
+    });
   }
 
   await revalidatePath("/admin/moderation");

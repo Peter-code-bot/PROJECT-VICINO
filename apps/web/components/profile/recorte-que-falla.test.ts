@@ -31,8 +31,8 @@ async function abrir(cortar: () => Promise<Blob>, onSave: (blob: Blob) => Promis
   const pantalla = pintor.montar(AvatarCropperModal, { open: true, imageSrc: "blob:foto", onCancel: cancelado, onSave });
   pantalla.arbol();
   correr();
-  const recortador = buscarElementos(pantalla.arbol(), Recortador)[0]!.props as { onCropComplete: (a: unknown, b: unknown) => void };
-  recortador.onCropComplete(null, AREA);
+  const recortador = buscarElementos(pantalla.arbol(), Recortador)[0]!.props as { onCropAreaChange: (a: unknown, b: unknown) => void };
+  recortador.onCropAreaChange(null, AREA);
   const apagados = () => buscarElementos(pantalla.arbol(), "button").filter((boton) => boton.props?.disabled).map((boton) => textoDe(boton).trim());
   return {
     pantalla,

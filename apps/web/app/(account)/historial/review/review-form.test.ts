@@ -149,6 +149,7 @@ async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubi
       efectos.correr();
     },
     enlacesFuera: () => buscarElementos(pintado.arbol(), EnlaceExterno),
+    titulo: () => buscarElementos(pintado.arbol(), "h2")[0],
     alertas: () => buscarElementos(pintado.arbol(), "div").filter(({ props }) => props?.role === "alert").map(textoDe),
     volver: () => pintado.tocar("← Volver al historial"),
     rutas: () => subidas.llamadas.map(([ruta]) => ruta),
@@ -374,6 +375,19 @@ test("sin enlace de Google, publicada la reseña regresa sola al historial como 
   assert.deepEqual(pantalla.esperas.map(([, ms]) => ms), [2000]);
   pantalla.esperas[0]![0]();
   assert.deepEqual(pantalla.irA.llamadas, [["/historial"]]);
+});
+
+test("publicada, el foco pasa al título: el botón que se tocó ya no está, y así un lector de pantalla lo dice", async () => {
+  for (const resenaGoogle of [EN_GOOGLE, null]) {
+    const pantalla = await montar({ resenaGoogle });
+    await pantalla.enviar();
+    const titulo = pantalla.titulo();
+    assert.equal(textoDe(titulo), "¡Reseña enviada con éxito!");
+    assert.equal(titulo?.props?.tabIndex, -1);
+    const enfocado = espia();
+    (titulo?.props?.ref as (nodo: object | null) => void)({ focus: enfocado });
+    assert.equal(enfocado.llamadas.length, 1);
+  }
 });
 
 test("si la reseña no se publicó, no se ofrece Google y el motivo se anuncia", async () => {
