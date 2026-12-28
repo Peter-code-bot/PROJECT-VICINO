@@ -840,6 +840,11 @@ jobs:
       - name: WhatsApp desde el telefono, ediciones y mensajes eliminados
         run: pnpm exec tsx scripts/test-whatsapp-telefono-sql.ts
 
+      # Marcar leida una conversacion de WhatsApp (20261231004400): la deja en cero, y con la cuenta suspendida no
+      # dice que mensaje confirmarle a Meta, como en Instagram y Messenger.
+      - name: WhatsApp leida con la cuenta suspendida
+        run: pnpm exec tsx scripts/test-whatsapp-leida-con-la-cuenta-suspendida-sql.ts
+
       # Cuando un cliente escribe por WhatsApp, Instagram o Messenger suena el telefono de esa tienda (20261228000800):
       # una vez por conversacion mientras no la lea, sin el texto ni quien escribio. Vault y pg_net son de mentira.
       - name: Avisos de las redes al telefono
