@@ -603,6 +603,11 @@ jobs:
       - name: Que funciones escribe cada migracion
         run: node --test scripts/test-funciones-de-las-migraciones.mjs
 
+      # Cuatro funciones de produccion que ninguna migracion escribia (20261231002300): donde faltan nacen iguales, y donde
+      # ya estan no se tocan.
+      - name: Funciones que faltaban en las migraciones
+        run: pnpm exec tsx scripts/test-funciones-que-faltaban-escritas-sql.ts
+
       # product-media ya no se lista sin sesion: cada cuenta lee solo su
       # carpeta. El dueno sigue subiendo (INSERT ... RETURNING) y borrando
       # (DELETE ... RETURNING); review-media no cambia.
