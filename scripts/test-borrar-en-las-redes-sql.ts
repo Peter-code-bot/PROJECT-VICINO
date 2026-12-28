@@ -14,7 +14,8 @@ import { CLIENTA, conversacionesEn, hace, nuevoId, tabla, unico, type Suceso, ty
 import { MOTIVOS, revisarLimpieza } from "./lib/limpieza-de-redes.mjs";
 import { aplicar, leerDelRepo, revertir } from "./lib/pglite-moderacion";
 import {
-  ADMIN, AL_DIA, AUTOMATICAS, AVISOS, A_TODOS, BORRAR, CON_CLAVE, EN_EL_PANEL, MIGRACION, PAPELES, REVERSION_DE_AL_DIA, REVERSION_DE_AUTOMATICAS, REVERSION_DE_AVISOS, REVERSION_DE_BORRAR,
+  ADMIN, AL_DIA, AUTOMATICAS, AVISOS, A_TODOS, BORRAR, CITAS, CON_CLAVE, DESCONECTAR, EN_EL_PANEL, MIGRACION, PAPELES, REVERSION_DE_AL_DIA,
+  REVERSION_DE_AUTOMATICAS, REVERSION_DE_AVISOS, REVERSION_DE_BORRAR, REVERSION_DE_CITAS, REVERSION_DE_DESCONECTAR,
   REVERSION_DE_EN_EL_PANEL, SOLTAR, TEXTOS,
   avisoDeCuentaDeWhatsApp, avisoDeWhatsApp, cargarCofre, crearBaseDeRedes, foto, idDeMeta, lasQueSiguen, llamar, nuevaLlave, nuevaTienda,
   rechaza, type Fila, type Papel, type Red,
@@ -31,6 +32,11 @@ const LA_CONECTO_SU_TIENDA: Record<Red, string> = {
   whatsapp: "Este número lo conectó su tienda: solo ella lo desconecta, desde «Mis redes». Aquí lo puedes pausar.",
   instagram: ESTA_CUENTA, messenger: ESTA_CUENTA,
 };
+
+/** Las que parten de las funciones de esta, con su reversion, en el orden en que se aplican. */
+const ENCIMA = new Map([
+  [AUTOMATICAS, REVERSION_DE_AUTOMATICAS], [EN_EL_PANEL, REVERSION_DE_EN_EL_PANEL], [CITAS, REVERSION_DE_CITAS], [DESCONECTAR, REVERSION_DE_DESCONECTAR],
+]);
 
 /** La base con todo, y la misma sin esta migracion: para comparar lo que hace cada una. */
 let db: PGlite;
@@ -56,7 +62,7 @@ before(async () => {
   // Las que siguieron van en las dos: asi, entre una y otra, lo que cambia es solo de esta. Menos las que se ponen encima de esta,
   // que en la base de antes no caben: se revierten antes de comparar.
   for (const siguiente of lasQueSiguen(BORRAR)) {
-    for (const base of siguiente === AUTOMATICAS || siguiente === EN_EL_PANEL ? [db] : [db, deAntes]) await aplicar(base, siguiente);
+    for (const base of ENCIMA.has(siguiente) ? [db] : [db, deAntes]) await aplicar(base, siguiente);
   }
   [r, antes] = [conversacionesEn(db, cofre, SECRETO), conversacionesEn(deAntes, cofre, SECRETO)];
 });
@@ -1017,9 +1023,10 @@ test("el equipo quita lo que conecto el equipo y lo que su tienda ya desconecto;
       assert.deepEqual(await r.quitaElEquipo(una), red === "whatsapp" ? true : { pagina_id: una.cuenta.pagina_id, quedan: false });
       assert.deepEqual([await canalDe(una), await r.mensajes(una)], [undefined, []]);
       assert.equal(await r.quitaElEquipo(una), red === "whatsapp" ? false : null, "ya no esta");
-      // Lo de Instagram y Messenger lo anota la web.
       const anotado = await r.filas("select actor_id, action, metadata from public.audit_log where target_id = $1 order by created_at desc limit 1", [una.canal]);
-      if (red === "whatsapp") assert.deepEqual(anotado, [{ actor_id: ADMIN, action: "disconnect_whatsapp_channel", metadata: { userId: una.tienda } }]);
+      assert.deepEqual(anotado, [red === "whatsapp"
+        ? { actor_id: ADMIN, action: "disconnect_whatsapp_channel", metadata: { userId: una.tienda } }
+        : { actor_id: ADMIN, action: "disconnect_meta_channel", metadata: { userId: una.tienda, plataforma: red } }]);
     }
   }
 });
@@ -1044,11 +1051,12 @@ type Foto = Awaited<ReturnType<typeof foto>>;
 const sinCuerpos = ({ funciones, ...resto }: Foto) => ({ ...resto, funciones: funciones.map(({ cuerpo: _, ...ficha }) => ficha) });
 const cuerpos = ({ funciones }: Foto) => new Map(funciones.map(({ firma, cuerpo }) => [firma, cuerpo]));
 
-// Desde aqui se mira solo lo de esta migracion: se quita la que vino despues.
+// Desde aqui se mira solo lo de esta migracion: se quitan las que vinieron despues.
 test("las que le siguen se revierten primero", async () => {
-  await rechaza(revertir(db, REVERSION_DE_BORRAR), "P0001");
-  await revertir(db, REVERSION_DE_EN_EL_PANEL);
-  await revertir(db, REVERSION_DE_AUTOMATICAS);
+  for (const reversion of [...ENCIMA.values()].reverse()) {
+    await rechaza(revertir(db, REVERSION_DE_BORRAR), "P0001");
+    await revertir(db, reversion);
+  }
 });
 
 test("cambia once funciones por dentro y agrega tres; las columnas, y nada mas", async () => {

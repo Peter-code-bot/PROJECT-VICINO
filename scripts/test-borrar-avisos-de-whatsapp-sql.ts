@@ -180,8 +180,10 @@ test("la baja borra lo mismo que antes y dice cuantos avisos vacio; sin un Whats
   };
   const [[conEl, sinEl], [conElAntes, sinElAntes]] = [await deCadaUna(db, r), await deCadaUna(deAntes, antes)];
   assert.equal(conEl!.profile, 1);
-  assert.deepEqual(conEl, { ...conElAntes, whatsapp_avisos_vaciados: 1 });
-  assert.deepEqual(sinEl, sinElAntes);
+  // Sus citas las cuenta la que vino despues (20261231005400), que en la base de antes no esta.
+  const sinCitas = { appointments: 0, citas_avisadas: 0 };
+  assert.deepEqual(conEl, { ...conElAntes, ...sinCitas, whatsapp_avisos_vaciados: 1 });
+  assert.deepEqual(sinEl, { ...sinElAntes, ...sinCitas });
 
   // Y sigue siendo solo del servidor: ni para la propia cuenta.
   const { tienda } = await r.conCuenta("whatsapp");

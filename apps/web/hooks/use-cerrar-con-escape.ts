@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 /**
  * Cierra un modal propio con Escape mientras `activo` es true.
@@ -12,13 +12,16 @@ import { useEffect, useRef } from "react";
  * capacitor-init.tsx: marca + Escape, siempre juntos).
  *
  * `cerrar` va por ref para no volver a registrar el listener en cada render.
+ *
+ * En layout y no en useEffect, que puede correr despues de pintar: una ventana
+ * que ya se ve tiene que escuchar, o el Atras que llega justo al abrirse se pierde.
  */
 export function useCerrarConEscape(activo: boolean, cerrar: () => void): void {
   const cerrarRef = useRef(cerrar);
-  useEffect(() => {
+  useLayoutEffect(() => {
     cerrarRef.current = cerrar;
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!activo) return;
     const alTeclear = (e: KeyboardEvent) => {
       if (e.key === "Escape") cerrarRef.current();

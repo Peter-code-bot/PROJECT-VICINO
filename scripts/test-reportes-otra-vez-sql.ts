@@ -1,9 +1,9 @@
 // PostgreSQL en WASM, sin red, cuentas ni claves reales.
 //
-// Comprueba dos migraciones de moderacion:
+// Comprueba tres migraciones de moderacion:
 //   20261229001100: para ocultar solo cuentan los reportes de despues de la ultima vez que el equipo lo restauro.
 //   20261229001200: un reporte se decide una vez; quien llega despues no cambia nada. Restaurar y desestimar van juntos.
-// Y que, sin el indice que cuenta tambien los cerrados, se puede volver a reportar algo cuyo reporte ya se cerro.
+//   20261231001800: sin el indice que cuenta tambien los cerrados, se puede volver a reportar algo cuyo reporte ya se cerro.
 //
 // Las tablas, politicas, disparadores y funciones salen de las migraciones (lib/pglite-reportes.ts). Cada comprobacion
 // corre en una transaccion que se deshace.
@@ -16,6 +16,7 @@ import {
   nuevoMensaje, nuevoProducto, nuevoReporte, rechaza, revertir,
 } from "./lib/pglite-moderacion";
 import { crearBaseDeReportes } from "./lib/pglite-reportes";
+import { bloque } from "./lib/probar-migracion";
 import { RECHAZOS_DE_REPORTE } from "../apps/web/lib/moderation/rechazos-de-reporte";
 
 const CUENTA = "20261229001100_ocultar_cuenta_desde_la_restauracion";
@@ -44,8 +45,9 @@ const PREVIAS = [
   "20261223150000_seguridad_infantil_lo_decide_un_admin",
 ].map((nombre) => `supabase/migrations/${nombre}.sql`);
 
-/** El indice de 20261222170000. Quitarlo es el paso que deja volver a reportar lo ya cerrado. */
-const SIN_EL_DE_ANTES = "drop index public.reports_reporter_target_child_safety_unique";
+/** Quita el indice de 20261222170000: es el paso que deja volver a reportar lo ya cerrado. */
+const SIN_EL_DE_ANTES = "supabase/migrations/20261231001800_un_reporte_cerrado_no_impide_otro.sql";
+const CON_EL_DE_ANTES = "docs/rollback/20261231001800_un_reporte_cerrado_no_impide_otro_rollback.sql";
 
 const CERRAR = "select public.moderate_resolve_report_atomic($1, $2, $3, null)";
 const RESTAURAR = "select public.moderate_restore_report_atomic($1, $2)";
@@ -258,7 +260,7 @@ async function main() {
 
     await prueba("mientras el reporte siga abierto, uno solo por persona, y la app lo reconoce", async () => {
       for (const quitar of [false, true]) {
-        if (quitar) await db.exec(SIN_EL_DE_ANTES);
+        if (quitar) await db.exec(await leerDelRepo(SIN_EL_DE_ANTES));
         const id = await nuevoProducto(db, ana);
         await otraVez(beto, "listing", id, "spam");
         await comoUsuario(db, beto, () => rechaza(db, REPORTAR, [beto, "listing", id, "fraud_or_scam"], "23505", REPETIDO));
@@ -269,7 +271,7 @@ async function main() {
     });
 
     await prueba("con el reporte ya cerrado, sin el indice de antes entra uno nuevo y llega a la cola", async () => {
-      await db.exec(SIN_EL_DE_ANTES);
+      await db.exec(await leerDelRepo(SIN_EL_DE_ANTES));
       const producto = await nuevoProducto(db, ana);
       for (const [tipo, id] of [["user", ana], ["listing", producto]] as const) {
         for (const como of ["resolved", "dismissed"] as const) {
@@ -294,8 +296,33 @@ async function main() {
       assert.deepEqual(await estado(db), puesta);
     });
 
+    const unicos = async () => (await db.query<{ nombre: string }>(
+      "select relname as nombre from pg_index join pg_class on oid = indexrelid where indrelid = 'public.reports'::regclass and indisunique order by 1",
+    )).rows.map((fila) => fila.nombre);
+
+    await check("el de antes no se quita si falta el nuevo; su reversion lo devuelve, menos si alguien ya reporto dos veces lo mismo", async () => {
+      const [puestos, puesta] = [await unicos(), await estado(db)];
+      await deshaciendo(db, async () => {
+        await db.exec("drop index public.reports_reporter_target_abierto_unique");
+        await assert.rejects(db.exec(await leerDelRepo(SIN_EL_DE_ANTES)), /no se quita el viejo/);
+      });
+      for (let vez = 0; vez < 2; vez++) await aplicar(db, SIN_EL_DE_ANTES);
+      assert.deepEqual(await unicos(), puestos.filter((nombre) => nombre !== "reports_reporter_target_child_safety_unique"));
+      await deshaciendo(db, async () => {
+        const id = await nuevoProducto(db, ana);
+        for (let vez = 0; vez < 2; vez++) {
+          await otraVez(beto, "listing", id, "spam");
+          const { rows } = await db.query<{ id: string }>("select id from public.reports where target_id = $1 and status = 'pending'", [id]);
+          await cerrar(equipo, rows[0]?.id ?? "", "dismissed");
+        }
+        await assert.rejects(db.exec(await bloque(CON_EL_DE_ANTES, "guarda")), /ya hay reportes repetidos/);
+      });
+      for (let vez = 0; vez < 2; vez++) await revertir(db, CON_EL_DE_ANTES);
+      assert.deepEqual([await unicos(), await estado(db)], [puestos, puesta]);
+    });
+
     await check("sin el indice de antes, la reversion se niega: el nuevo es lo unico que evita los repetidos", async () => {
-      await db.exec(SIN_EL_DE_ANTES);
+      await aplicar(db, SIN_EL_DE_ANTES);
       await assert.rejects(revertir(db, REVERSIONES[1] ?? ""), /FRENO/);
       const { rows } = await db.query("select 1 where to_regclass('public.reports_reporter_target_abierto_unique') is not null");
       assert.equal(rows.length, 1);

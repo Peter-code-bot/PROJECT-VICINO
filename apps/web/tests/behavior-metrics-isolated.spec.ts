@@ -163,13 +163,13 @@ test("switching accounts discards the previous account's in-flight exposure", as
 
 test("visible impressions require continuous foreground exposure; remount deduplicates in session", async ({ page }) => {
   await page.evaluate(() => (window as unknown as { mountCard: () => void }).mountCard());
-  await page.waitForTimeout(750);
-  await page.evaluate(() => (window as unknown as { setForeground: (visible: boolean) => void }).setForeground(false));
+  // La exposición pide un segundo seguido: se esconde lejos de él y se mira cuando ya habría pasado.
   await page.waitForTimeout(400);
+  await page.evaluate(() => (window as unknown as { setForeground: (visible: boolean) => void }).setForeground(false));
+  await page.waitForTimeout(800);
   expect(await page.evaluate(() => (window as unknown as { calls: Array<{ name: string }> }).calls.filter(c => c.name === "registrar_evento_comportamiento").length)).toBe(0);
   await page.evaluate(() => (window as unknown as { setForeground: (visible: boolean) => void }).setForeground(true));
-  await page.waitForTimeout(1200);
-  expect(await page.evaluate(() => (window as unknown as { unique: Set<string> }).unique.size)).toBe(1);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { unique: Set<string> }).unique.size)).toBe(1);
   await page.evaluate(() => (window as unknown as { mountCard: () => void }).mountCard());
   await page.waitForTimeout(1200);
   expect(await page.evaluate(() => (window as unknown as { unique: Set<string> }).unique.size)).toBe(1);

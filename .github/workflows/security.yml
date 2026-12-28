@@ -216,6 +216,7 @@ jobs:
           pnpm exec tsx scripts/test-subir-con-cuenta-viva-sql.ts
           pnpm exec tsx --test scripts/test-baja-conserva-reportes-sql.ts
           pnpm exec tsx --test scripts/test-baja-conserva-disputas-sql.ts
+          pnpm exec tsx --test scripts/test-cierre-de-cuenta-avisa-de-sus-citas-sql.ts
 
       # Pago al recibir (openspec/changes/2026-12-06-pago-al-recibir): el contrato
       # SQL en PGlite (estados, RPC, topes, codigo, baja y cron; a quien le llega
@@ -289,6 +290,11 @@ jobs:
       # y quien no, lo que hace la web sin la funcion, y su reversion.
       - name: Las categorias de una publicacion cambian de una vez
         run: pnpm exec tsx scripts/test-categorias-de-publicacion-sql.ts
+
+      # La copia de la galeria de una publicacion (20261231005300) se escribe de una vez y sale de lo que
+      # ya se guardo: quien puede y quien no, un fallo a la mitad, la web sin la funcion, y su reversion.
+      - name: La copia de la galeria de una publicacion
+        run: pnpm exec tsx scripts/test-copia-de-la-galeria-sql.ts
 
       # Cuatro categorias de servicio (20261228000100): la base y la lista de la web dicen lo
       # mismo, se publica en ellas, las comunidades las eligen, nadie las escribe desde la web,
@@ -574,9 +580,18 @@ jobs:
       - name: Rutas, permisos de disparadores y reglas de acceso
         run: pnpm exec tsx scripts/test-ruta-permisos-y-reglas-sql.ts
 
+      # 20261231005600: en trece tablas, una sola regla de acceso por accion y por rol. Siete personas leen, agregan, cambian y borran
+      # antes y despues, y a cada una le pasa lo mismo.
+      - name: Reglas de acceso sin repetir
+        run: pnpm exec tsx scripts/test-reglas-de-acceso-sin-repetir-sql.ts
+
       # 20261231002700: al irse una cuenta, una publicacion, un chat o una venta, la base busca por indice a quien la citaba.
       - name: Indices para dar de baja una cuenta o una publicacion
         run: pnpm exec tsx scripts/test-indices-para-borrar-sql.ts
+
+      # 20261231005500: dos indices de chats que repetian lo de otros dos. Lo que se busca sigue entrando por indice.
+      - name: Chats sin indices repetidos
+        run: pnpm exec tsx scripts/test-chats-sin-indices-repetidos-sql.ts
 
       # Huecos del chat (20261206200000): con bloqueo no entran mensajes, el
       # cliente no crea chats ni mueve updated_at, y en messages solo escribe
@@ -817,6 +832,10 @@ jobs:
       - name: Una cita la leen sus dos personas
         run: pnpm exec tsx scripts/test-citas-las-ven-sus-dos-personas-sql.ts
 
+      # Una cita la cambian sus dos personas con una sola regla (20261231005650). Una que diga otra cosa no se toca.
+      - name: Una sola regla para cambiar una cita
+        run: pnpm exec tsx scripts/test-citas-con-una-sola-regla-sql.ts
+
       # Quien da citas elige que dias atiende (20261228000400): una cita nueva en otro dia no entra, lo
       # publicado hasta hoy atiende todos, y la base y la web cuentan el mismo dia de la semana.
       - name: Dias de atencion de quien da citas
@@ -978,6 +997,10 @@ jobs:
       # (20261231003700), en la misma transaccion que el cambio. Lo que hace una tienda con las suyas no se anota ahi.
       - name: La bitacora de las cuentas de redes
         run: pnpm exec tsx scripts/test-cuentas-de-redes-bitacora-sql.ts
+
+      # Desconectar una cuenta desde el panel tambien deja su renglon (20261231006000).
+      - name: Bitacora al desconectar una cuenta de redes
+        run: pnpm exec tsx scripts/test-desconectar-una-cuenta-bitacora-sql.ts
 
       # Lo que Meta avisa (20261229000300): quien conecto una cuenta quita el permiso o pide que se borre lo suyo. Se tiran
       # sus llaves y las de nadie mas, ni la que dio despues, y con el codigo de su solicitud no se sabe de quien es.
