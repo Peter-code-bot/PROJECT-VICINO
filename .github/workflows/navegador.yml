@@ -214,13 +214,18 @@ jobs:
           done <<< "$GUIONES"
           exit $rojo
 
-      # Reduce videos de verdad con el codificador de Chrome. Los hace ffmpeg, que la maquina no trae.
+      # Reduce videos de verdad con el codificador de Chrome. Los hace ffmpeg, que la maquina no trae. La descarga puede
+      # quedarse pegada: van tres intentos cortos, y tras el primer fallo ya sin el espejo de Azure, el primero de la lista.
       - name: Reducir videos en el navegador
         if: ${{ !cancelled() && matrix.video }}
         timeout-minutes: 5
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          for intento in 1 2 3; do
+            sudo timeout -k 5 50 bash -c 'apt-get update -q && apt-get install -y -q --no-install-recommends --download-only ffmpeg' && break
+            echo "::warning title=ffmpeg::No se pudo bajar (intento $intento de 3)"
+            sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt || true
+          done
+          sudo apt-get install -y -qq --no-install-recommends --no-download ffmpeg
           timeout 120 node apps/web/scripts/test-browser-video.mjs
 
       # Con pocas vueltas: no compara tiempos, ve que cada paso del alta responde.
