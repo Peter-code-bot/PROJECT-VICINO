@@ -51,6 +51,26 @@ test("si no la cambió, o la bajó, cuenta con la vigente", async () => {
   assert.match(texto(await detalle(5, { vigente: 6, aceptada: 10 })), /5 de 6 sellos Te falta 1 sello/);
 });
 
+/** «Mis tarjetas» leida como la manda la base: `null` es la base de antes, que no traia la meta que se cobra. */
+async function lista(vigente: number, metaCanje: number | null) {
+  const fila = {
+    id: TARJETA, public_id: "VIC-1", status: "activa", sellos_disponibles: 5, sellos_totales: 5, premios_canjeados: 0, created_at: "2026-12-01T00:00:00+00:00",
+    ...(metaCanje === null ? {} : { meta_canje: metaCanje }),
+    program: { id: TARJETA, nombre: "Club", premio: "Café gratis", meta_sellos: vigente, color: "#1F5A4E", plantilla: "clasica", status: "activo" },
+    negocio: { id: TARJETA, nombre: "Panadería", foto: null },
+  };
+  const { default: Pagina } = await cargarReal<{ default: () => Promise<ReactElement> }>("app/(marketplace)/tarjetas/page.tsx", {
+    stubs: { "@/lib/supabase/server": { createClient: async () => ({ ...sesion, rpc: async () => ({ data: [fila], error: null }) }) } },
+  });
+  return renderToStaticMarkup(await Pagina());
+}
+
+test("«Mis tarjetas» cuenta con la misma meta que el detalle; si la base no la manda, con la vigente", async () => {
+  assert.match(await lista(10, 8), /aria-label="Tarjeta de Panadería: 5 de 8 sellos"/);
+  assert.match(await lista(6, 6), /aria-label="Tarjeta de Panadería: 5 de 6 sellos"/);
+  assert.match(await lista(10, null), /aria-label="Tarjeta de Panadería: 5 de 10 sellos"/);
+});
+
 const HOY = partesEnPuebla(new Date().toISOString()).fecha;
 const diaRelativo = (dias: number) => new Date(Date.parse(`${HOY}T00:00:00Z`) + dias * 86_400_000).toISOString();
 

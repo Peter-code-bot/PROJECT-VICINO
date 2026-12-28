@@ -83,6 +83,13 @@ async function ventaCompletada(seller: string, buyer: string, n: number) {
 const saldo = (m: string) => escalar("SELECT sellos_disponibles FROM loyalty_memberships WHERE id = $1", [m]);
 const fila = (tabla: string, id: string) => escalar(`SELECT to_jsonb(t) FROM ${tabla} t WHERE id = $1`, [id]);
 
+const META = "20261231002400_meta_que_se_cobra_en_lista_y_pases";
+/** Como la aplica quien la corre: en una transaccion que pone el. */
+const aplicaMeta = async () => db.exec(`BEGIN;\n${await migration(`${META}.sql`)}\nCOMMIT;`);
+const huellas = async () => Object.fromEntries((await admin<{ f: string; h: string }>(
+  `SELECT p.oid::regprocedure::text AS f, md5(replace(p.prosrc, chr(13), '')) AS h FROM pg_proc p
+    WHERE p.oid IN ('public.loyalty_mis_tarjetas()'::regprocedure, 'public.wallet_snapshot_membresia(uuid)'::regprocedure)`)).map((r) => [r.f, r.h]));
+
 async function fixture() {
   await db.exec(`
     CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;
@@ -115,6 +122,8 @@ async function fixture() {
   assert.ok(inicio > -1 && fin > inicio, "No se encontro profile_public_name");
   await db.exec(identidad.slice(inicio, fin));
   await db.exec(await migration("20261020120000_tarjetas_de_lealtad.sql"));
+  await aplicaMeta();
+  await db.exec(`CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);`);
   await db.query(
     `INSERT INTO profiles(id, nombre, es_vendedor, seller_type, nombre_negocio, is_hidden) VALUES
       ($1,'Ana',true,'business','Café Strudel',false),
@@ -242,6 +251,12 @@ async function main() {
     const subida = await rpc(A, "loyalty_programa_guardar", ["Tarjeta Strudel", "1 café americano", 10, "Solo en sucursal", "#1F5A4E", "clasica"]);
     assert.equal(subida.version_actual, 3);
     assert.equal((await rpc(B, "loyalty_mi_tarjeta", [membresiaB])).meta_canje, 5);
+    // La lista y lo que se copia a los pases cuentan con la misma que el detalle.
+    const [enLista] = await rpc(B, "loyalty_mis_tarjetas");
+    assert.equal(enLista.program.meta_sellos, 10, "la meta vigente sigue saliendo");
+    assert.equal(enLista.meta_canje, 5, "«Mis tarjetas» trae la que se le cobra");
+    assert.equal((await rpc(C, "loyalty_mis_tarjetas"))[0].meta_canje, 5, "C tambien habia aceptado 5");
+    assert.equal((await rpc(null, "wallet_snapshot_membresia", [membresiaB], "service_role")).meta_canje, 5, "el pase, tambien");
     const inicio = await rpc(B, "loyalty_canje_iniciar", [membresiaB, clave(1)]);
     assert.equal(inicio.repeated, false);
     assert.match(inicio.redemption.codigo, /^[0-9]{6}$/);
@@ -274,6 +289,8 @@ async function main() {
     assert.equal(m.sellos_totales, 5);
     assert.equal(m.version_aceptada, 3, "tras canjear, la tarjeta pasa a las reglas vigentes");
     assert.equal((await rpc(B, "loyalty_mi_tarjeta", [membresiaB])).meta_canje, 10);
+    assert.equal((await rpc(B, "loyalty_mis_tarjetas"))[0].meta_canje, 10);
+    assert.equal((await rpc(null, "wallet_snapshot_membresia", [membresiaB], "service_role")).meta_canje, 10);
     // De vuelta a 5 para el resto de la prueba (version 4).
     assert.equal((await rpc(A, "loyalty_programa_guardar", ["Tarjeta Strudel", "1 café americano", 5, "Solo en sucursal", "#1F5A4E", "clasica"])).version_actual, 4);
     const otraVez = await rpc(A, "loyalty_canje_confirmar", [inicio.redemption.codigo]);
@@ -375,6 +392,7 @@ async function main() {
     assert.equal(google.pass.class_id, "3388.vicino-p");
     assert.equal(google.snapshot.negocio.nombre, "Café Strudel");
     assert.equal(google.snapshot.membership.sellos_disponibles, 5);
+    assert.equal(google.snapshot.meta_canje, 5);
     const apple = await rpc(B, "wallet_pase_preparar", [membresiaB, "apple"]);
     assert.match(apple.pass.authentication_token, /^[0-9a-f]{64}$/);
     const deNuevo = await rpc(B, "wallet_pase_preparar", [membresiaB, "apple"]);
@@ -472,6 +490,36 @@ async function main() {
     assert.equal((await fila("loyalty_memberships", membresiaB)).wallet_version, antes + 1, "cambiar el color toca los pases");
     assert.equal(await escalar("SELECT count(*) FROM wallet_update_jobs WHERE membership_id = $1 AND status = 'pendiente'", [membresiaB]), 1);
     assert.equal(await escalar("SELECT count(*) FROM wallet_update_jobs WHERE membership_id = $1", [membresiaC]), 0, "sin pase no hay cola");
+  });
+
+  await test("meta que se cobra: se aplica dos veces, no pisa un cuerpo desconocido y se puede regresar dos veces", async () => {
+    const puestas = await huellas();
+    await aplicaMeta();
+    assert.deepEqual(await huellas(), puestas);
+    // Los permisos no cambian: la lista es de quien tiene sesion; lo del pase, del servidor.
+    await rechaza(() => rpc(null, "loyalty_mis_tarjetas", [], "anon"), "42501");
+    await rechaza(() => rpc(B, "wallet_snapshot_membresia", [membresiaB]), "42501");
+
+    const regreso = await readFile(path.join(root, "docs/rollback", `${META}_rollback.sql`), "utf8");
+    await admin("INSERT INTO supabase_migrations.schema_migrations VALUES ('20261231002400')");
+    await db.exec(regreso);
+    await db.exec(regreso);
+    assert.equal(await escalar("SELECT count(*) FROM supabase_migrations.schema_migrations"), 0);
+    assert.deepEqual(await huellas(), {
+      "loyalty_mis_tarjetas()": "38797056521d52ec5140582c3c517a6a",
+      "wallet_snapshot_membresia(uuid)": "062927cd5fa554bb1be848a13b7299c5",
+    });
+    assert.equal("meta_canje" in (await rpc(B, "loyalty_mis_tarjetas"))[0], false);
+    assert.equal((await rpc(B, "loyalty_mi_tarjeta", [membresiaB])).meta_canje, 5, "el detalle no dependia de esto");
+    await rechaza(() => rpc(null, "loyalty_mis_tarjetas", [], "anon"), "42501");
+
+    const original = await escalar("SELECT pg_get_functiondef('public.loyalty_mis_tarjetas()'::regprocedure)");
+    await db.exec("CREATE OR REPLACE FUNCTION public.loyalty_mis_tarjetas() RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS 'SELECT ''[]''::jsonb'");
+    await assert.rejects(aplicaMeta, /no es el revisado/);
+    await db.exec("ROLLBACK");
+    await db.exec(original);
+    await aplicaMeta();
+    assert.deepEqual(await huellas(), puestas);
   });
 
   await test("ninguna función de lealtad quedó duplicada", async () => {

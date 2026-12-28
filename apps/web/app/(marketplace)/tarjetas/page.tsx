@@ -4,7 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { Stamp } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { misTarjetas } from "@/lib/lealtad/datos";
-import type { TarjetaResumen } from "@/lib/lealtad/esquemas";
+import { metaQueSeCobra, type TarjetaResumen } from "@/lib/lealtad/esquemas";
 import { TarjetaLealtad } from "@/components/lealtad/tarjeta-lealtad";
 
 export const metadata = { title: "Mis tarjetas de lealtad" };
@@ -55,7 +55,7 @@ export default async function TarjetasPage() {
                   negocio={t.negocio.nombre}
                   nombre={t.program.nombre}
                   premio={t.program.premio}
-                  metaSellos={t.program.meta_sellos}
+                  metaSellos={metaQueSeCobra(t)}
                   sellos={t.sellos_disponibles}
                   color={t.program.color}
                   plantilla={t.program.plantilla}
