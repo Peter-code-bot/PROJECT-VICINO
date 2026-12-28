@@ -8269,7 +8269,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: string[]
       }
-      tiene_confirmacion_visibilidad_vendedor: { Args: never; Returns: boolean }
+      tiene_confirmacion_visibilidad_vendedor: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       tiene_consentimiento_biometrico: {
         Args: { p_user_id: string }
         Returns: boolean
