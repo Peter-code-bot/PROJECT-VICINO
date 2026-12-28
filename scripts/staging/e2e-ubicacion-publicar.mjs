@@ -6,10 +6,10 @@
  *   1. Publicar un producto con ubicacion en Villahermosa guarda ubicacion_geo
  *      correcta y dentro de la cobertura, y la ficha publica no filtra el punto.
  *   2. Editarlo moviendo el pin SUSTITUYE el punto (sigue habiendo 1 fila).
- *   3. Crear una Solicitud con ubicacion (INSERT directo del navegador a
- *      PostgREST) guarda su punto y respeta el trigger de cobertura.
- *   4. Negativos en Guatemala: aviso en la UI sin fila nueva, y el INSERT
- *      directo por REST da 400 con code 22023.
+ *   3. Crear una Solicitud con ubicacion (create_purchase_request_v2) guarda
+ *      su punto y respeta el trigger de cobertura.
+ *   4. Negativos en Guatemala: aviso en la UI sin fila nueva, y la misma
+ *      funcion por REST da 400 con code 22023.
  *
  *   node scripts/staging/e2e-ubicacion-publicar.mjs   (web local :3100 contra staging)
  *
@@ -358,18 +358,23 @@ const main = async () => {
       return via;
     });
 
-    await paso('negativo API: INSERT directo en Guatemala con el token del usuario -> 400, code 22023', async () => {
-      const r = await http(cfg, 'POST', '/rest/v1/purchase_requests', {
-        token: usuario.token,
-        prefer: 'return=minimal',
-        body: {
-          buyer_id: usuario.id,
-          title: `[FIXTURE] S05 API Guatemala ${marca}`,
-          expires_at: new Date(Date.now() + 72 * 3600_000).toISOString(),
-          ubicacion_geo: `SRID=4326;POINT(${GUATEMALA.lng} ${GUATEMALA.lat})`,
-        },
+    await paso('negativo API: create_purchase_request_v2 en Guatemala con el token del usuario -> 400, code 22023 por la zona', async () => {
+      // La de Merida ya se publico: su categoria existe y esta activa.
+      const [categoria] = await sql(
+        cfg.ref,
+        `select c.slug from public.purchase_request_categories rc join public.categories c on c.id = rc.categoria_id
+           join public.purchase_requests r on r.id = rc.request_id where r.buyer_id = ${q(usuario.id)} limit 1`
+      );
+      const r = await rpc(cfg, usuario.token, 'create_purchase_request_v2', {
+        operation_id: crypto.randomUUID(),
+        request_title: `[FIXTURE] S05 API Guatemala ${marca}`,
+        request_lat: GUATEMALA.lat,
+        request_lng: GUATEMALA.lng,
+        category_slugs: [categoria.slug],
       });
-      exigir(r.status === 400 && r.body?.code === '22023', `${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
+      // La funcion tambien usa 22023 para otros datos que no valen: el mensaje dice que fue la zona.
+      exigir(r.status === 400 && r.body?.code === '22023' && /fuera de la zona/.test(r.body?.message ?? ''),
+        `${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
       const filas = await filasSolicitud(usuario.id);
       exigir(filas.length === 1, `${filas.length} solicitudes (debia seguir 1)`);
       return `${r.status} ${r.body.code}`;

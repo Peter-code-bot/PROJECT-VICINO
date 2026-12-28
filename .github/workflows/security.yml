@@ -819,6 +819,10 @@ jobs:
       - name: Una solicitud publicada solo se cierra
         run: pnpm exec tsx scripts/test-solicitud-solo-se-cierra-sql.ts
 
+      # Y se publica con create_purchase_request_v2 (20261231005000).
+      - name: Una solicitud se publica con su funcion
+        run: pnpm exec tsx scripts/test-publicar-solicitud-sql.ts
+
       # Las respuestas rapidas del chat (20261226000000): cada quien ve y cambia solo las suyas, hasta 20.
       - name: Respuestas rapidas del chat
         run: pnpm exec tsx scripts/test-respuestas-rapidas-sql.ts
