@@ -19,23 +19,27 @@ async function leer(idioma: Idioma, cuales = BANDERAS) {
   prender(cuales);
   const { MensajesDeOtrasRedes } = await cargarReal<Seccion>("app/(marketplace)/eliminar-cuenta/mensajes-de-otras-redes.tsx");
   const html = renderToStaticMarkup(createElement(MensajesDeOtrasRedes, { idioma }));
-  return { html, texto: html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim() };
+  const texto = html.replace(/<[^>]+>/g, " ").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, " ").replace(/ ([.,])/g, "$1").trim();
+  return { html, texto };
 }
 
 test("dice que pasa con lo de una tienda y que hace quien solo le escribio, sin prometer un plazo", async () => {
   const DICE: Record<Idioma, RegExp[]> = {
     es: [
       /^Mensajes de Instagram, Messenger y WhatsApp /,
-      /al eliminar tu cuenta de VICINO se borran también esas conversaciones\. Si solo desconectas una red, se quedan en Mensajes\. Para que las borremos, escríbenos a admin@vicinomarket\.com\./,
-      /aunque no tengas cuenta en VICINO: escríbenos a admin@vicinomarket\.com y dinos a qué tienda, por cuál red y con qué usuario o número\./,
-      /Quizá te pidamos confirmar que esa cuenta es tuya\. Nuestro equipo borra esa conversación de VICINO\./,
+      /al eliminar tu cuenta de VICINO se borran también esas conversaciones\. Para borrar una sola, ábrela en Mensajes, toca los tres puntos y elige «Borrar conversación»\./,
+      /Para borrar todas las de una red, entra a Configuración, luego a Mis redes, y toca «Quitar y borrar»: con «Desconectar» se quedan un tiempo\. Si no te sale ese botón, escríbenos a admin@vicinomarket\.com\./,
+      /aunque no tengas cuenta en VICINO: pídele que borre tu conversación de VICINO, o escríbenos a admin@vicinomarket\.com y dinos a qué tienda, por cuál red y con qué usuario o número\./,
+      /Quizá te pidamos confirmar que esa cuenta es tuya\. Después la borra nuestro equipo\./,
       /Lo que está en Instagram, Messenger o WhatsApp sigue ahí/,
     ],
     en: [
       /^Instagram, Messenger and WhatsApp messages /,
-      /deleting your VICINO account also deletes those conversations\. If you only disconnect a network, they stay in Mensajes \(Messages\)\. To have them deleted, email us at admin@vicinomarket\.com\./,
-      /even without a VICINO account: email us at admin@vicinomarket\.com and tell us which store, on which network, and your username or phone number\./,
-      /We may ask you to confirm that the account is yours\. Our team will delete that conversation from VICINO\./,
+      /deleting your VICINO account also deletes those conversations\. To delete just one, open it in Mensajes \(Messages\), tap the three dots and choose "Borrar conversación" \(Delete conversation\)\./,
+      /To delete all the conversations from one network, go to Configuración \(Settings\), then to Mis redes \(My networks\), and tap "Quitar y borrar" \(Remove and delete\): with "Desconectar" \(Disconnect\) they stay for a while\./,
+      /If you don't see that button, email us at admin@vicinomarket\.com\./,
+      /even without a VICINO account: ask it to delete your conversation from VICINO, or email us at admin@vicinomarket\.com and tell us which store, on which network, and your username or phone number\./,
+      /We may ask you to confirm that the account is yours\. Then our team will delete it\./,
       /What is in Instagram, Messenger or WhatsApp stays there/,
     ],
   };

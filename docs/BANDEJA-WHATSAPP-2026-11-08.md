@@ -22,8 +22,8 @@ Lo que el piloto **no** hace, a proposito:
   mensaje del cliente) no se puede responder. La pantalla lo dice antes de escribir.
 - No descarga adjuntos: una foto o un audio aparece como `[Imagen]` o `[Audio]` (y su
   pie de foto, si trae). El negocio los ve en su telefono, como siempre.
-- No edita ni elimina desde VICINO algo ya enviado. Si el negocio lo hace en su telefono, o
-  el cliente en el suyo, aqui se ve.
+- No edita ni elimina desde VICINO algo ya enviado: lo que el negocio borra aqui, en el telefono
+  del cliente sigue. Si lo hace en su telefono, o el cliente en el suyo, aqui se ve.
 - Un numero por negocio, y en el piloto lo conecta el equipo de VICINO desde
   `/admin/whatsapp`. El numero es el **de prueba que regala Meta**: solo escribe a
   hasta 5 numeros autorizados y no cobra. Para numeros reales hace falta la fase
@@ -48,7 +48,8 @@ Cliente escribe al numero del negocio
                     insert mensajes_whatsapp
                     (unico por wamid), no_leidos+1, ultimo_entrante_at = ventana de 24 h.
                     message_echoes[] (campo smb_message_echoes: lo que el negocio contesta en
-                    su telefono) entra igual, como saliente, sin tocar ventana ni no_leidos.
+                    su telefono) entra igual, como saliente, sin tocar la ventana. Si es de
+                    despues de lo ultimo que escribio el cliente, no_leidos queda en 0.
                     type edit / revoke cambian el mensaje de original_message_id
                  4. por cada statuses[]: avanza el estado del mensaje saliente (nunca
                     retrocede); si nadie tiene ese wamid, busca el envio pendiente por el id
@@ -80,8 +81,8 @@ Negocio abre /seller/bandeja
 | Pieza | Archivo |
 | --- | --- |
 | Migracion (5 tablas, RLS, 7 RPC, realtime, 4 purgas) | `supabase/migrations/20261217100000_bandeja_whatsapp.sql` |
-| Arnes que la ejecuta en un Postgres embebido, con las que la cambian despues (177 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
-| Pruebas de base de lo que vino despues | `scripts/test-whatsapp-sin-numero-sql.ts`, `scripts/test-whatsapp-telefono-sql.ts` |
+| Arnes que la ejecuta en un Postgres embebido, con las que la cambian despues (185 comprobaciones) | `scripts/sql/arnes-bandeja-whatsapp/` |
+| Pruebas de base de lo que vino despues | `scripts/test-whatsapp-sin-numero-sql.ts`, `scripts/test-whatsapp-telefono-sql.ts`, `scripts/test-borrar-avisos-de-whatsapp-sql.ts` |
 | Webhook (GET verificacion, POST avisos) | `apps/web/app/api/webhooks/whatsapp/route.ts` |
 | Revision diaria: avisa si Meta, o un numero, deja de mandar durante 24 h | `apps/web/app/api/cron/whatsapp-latido/route.ts` (Vercel Cron, `apps/web/vercel.json`) |
 | Cliente de Graph (enviar texto, marcar leido; `server-only`) | `apps/web/lib/whatsapp/graph.ts` |
@@ -131,7 +132,8 @@ Negocio abre /seller/bandeja
   numero. **No** se descargan adjuntos. El evento crudo de Meta se conserva 7 dias para
   depurar **solo si dejo algo en la bandeja**; el que no (numero sin conectar, ruido) se
   recorta a su resumen y a los `phone_number_id` que traia. Tambien se recorta el que trajo
-  un mensaje que despues se edito o se elimino. Ese evento crudo incluye los
+  un mensaje que despues se edito, se elimino o se borro, y todos los de un numero al quitarlo
+  o al darse de baja su tienda. Ese evento crudo incluye los
   campos `conversation`/`pricing` que Meta adjunta a los estados; no se usan para nada y se
   van con la purga.
 - **Retencion**: eventos y estados huerfanos 7 dias; mensajes 180 dias; conversaciones 180
@@ -139,16 +141,22 @@ Negocio abre /seller/bandeja
   mensaje del cliente no quedan para siempre). Jobs de pg_cron
   `purgar-eventos-webhook-whatsapp` 04:41 UTC, `purgar-estados-huerfanos-whatsapp` 04:43,
   `purgar-mensajes-whatsapp` 04:47 y `purgar-conversaciones-whatsapp` 04:53. Se cambian en
-  una migracion, sin tocar codigo.
+  una migracion, sin tocar codigo. `limpiar-mis-redes`, de 3:00 a 3:55 en Puebla, es de las tres
+  redes: quita las conversaciones que se vaciaron hace mas de 8 dias, los numeros que su tienda
+  desconecto hace mas de 30 y lo de quien lo pidio en Meta. El que esta en pausa lo vacia igual,
+  pero lo deja, sin su nombre.
 - **Pausar** (solo el equipo, desde `/admin/whatsapp`): el negocio no puede responder y la
   bandeja se lo dice; lo que le escriban **se sigue guardando** (una pausa no puede costar
-  mensajes: Meta no los volveria a mandar).
+  mensajes: Meta no los volveria a mandar). La pausa dura hasta que el equipo la quita: aunque su
+  tienda desconecte el numero y lo suyo ya se haya borrado, al volver a conectarlo sigue en pausa.
+  Solo se pierde si el equipo quita el numero de `/admin/whatsapp`, y ahi lo dice, o si la tienda
+  borra su cuenta de VICINO.
 - **Desconectar** lo hace quien conecto el numero. El que conecto el equipo se desconecta en
   `/admin/whatsapp`, y se borra con sus conversaciones y mensajes. El que conecto su tienda lo
-  desconecta solo ella, desde «Mis redes»: el numero y sus conversaciones se quedan hasta que se
-  quita (ver «Los números que conecta cada tienda»). Quitarlo es lo unico que permite conectar
-  ese numero a otro negocio. Reasignar a mano no hace falta y, si alguien lo hiciera por SQL,
-  las FK compuestas arrastran conversaciones y mensajes al nuevo negocio.
+  desconecta solo ella, desde «Mis redes»: el numero y sus conversaciones se quedan hasta 30 dias
+  (ver «Los números que conecta cada tienda»). Quitarlo es lo unico que permite
+  conectar ese numero a otro negocio. Reasignar a mano no hace falta y, si alguien lo hiciera por
+  SQL, las FK compuestas arrastran conversaciones y mensajes al nuevo negocio.
 - **Frenos**: webhook 600/min por IP resumida (un HMAC con `VICINO_SAL_CUBETAS`; sin la
   sal, sha256 pelado); respuestas 30/min por usuario y 30/min por negocio en el RPC; Meta
   limita ademas a un mensaje cada ~6 s por cliente (error 131056, se traduce). El RPC del
@@ -179,16 +187,17 @@ quitar esa variable nadie conecta otro, y los que ya están siguen funcionando.
 - **El enlace para conectarlo** dura 15 minutos desde que se toca «Conectar», y en la ventana de Meta
   se van hasta cinco. La página cuenta lo que le queda y, con menos de seis, pide empezar de nuevo antes
   de abrirla.
-- **Al desconectarlo**, sus conversaciones se quedan en Mensajes y ya no se contestan desde VICINO. Lo
-  que llegue después no se guarda. En el teléfono puede seguir conectado: se quita en la app WhatsApp
+- **Al desconectarlo**, sus conversaciones se quedan en Mensajes hasta 30 días y ya no se contestan desde
+  VICINO. Después se borran, con el número. Se van antes si quien lo conectó pide en Meta que se borre lo
+  suyo. Lo que llegue no se guarda. En el teléfono puede seguir conectado: se quita en la app WhatsApp
   Business, en Ajustes > Cuenta > Plataforma de negocio > Desconectar.
 - **Si lo quita desde su teléfono**, o Meta corta la conexión porque dejó de abrir la app, Meta lo avisa
   por el campo `account_update` (paso 18). Se tira su llave: en Mensajes la tienda lee que su WhatsApp dejó
   de funcionar, y en «Mis redes», qué hacer. Un aviso repetido o atrasado no toca lo que se conectó
   después, y a los números que conectó el equipo no les hace nada.
-- **Para conectar otro**, primero hay que quitar el que desconectó, y ahí sí se borran sus
-  conversaciones. Si la tienda lo pide, el equipo lo quita en `/admin/whatsapp`, después de
-  vaciar sus avisos: el paso está abajo, en «Si alguien pide en Meta que se borre lo suyo».
+- **Para conectar otro**, primero hay que quitar el que está, y ahí se borran sus conversaciones. Lo quita
+  ella con «Quitar y borrar», en «Mis redes», menos si está en pausa. El que ya desconectó lo quita también
+  el equipo, en `/admin/whatsapp`, si ella lo pide.
 - **Su llave** se comprueba cada día (`/api/cron/redes-revision`). Si Meta ya no la acepta, la tienda
   lee que hay que volver a conectarlo. Si rechaza muchas el mismo día no se tira ninguna: cuántas son
   muchas está en `docs/BANDEJA-INSTAGRAM-MESSENGER-2026-12-22.md`, en «Las cuentas que conecta cada tienda».
@@ -201,12 +210,15 @@ quitar esa variable nadie conecta otro, y los que ya están siguen funcionando.
   `20261228000000`. Con esta puesta, esas dos ya no se pueden repetir: se detienen solas y no cambian nada.
   La segunda ya se detenía desde `20261229000300`, y dice que «alguna tabla quedo sin RLS» aunque todas la
   tienen: es que hay más tablas de las que espera. Con la web da igual el orden. Para regresar, primero
-  esta (`docs/rollback/`). Prueba: `scripts/test-redes-whatsapp-al-dia-sql.ts`.
+  la `20261231001100`, si está puesta, y después esta (`docs/rollback/`). Prueba:
+  `scripts/test-redes-whatsapp-al-dia-sql.ts`.
 
 ### Si alguien pide en Meta que se borre lo suyo
 
-Sus cuentas quedan desconectadas, y la solicitud, abierta hasta que se borra lo que se guardó. Los
-números que conectó esa persona, en Supabase:
+Sus cuentas quedan desconectadas, y la solicitud, abierta hasta que se borra lo que se guardó. Lo borra la
+tarea `limpiar-mis-redes`, en la madrugada, también lo de su WhatsApp. Cómo se le da seguimiento, y qué hacer
+si no se encontró nada suyo, está en `docs/BANDEJA-INSTAGRAM-MESSENGER-2026-12-22.md`. Los números que conectó
+esa persona, en Supabase:
 
 ```sql
 SELECT DISTINCT c.id, c.numero_mostrado, c.conexion, l.retirada_por
@@ -217,26 +229,15 @@ SELECT DISTINCT c.id, c.numero_mostrado, c.conexion, l.retirada_por
 ```
 
 - Solo sale como `reemplazada`: ya lo tenía otra persona, y se queda.
-- `conexion` dice `desconectada`: primero se vacían sus avisos, con el paso de abajo. Después se quita en
-  `/admin/whatsapp`, y con él sus conversaciones y sus mensajes.
-- Alguien lo volvió a conectar: se borra nada más lo que se guardó hasta `cortada_at`, también en sus avisos.
+- `conexion` dice `desconectada`: se borra el número, con sus conversaciones, sus mensajes y lo que traían los
+  avisos de Meta que se guardaron de él. Quitarlo antes en `/admin/whatsapp` hace lo mismo.
+- Alguien lo volvió a conectar: se borra nada más lo que se guardó hasta `cortada_at`, o hasta que lo conectó
+  otra persona, si fue antes. También en sus avisos.
 
-**Vaciar sus avisos**, con el `id` del número en `canales_whatsapp`. Cada aviso de Meta se guarda 7 días con el
-nombre, el número y el texto de quien escribió, y no se va al quitar el número. Va antes, porque después ya no se
-sabe cuáles eran:
+Se consulta mientras la solicitud siga abierta: al terminarla se pierde de quién era.
 
-```sql
-UPDATE public.eventos_webhook_whatsapp e SET cuerpo = public.whatsapp_aviso_recortado(e.cuerpo)
-  FROM public.canales_whatsapp c
- WHERE c.id = '<id>' AND NOT e.cuerpo ? 'redactado' AND strpos(e.cuerpo::text, c.phone_number_id) > 0;
-```
-
-Si alguien lo volvió a conectar, se le agrega `AND e.recibido_at <= '<cortada_at>'` antes del punto y coma.
-
-Todo va antes de terminar la solicitud, porque al terminarla se pierde de quién eran. Sus cuentas de
-Instagram y Messenger se buscan igual en `canales_meta`, por `canal_meta_id`.
-
-Lo de quien solo le escribió a una tienda se borra aparte: los pasos, para las tres redes, están en
+Lo de quien solo le escribió a una tienda lo borra ella, desde la app. Si nos lo piden a nosotros, el equipo lo
+borra con una sola llamada, `redes_privadas.vaciar_conversacion`: los pasos, para las tres redes, están en
 `docs/BANDEJA-INSTAGRAM-MESSENGER-2026-12-22.md`.
 
 ## Lista de clics de Pedro (todo esto es humano: cuentas, terminos, documentos, tarjeta)
@@ -446,7 +447,7 @@ ejecuta la migracion completa, y las que la cambian despues, en un **PostgreSQL 
 `@electric-sql/pglite` con pgcrypto, devDependency de la raiz; hasta el 16-dic-2026 era
 `embedded-postgres`) imitando lo minimo de Supabase (roles
 anon/authenticated, `auth.uid()`, `vault.decrypted_secrets`, `has_role`, `profiles`,
-`user_roles`, `audit_log`, `cron.job`, publicacion realtime) y ejercita los RPC bajo roles reales. Hoy (27-dic-2026) son 177
+`user_roles`, `audit_log`, `cron.job`, publicacion realtime) y ejercita los RPC bajo roles reales. Hoy (27-dic-2026) son 185
 comprobaciones en verde, y CI las corre en el job de pruebas unitarias: privilegios y RLS, firma valida/invalida/mal formada (P0401),
 cuerpo no JSON, con U+0000 y con medio emoji, duplicados por cuerpo y por wamid, contactos que no son array,
 timestamps del futuro, avisos fuera de orden, numero no conectado (evento recortado),
@@ -475,8 +476,8 @@ El bloque VERIFY de la migracion reproduce lo esencial contra produccion.
   `expiration_timestamp` de Meta (que desde Graph v24.0 ya no viene salvo en entradas
   gratuitas). Un timestamp del futuro se acota a ahora + 5 minutos.
 - **D4** Un numero por negocio. Lo conecta el equipo o su tienda, y el que conecto una tienda el
-  equipo no lo cambia. Reasignar un numero a otro negocio esta bloqueado en el RPC: el equipo
-  lo quita (borra en cascada) y se vuelve a conectar. Las FK compuestas (canal, negocio) y
+  equipo no lo cambia. Reasignar un numero a otro negocio esta bloqueado en el RPC: quien lo
+  conecto lo quita (borra en cascada) y se vuelve a conectar. Las FK compuestas (canal, negocio) y
   (conversacion, negocio) impiden que la RLS diverja.
 - **D5** Los estados solo avanzan (pendiente < enviado < entregado < leido; fallido
   siempre). Si llega `read` sin `delivered`, se acepta el salto, como documenta Meta. Un
@@ -492,8 +493,9 @@ El bloque VERIFY de la migracion reproduce lo esencial contra produccion.
 - **D9** Version de Graph por defecto v27.0 (4-nov-2026), explicita en cada llamada y
   configurable por entorno.
 - **D10** Pausar = no responder; sigue recibiendo. Solo el equipo pausa y reactiva (un control
-  que el propio negocio pudiera deshacer no seria un control). Desconecta quien conecto: el
-  equipo o su tienda. El boton de pausa para el negocio es una decision aparte (T-53).
+  que el propio negocio pudiera deshacer no seria un control: por eso la pausa sigue aunque lo
+  desconecte y se borre lo suyo). Desconecta quien conecto: el equipo o su tienda. El boton de
+  pausa para el negocio es una decision aparte (T-53).
 - **D11** Un envio que no se pudo confirmar (sin red, tiempo agotado, falla interna de Meta con
   un 5xx, 2xx sin id) se queda 'pendiente' y la pantalla dice que pudo haber llegado y que
   repetirlo puede duplicarlo; nunca se marca 'fallido' ni se invita a reenviar. Si llego, el
@@ -625,6 +627,19 @@ Quien conserva la app WhatsApp Business en su teléfono contesta también desde 
 - **Migración `20261227000800_whatsapp_telefono_y_ediciones.sql`:** va después de `20261227000700`. Con el código da igual el orden: cada uno funciona sin el otro. Para regresar las dos, primero esta.
 - **Para recibirlo**, la app de Meta tiene que estar suscrita al campo `smb_message_echoes`, junto a `messages` (paso de Pedro; este cambio no lo activa). Lo que edita o elimina el cliente llega por `messages`.
 - **Pruebas:** `scripts/test-whatsapp-telefono-sql.ts` y el arnés.
+
+## Cambio 24-dic-2026: borrar un mensaje o una conversación
+
+- **Un mensaje:** el botón está junto a su burbuja. Queda «Se eliminó este mensaje», como cuando lo elimina el cliente. El que todavía se está enviando no se borra.
+- **La conversación:** en el menú, junto al nombre. Se van sus mensajes y el nombre, y deja de salir en la lista.
+- **Solo en VICINO:** en la app de la otra persona sigue. Lo que decía no se queda en ninguna tabla, tampoco en el aviso crudo de Meta.
+- **No regresa:** Meta repite un aviso hasta 7 días. La fila vacía dura 8, solo con el número y la hora hasta la que se borró, y nada de antes vuelve a entrar. Lo que el cliente escriba después sí abre la conversación.
+- **Lo contestado desde el teléfono** la deja leída, si fue después de lo último que escribió el cliente: así el siguiente mensaje vuelve a sonar. Falta ver qué pasa con las respuestas automáticas antes de abrirla a negocios de verdad.
+- **Si quien lo pide es la persona que escribió**, la borra la tienda, o el equipo con una sola llamada: `SELECT redes_privadas.vaciar_conversacion('whatsapp', '<id>');`. Cómo se comprueba que es suya y de dónde sale el `id`, en `docs/BANDEJA-INSTAGRAM-MESSENGER-2026-12-22.md`.
+- **El número entero:** «Quitar y borrar», en «Mis redes», se lo lleva en ese momento con sus conversaciones. El que solo se desconecta se borra a los 30 días.
+- **Los avisos guardados de un número** se vacían solos al quitarlo: lo quite su tienda, el equipo, la tarea de la madrugada o la baja de la cuenta. Los de otra tienda no se tocan. Si un aviso trae también el número de otra, se vacía entero, y lo que ella ya guardó sigue.
+- **Migración `20261231001100_borrar_en_las_redes.sql`:** va después de `20261231000600`. Con la web da igual el orden: sin ella no salen las opciones de borrar. Pero `/eliminar-cuenta`, la página de cada solicitud y esta guía cuentan lo que pasa con ella puesta, así que conviene aplicarla antes. Con ella puesta, las anteriores que definen alguna de las once funciones que cambia ya no se pueden repetir. Para regresar, primero una web que no ofrezca borrar, y después la base (`docs/rollback/`).
+- **Pruebas:** `scripts/test-borrar-en-las-redes-sql.ts` y `scripts/test-borrar-avisos-de-whatsapp-sql.ts`; el hilo en Chrome, `scripts/test-borrar-en-el-hilo-ui.mjs`.
 
 ## Para detenerla
 

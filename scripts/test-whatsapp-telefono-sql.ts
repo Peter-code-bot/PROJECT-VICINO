@@ -93,7 +93,7 @@ test("lo que se contesta desde el telefono sale como propio, sin abrir las 24 ho
     { direccion: "saliente", tipo: "text", texto: "si, de nata", estado: "enviado", enviado_por: null, editado: false, eliminado: false, marca_tiempo: null });
   const despues = await conversacion();
   assert.equal(despues.ultimo_mensaje_texto, "si, de nata");
-  assert.deepEqual([despues.id, despues.ultimo_entrante_at, despues.no_leidos], [antes.id, antes.ultimo_entrante_at, 1]);
+  assert.deepEqual([despues.id, despues.ultimo_entrante_at, despues.no_leidos], [antes.id, antes.ultimo_entrante_at, 0]);
 });
 
 test("contestar desde el telefono no vuelve a abrir una ventana cerrada", async () => {
@@ -167,7 +167,7 @@ test("un celular de Mexico es la misma persona con el 1 o sin el, venga primero 
       const avisos = { cliente: () => manda("cliente", dice("hola", 9), { persona: cliente }), telefono: () => manda("telefono", dice("buenas", 8), { persona: telefono }) };
       await avisos[primero]();
       await avisos[primero === "cliente" ? "telefono" : "cliente"]();
-      assert.deepEqual([(await conversacion()).no_leidos, await textos()], [1, ["hola", "buenas"]], `${cliente.numero}, primero ${primero}`);
+      assert.deepEqual([(await conversacion()).no_leidos, await textos()], [primero === "cliente" ? 0 : 1, ["hola", "buenas"]], `${cliente.numero}, primero ${primero}`);
     }
   }
   // De otro pais, aunque termine igual, es otra persona.
@@ -398,7 +398,7 @@ test("un evento que la base no admite se cuenta y no tira a los demas; una caida
     const r = await b.avisarCambios([cambio("cliente", dice("hola", 9)), cambio("cliente", dice("no cabe", 8)), cambio("telefono", dice("buenas", 7))]);
     assert.deepEqual([r.nuevos, r.ecos, r.fallidos, r.codigo], [1, 1, 1, "23514"]);
     assert.deepEqual(await textos(), ["hola", "buenas"]);
-    assert.equal((await conversacion()).no_leidos, 1);
+    assert.equal((await conversacion()).no_leidos, 0);
 
     await assert.rejects(b.avisarCambios([cambio("cliente", dice("otro", 6)), cambio("cliente", dice("sin tiempo", 5))]), /57014/);
     assert.deepEqual(await textos(), ["hola", "buenas"], "no queda a medias");

@@ -177,9 +177,19 @@ const OPERADORES: Record<string, (columna: string, n: number) => string> = {
 function consulta(tabla: string, url: string): { sql: string; valores: unknown[] } {
   const donde: string[] = [];
   const valores: unknown[] = [];
+  let columnas = "*";
   let orden = "";
+  let tope = "";
   for (const [columna, valor] of new URL(url).searchParams) {
-    if (columna === "select") continue;
+    if (columna === "select") {
+      // Una columna que la base no tiene tiene que fallar, como en la de verdad. Lo de otra tabla o con otro nombre va con todas.
+      if (/^[\w,]+$/.test(valor)) columnas = valor;
+      continue;
+    }
+    if (columna === "limit") {
+      tope = ` limit ${Number(valor)}`;
+      continue;
+    }
     if (columna === "order") {
       orden = ` order by ${valor.replace(".", " ")}`;
       continue;
@@ -189,7 +199,7 @@ function consulta(tabla: string, url: string): { sql: string; valores: unknown[]
     valores.push(operador === "in" ? contra.slice(1, -1).split(",") : contra);
     donde.push(comparar(columna, valores.length));
   }
-  return { sql: `select * from public.${tabla}${donde.length > 0 ? ` where ${donde.join(" and ")}` : ""}${orden}`, valores };
+  return { sql: `select ${columnas} from public.${tabla}${donde.length > 0 ? ` where ${donde.join(" and ")}` : ""}${orden}${tope}`, valores };
 }
 
 /** Una sesion de quien acaba de entrar: es lo que pide borrar la cuenta. */
@@ -205,6 +215,7 @@ export interface Acciones {
   confirmarConexion(comprobante: unknown, cuenta: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
   comprobarConexion(red: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
   desconectarConexion(red: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
+  quitarConexion(red: unknown, canal: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
 }
 type Conexiones = typeof import("../../apps/web/lib/redes/conexiones");
 type AccionesDelPanel = typeof import("../../apps/web/app/admin/redes/actions") & typeof import("../../apps/web/app/admin/whatsapp/actions");
@@ -422,7 +433,7 @@ export async function encender(
 
   /** Las tres redes como las ensena la pagina a quien tiene esa sesion. */
   const verMisRedes = (navegador: Navegador): Promise<ConexionDeRed[]> => enMisRedes(navegador, async () =>
-    conexiones.conexionesDe(await conexiones.leerCanales((await createClient()) as never, sesion()!)));
+    conexiones.conexionesDe(await conexiones.leerLasSuyas((await createClient()) as never, sesion()!)));
 
   return { pedir, visitar, enMisRedes, enElPanel, verMisRedes, darDeBaja, revisar, sentry, pases, argumentos, peticiones, revalidadas };
 }

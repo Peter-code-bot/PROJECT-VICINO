@@ -9,7 +9,8 @@
 -- Se pierde desde cuándo está fuera de la nube cada número, y la última vez que Meta lo dijo; si se vuelve a aplicar, la
 -- revisión de cada día empieza a contar otra vez. El que quedó en «hay que volver a conectarlo» sigue así: su llave ya se tiró.
 --
--- Va antes que las de 20261227000800 y 20261228000000.
+-- Va después de la de 20261231001100, que cambió la primera: con esa puesta se detiene. Y antes que las de 20261227000800 y
+-- 20261228000000.
 -- Se corre a mano como postgres, entera: el BEGIN y el COMMIT la hacen una sola transacción. Se puede correr dos veces.
 
 BEGIN;

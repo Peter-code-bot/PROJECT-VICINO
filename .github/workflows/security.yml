@@ -856,6 +856,17 @@ jobs:
       - name: Avisos de Meta sobre quien conecto una red
         run: pnpm exec tsx scripts/test-avisos-de-meta-sql.ts
 
+      # Borrar un mensaje, una conversacion o una cuenta (20261231001100): solo lo de su tienda, y lo borrado no regresa
+      # aunque Meta repita el aviso. Cada noche se va lo que solto hace mas de 30 dias, y nunca lo que conecto el equipo.
+      - name: Borrar en las redes
+        run: pnpm exec tsx scripts/test-borrar-en-las-redes-sql.ts
+
+      # Los avisos que se guardan de WhatsApp: al quitar un numero se vacian los suyos y los de nadie mas, lo quite su tienda,
+      # el equipo, la tarea de la madrugada o la baja de la cuenta. Y la llamada con la que el equipo borra lo que alguien le
+      # escribio a una tienda.
+      - name: Borrar los avisos guardados de WhatsApp
+        run: pnpm exec tsx scripts/test-borrar-avisos-de-whatsapp-sql.ts
+
       # El viaje para dar el permiso, de punta a punta con un Meta fingido: el dominio
       # aparte, el boleto y la cookie de una sola vez, la vuelta, cancelar y confirmar.
       - name: Viaje para conectar una red
@@ -870,6 +881,11 @@ jobs:
       # aunque Meta falle. Nadie suelta la de otra tienda, y no se apaga una pagina que otra cuenta conectada siga usando.
       - name: Soltar una cuenta desde Mis redes
         run: pnpm exec tsx scripts/test-soltar-mis-redes.ts
+
+      # Quitarla y borrar sus conversaciones. Quien se equivoco de cuenta no puede conectar la buena con solo desconectar la
+      # otra: se le dice que boton es, y con ese puede.
+      - name: Quitar una cuenta desde Mis redes y borrar lo suyo
+        run: pnpm exec tsx scripts/test-quitar-mis-redes.ts
 
       - name: El panel del equipo con las cuentas que conecto cada tienda
         run: pnpm exec tsx scripts/test-panel-de-redes.ts

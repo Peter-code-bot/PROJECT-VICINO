@@ -11,7 +11,7 @@ import { after, before, test } from "node:test";
 import { errorDeMeta, type EnSuLugar, type PeticionAMeta } from "../apps/web/lib/pruebas/meta-falso";
 import { ADMIN, idDeMeta, llamar, nuevaTienda, pasosEn, telefono, type Fila, type Papel } from "./lib/pglite-redes";
 import {
-  CON_META, DE_LOS_AVISOS, LOS_DOS, TABLA, abrirBase, canalDe, cerrarBase, cofre, conectaElEquipo, db, filas, llavesDe, pausaElEquipo, preparar,
+  CON_META, DE_LOS_AVISOS, LOS_DOS, TABLA, abrirBase, canalDe, cerrarBase, cofre, conectaElEquipo, db, filas, llavesDe, pausaElEquipo, preparar, seQuita,
   type Escena, type RedConMeta,
 } from "./lib/tienda-con-meta";
 import { CONFIGURADO, Navegador, encender, type OpcionesDelServidor } from "./lib/viaje-de-redes";
@@ -23,7 +23,8 @@ const CUENTA = { messenger: "Panadería Ana", instagram: "@panaderia.ana", whats
 const NOMBRE = { messenger: "Messenger", instagram: "Instagram", whatsapp: "WhatsApp" };
 /** Preguntarle a la base si esa cuenta de WhatsApp la usa alguien mas. */
 const SI_LA_USA_OTRA = "otra_tienda_usa_la_cuenta_de_whatsapp";
-const enEstado = (red: RedConMeta, estado: string, permisos: string[] = []) => ({ conexion: { red, estado, cuenta: CUENTA[red], permisos } });
+/** Ya suelta, dice hasta que dia siguen sus conversaciones: 30, sin las ultimas 4 horas. */
+const siguenHasta = () => new Intl.DateTimeFormat("es-MX", { dateStyle: "long", timeZone: "America/Mexico_City" }).format(Date.now() + (30 * 24 - 4) * 3_600_000);
 const nada = (red: RedConMeta) => ({ conexion: { red, estado: "no_conectado", cuenta: null, permisos: [] } });
 const EL_TOKEN_DE_LA_APP = `${CONFIGURADO.META_APP_ID}|${CONFIGURADO.META_APP_SECRET}`;
 const NO_EXISTE = /NEXT_HTTP_ERROR_FALLBACK;404/;
@@ -35,19 +36,24 @@ async function conCuenta(escena: Escena = {}) {
   const cambia: { enMeta?: EnSuLugar; enLaBase?: (que: string, papel: Papel) => unknown } = {};
   const ana = await preparar({ ...escena, servidor: { ...escena.servidor, alLlamar: (que, papel) => {
     const paso = `${que} (${papel})`;
-    // Las suyas se leen de las dos tablas a la vez, y no siempre en el mismo orden: se apunta una.
-    if (paso !== "canales_whatsapp (authenticated)") pasos.push(paso);
+    // Las suyas se leen de las dos tablas a la vez, y no siempre en el mismo orden: se apunta una. Tampoco cuenta mirar si la base ya las borra.
+    if (!["canales_whatsapp (authenticated)", "conversaciones_meta (authenticated)"].includes(paso)) pasos.push(paso);
     return cambia.enLaBase?.(que, papel);
   } } });
   ana.enVivo.enSuLugar = (peticion) => {
     pasos.push(`Meta: ${peticion.metodo} ${peticion.url.pathname.replace(/^\/v[\d.]+/, "")}`);
     return cambia.enMeta?.(peticion) ?? undefined;
   };
-  await ana.conectada();
+  const { red, cuenta } = await ana.conectada();
+  assert.equal(cuenta, CUENTA[red]);
+  const suya = { red, cuenta, ...(await seQuita(ana.tienda)) };
   pasos.length = 0;
   ana.meta.peticiones.length = 0;
   return {
     ...ana, pasos, cambia,
+    /** Lo que se le ensena. */
+    enEstado: (estado: string, permisos: string[] = []) =>
+      ({ conexion: { ...suya, estado, permisos, ...(estado === "desconectado" ? { siguenHasta: siguenHasta() } : {}) } }),
     /** De donde se quitan sus avisos en Meta. */
     cuenta: ana.cuentas[0]!.avisosEn,
     /** Lo que se dijo de mas en Sentry: lo que fallo, y las cuentas a las que hay que quitarles los avisos a mano. */
@@ -68,7 +74,7 @@ test("primero se le pide a Meta que deje de avisar y después se suelta en la ba
   for (const red of CON_META) {
     const ana = await conCuenta({ red });
     assert.ok(ana.meta.avisos.has(ana.cuenta));
-    assert.deepEqual(await ana.desconectar(), enEstado(red, "desconectado"));
+    assert.deepEqual(await ana.desconectar(), ana.enEstado("desconectado"));
 
     assert.deepEqual(ana.pasos, {
       // Los de una pagina los quita la app con su token: la llave de la tienda ni se abre. Antes se mira si alguien mas la usa.
@@ -83,7 +89,7 @@ test("primero se le pide a Meta que deje de avisar y después se suelta en la ba
     assert.deepEqual([pedida!.bearer, pedida!.conLimite, pedida!.sinGuardar], [red === "messenger" ? EL_TOKEN_DE_LA_APP : ana.meta.llave, true, true]);
     assert.equal(ana.meta.avisos.size, 0);
     await ana.seSolto();
-    assert.deepEqual([await ana.enPantalla(), ana.vicino.revalidadas.at(-1)], [enEstado(red, "desconectado").conexion, "/vender/redes"]);
+    assert.deepEqual([await ana.enPantalla(), ana.vicino.revalidadas.at(-1)], [ana.enEstado("desconectado").conexion, "/vender/redes"]);
     assert.deepEqual(ana.enSentry(), SIN_NADA);
     ana.sinRastro();
   }
@@ -93,7 +99,7 @@ test("después se puede volver a conectar, y vuelve a recibir", async () => {
   for (const red of CON_META) {
     const ana = await conCuenta({ red });
     await ana.desconectar();
-    assert.deepEqual(await ana.conectada(), enEstado(red, "conectado", LOS_DOS).conexion);
+    assert.deepEqual(await ana.conectada(), ana.enEstado("conectado", LOS_DOS).conexion);
     assert.ok(ana.meta.avisos.has(ana.cuenta));
     assert.deepEqual((await llavesDe(ana.tienda)).map(({ estado }) => estado), ["retirada", "activa"]);
   }
@@ -114,7 +120,7 @@ test("si Meta no contesta o no quiere, se suelta igual, y queda qué cuenta es p
     for (const [que, contesta, codigo] of COMO) {
       const ana = await conCuenta({ red });
       ana.cambia.enMeta = ({ bearer }) => contesta(bearer!);
-      assert.deepEqual(await ana.desconectar(), enEstado(red, "desconectado"), `${red}: ${que}`);
+      assert.deepEqual(await ana.desconectar(), ana.enEstado("desconectado"), `${red}: ${que}`);
       await ana.seSolto();
       const { fallos, aMano } = ana.enSentry();
       assert.deepEqual(fallos, [], que);
@@ -138,7 +144,7 @@ test("lo que falta de VICINO tampoco impide soltarla", async () => {
     const ana = await conCuenta({ red });
     const aMedias = await encender(db, cofre, { env, meta: ana.meta });
     const respuesta = await aMedias.enMisRedes(ana.navegador, (a) => a.desconectarConexion(red));
-    assert.deepEqual(respuesta, enEstado(red, "desconectado"), Object.keys(env)[0]);
+    assert.deepEqual(respuesta, ana.enEstado("desconectado"), Object.keys(env)[0]);
     assert.deepEqual(ana.meta.peticiones, []);
     await ana.seSolto();
     assert.deepEqual(aMedias.sentry.captureMessage.llamadas.map(([, contexto]) => contexto), [
@@ -151,10 +157,10 @@ test("una cuenta que Meta ya había rechazado también se suelta", async () => {
   for (const red of CON_META) {
     const ana = await conCuenta({ red });
     ana.cambia.enMeta = () => errorDeMeta(190);
-    assert.deepEqual(await ana.comprobar(), enEstado(red, "reconectar"));
+    assert.deepEqual(await ana.comprobar(), ana.enEstado("reconectar"));
     ana.cambia.enMeta = undefined;
     ana.pasos.length = 0;
-    assert.deepEqual(await ana.desconectar(), enEstado(red, "desconectado"));
+    assert.deepEqual(await ana.desconectar(), ana.enEstado("desconectado"));
     assert.equal((await canalDe(ana.tienda)).conexion, "desconectada");
     // Sin llave, los de un Instagram o un WhatsApp ya no hay con que quitarlos: se dice cual es. Los de una pagina no la necesitan.
     const { aMano } = ana.enSentry();
@@ -178,7 +184,7 @@ test("no se apagan los avisos de una página que otra cuenta todavía usa, sea d
       const ana = await conCuenta();
       const otra = await instagramPorLaPagina(await tiendaDe(ana.tienda), ana.cuenta);
       if (enPausa) await llamar(db, "authenticated", ADMIN, "cambiar_estado_canal_meta", { p_canal_id: otra, p_activo: false });
-      assert.deepEqual(await ana.desconectar(), enEstado("messenger", "desconectado"), caso);
+      assert.deepEqual(await ana.desconectar(), ana.enEstado("desconectado"), caso);
       assert.deepEqual([ana.meta.peticiones, ana.meta.avisos.has(ana.cuenta)], [[], true], caso);
       assert.deepEqual(ana.enSentry(), SIN_NADA, "no hay nada que quitar a mano");
       assert.equal((await filas("select conexion from public.canales_meta where id = $1", [otra]))[0]!.conexion, "bien");
@@ -197,7 +203,7 @@ test("si la otra cuenta de esa página ya está soltada, sí se apagan", async (
 test("si no se puede saber quién más usa la página, sus avisos se dejan y queda cuál es", async () => {
   const ana = await conCuenta();
   ana.cambia.enLaBase = (que, papel) => (que === "canales_meta" && papel === "service_role" ? sinBase() : undefined);
-  assert.deepEqual(await ana.desconectar(), enEstado("messenger", "desconectado"));
+  assert.deepEqual(await ana.desconectar(), ana.enEstado("desconectado"));
   assert.deepEqual([ana.meta.peticiones, ana.meta.avisos.has(ana.cuenta)], [[], true]);
   assert.deepEqual(ana.enSentry().aMano, [
     { level: "warning", tags: { action: "apagarAvisos", red: "messenger", paso: "compartida", codigo: "57P01" }, extra: { cuentaEnMeta: ana.cuenta } }]);
@@ -219,7 +225,7 @@ test("no se quitan los avisos de una cuenta de WhatsApp que otra tienda todavía
       const beto = await otroNumeroDe(ana.cuenta, deQuien);
       if (enPausa) await pausaElEquipo("whatsapp", (await canalDe(beto)).id);
       const deBeto = await canalDe(beto);
-      assert.deepEqual(await ana.desconectar(), enEstado("whatsapp", "desconectado"), caso);
+      assert.deepEqual(await ana.desconectar(), ana.enEstado("desconectado"), caso);
       await ana.seSolto();
       assert.deepEqual([ana.meta.peticiones, ana.meta.avisos.has(ana.cuenta)], [[], true], caso);
       assert.deepEqual(ana.enSentry(), SIN_NADA, "no hay nada que quitar a mano");
@@ -239,7 +245,7 @@ test("si la otra tienda ya soltó el suyo, los de esa cuenta de WhatsApp sí se 
 test("si no se puede saber quién más usa una cuenta de WhatsApp, sus avisos se dejan y queda cuál es", async () => {
   const ana = await conCuenta({ red: "whatsapp" });
   ana.cambia.enLaBase = (que) => (que === SI_LA_USA_OTRA ? sinBase() : undefined);
-  assert.deepEqual(await ana.desconectar(), enEstado("whatsapp", "desconectado"));
+  assert.deepEqual(await ana.desconectar(), ana.enEstado("desconectado"));
   await ana.seSolto();
   assert.deepEqual([ana.meta.peticiones, ana.meta.avisos.has(ana.cuenta)], [[], true]);
   assert.deepEqual(ana.enSentry(), {
@@ -259,12 +265,12 @@ test("si la base falla se dice, y la cuenta se queda como estaba: conectada y re
     assert.deepEqual(await ana.desconectar(), { error: `No sabemos si ${NOMBRE[red]} se desconectó. Inténtalo de nuevo en un momento.` });
     assert.ok(ana.meta.avisos.has(ana.cuenta), "sus avisos se vuelven a prender");
     ana.cambia.enLaBase = undefined;
-    assert.deepEqual(await ana.enPantalla(), enEstado(red, "conectado", LOS_DOS).conexion);
+    assert.deepEqual(await ana.enPantalla(), ana.enEstado("conectado", LOS_DOS).conexion);
     assert.equal((await llavesDe(ana.tienda)).at(-1)!.estado, "activa");
     assert.deepEqual(ana.enSentry(), { fallos: Array(2).fill({ action: "viaje-de-redes", paso: "desconectar", codigo: "57P01" }), aMano: [] });
 
     // Y al repetirlo se puede.
-    assert.deepEqual(await ana.desconectar(), enEstado(red, "desconectado"));
+    assert.deepEqual(await ana.desconectar(), ana.enEstado("desconectado"));
     ana.sinRastro();
   }
 });
@@ -281,7 +287,7 @@ test("si la base la soltó y solo se perdió la respuesta, no se vuelven a prend
     assert.ok("error" in (await ana.desconectar()));
     assert.deepEqual(ana.meta.pedidas(), [`DELETE /${ana.cuenta}/subscribed_apps`]);
     assert.equal(ana.meta.avisos.size, 0);
-    assert.deepEqual(await ana.enPantalla(), enEstado(red, "desconectado").conexion);
+    assert.deepEqual(await ana.enPantalla(), ana.enEstado("desconectado").conexion);
   }
 });
 
@@ -289,10 +295,10 @@ test("dos toques a la vez, o soltar lo ya soltado, contestan igual", async () =>
   for (const red of CON_META) {
     const ana = await conCuenta({ red });
     const dos = await ana.vicino.enMisRedes(ana.navegador, (a) => Promise.all([a.desconectarConexion(red), a.desconectarConexion(red)]));
-    assert.deepEqual(dos, [enEstado(red, "desconectado"), enEstado(red, "desconectado")]);
+    assert.deepEqual(dos, [ana.enEstado("desconectado"), ana.enEstado("desconectado")]);
     await ana.seSolto();
     ana.pasos.length = 0;
-    assert.deepEqual(await ana.desconectar(), enEstado(red, "desconectado"));
+    assert.deepEqual(await ana.desconectar(), ana.enEstado("desconectado"));
     assert.deepEqual(ana.pasos, ["canales_meta (authenticated)"], "ya soltada, no se le pide nada a Meta ni a la base");
   }
 });
@@ -329,7 +335,9 @@ test("con la cuenta suspendida o en pausa también se suelta", async () => {
     const ana = await conCuenta({ red });
     await db.query("update public.profiles set is_hidden = true where id = $1", [ana.tienda]);
     await pausaElEquipo(red, (await canalDe(ana.tienda)).id);
-    assert.deepEqual(await ana.desconectar(), enEstado(red, "desconectado"));
+    // En pausa no la puede quitar: no viene cual es.
+    const { paraQuitar: _, ...sinQuitar } = ana.enEstado("desconectado").conexion;
+    assert.deepEqual(await ana.desconectar(), { conexion: sinQuitar });
     await ana.seSolto();
   }
 });
@@ -351,12 +359,12 @@ test("apagada la bandera no se conecta nada, pero lo que ya se conectó se puede
     await assert.rejects(conEllaApagada((a) => a.empezarConexion(red)), NO_EXISTE);
     await assert.rejects(conEllaApagada((a) => a.verConexion(cofre.generarPase())), NO_EXISTE);
     await assert.rejects(conEllaApagada((a) => a.confirmarConexion(cofre.generarPase(), ana.cuenta)), NO_EXISTE);
-    assert.deepEqual(await conEllaApagada((a) => a.comprobarConexion(red)), enEstado(red, "conectado", LOS_DOS));
-    assert.deepEqual(await conEllaApagada((a) => a.desconectarConexion(red)), enEstado(red, "desconectado"));
+    assert.deepEqual(await conEllaApagada((a) => a.comprobarConexion(red)), ana.enEstado("conectado", LOS_DOS));
+    assert.deepEqual(await conEllaApagada((a) => a.desconectarConexion(red)), ana.enEstado("desconectado"));
     await ana.seSolto();
     assert.equal(ana.meta.avisos.size, 0);
     // Ya suelta, la pantalla sigue ahi: es donde se lee que quedo desconectada.
-    assert.deepEqual(await conEllaApagada((a) => a.desconectarConexion(red)), enEstado(red, "desconectado"));
+    assert.deepEqual(await conEllaApagada((a) => a.desconectarConexion(red)), ana.enEstado("desconectado"));
 
     // Para quien no conecto nada, no existe: ni con una del equipo.
     const [sinNada, conUnaDelEquipo] = [await preparar({ red }), await preparar({ red })];

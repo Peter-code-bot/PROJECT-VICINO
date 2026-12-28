@@ -159,6 +159,8 @@ test("si la cuenta pasa a otra tienda cuando la llave ya se pidio, no sale nada"
     const quitar = red === "whatsapp" ? "eliminar_canal_whatsapp" : "eliminar_canal_meta";
     let deBeto: Awaited<ReturnType<typeof r.conectar>> | undefined;
     const intento = await contestar(ana.tienda, ana, async () => {
+      // El equipo solo la quita si ella ya la solto (20261231001100).
+      assert.equal(await r.desconectar(ana.tienda, red, ana.canal), true);
       await llamar(db, "authenticated", ADMIN, quitar, { p_canal_id: ana.canal });
       deBeto = await r.conectar(beto, red, ana.cuenta);
     });

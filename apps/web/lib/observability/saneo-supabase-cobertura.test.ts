@@ -218,6 +218,10 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   // Soltarla: la red y el id de su fila. Y si otra tienda usa esa cuenta de WhatsApp: dos ids.
   "desconectar_mi_red",
   "otra_tienda_usa_la_cuenta_de_whatsapp",
+  // Borrar lo suyo: tambien, la red y el id de su fila.
+  "quitar_mi_red",
+  "borrar_conversacion_de_red",
+  "borrar_mensaje_de_red",
   // Agregar o quitar una tienda, o abrirlas a todas: el id de quien administra, que se deja como en pagos, el de la tienda y una bandera.
   "habilitar_redes_de_vendedor",
   "abrir_redes_a_todos",

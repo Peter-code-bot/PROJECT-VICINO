@@ -59,6 +59,7 @@ test("el que conectó el equipo lo dice, y se pausa y se desconecta desde aquí;
     }
     assert.deepEqual([botones.canalId, botones.activo, botones.etiqueta], ["n1", activo, "+52 222 555 0101"]);
     assert.deepEqual([botones.yaDesconectado, botones.eliminar], [false, eliminarCanalWhatsApp]);
+    assert.doesNotMatch(texto, /sigue en pausa/);
   }
 });
 
@@ -74,10 +75,12 @@ test("el que conectó su tienda lo dice, con las palabras de «Mis redes», y so
   }
 });
 
-test("el que su tienda ya desconectó no sale como activo, y se puede quitar", async () => {
+test("el que su tienda ya desconectó no sale como activo, y se puede quitar; si estaba en pausa dice que sigue, y que así se pierde", async () => {
   for (const estado of ["activo", "pausado"]) {
     const { texto, botones, eliminarCanalWhatsApp } = await conUno({ origen: "vendedor", conexion: "desconectada", estado, numero_mostrado: null });
     assert.match(texto, /Desconectado.*lo conectó su tienda/);
+    assert.match(texto, /quiere conectar otro, lo quita ella con «Quitar y borrar», en «Mis redes»\. Si no le sale ese botón, como cuando está en pausa, quítalo de aquí cuando te lo pida: también se borran sus conversaciones\./);
+    assert.equal(/sigue en pausa: si lo quitas de aquí, la pausa se pierde/.test(texto), estado === "pausado");
     assert.deepEqual([botones.yaDesconectado, botones.eliminar, botones.etiqueta], [true, eliminarCanalWhatsApp, "el número 400000000000004"]);
   }
 });

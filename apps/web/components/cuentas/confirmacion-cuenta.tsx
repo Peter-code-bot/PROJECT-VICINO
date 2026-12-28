@@ -23,7 +23,7 @@ export function ConfirmacionCuenta({ open, onClose, titulo, descripcion, confirm
   const cancelarRef = useRef<HTMLButtonElement>(null);
   return (
     <Dialog open={open} onOpenChange={(abierto) => { if (!abierto && !pendiente) onClose(); }}>
-      <DialogContent className="w-[calc(100%_-_2rem)] max-w-sm" showClose={!pendiente}
+      <DialogContent className="max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-[calc(100%_-_2rem)] max-w-sm overflow-y-auto" showClose={!pendiente}
         onEscapeKeyDown={(event) => { if (pendiente) event.preventDefault(); }}
         onInteractOutside={(event) => { if (pendiente) event.preventDefault(); }}
         onOpenAutoFocus={(event) => {

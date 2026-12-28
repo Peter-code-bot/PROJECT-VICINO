@@ -25,10 +25,14 @@ const POSTERIORES = [
   "20261222235500_bandeja_meta",
   BITACORA,
   "20261223235500_whatsapp_estado_por_id_propio",
+  "20261223235800_redes_edicion_y_visto",
   "20261227000700_whatsapp_sin_numero",
   "20261227000800_whatsapp_telefono_y_ediciones",
   "20261228000000_redes_del_vendedor",
+  "20261228001000_redes_soltar_una_cuenta",
+  "20261229000300_avisos_de_meta",
   "20261231000600_redes_whatsapp_al_dia",
+  "20261231001100_borrar_en_las_redes",
 ].map((n) => path.join(MIGRACIONES, `${n}.sql`));
 for (const archivo of [MIGRACION, ...POSTERIORES]) {
   if (!fs.existsSync(archivo)) {
@@ -36,10 +40,13 @@ for (const archivo of [MIGRACION, ...POSTERIORES]) {
     process.exit(2);
   }
 }
-// La regla de cuenta que comparte el chat y el nombre con que se ve una tienda, tal cual estan en sus migraciones.
+// La regla de cuenta que comparte el chat, el nombre con que se ve una tienda y la baja de una cuenta, tal cual estan en sus migraciones.
 const DE_OTRAS = [
   funcionDe("20260912120000_suspension_impide_escribir", "vicino_guard.cuenta_suspendida"),
   funcionDe("20261003213000_identidad_publica_modo_tienda", "public.profile_public_name"),
+  funcionDe("20261223233000_baja_conserva_disputas", "public.delete_user_data"),
+  "REVOKE ALL ON FUNCTION public.delete_user_data(uuid) FROM PUBLIC, anon, authenticated;",
+  "GRANT EXECUTE ON FUNCTION public.delete_user_data(uuid) TO service_role;",
 ].join("\n");
 
 const A = "00000000-0000-4000-8000-00000000000a"; // negocio con numero
@@ -573,14 +580,15 @@ async function principal() {
   const delCliente = (msg) => cambioDeEva("messages", { messages: [{ from: "5212229998877", from_user_id: "MX.555", timestamp: String(BASE_TS + 810), type: "text", ...msg }] });
   const cuantos = async () => (await comoEva(`SELECT count(*)::int n FROM public.mensajes_whatsapp WHERE conversacion_id = $1`, [junta.id]))[0].n;
   const elDe = async (nombre) => (await comoEva(`SELECT direccion, texto, estado, enviado_por, editado_at IS NOT NULL editado, eliminado_at IS NOT NULL eliminado FROM public.mensajes_whatsapp WHERE wamid = $1`, [wamidDe(nombre)]))[0];
-  const ventanaYPendientes = async () => JSON.stringify((await q(`SELECT ultimo_entrante_at, no_leidos FROM public.conversaciones_whatsapp WHERE id = $1`, [junta.id])).rows[0]);
+  const ventanaYPendientes = async () => (await q(`SELECT ultimo_entrante_at::text ventana, no_leidos FROM public.conversaciones_whatsapp WHERE id = $1`, [junta.id])).rows[0];
 
   const antesDelTelefono = await ventanaYPendientes();
   const habia = await cuantos();
   r = await avisoDeEva(desdeSuTelefono({ id: wamidDe("TELEFONO"), text: { body: "te lo aparto" } }));
   const desdeElTelefono = await elDe("TELEFONO");
   ok(r.ecos === 1 && (await cuantos()) === habia + 1 && desdeElTelefono.direccion === "saliente" && desdeElTelefono.estado === "enviado" && desdeElTelefono.enviado_por === null, "lo que contesta desde su telefono sale como propio", { r, desdeElTelefono });
-  ok((await ventanaYPendientes()) === antesDelTelefono, "sin abrir la ventana ni dejar nada sin leer");
+  const trasElTelefono = await ventanaYPendientes();
+  ok(trasElTelefono.ventana === antesDelTelefono.ventana && antesDelTelefono.no_leidos === 3 && trasElTelefono.no_leidos === 0, "sin abrir la ventana ni dejar nada sin leer", { antesDelTelefono, trasElTelefono });
   r = await avisoDeEva({ field: "un_campo_nuevo", value: { lo: "que sea" } }, desdeSuTelefono({ id: wamidDe("TELEFONO"), text: { body: "te lo aparto" } }), delCliente({ id: wamidDe("GRACIAS"), text: { body: "gracias, a las 5" } }));
   ok(r.ignorados === 1 && r.ecos === 0 && r.nuevos === 1 && (await cuantos()) === habia + 2, "repetido no se duplica, y un campo que no conocemos no detiene a los demas", r);
 
@@ -616,7 +624,8 @@ async function principal() {
   console.log("== borrar la cuenta del negocio limpia su bandeja");
   // delete_user_data (master) borra la fila de profiles al final; todo lo de
   // la bandeja cuelga de profiles con ON DELETE CASCADE. Aqui se borra el
-  // perfil directo, que es lo que esa funcion hace con la bandeja.
+  // perfil directo, que es lo que esa funcion hace con la bandeja. Los avisos
+  // guardados los vacia antes: scripts/test-borrar-avisos-de-whatsapp-sql.ts.
   await q(`INSERT INTO public.estados_huerfanos_whatsapp (wamid, negocio_id, estado) VALUES ('wamid.HUERFANOBORRADO000000000', $1, 'entregado') ON CONFLICT DO NOTHING`, [A]);
   const antes = (await q(`SELECT (SELECT count(*)::int FROM public.canales_whatsapp WHERE negocio_id = $1) k, (SELECT count(*)::int FROM public.conversaciones_whatsapp WHERE negocio_id = $1) c, (SELECT count(*)::int FROM public.mensajes_whatsapp WHERE negocio_id = $1) m, (SELECT count(*)::int FROM public.estados_huerfanos_whatsapp WHERE negocio_id = $1) h`, [A])).rows[0];
   ok(antes.k === 1 && antes.c > 0 && antes.m > 0 && antes.h > 0, "antes del borrado Ana tiene canal, conversaciones, mensajes y un estado huerfano", antes);

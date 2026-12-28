@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import test from "node:test";
 import { cargarReal } from "../lib/pruebas/cargar-real";
 
@@ -20,7 +21,9 @@ async function montar(bandera: string, redes = "0") {
   process.env.NEXT_PUBLIC_VICINO_BANDEJA_META = redes;
   const canales = new Map<string, Canal>();
   const estados: { count: number; pending: boolean }[] = [];
+  const ventana = new EventTarget();
   let conteos = 0;
+  let desmontar = () => {};
   const supabase = {
     getChannels: () => [],
     removeChannel: async () => "ok",
@@ -47,7 +50,7 @@ async function montar(bandera: string, redes = "0") {
         useState: (inicial: unknown) => [inicial, (v: unknown) => estados.push(typeof v === "function" ? v(inicial) : v)],
         useRef: (current: unknown) => ({ current }),
         useCallback: (fn: unknown) => fn,
-        useEffect: (efecto: () => void) => efecto(),
+        useEffect: (efecto: () => () => void) => { desmontar = efecto(); },
       },
       "@/lib/supabase/client": { createClient: () => supabase },
       "@/lib/session-events": { invalidateSessionData: () => {} },
@@ -58,10 +61,11 @@ async function montar(bandera: string, redes = "0") {
         },
       },
     },
+    globales: { window: ventana },
   });
   contar(YO, 0);
   await esperar(20);
-  return { canales, estados, conteos: () => conteos };
+  return { canales, estados, ventana, conteos: () => conteos, desmontar: () => desmontar() };
 }
 
 test("un mensaje de WhatsApp, o leerlo, vuelve a contar los no leidos; conectarse, tambien", async () => {
@@ -95,6 +99,20 @@ test("los de Instagram y Messenger se escuchan aparte, y un fallo suyo tampoco d
   canal?.cambio();
   await esperar(350);
   assert.equal(f.conteos(), 1);
+});
+
+test("si alguien dice que cambio todo, se vuelve a contar; si dice que cambio, no: ese aviso sale de aqui", async () => {
+  const f = await montar("1");
+  f.canales.get(WHATSAPP)?.estado("SUBSCRIBED");
+  await esperar(350);
+  const avisar = async (detail?: string) => {
+    f.ventana.dispatchEvent(new CustomEvent("vicino:data-invalidated", { detail }));
+    await esperar(350);
+    return f.conteos();
+  };
+  assert.deepEqual([f.conteos(), await avisar("/api/session/chats"), await avisar()], [1, 1, 2]);
+  f.desmontar();
+  assert.equal(getEventListeners(f.ventana, "vicino:data-invalidated").length, 0, "al salir ya no escucha");
 });
 
 test("con la bandeja apagada solo se escuchan los chats", async () => {

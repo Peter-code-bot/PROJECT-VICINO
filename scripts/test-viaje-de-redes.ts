@@ -137,8 +137,10 @@ test("en la web: Conectar, Meta, «Listo» y confirmar en VICINO", async () => {
 
   const comprobante = comprobanteDe(listo.html);
   assert.deepEqual(await s.enMisRedes(ana.navegador, (a) => a.verConexion(comprobante)), { red: "instagram", cuentas: [{ id: cuenta.cuenta_id, nombre: "@panaderia.ana" }] });
-  assert.deepEqual(await s.enMisRedes(ana.navegador, (a) => a.confirmarConexion(comprobante, cuenta.cuenta_id)),
-    { conexion: { red: "instagram", estado: "conectado", cuenta: "@panaderia.ana", permisos: ["ver_cuenta", "mensajes"] } });
+  const terminada = await s.enMisRedes(ana.navegador, (a) => a.confirmarConexion(comprobante, cuenta.cuenta_id));
+  const [suya] = await filas<{ id: string }>("select id from public.canales_meta where negocio_id = $1", [ana.tienda]);
+  assert.deepEqual(terminada,
+    { conexion: { red: "instagram", estado: "conectado", cuenta: "@panaderia.ana", permisos: ["ver_cuenta", "mensajes"], seBorra: true, paraQuitar: suya!.id } });
   assert.deepEqual(await canalesDe(ana.tienda), [{ plataforma: "instagram", cuenta_id: cuenta.cuenta_id, conexion: "bien" }]);
   assert.deepEqual((await intentosDe(ana.tienda)).map(({ paso, superficie }) => [paso, superficie]), [["terminado", "web"]]);
   sinPases(s, [ana.navegador], [boleto, comprobante]);
@@ -653,7 +655,7 @@ test("al confirmar se dice por qué no: de otra tienda, ya tiene una, ya se usó
 
   const otra = await hastaListo(ana);
   assert.deepEqual(await confirmar(ana, otra.comprobante, otra.cuentas[0]!.cuenta_id), {
-    error: "Tu tienda ya tiene otra cuenta de esa red en VICINO. Para cambiarla, escríbenos a admin@vicinomarket.com.",
+    error: "Ya tienes otra cuenta de esa red. Primero quítala abajo con «Quitar y borrar»: con «Desconectar» no basta.",
   });
 
   const [numero, segundo] = [telefono(), telefono()];
@@ -661,7 +663,7 @@ test("al confirmar se dice por qué no: de otra tienda, ya tiene una, ya se usó
   assert.ok("conexion" in (await confirmar(caro, deCaro.comprobante, numero.cuenta_id)));
   const otroNumero = await hastaListo(caro, { red: "whatsapp", cuentas: [segundo] });
   assert.deepEqual(await confirmar(caro, otroNumero.comprobante, segundo.cuenta_id), {
-    error: "Tu tienda ya tiene otro número en VICINO. Para cambiarlo, escríbenos a admin@vicinomarket.com.",
+    error: "Ya tienes otro número. Primero quítalo abajo con «Quitar y borrar»: con «Desconectar» no basta.",
   });
 
   const deDani = await hastaListo(dani);
@@ -844,7 +846,7 @@ test("nada de esto se guarda en ninguna caché, y un cuerpo que no es un boleto 
   for (const [i, respuesta] of respuestas.entries()) assert.match(respuesta.headers.get("cache-control") ?? "", /no-store/, String(i));
 });
 
-test("sobre la base de antes de 20261231000600 y 20261231000700 el viaje tambien termina", async () => {
+test("sobre la base de antes de 20261231000600, 20261231000700 y 20261231001100 el viaje tambien termina, y para cambiar de cuenta nos escribe", async () => {
   const deHoy = { db, s };
   db = await crearBaseDeRedes();
   try {
@@ -852,9 +854,18 @@ test("sobre la base de antes de 20261231000600 y 20261231000700 el viaje tambien
     s = await encender(db, cofre);
     for (const red of ["instagram", "messenger", "whatsapp"]) {
       const ana = await tiendaEnSuNavegador();
-      const { comprobante, cuentas } = await hastaListo(ana, { red, cuentas: [red === "whatsapp" ? telefono() : pagina()] });
-      const terminado = await s.enMisRedes(ana.navegador, (a) => a.confirmarConexion(comprobante, cuentas[0]!.cuenta_id));
+      const conectarUna = async () => {
+        const { comprobante, cuentas } = await hastaListo(ana, { red, cuentas: [red === "whatsapp" ? telefono() : pagina()] });
+        return s.enMisRedes(ana.navegador, (a) => a.confirmarConexion(comprobante, cuentas[0]!.cuenta_id));
+      };
+      const terminado = await conectarUna();
       assert.ok("conexion" in terminado, `${red}: ${JSON.stringify(terminado)}`);
+      assert.ok(!("paraQuitar" in terminado.conexion), `${red}: esa base no la sabe quitar`);
+      assert.deepEqual(await conectarUna(), {
+        error: red === "whatsapp"
+          ? "Tu tienda ya tiene otro número en VICINO. Para cambiarlo, escríbenos a admin@vicinomarket.com."
+          : "Tu tienda ya tiene otra cuenta de esa red en VICINO. Para cambiarla, escríbenos a admin@vicinomarket.com.",
+      });
     }
   } finally {
     await db.close();

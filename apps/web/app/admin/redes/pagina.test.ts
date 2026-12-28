@@ -123,9 +123,16 @@ test("la que conectó su tienda lo dice, con las palabras de «Mis redes», y so
   // Un Instagram que se conecto sin pagina, y una que ya se solto: a esa no le llega nada que pausar, y ocupa el lugar de otra.
   const { arbol, AccionesCanal, acciones } = await abrir({ respuesta: { data: [deSuTienda("desconectada", { pagina_id: CANAL.cuenta_id })], error: null } });
   assert.match(textoDe(arbol), /Desconectado.*cuenta 17841400000000001/);
-  assert.match(textoDe(arbol), /Si ya la desconectó y quiere conectar otra, primero quítala de aquí: también se borran sus conversaciones\./);
+  assert.match(textoDe(arbol), /quiere conectar otra, la quita ella con «Quitar y borrar», en «Mis redes»\. Si no le sale ese botón, como cuando está en pausa, quítala de aquí cuando te lo pida: también se borran sus conversaciones\./);
   const props = buscarElementos(arbol, AccionesCanal)[0]?.props;
   assert.deepEqual([props?.yaDesconectado, props?.eliminar], [true, acciones.eliminarCanalMeta]);
+});
+
+test("la que está en pausa y su tienda ya desconectó dice que la pausa sigue, y que se pierde si se quita de aquí", async () => {
+  const sigue = async (cambios: object) =>
+    /sigue en pausa: si la quitas de aquí, la pausa se pierde/.test(textoDe((await abrir({ respuesta: { data: [{ ...CANAL, origen: "vendedor", ...cambios }], error: null } })).arbol));
+  assert.equal(await sigue({ conexion: "desconectada", estado: "pausado" }), true);
+  for (const cambios of [{ conexion: "desconectada" }, { conexion: "bien", estado: "pausado" }]) assert.equal(await sigue(cambios), false, JSON.stringify(cambios));
 });
 
 test("quién puede conectar sus redes sale solo cuando se puede conectar, y si no se pudo leer se dice", async () => {

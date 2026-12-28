@@ -59,8 +59,9 @@ export default async function AdminRedesPage() {
         Qué página de Facebook y qué Instagram profesional están conectados a qué negocio. Los mensajes solo los
         ve el negocio dueño de la cuenta; aquí no se leen. Pausar impide responder (lo que llegue se sigue
         guardando); desconectar borra la cuenta con sus conversaciones. La que conectó su tienda solo la
-        desconecta ella. Si ya la desconectó y quiere conectar otra, primero quítala de aquí: también se
-        borran sus conversaciones.
+        desconecta ella. Si ya la desconectó y quiere conectar otra, la quita ella con «Quitar y borrar», en
+        «Mis redes». Si no le sale ese botón, como cuando está en pausa, quítala de aquí cuando te lo pida:
+        también se borran sus conversaciones.
       </p>
 
       <ConectarPaginaForm />
@@ -91,6 +92,7 @@ export default async function AdminRedesPage() {
                   {red}
                   {c.nombre_mostrado ? ` · ${c.nombre_mostrado}` : ""} · {donde} {c.pagina_id} · la conectó{" "}
                   {delEquipo ? "el equipo" : "su tienda"} el {formatDate(c.conectada_at ?? c.created_at)}
+                  {yaDesconectada && c.estado === "pausado" ? " · sigue en pausa: si la quitas de aquí, la pausa se pierde" : ""}
                 </p>
               </div>
               <AccionesCanal

@@ -88,13 +88,16 @@ async function guardado(tienda: string, base = db) {
 }
 const textos = async (tienda: string) => (await guardado(tienda)).mensajes.map(({ texto }) => texto);
 
-/** Uno de cada cosa que Meta avisa de una cuenta. `mid`: un mensaje que ya llego. */
-const deTodo = (cuenta: string, mid: string, hace?: number): Array<[que: string, evento: Fila]> => [
+/**
+ * Uno de cada cosa que Meta avisa de una cuenta. `mid`: un mensaje que ya llego. Lo que contesto va un segundo despues de lo
+ * que le escribieron: con la misma hora no se sabe quien fue el ultimo.
+ */
+const deTodo = (cuenta: string, mid: string, hace = -AHORITA): Array<[que: string, evento: Fila]> => [
   ["un mensaje", deLaClienta(cuenta, dice("¿Sigue disponible?"), hace)],
   ["un mensaje de alguien nuevo", deLaClienta(cuenta, dice("Buenas"), hace, OTRO_CLIENTE)],
   ["un boton", deLaClienta(cuenta, { postback: { mid: nuevoMid(), title: "Ver horarios" } }, hace)],
   ["una edicion", deLaClienta(cuenta, { message_edit: { mid, text: "Hola, buenas", num_edit: 1 } }, hace)],
-  ["lo que contesto desde su telefono", deLaTienda(cuenta, { message: { mid: nuevoMid(), text: "Sí", is_echo: true } }, hace)],
+  ["lo que contesto desde su telefono", deLaTienda(cuenta, { message: { mid: nuevoMid(), text: "Sí", is_echo: true } }, hace - AHORITA)],
   ["entregado", deLaClienta(cuenta, { delivery: { watermark: Date.now() } }, hace)],
   ["leido", deLaClienta(cuenta, { read: { watermark: Date.now() } }, hace)],
 ];
@@ -107,9 +110,10 @@ for (const red of LAS_DOS) {
     const { canal: id, cuenta } = await conectar(tienda, red);
     const mid = nuevoMid();
     assert.equal(await recibir(red, cuenta, deLaClienta(cuenta, dice("Hola", mid))), "nuevos");
-    assert.equal(await recibir(red, cuenta, deLaTienda(cuenta, { message: { mid: nuevoMid(), text: "Dime", is_echo: true } })), "ecos");
+    assert.equal(await recibir(red, cuenta, deLaTienda(cuenta, { message: { mid: nuevoMid(), text: "Dime", is_echo: true } }, -2 * AHORITA)), "ecos");
     const antes = await guardado(tienda);
-    assert.deepEqual([antes.conversaciones.length, antes.mensajes.length, antes.conversaciones[0]!.no_leidos], [1, 2, 1]);
+    // Contestar desde el telefono la deja leida desde 20261231001100.
+    assert.deepEqual([antes.conversaciones.length, antes.mensajes.length, antes.conversaciones[0]!.no_leidos], [1, 2, 0]);
 
     await soltar(tienda, red, id);
     const deNadie = idDeMeta();
@@ -250,7 +254,10 @@ test("las cuentas del equipo reciben igual que antes de esta migracion", async (
     ];
   }));
   const [ahora, antes] = [await enLaBase(db, mids, eventos, cuentas), await enLaBase(deAntes, mids, eventos, cuentas)];
-  assert.deepEqual(ahora, antes);
+  // Lo unico que cambio despues, y a proposito (20261231001100): contestar desde el telefono deja leido lo que le habian escrito
+  // hasta ahi, que son los 4 de la primera vuelta. Los de las otras dos llegan tarde, y siguen sin leer.
+  assert.deepEqual(antes.conversaciones.map(({ no_leidos }) => no_leidos), [12, 3, 12, 3]);
+  assert.deepEqual(ahora, { ...antes, conversaciones: antes.conversaciones.map((una) => (una.contacto_id === CLIENTA ? { ...una, no_leidos: 8 } : una)) });
   assert.deepEqual([...new Set(ahora.contados)].sort(), ["ecos", "editados", "eliminados", "estados", "nuevos"], "todo entro");
 });
 

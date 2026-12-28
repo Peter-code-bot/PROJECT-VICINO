@@ -9,14 +9,14 @@ const CONV = "11111111-1111-4111-8111-111111111111";
 const ACTUALIZADA = "2026-12-21T18:00:00.123456+00:00";
 const CONVERSACION = {
   id: CONV, canal_id: "c1", plataforma: "instagram", nombre_perfil: "Clara", usuario_perfil: "clara.pan",
-  ultimo_entrante_at: ACTUALIZADA, no_leidos: 0, updated_at: ACTUALIZADA,
+  ultimo_mensaje_at: ACTUALIZADA, ultimo_entrante_at: ACTUALIZADA, no_leidos: 0, updated_at: ACTUALIZADA,
 };
 const mensaje = (n: number) => ({ id: `m${n}`, marca_tiempo: new Date(Date.UTC(2026, 11, 21) - n * 60_000).toISOString() });
 
 interface Opciones {
   apagada?: boolean;
   sinSesion?: boolean;
-  conversacion?: Partial<typeof CONVERSACION> | null;
+  conversacion?: Partial<Record<keyof typeof CONVERSACION | "borrada_hasta", unknown>> | null;
   canal?: { estado: string; conexion?: string } | null;
   filas?: number;
   sinMensajes?: boolean;
@@ -67,6 +67,19 @@ test("apagada, con un id raro o de otro negocio, la pagina no existe; sin sesion
   await assert.rejects(abrir({ id: "123" }), /404/);
   await assert.rejects(abrir({ conversacion: null }), /404/);
   await assert.rejects(abrir({ sinSesion: true }), new RegExp(`a /login\\?next=/chat/redes/${CONV}`));
+});
+
+test("la que su tienda borro no se abre: se vuelve a la lista, hasta que le escriban otra vez", async () => {
+  const vacia = { nombre_perfil: null, usuario_perfil: null, ultimo_mensaje_at: null };
+  await assert.rejects(abrir({ conversacion: vacia, filas: 0 }), /^Error: a \/chat$/);
+  assert.equal((await abrir({ conversacion: { ...vacia, ultimo_mensaje_at: ACTUALIZADA } })).props.nombre, "Cliente de Instagram");
+});
+
+test("borrar se ofrece solo si la base ya lo sabe hacer: con la de antes, la conversacion se abre igual y sin ese boton", async () => {
+  assert.equal((await abrir({ conversacion: { borrada_hasta: null } })).props.sePuedeBorrar, true);
+  const deAntes = await abrir();
+  assert.deepEqual([deAntes.props.sePuedeBorrar, deAntes.props.mensajes.length], [false, 3]);
+  assert.ok(deAntes.pasos.includes("conversaciones_meta select *"), "por su nombre fallaria");
 });
 
 test("el hilo sabe con quien se habla y por que red", async () => {

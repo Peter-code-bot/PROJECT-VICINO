@@ -19,10 +19,10 @@ const solicitudSchema = z.object({ codigo: z.string().regex(RE_CODIGO_DE_BORRADO
  * callback»). Sus llaves se tiran, sus cuentas se desconectan y queda abierta su solicitud. Meta
  * le enseña la dirección donde se ve cómo va y su código, que es lo que se contesta aquí.
  *
- * Lo que se guardó de esas cuentas no se borra solo: el equipo se entera por Sentry, y qué hacer
- * está en docs/BANDEJA-INSTAGRAM-MESSENGER-2026-12-22.md. También si no se encontró nada suyo: su
- * cuenta pudo guardarse sin anotar de quién es, y seguiría conectada. Lo que cierra esta
- * dirección es la firma, no las banderas (lib/redes/atender-aviso.ts).
+ * Lo que se guardó de esas cuentas lo borra la tarea de la madrugada. El equipo se entera por
+ * Sentry, y qué hacer está en docs/BANDEJA-INSTAGRAM-MESSENGER-2026-12-22.md. También si no se
+ * encontró nada suyo: su cuenta pudo guardarse sin anotar de quién es, y seguiría conectada. Lo
+ * que cierra esta dirección es la firma, no las banderas (lib/redes/atender-aviso.ts).
  */
 export async function POST(request: Request): Promise<NextResponse> {
   return atenderAviso(request, {
@@ -34,7 +34,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       const { codigo } = leida.data;
       const encontrada = leida.data.encontrada ? "si" : "no";
       Sentry.captureMessage("Alguien pidió en Meta que se borre lo suyo", {
-        // No es un fallo, pero alguien tiene que terminarla: «warning» no pasa por la regla de alerta.
+        // No es un fallo, pero alguien tiene que ver que se termine: «warning» no pasa por la regla de alerta.
         level: "error",
         tags: { ...ACCION, encontrada },
         // Sentry avisa cuando se abre un problema: cada día con solicitudes abre el suyo.
