@@ -136,16 +136,22 @@ export function FundarDrawer({ userId, onClose, lat, lng, cuotaInicial }: Fundar
     return () => clearInterval(t);
   }, [cuota.puede_fundar, cuota.siguiente_en]);
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !enviando) onClose();
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, enviando]);
-
   const ventanaRef = useRef<HTMLDivElement>(null);
   useFocoEnVentana(mounted, ventanaRef);
+
+  useEffect(() => {
+    // El recortador de la foto se abre encima. Escape, o el Atrás de Android, es para él: cerrar aquí tiraría lo escrito.
+    const hayOtraEncima = () =>
+      Array.from(document.querySelectorAll('[role="dialog"]')).some(
+        (otra) => ventanaRef.current && ventanaRef.current.compareDocumentPosition(otra) & Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !enviando && !hayOtraEncima()) onClose();
+    };
+    // En captura: se mira antes de que la de encima se cierre con esta misma tecla.
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
+  }, [onClose, enviando]);
 
   const falta = tiempoQueFalta(cuota.siguiente_en, ahora);
   // Si la espera ya venció y el estado no se refrescó, no bloquear: la base decide.

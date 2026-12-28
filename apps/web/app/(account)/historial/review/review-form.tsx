@@ -18,6 +18,9 @@ const textoDelFallo = (error: unknown) =>
     ? "Ya publicaste tu reseña de esta venta."
     : traducirError(error, "No se pudo publicar tu reseña. Intenta de nuevo.", (e) => reportarError(e, { tags: { action: "publicarResena" } }));
 
+/** Al aparecer toma el foco. Vive aquí afuera para no volver a pedirlo en cada pintada. */
+const tomarElFoco = (elemento: HTMLElement | null): void => elemento?.focus();
+
 interface ReviewFormProps {
   saleConfirmationId: string;
   productId: string;
@@ -220,7 +223,7 @@ export function ReviewForm({
         <div className="w-16 h-16 mx-auto rounded-2xl bg-green-50 dark:bg-green-950/30 flex items-center justify-center">
           <span className="text-3xl">✅</span>
         </div>
-        <h2 className="text-lg font-heading font-bold">¡Reseña enviada con éxito!</h2>
+        <h2 ref={tomarElFoco} tabIndex={-1} className="text-lg font-heading font-bold outline-none!">¡Reseña enviada con éxito!</h2>
         {resenaGoogle ? (
           <>
             <p className="text-sm text-muted-foreground">
