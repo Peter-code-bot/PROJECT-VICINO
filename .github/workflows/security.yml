@@ -310,6 +310,11 @@ jobs:
       - name: Contadores que no mueven updated_at
         run: pnpm exec tsx scripts/test-contadores-updated-at-sql.ts
 
+      # La fecha de una publicacion la pone la base al insertar, las fotos de una resena no llevan huecos y las horas ocupadas
+      # se preguntan solo con get_booked_ranges (20261231002000).
+      - name: Fecha de publicacion, fotos de resena y horas ocupadas
+        run: pnpm exec tsx scripts/test-fecha-de-publicacion-fotos-y-horas-sql.ts
+
       # Enlaces de contacto y redes del negocio (20261108120000 y 20261108230000):
       # normalizadores de cada red, el chip desplegable, la Server Action del
       # perfil con su modulo real y el conteo de clics. Hasta el PR de las redes
