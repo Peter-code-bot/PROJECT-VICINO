@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createElement, type ComponentType } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { buscarPorProp, cargarReal } from "../../lib/pruebas/cargar-real";
 import { textoDe } from "../../lib/pruebas/pintar-cliente";
 
@@ -117,6 +119,24 @@ test("si el teléfono no deja quitarla, la hoja sigue abierta y lo dice", async 
 test("sin zona ni recientes no hay nada que quitar; con recientes, sí", async () => {
   assert.equal((await abrirHoja({ conZona: false })).quitar(), undefined);
   assert.ok((await abrirHoja({ conZona: false, recientes: [RECIENTE] })).quitar());
+});
+
+test("si el mapa no baja, en su lugar queda un aviso con «Reintentar» y la hoja sigue ahí", async () => {
+  let bajarMapa: () => Promise<{ default: ComponentType }> = async () => { throw new Error("no se pidió"); };
+  const reportes: unknown[] = [];
+  await cargarReal("components/home/change-location-sheet.tsx", {
+    stubs: {
+      "next/dynamic": { default: (bajar: typeof bajarMapa) => { bajarMapa = bajar; return () => null; } },
+      "./change-location-map": { get default(): never { throw new Error("ChunkLoadError"); } },
+      "@/lib/observability/reportar": { reportarError: (...reporte: unknown[]) => { reportes.push(reporte); } },
+    },
+  });
+  const { default: EnSuLugar } = await bajarMapa();
+  assert.match(
+    renderToStaticMarkup(createElement(EnSuLugar)),
+    /^<div role="alert"[^>]*><p>No pudimos cargar el mapa\. Revisa tu conexión e intenta de nuevo, o busca tu zona arriba\.<\/p><button[^>]*>Reintentar<\/button><\/div>$/,
+  );
+  assert.equal(reportes.length, 1);
 });
 
 for (const [accion, tocar] of [

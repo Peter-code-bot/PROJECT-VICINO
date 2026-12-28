@@ -1,7 +1,9 @@
 /** En la dirección de /buscar y /mapa, un punto lleva tres decimales: los mismos que se guardan. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
+import { buscarPorProp, cargarReal, sentryEspia } from "../pruebas/cargar-real";
+import { pintorDeCliente } from "../pruebas/pintar-cliente";
+import { queryFromMapParams } from "./publication-map";
 import { direccionConPuntoRedondeado, ponerPunto } from "./punto-en-direccion";
 
 test("un punto se escribe con tres decimales", () => {
@@ -44,4 +46,24 @@ test("/buscar y /mapa abren el enlace viejo con el punto redondeado, antes de pe
     assert.equal(await abrir(ruta, { q: "pan", lat: "19.0437", lng: "-98.1987" }), `va a /${ruta}?q=pan&lat=19.044&lng=-98.199`);
     assert.equal(await abrir(ruta, { q: "pan", lat: "19.044", lng: "-98.199" }), "se queda");
   }
+});
+
+test("al filtrar por cercanía, el mapa escribe tres decimales en su dirección y en el enlace a la búsqueda", async () => {
+  const { react, montar } = pintorDeCliente();
+  const direcciones: string[] = [];
+  const { MapExplorer } = await cargarReal<{ MapExplorer: (props: object) => unknown }>("app/(marketplace)/mapa/map-explorer.tsx", {
+    stubs: {
+      react: { ...react, useId: () => "zonas", useMemo: (crear: () => unknown) => crear() },
+      "@/components/layout/session-data-provider": { useSessionUI: (_clave: string, inicial: unknown) => (react.useState as (valor: unknown) => unknown)(inicial) },
+      "@/hooks/use-publication-coverage": { usePublicationCoverage: () => ({ data: null, center: null, contextKey: "", pending: false, error: null }) },
+      "@/hooks/use-coverage-listings": { useCoverageListings: () => ({}) },
+    },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/geo/publication-map", "@/lib/geo/map-coverage", "@/lib/geo/punto-en-direccion"] },
+    globales: { window: { location: { pathname: "/mapa", search: "" }, history: { state: null, replaceState: (_estado: unknown, _titulo: string, url: string) => { direcciones.push(url); } } } },
+  });
+  const mapa = montar(MapExplorer, { initialQuery: queryFromMapParams({}, null, 5_000), initialCenter: { lat: 19.04371, lng: -98.19872 }, viewerScope: "visita" });
+  const filtrar = buscarPorProp(mapa.arbol(), "multipleCategories", true)[0]?.onApply as (valor: object) => void;
+  filtrar({ categories: [], tipo: "", priceMin: "", priceMax: "", nearby: true, radiusMeters: 5_000 });
+  assert.deepEqual(direcciones, ["/mapa?lat=19.044&lng=-98.199&radio=5000"]);
+  assert.equal(buscarPorProp(mapa.arbol(), "data-interaccion-control", "ver_busqueda")[0]?.href, "/buscar?lat=19.044&lng=-98.199&radio=5000");
 });
