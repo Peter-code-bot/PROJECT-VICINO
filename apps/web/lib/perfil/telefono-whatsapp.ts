@@ -32,6 +32,12 @@ export function digitosWhatsApp({ pais, nacional }: TelefonoWhatsApp): string {
   return lada + nacional;
 }
 
+/** Si un número de México, con su lada, puede existir. No dice si es el de esa persona. */
+export function existeEnMexico(digitos: string): boolean {
+  const parsed = parsePhoneNumberFromString(`+${digitos}`, metadata);
+  return parsed?.country === "MX" && parsed.isValid();
+}
+
 export function mostrarWhatsApp({ pais, nacional }: TelefonoWhatsApp): string {
   if (!pais) return nacional;
   const formateado = new AsYouType(pais, metadata).input(nacional);

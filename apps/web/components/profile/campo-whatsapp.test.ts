@@ -58,3 +58,46 @@ test("al montar sale la lista completa y sigue elegido el mismo país", async ()
   const paises = buscarElementos(lista, "option").length;
   assert.ok(paises > 200, `solo salieron ${paises} países`);
 });
+
+/** Monta el campo y devuelve cómo escribir en él: contesta lo que se guardaría y su error. */
+async function escribirEn(inicial: string) {
+  const pintor = pintorDeCliente();
+  const { CampoWhatsApp } = await cargarReal<{ CampoWhatsApp: (props: object) => unknown }>(CAMPO, {
+    stubs: { react: { ...pintor.react, useSyncExternalStore: (_: unknown, enElNavegador: () => unknown) => enElNavegador() } },
+  });
+  const avisos: Array<[string, string]> = [];
+  const campo = pintor.montar(CampoWhatsApp, { inicial, activo: true, onDraftChange: (valor: string, error: string) => { avisos.push([valor, error]); } });
+  return (texto: string) => {
+    let delNavegador = "";
+    const input = { value: texto, selectionStart: null, setCustomValidity: (mensaje: string) => { delNavegador = mensaje; } };
+    const { onChange } = buscarElementos(campo.arbol(), "input").find((elemento) => elemento.props?.type === "tel")!.props as { onChange: (e: object) => void };
+    onChange({ currentTarget: input });
+    const ultimo = avisos.at(-1)!;
+    assert.equal(delNavegador, ultimo[1], "el navegador y la pantalla dicen lo mismo");
+    return ultimo;
+  };
+}
+
+const NO_EXISTE = "Ese número de México no existe. Revísalo.";
+
+test("un número de México que no existe avisa, y uno de verdad no", async () => {
+  const escribir = await escribirEn("");
+  for (const numero of ["0000000000", "1111111111"]) assert.deepEqual(escribir(numero), [`52${numero}`, NO_EXISTE]);
+  // Puebla, las dos ladas de la Ciudad de México, Guadalajara, Monterrey, Tehuacán y Querétaro (la nueva).
+  for (const numero of ["2221234567", "5512345678", "5612345678", "3312345678", "8112345678", "2381234567", "4461234567"]) {
+    assert.deepEqual(escribir(numero), [`52${numero}`, ""]);
+  }
+  assert.equal(escribir("222123")[1], "Escribe los 10 dígitos del número de México.");
+});
+
+test("un número de otro país se sigue mirando solo por su largo", async () => {
+  const escribir = await escribirEn("");
+  assert.deepEqual(escribir("+34 612 345 678"), ["34612345678", ""]);
+});
+
+test("el número que ya estaba guardado ni se marca ni se cambia", async () => {
+  const escribir = await escribirEn("520000000000");
+  assert.equal(escribir("0000000001")[1], NO_EXISTE);
+  assert.deepEqual(escribir("0000000000"), ["520000000000", ""]);
+  assert.deepEqual(escribir(""), ["", ""]);
+});
