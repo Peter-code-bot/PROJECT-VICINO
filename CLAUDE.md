@@ -3,16 +3,16 @@
 ## Proyecto
 
 VICINO es un marketplace hiperlocal de proximidad en Puebla, México. Monorepo con:
-- **Framework:** Next.js 16.2 (App Router) + React 19.2 + TypeScript
+- **Framework:** Next.js 16 (App Router) + React 19 + TypeScript
 - **Styling:** Tailwind CSS v4 (CSS-based config, NO tailwind.config.ts)
 - **Base de datos:** Supabase (PostgreSQL + PostGIS + Auth + Storage + Realtime) — NO Prisma
 - **Auth:** Supabase Auth (`@supabase/ssr`) — NO NextAuth.js
-- **Mobile:** Capacitor 8.3 (Android + iOS)
+- **Mobile:** Capacitor 8 (Android + iOS)
 - **Package manager:** pnpm 9.15 + Turborepo
-- **Estructura:** `apps/web` (frontend Next.js), `packages/shared` (@vicino/shared — 10 Zod validators), `supabase/` (82 migraciones, 5 Edge Functions)
+- **Estructura:** `apps/web` (frontend Next.js), `packages/shared` (@vicino/shared — validadores Zod, constantes y utilidades), `supabase/` (migraciones y Edge Functions). Los conteos no se anotan aquí porque envejecen: `git ls-files supabase/migrations`
 - **Monitoring:** Sentry (`@sentry/nextjs` + `@sentry/capacitor`)
 - **Email:** Resend
-- **Maps:** Leaflet + react-leaflet
+- **Maps:** Apple MapKit JS
 - **UI:** Framer Motion 12, Sonner (toasts), Recharts (charts), next-themes
 
 ## Comandos
@@ -122,9 +122,18 @@ No se ejecuta ningún comando manual desde local para deployar.
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 - `NEXT_PUBLIC_SITE_URL`
 
+Esas tres son las mínimas para arrancar, no todas las que usa la web. Muchas
+de las demás están explicadas en `apps/web/.env.example` y en `.env.example`
+(raíz); la lista completa es la que lee el código: `git grep process.env`.
+El build de producción se detiene si faltan `UPSTASH_REDIS_REST_URL` y
+`UPSTASH_REDIS_REST_TOKEN` (`apps/web/scripts/check-rate-limit-env.mjs`).
+
 ### Branches
-- **master** — Pedro (backend, lógica, integraciones)
-- **design** — Alejandro (UI/UX, componentes visuales)
+- **master** — producción: cada push la publica.
+- **Todo lo demás** — una rama por tema (`feat/…`, `fix/…`, `docs/…`) y pull request a `master`.
+
+El reparto anterior, `master` de Pedro y `design` de Alejandro, ya no describe
+cómo se trabaja: los dos llegan a `master`.
 
 ---
 
@@ -187,14 +196,14 @@ de CI (ej. `check-no-todo.mjs` de MP#07 #9), usar `&&` directamente en el
 script `build`:
 
 ```jsonc
-"build": "node scripts/check-no-todo.mjs && next build --webpack"
+"build": "node scripts/check-no-todo.mjs && node scripts/check-rate-limit-env.mjs && node ../../scripts/check-rutas.mjs && next build --webpack"
 ```
 
 Esto garantiza ejecución determinista en local, npm/pnpm, y Vercel.
 
 ### 5. Verificar premisas con git, no asumir
 El estado de `master` cambia entre sesiones porque otros developers
-(Alejandro en `design`, Javier en `master`) pushean en paralelo. Antes de
+(hoy, Alejandro) pushean en paralelo. Antes de
 planear cualquier fix o asumir que algo "sigue local sin pushear",
 ejecutar `git fetch origin master` + `git log --oneline -5` para
 verificar el estado real contra `origin`. Lección original: una premisa
@@ -251,8 +260,9 @@ Dos cambios salieron de ahí (commit `e5e13de`) y conviene no revertirlos:
 
 - El mensaje del `42501` ya no habla de propiedad. Hoy dice *"No se pudo
   guardar por un problema de permisos. Ya lo estamos revisando."*
-  (`vender/actions.ts:645-646`). El caso real de "no eres el dueño" no pasa por
-  aquí: cae en el 0-row de `.maybeSingle()` más abajo.
+  (rama `42501` de `updateProductFull`, en `vender/actions.ts`). El caso real
+  de "no eres el dueño" no pasa por aquí: cae en el 0-row de `.maybeSingle()`
+  más abajo.
 - `Sentry.captureException` va **antes** del `return` del `42501`, para no
   perder el `details` de Postgres — que es donde el motor nombra la columna o
   la policy que rechazó. Ese P0 se diagnosticó a ciegas justamente por
@@ -264,8 +274,11 @@ Desde `20261206200000_chat_bloqueo_y_permisos.sql` el cliente (`authenticated`)
 solo tiene:
 
 - en `messages`: INSERT por columna sobre `chat_id`, `autor_id`, `texto`,
-  `attachments` y las dos de métricas (`metricas_contexto_id`,
-  `metricas_respuesta_a`). Nada de UPDATE ni DELETE.
+  `attachments`, las dos de métricas (`metricas_contexto_id`,
+  `metricas_respuesta_a`) y `es_aviso_automatico` (desde `20261215120000`).
+  Nada de UPDATE ni DELETE. Desde `20261223235900` también se **lee** por
+  columna: `select('*')` contesta `42501`, y una columna nueva que la app lea
+  necesita su `GRANT SELECT (col)` en la misma migración.
 - en `chats`: UPDATE por columna sobre su estado personal (`no_leidos_*`,
   `oculto_para_*`, `deleted_at_*`). Nada de INSERT: los chats se crean por RPC.
 
@@ -287,10 +300,10 @@ corre en `security.yml`.
 
 ## Limitaciones conocidas
 
-### Editar publicación: cambiar categoría rompe la URL anterior del producto
-La página de detalle vive en `/[categoria]/[slug]` y el `slug` NO se regenera al editar (queda invariante para no romper enlaces compartidos ni SEO). Si el vendedor cambia la categoría en el formulario de editar, la URL canónica del producto pasa de `/<categoria_vieja>/<slug>` a `/<categoria_nueva>/<slug>`. La ruta vieja deja de resolver (404). Enlaces compartidos por WhatsApp, email o redes sociales antes del cambio se rompen.
+### Editar publicación: al cambiar de categoría, la URL anterior sigue abriendo
+La página de detalle vive en `/[categoria]/[slug]` y el `slug` NO se regenera al editar (queda invariante para no romper enlaces compartidos ni SEO). La ficha se busca solo por `slug`: si el vendedor cambia la categoría, `/<categoria_vieja>/<slug>` sigue abriendo la misma publicación, siempre que esa categoría exista (`esCategoriaDeFicha`). No redirige: la misma ficha contesta en las dos direcciones, y la etiqueta canónica apunta a la de la categoría principal de hoy.
 
-Tradeoff aceptado para MVP del feature Editar publicación (decisión D6, plan firmado 2026-05-26). Si las métricas de uso muestran que el cambio de categoría es frecuente, agregar un handler de fallback en `app/(marketplace)/[categoria]/[slug]/page.tsx` que busque por slug solo y haga 308 a la categoría actual.
+Este apartado decía que la dirección vieja contestaba 404 (tradeoff de la decisión D6, plan del 2026-05-26); la consulta de hoy no filtra por categoría. Si algún día conviene una sola dirección, falta un 308 a la categoría actual en `app/(marketplace)/[categoria]/[slug]/page.tsx`.
 
 ---
 
