@@ -19,8 +19,9 @@ const EVENTOS_QUE_SE_REVISAN = 100;
  * la carpeta de quien pregunta y que no lleve ninguna publicacion ni evento, a la
  * vista o no.
  *
- * Si se reporto un evento suyo en esa comunidad no se quita ninguna: la foto que
- * ese evento llevaba puede ser lo que hay que revisar.
+ * Si se reporto un evento de esa comunidad no se quita ninguna: la foto que ese
+ * evento llevaba puede ser lo que hay que revisar, y quien modera tambien pone la
+ * suya en eventos de otra persona.
  *
  * No contesta que encontro ni si las quito. Lo que falla va a Sentry sin las rutas.
  */
@@ -39,7 +40,7 @@ export async function descartarFotos(rutas: string[]): Promise<void> {
 
   try {
     const admin = createAdminClient();
-    const enUso = await fotosEnUso(admin, comunidad.data, user.id, pedidas.data);
+    const enUso = await fotosEnUso(admin, comunidad.data, pedidas.data);
     const libres = pedidas.data.filter((ruta) => !enUso.has(ruta));
     if (libres.length === 0) return;
     const { data, error } = await admin.storage.from(COMMUNITY_BUCKET).remove(libres);
@@ -54,23 +55,21 @@ export async function descartarFotos(rutas: string[]): Promise<void> {
 async function fotosEnUso(
   admin: ReturnType<typeof createAdminClient>,
   communityId: string,
-  userId: string,
   rutas: string[],
 ): Promise<Set<string>> {
-  const [publicaciones, eventos, suyos] = await Promise.all([
+  const [publicaciones, eventos, deLaComunidad] = await Promise.all([
     admin.from("community_posts").select("imagenes").eq("community_id", communityId).overlaps("imagenes", rutas),
     admin.from("community_events").select("foto_path").in("foto_path", rutas),
     admin
       .from("community_events")
       .select("id")
       .eq("community_id", communityId)
-      .eq("creado_por", userId)
       .limit(EVENTOS_QUE_SE_REVISAN + 1),
   ]);
-  const fallo = publicaciones.error ?? eventos.error ?? suyos.error;
+  const fallo = publicaciones.error ?? eventos.error ?? deLaComunidad.error;
   if (fallo) throw fallo;
 
-  const ids = (suyos.data ?? []).map(({ id }) => id);
+  const ids = (deLaComunidad.data ?? []).map(({ id }) => id);
   if (ids.length > EVENTOS_QUE_SE_REVISAN) return new Set(rutas);
   if (ids.length > 0) {
     const reportes = await admin.from("reports").select("target_id").eq("target_type", "community_event").in("target_id", ids).limit(1);

@@ -14,7 +14,7 @@ const MANANA = evento(1, "2026-12-29T18:00:00Z");
 const EN_CURSO = evento(2, "2026-12-27T18:00:00Z", "2026-12-30T18:00:00Z");
 const PASADO = evento(3, "2026-12-27T18:00:00Z");
 
-async function pedir(caso: { eventos?: Fila[]; fallo?: boolean; sinLlave?: boolean }) {
+async function cargar(caso: { eventos?: Fila[]; fallo?: boolean; sinLlave?: boolean }) {
   const reportarError = espia();
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: null,
@@ -27,8 +27,15 @@ async function pedir(caso: { eventos?: Fila[]; fallo?: boolean; sinLlave?: boole
       "@/lib/observability/reportar": { reportarError },
     },
   });
-  return { urls: await eventosDelMapa(AHORA), peticiones, reportes: reportarError.llamadas };
+  return { eventosDelMapa, peticiones, reportes: reportarError.llamadas };
 }
+
+async function pedir(caso: Parameters<typeof cargar>[0]) {
+  const { eventosDelMapa, ...visto } = await cargar(caso);
+  return { urls: await eventosDelMapa(AHORA), ...visto };
+}
+
+const enMinutos = (minutos: number) => new Date(AHORA.getTime() + minutos * 60_000);
 
 test("lleva la dirección pública de los que no han terminado", async () => {
   const { urls } = await pedir({ eventos: [EN_CURSO, PASADO, MANANA] });
@@ -55,4 +62,24 @@ test("si no se pueden leer, el mapa sale sin ellos y se reporta", async () => {
     assert.deepEqual(urls, []);
     assert.equal(reportes.length, 1);
   }
+});
+
+test("lo leído sirve diez minutos para todas las visitas", async () => {
+  const { eventosDelMapa, peticiones } = await cargar({ eventos: [MANANA] });
+  const [una, otra] = await Promise.all([eventosDelMapa(AHORA), eventosDelMapa(AHORA)]);
+  assert.deepEqual([una.length, otra], [1, una]);
+  assert.deepEqual(await eventosDelMapa(enMinutos(9)), una);
+  assert.equal(peticiones.length, 1, "dos visitas a la vez y otra a los nueve minutos: una sola lectura");
+  await eventosDelMapa(enMinutos(10));
+  assert.equal(peticiones.length, 2);
+});
+
+test("tras un fallo vuelve a intentar al minuto, no en cada visita", async () => {
+  const { eventosDelMapa, peticiones, reportes } = await cargar({ fallo: true });
+  assert.deepEqual(await eventosDelMapa(AHORA), []);
+  const lecturas = peticiones.length;
+  assert.deepEqual(await eventosDelMapa(enMinutos(0.9)), []);
+  assert.deepEqual([peticiones.length, reportes.length], [lecturas, 1]);
+  await eventosDelMapa(enMinutos(1));
+  assert.equal(reportes.length, 2);
 });

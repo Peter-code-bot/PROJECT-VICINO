@@ -8,13 +8,30 @@ const TOPE = 1_000;
 /** Lo más que dura un evento (community_events_fin_valido). */
 const DURACION_MAXIMA_MS = 14 * 24 * 60 * 60 * 1_000;
 
+/** Lo leído sirve para todas las visitas de este tiempo; si la lectura falla, solo de este otro. */
+const VALE_MS = 10 * 60_000;
+const TRAS_UN_FALLO_MS = 60_000;
+
+let guardado: { urls: Promise<string[]>; hasta: number } | null = null;
+
 type FilaDelMapa = Pick<DetalleEventoLeido, "id" | "community_id" | "inicia_at" | "termina_at" | "cancelado_at" | "cupo" | "asistentes_count">;
 
 /**
  * Las direcciones de los eventos que cualquiera puede abrir sin sesión, con las mismas condiciones que su página
  * (leerEventoPublico), y que todavía no pasan. Si no se pueden leer, el mapa del sitio sale sin ellas.
  */
-export async function eventosDelMapa(ahora = new Date()): Promise<string[]> {
+export function eventosDelMapa(ahora = new Date()): Promise<string[]> {
+  const momento = ahora.getTime();
+  if (guardado && momento < guardado.hasta) return guardado.urls;
+  const lectura = leerEventos(ahora);
+  const turno = { urls: lectura.then((urls) => urls ?? []), hasta: momento + VALE_MS };
+  void lectura.then((urls) => { if (!urls) turno.hasta = momento + TRAS_UN_FALLO_MS; });
+  guardado = turno;
+  return turno.urls;
+}
+
+/** null si no se pudieron leer. */
+async function leerEventos(ahora: Date): Promise<string[] | null> {
   try {
     const admin = createAdminClient() as unknown as SupabaseClient;
     const { data, error } = await admin
@@ -33,6 +50,6 @@ export async function eventosDelMapa(ahora = new Date()): Promise<string[]> {
     return data.filter((evento) => !estadoDelEvento(evento, ahora).terminado).map((evento) => urlPublicaEvento(evento.community_id, evento.id));
   } catch (error) {
     reportarError(error, { tags: { action: "sitemap", step: "eventos" }, level: "warning" });
-    return [];
+    return null;
   }
 }

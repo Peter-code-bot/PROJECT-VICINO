@@ -91,11 +91,14 @@ test("se queda la que lleva una publicacion o un evento", async () => {
   assert.deepEqual(enUnEvento.quitadas, []);
 });
 
-test("si se reporto un evento suyo de esa comunidad, no se quita ninguna", async () => {
-  const { quitadas, avisados } = await descartar([RUTA], {
+test("si se reporto un evento de esa comunidad, sea de quien sea, no se quita ninguna", async () => {
+  const { quitadas, avisados, peticiones } = await descartar([RUTA], {
     tablas: { community_events: [{ id: EVENTO, foto_path: null }], reports: [{ target_id: EVENTO }] },
   });
   assert.deepEqual([quitadas, avisados], [[], []]);
+  // Quien modera tambien pone su foto en eventos de otra persona.
+  const eventos = peticiones.filter(({ recurso }) => recurso === "community_events").map(({ url }) => new URL(url).searchParams);
+  assert.deepEqual(eventos.map((filtros) => filtros.has("creado_por")), [false, false]);
 });
 
 test("si no se pudo comprobar, no se quita nada y se avisa", async () => {
