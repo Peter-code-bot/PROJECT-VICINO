@@ -275,8 +275,7 @@ solo tiene:
 
 - en `messages`: INSERT por columna sobre `chat_id`, `autor_id`, `texto`,
   `attachments`, las dos de métricas (`metricas_contexto_id`,
-  `metricas_respuesta_a`), `es_aviso_automatico` (desde `20261215120000`) y
-  `clave_idempotencia` (desde `20261231006400`).
+  `metricas_respuesta_a`) y `es_aviso_automatico` (desde `20261215120000`).
   Nada de UPDATE ni DELETE. Desde `20261223235900` también se **lee** por
   columna: `select('*')` contesta `42501`, y una columna nueva que la app lea
   necesita su `GRANT SELECT (col)` en la misma migración.
