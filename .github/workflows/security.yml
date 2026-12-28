@@ -858,6 +858,11 @@ jobs:
       - name: La lista de tiendas de Mis redes, con la clave del panel
         run: pnpm exec tsx scripts/test-lista-de-tiendas-con-clave-sql.ts
 
+      # Conectar, pausar o reactivar desde el panel una cuenta de Instagram o Messenger deja su renglon en la bitacora
+      # (20261231003700), en la misma transaccion que el cambio. Lo que hace una tienda con las suyas no se anota ahi.
+      - name: La bitacora de las cuentas de redes
+        run: pnpm exec tsx scripts/test-cuentas-de-redes-bitacora-sql.ts
+
       # Lo que Meta avisa (20261229000300): quien conecto una cuenta quita el permiso o pide que se borre lo suyo. Se tiran
       # sus llaves y las de nadie mas, ni la que dio despues, y con el codigo de su solicitud no se sabe de quien es.
       - name: Avisos de Meta sobre quien conecto una red
