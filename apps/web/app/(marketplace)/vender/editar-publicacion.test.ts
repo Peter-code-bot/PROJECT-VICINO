@@ -25,7 +25,7 @@ const PRODUCTO: Fila = {
   id: PUBLICACION, titulo: "Pan de prueba", descripcion: "Sintetico", precio: 100, modo_precio: "precio",
   tipo: "producto", categoria: "comida", ubicacion: "Colonia Inventada", tipo_entrega: "punto_encuentro",
   estado: null, color: null, precio_negociable: false, allow_appointments: false, appointment_start_time: null,
-  appointment_end_time: null, appointment_duration_minutes: null, imagen_principal: null, galeria_imagenes: [],
+  appointment_end_time: null, appointment_duration_minutes: null, imagen_principal: null, galeria_imagenes: [], updated_at: "2026-12-28T10:00:00.123456+00:00",
 };
 const CATEGORIAS: Fila[] = [
   { is_primary: true, categories: { slug: "comida" } },
@@ -83,6 +83,8 @@ test("abre con todas las categorias y la ubicacion guardada", async () => {
     { slug: "regalos", is_primary: false },
   ]);
   assert.deepEqual([valores?.ubicacion_lat, valores?.ubicacion_lng, valores?.ubicacion_precision], [19.04, -98.2, "exacta"]);
+  // Para avisar al guardar si cambió mientras tanto.
+  assert.equal(valores?.updated_at, PRODUCTO.updated_at);
 });
 
 test("si no se pueden leer las categorias, no abre con una sola", async () => {

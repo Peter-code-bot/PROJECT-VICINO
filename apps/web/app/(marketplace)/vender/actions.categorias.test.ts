@@ -14,6 +14,8 @@ const QUITADA = `https://proyecto.invalid/storage/v1/object/public/product-media
 // La principal no llega primero: el formulario la marca, no la ordena.
 const ELEGIDAS = [{ slug: "postres", is_primary: false }, { slug: "comida", is_primary: true }];
 
+const AHORA = "2026-12-28T10:00:00.123456+00:00";
+
 type Fallo = { code: string; message: string; hint?: string };
 const SIN_FUNCION: Fallo = { code: "PGRST202", message: "Could not find the function public.cambiar_categorias_de_publicacion in the schema cache" };
 const CORTADA: Fallo = { code: "", message: "TypeError: fetch failed" };
@@ -33,16 +35,23 @@ interface Caso {
   anterior?: boolean;
   /** La persona ya salió del formulario. */
   sinAbrir?: boolean;
+  /** Cuándo había cambiado la publicación al abrir el formulario. */
+  version?: string;
+  /** Otra pestaña la guarda entre que se lee y se escribe. */
+  cambiaEnMedio?: boolean;
 }
 
-async function guardar({ accion, rpc, falla, activas = ["comida", "postres"], yaSalio = false, anterior = false, sinAbrir = false }: Caso) {
+async function guardar({ accion, rpc, falla, activas = ["comida", "postres"], yaSalio = false, anterior = false, sinAbrir = false, version, cambiaEnMedio = false }: Caso) {
   const tabla: Array<[string, unknown?]> = [];
+  /** La fecha que se exige al escribir la publicación. */
+  const exigidas: unknown[] = [];
+  let escrituras = 0;
   const llamadas: Array<[string, unknown]> = [];
   const revalidadas: string[] = [];
   const borradas: string[] = [];
   const despues: Array<() => Promise<void>> = [];
   const sentry = sentryEspia();
-  const fila = { id: PID, slug: "pan-a1b2", categoria: "comida", tipo: "producto", estatus: "disponible", galeria_imagenes: [QUITADA] };
+  const fila = { id: PID, slug: "pan-a1b2", categoria: "comida", tipo: "producto", estatus: "disponible", galeria_imagenes: [QUITADA], updated_at: AHORA };
 
   const desde = (nombre: string) => {
     let operacion = "leer";
@@ -55,7 +64,8 @@ async function guardar({ accion, rpc, falla, activas = ["comida", "postres"], ya
       if (operacion === "escribir" && yaSalio) {
         return { data: null, error: { code: "23505", message: 'duplicate key value violates unique constraint "products_services_pkey"' } };
       }
-      return { data: fila, error: null };
+      if (operacion === "cambiar") escrituras += 1;
+      return { data: operacion === "cambiar" && cambiaEnMedio ? null : fila, error: null };
     };
     const anotar = (cual: string, valores?: unknown) => {
       operacion = cual;
@@ -63,7 +73,8 @@ async function guardar({ accion, rpc, falla, activas = ["comida", "postres"], ya
       return cadena;
     };
     const cadena = {
-      select: () => cadena, eq: () => cadena, neq: () => cadena, in: () => cadena,
+      eq: (columna: string, valor: unknown) => { if (columna === "updated_at") exigidas.push(valor); return cadena; },
+      select: () => cadena, neq: () => cadena, in: () => cadena,
       insert: (valores: unknown) => anotar("escribir", valores),
       update: () => anotar("cambiar"),
       delete: () => anotar("quitar"),
@@ -102,6 +113,7 @@ async function guardar({ accion, rpc, falla, activas = ["comida", "postres"], ya
     ...(accion === "publicar" ? { publicacion_id: PID, sesion_interacciones: SESION } : {}),
     ...(anterior ? {} : { termina_lo_que_falte: "1" }),
     ...(sinAbrir ? { sin_abrir: "1" } : {}),
+    ...(version === undefined ? {} : { version }),
   })) formData.set(nombre, valor);
   let fin: unknown;
   try {
@@ -109,7 +121,7 @@ async function guardar({ accion, rpc, falla, activas = ["comida", "postres"], ya
   } catch (error) { fin = (error as Error).message; }
   for (const hacer of despues) await hacer();
   return {
-    fin, tabla, revalidadas, borradas, llamadas,
+    fin, tabla, revalidadas, borradas, llamadas, exigidas, escrituras,
     funcion: llamadas.filter(([nombre]) => nombre === "cambiar_categorias_de_publicacion").map(([, argumentos]) => argumentos),
     avisos: [...sentry.captureException.llamadas, ...sentry.captureMessage.llamadas],
   };
@@ -200,5 +212,27 @@ test("un formulario que no sabe quedarse abierto sigue de largo, y a Sentry le l
   for (const accion of ["publicar", "guardar"] as const) {
     const { fin, avisos } = await guardar({ accion, rpc: CORTADA, anterior: true });
     assert.deepEqual([fin, avisos.length], [A_LA_FICHA[accion], 1]);
+  }
+});
+
+const CAMBIO = {
+  error: "Esta publicación cambió después de que abriste este formulario, quizá en otra pestaña o teléfono. Para dejar lo que ves aquí, vuelve a tocar «Guardar». Para ver cómo quedó, recarga la página.",
+  cambio: true,
+};
+
+test("si la publicación cambió después de abrir el formulario, avisa y no escribe nada", async () => {
+  const { fin, escrituras, borradas, funcion, revalidadas } = await guardar({ accion: "guardar", version: "2026-12-28T09:00:00.5+00:00" });
+  assert.deepEqual([fin, escrituras, borradas, funcion, revalidadas], [CAMBIO, 0, [], [], []]);
+  // Y si cambia entre que se lee y se escribe, tampoco pisa lo otro.
+  const enMedio = await guardar({ accion: "guardar", version: AHORA, cambiaEnMedio: true });
+  assert.deepEqual([enMedio.fin, enMedio.borradas, enMedio.funcion], [CAMBIO, [], []]);
+});
+
+test("si no cambió, guarda; y un formulario que no dice cuándo la abrió, guarda como siempre", async () => {
+  const igual = await guardar({ accion: "guardar", version: AHORA });
+  assert.deepEqual([igual.fin, igual.exigidas], [A_LA_FICHA.guardar, [AHORA]]);
+  for (const version of [undefined, ""]) {
+    const { fin, exigidas } = await guardar({ accion: "guardar", version });
+    assert.deepEqual([fin, exigidas], [A_LA_FICHA.guardar, []]);
   }
 });

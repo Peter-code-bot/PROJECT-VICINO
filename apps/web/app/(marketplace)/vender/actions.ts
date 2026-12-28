@@ -13,6 +13,7 @@ import { traducirError } from "@/lib/errores/traducir";
 import { cleanupRemovedMedia } from "@/lib/media/cleanup";
 import { VIDEO_EXT_RE } from "@/lib/video-thumbnail";
 import type { MediaAssetInsert } from "@vicino/shared";
+import type { Database } from "@/types/database.types";
 import { parseProductGallery, validateProductGallery } from "@/lib/media/validate-product-gallery";
 import { cambiosAlEditar, leerEntradaUbicacion, ubicacionAlCrear, type UbicacionGuardada } from "@/lib/geo/escritura-ubicacion";
 import { uuidDeInteraccion } from "@/lib/metricas/interacciones-controles";
@@ -20,13 +21,20 @@ import { avisoDeSuspension } from "@/lib/perfil/cuenta-en-revision";
 import { guardarConUnidad, publicadaSinUnidad } from "@/lib/precio/guardar-con-unidad";
 import { diasPorGuardar, guardarConDias, publicadaSinDias } from "./dias-al-guardar";
 
+type CambiosDePublicacion = Database["public"]["Tables"]["products_services"]["Update"];
+
 const RETORNO_PUBLICACION = "/perfil?tab=products";
 
 /**
  * Lo que contestan publicar y guardar cuando no abren la ficha. `guardada`: la publicación sí quedó; con `error`, falta
- * terminarla, y sin él, la persona ya había salido del formulario.
+ * terminarla, y sin él, la persona ya había salido del formulario. `cambio`: no se guardó porque cambió por otro lado.
  */
-type AvisoAlGuardar = { error?: string; guardada?: true };
+type AvisoAlGuardar = { error?: string; guardada?: true; cambio?: true };
+
+const CAMBIO: AvisoAlGuardar = {
+  error: "Esta publicación cambió después de que abriste este formulario, quizá en otra pestaña o teléfono. Para dejar lo que ves aquí, vuelve a tocar «Guardar». Para ver cómo quedó, recarga la página.",
+  cambio: true,
+};
 
 /** Abre la ficha en lugar del formulario. Quien ya salió manda `sin_abrir` y se queda donde está. */
 function abrirFicha(ficha: string, formData: FormData): AvisoAlGuardar {
@@ -562,9 +570,12 @@ export async function updateProductFull(
 
   // Trust legacy media only when it is already attached to this owner's row.
   const { data: existingProduct, error: existingError } = await supabase
-    .from("products_services").select("galeria_imagenes, tipo, categoria, product_categories(is_primary, categories(slug, nombre))")
+    .from("products_services").select("galeria_imagenes, tipo, categoria, updated_at, product_categories(is_primary, categories(slug, nombre))")
     .eq("id", id).eq("creador_id", user.id).neq("estatus", "eliminado").single();
   if (existingError || !existingProduct) return { error: "No se encontró la publicación." };
+  // La que tenía al abrir el formulario. Sin ella se guarda sin comparar: ya se le avisó, o el cambio puede ser suyo.
+  const version = formData.get("version") || null;
+  if (version !== null && version !== existingProduct.updated_at) return CAMBIO;
   const existingGallery = (existingProduct.galeria_imagenes ?? []).filter((url): url is string => typeof url === "string");
 
   // Validate base fields via the partial schema. `tipo` is intentionally
@@ -690,7 +701,7 @@ export async function updateProductFull(
 
   // Build UPDATE object — galeria_imagenes + imagen_principal ALWAYS in,
   // everything else only when explicitly provided (no-NULL-overwrite).
-  const updateObj: Record<string, unknown> = {
+  const updateObj: CambiosDePublicacion = {
     galeria_imagenes: galeriaImagenes,
     imagen_principal: galeriaImagenes[0] ?? null,
   };
@@ -782,14 +793,17 @@ export async function updateProductFull(
   // soft-deleted. .select detecta el 0-row case (race con delete).
   const unidadElegida = parsed.data.unidad_precio;
   const { data: updated, error: updateErr, faltanDias, faltaUnidad } = await guardarConDias(dias.columna, (columna) =>
-    guardarConUnidad(unidadElegida === undefined ? {} : { unidad_precio: unidadElegida }, (unidad) => supabase
-    .from("products_services")
-    .update({ ...updateObj, ...columna, ...unidad })
-    .eq("id", id)
-    .eq("creador_id", user.id)
-    .neq("estatus", "eliminado")
-    .select("id, tipo, categoria, slug")
-    .maybeSingle()));
+    guardarConUnidad(unidadElegida === undefined ? {} : { unidad_precio: unidadElegida }, (unidad) => {
+      const escritura = supabase
+        .from("products_services")
+        .update({ ...updateObj, ...columna, ...unidad })
+        .eq("id", id)
+        .eq("creador_id", user.id)
+        .neq("estatus", "eliminado");
+      return (version === null ? escritura : escritura.eq("updated_at", version))
+        .select("id, tipo, categoria, slug")
+        .maybeSingle();
+    }));
 
   if (updateErr) {
     // Sentry SIEMPRE primero: el 42501 solia salir por un return anterior y
@@ -817,6 +831,7 @@ export async function updateProductFull(
   }
 
   if (!updated) {
+    if (version !== null) return CAMBIO;
     return { error: "Esta publicación ya no existe." };
   }
 

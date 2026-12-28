@@ -20,7 +20,7 @@ const CAMPOS = {
 const VALORES = {
   id: "p1", titulo: "Pan de prueba", descripcion: "", precio: 25, tipo: "producto", tipo_entrega: "punto_encuentro",
   categories: [{ slug: "comida", is_primary: true }], ubicacion: "Zona de prueba", ubicacion_lat: 19.04, ubicacion_lng: -98.21,
-  galeria_imagenes: [],
+  galeria_imagenes: [], updated_at: "2026-12-28T10:00:00.123456+00:00",
 };
 
 /** Las props de los elementos que traen esa prop: el recortador y el mapa no se exportan. */
@@ -59,7 +59,7 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
   const pintor = pintorDeCliente();
   const escrito: Record<string, string> = { ...CAMPOS, ...campos };
   const recibidos: FormData[] = [];
-  const respuestas: Array<{ error: string; guardada?: true } | undefined> = [];
+  const respuestas: Array<{ error: string; guardada?: true; cambio?: true } | undefined> = [];
   const subidas: string[] = [];
   const quitadas: string[] = [];
   const envios: unknown[] = [];
@@ -650,4 +650,30 @@ test("con una foto o un video, o al editar, no se pregunta", async () => {
     await formulario.enviar();
     assert.deepEqual([formulario.pregunta(), formulario.recibidos.length], [false, 1]);
   }
+});
+
+test("al guardar dice cuándo había cambiado la publicación, hasta que la persona ya sabe que cambió o el cambio puede ser suyo", async () => {
+  const versiones = (formulario: { recibidos: FormData[] }) => formulario.recibidos.map((envio) => envio.get("version"));
+  const abierta = VALORES.updated_at;
+
+  // Le avisan y vuelve a tocar «Guardar»: se queda con lo que ve.
+  const avisada = await montar({ mode: "edit" });
+  avisada.respuestas.push({ error: "Revisa el título" }, { error: "Cambió", cambio: true });
+  for (let toque = 0; toque < 3; toque++) await avisada.enviar();
+  assert.deepEqual([versiones(avisada), avisada.aviso()], [[abierta, abierta, null], ""]);
+
+  // Su propio guardado la cambió, o pudo cambiarla.
+  const aMedias = await montar({ mode: "edit" });
+  aMedias.respuestas.push({ error: "Faltó algo", guardada: true });
+  for (let toque = 0; toque < 2; toque++) await aMedias.enviar();
+  assert.deepEqual(versiones(aMedias), [abierta, null]);
+  const conDuda = await montar({ mode: "edit", sinRespuesta: true });
+  for (let toque = 0; toque < 2; toque++) await conDuda.enviar();
+  assert.deepEqual(versiones(conDuda), [abierta, null]);
+
+  // Una nueva no tiene con qué compararse.
+  const nueva = await montar({ mode: "create" });
+  nueva.agregarFoto("uno");
+  await nueva.enviar();
+  assert.deepEqual(versiones(nueva), [null]);
 });

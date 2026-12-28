@@ -116,6 +116,8 @@ export interface ProductInitialValues {
   appointment_days?: DiasDeAtencion;
   imagen_principal?: string | null;
   galeria_imagenes: string[];
+  /** Cuándo cambió por última vez, al abrir el formulario. */
+  updated_at?: string | null;
 }
 
 export interface UbicacionAnterior { lat: number; lng: number; etiqueta: string }
@@ -400,6 +402,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   // Se cumple cuando la persona sale del formulario.
   const salidaRef = useRef<AbortController | null>(null);
   const enCaminoRef = useRef<Promise<unknown> | null>(null);
+  /** Con qué se compara al guardar, para no escribir encima de otro cambio. null: ya no se compara. */
+  const versionRef = useRef(initialValues?.updated_at ?? null);
   const idPublicacionRef = useRef<string | null>(null);
   const [error, setError] = useState("");
   // Un objeto nuevo en cada toque: el mismo rechazo vuelve a llevar a su campo.
@@ -901,10 +905,14 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   function conservarLoSubido() {
     newPathsRef.current.forEach(path => uncertainSavePathsRef.current.add(path));
     setRespuestaPerdida(true);
+    // El siguiente intento no puede chocar con este.
+    versionRef.current = null;
   }
 
   /** La accion contesto con un aviso: el formulario se queda abierto, con todo en su sitio. */
-  async function atenderAviso(aviso: string, guardada = false) {
+  async function atenderAviso(aviso: string, guardada = false, cambio = false) {
+    // Ya se le avisó: si vuelve a guardar, se queda con lo que ve.
+    if (cambio) versionRef.current = null;
     if (guardada) {
       conservarLoSubido();
       setYaSalio(true);
@@ -1013,9 +1021,10 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         const removedUrls = originalUrls.filter((u) => !survivingExistingUrls.includes(u));
         formData.set("removed_urls", JSON.stringify(removedUrls));
 
+        if (versionRef.current) formData.set("version", versionRef.current);
         saveStarted = true;
         const result = await conTope(mandar((datos) => updateProductFull(initialValues.id, datos), formData), TOPE_GUARDAR_MS);
-        if (result?.error) await atenderAviso(result.error, result.guardada);
+        if (result?.error) await atenderAviso(result.error, result.guardada, result.cambio);
         else if (result?.guardada) avisarQueQuedo();
         // El guardado confirmado vuelve al perfil con la cuadricula visible.
       } else {

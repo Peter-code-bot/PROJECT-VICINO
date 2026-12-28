@@ -32,7 +32,7 @@ export default async function EditarPublicacionPage({ params }: Props) {
       `id, titulo, descripcion, precio, modo_precio, tipo, categoria, ubicacion,
        tipo_entrega, estado, color, precio_negociable, allow_appointments,
        appointment_start_time, appointment_end_time, appointment_duration_minutes,
-       imagen_principal, galeria_imagenes`,
+       imagen_principal, galeria_imagenes, updated_at`,
     )
     .eq("id", id)
     .eq("creador_id", user.id)
@@ -153,6 +153,7 @@ export default async function EditarPublicacionPage({ params }: Props) {
           appointment_days: diasDeAtencion,
           imagen_principal: product.imagen_principal,
           galeria_imagenes: product.galeria_imagenes ?? [],
+          updated_at: product.updated_at,
         }}
       />
     </div>
