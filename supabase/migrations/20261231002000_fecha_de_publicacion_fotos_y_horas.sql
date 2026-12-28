@@ -2,13 +2,17 @@
 --
 --   products_services.created_at   la pone la base al publicar, igual que los contadores. Quien entra con un rol administrativo (las
 --                                  semillas, el mantenimiento) conserva la que mande.
---   reviews.fotos                  cada foto es una direccion: ni nulas ni vacias. NOT VALID, asi que no revisa las de antes. Sin
---                                  fotos sigue valiendo, con la lista vacia o sin lista.
+--   reviews.fotos                  cada foto es una direccion: ni nulas ni vacias. NOT VALID: aplicarla no revisa las de antes,
+--                                  pero volver a guardar una si (ocultarla, o la baja de quien la recibio). Sin fotos sigue valiendo,
+--                                  con la lista vacia o sin lista.
 --   get_booked_slots               la llama solo el servidor. La web pregunta las horas ocupadas con get_booked_ranges, con sesion.
 --
 -- Que NO cambia: la firma ni los permisos de las demas, que se puede editar de una publicacion, ni ninguna fila.
 --
 -- ORDEN CON LA WEB: ninguno. La de hoy no manda la fecha, sube las fotos con su direccion y ya no llama a get_booked_slots.
+--
+-- ANTES DE APLICAR, contar las resenas con un hueco. Tiene que dar 0; si no, primero se corrigen sus fotos:
+--   SELECT count(*) FROM public.reviews WHERE array_position(fotos, NULL) IS NOT NULL OR array_position(fotos, '') IS NOT NULL;
 --
 -- FRENO. contadores_nacen_en_cero tiene que ser la de 20260827130000, o la de este archivo.
 --
