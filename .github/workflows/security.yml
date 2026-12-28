@@ -182,6 +182,12 @@ jobs:
       - name: Guard de rutas enlazadas
         run: node scripts/check-rutas.mjs
 
+      # El CSS que llega al navegador no es globals.css sino lo que deja el
+      # build. Lightning CSS (dentro de Tailwind) borraba backdrop-filter sin
+      # prefijo y Chromium perdia el desenfoque del vidrio sin ningun error.
+      - name: CSS compilado conserva backdrop-filter sin prefijo
+        run: node --test scripts/test-css-backdrop-filter.mjs
+
       - name: Type check
         run: cd apps/web && pnpm type-check
 

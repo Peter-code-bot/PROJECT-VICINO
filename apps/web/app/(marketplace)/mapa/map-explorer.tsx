@@ -13,6 +13,7 @@ import { usePublicationCoverage } from "@/hooks/use-publication-coverage";
 import { useCoverageListings } from "@/hooks/use-coverage-listings";
 import { intersectMapBounds, queryFromMapParams, vistaDelMapa } from "@/lib/geo/publication-map";
 import { cellUnits, centroDeCapa, clusterMapLayer, publicZoneBounds } from "@/lib/geo/map-coverage";
+import { ponerPunto } from "@/lib/geo/punto-en-direccion";
 
 type Center = { lat: number; lng: number };
 interface SelectedGroup { feature: MapFeature; query: MapQuery; center: Center | null; revision: string }
@@ -26,7 +27,7 @@ function searchHref(query: MapQuery) {
   if (query.tipo) params.set("tipo", query.tipo);
   if (query.price_min !== null) params.set("price_min", String(query.price_min));
   if (query.price_max !== null) params.set("price_max", String(query.price_max));
-  if (query.mode === "nearby" && query.center) { params.set("lat", String(query.center.lat)); params.set("lng", String(query.center.lng)); params.set("radio", String(query.radius_meters)); }
+  if (query.mode === "nearby" && query.center) { ponerPunto(params, query.center); params.set("radio", String(query.radius_meters)); }
   return "/buscar" + (params.size ? "?" + params : "");
 }
 
@@ -66,7 +67,7 @@ export function MapExplorer({ initialQuery, initialCenter, initialSavedCenter = 
     if (query.tipo) params.set("tipo", query.tipo);
     if (query.price_min !== null) params.set("price_min", String(query.price_min));
     if (query.price_max !== null) params.set("price_max", String(query.price_max));
-    if (query.mode === "nearby" && query.center) { params.set("lat", String(query.center.lat)); params.set("lng", String(query.center.lng)); params.set("radio", String(query.radius_meters)); }
+    if (query.mode === "nearby" && query.center) { ponerPunto(params, query.center); params.set("radio", String(query.radius_meters)); }
     window.history.replaceState(window.history.state, "", window.location.pathname + (params.size ? "?" + params : ""));
   }
   function updateQuery(patch: Partial<MapQuery>) {

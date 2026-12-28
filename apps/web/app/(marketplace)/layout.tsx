@@ -25,6 +25,7 @@ import { MainWrapper } from "@/components/layout/main-wrapper";
 import { exentaDeConfirmacionLegal, legalStateSchema, rutaConfirmacionCuenta } from "@/lib/auth/confirmacion-legal";
 import { BannerCambioLegal, type AvisoLegal } from "@/components/legal/banner-cambio-legal";
 import { CambioLegalEnPantalla } from "@/components/legal/cambio-legal-en-pantalla";
+import { avisosParaVisitas } from "@/lib/legal/avisos-para-visitas";
 import { textosQueFaltan } from "@/lib/legal/textos-que-faltan";
 import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
@@ -55,8 +56,9 @@ export default async function MarketplaceLayout({
   // PostgREST builders are lazy thenables. Consume now so this request runs
   // alongside the authenticated batch, also for guests. Handle rejection now,
   // rather than leaving an unhandled promise until the batch finishes.
-  const avisosPendientes = Promise.resolve(supabase.rpc("avisos_legales_pendientes"))
-    .then(({ data }) => data, () => null);
+  const leerAvisos = () => Promise.resolve(supabase.rpc("avisos_legales_pendientes"))
+    .then(({ data }) => data as AvisoLegal[] | null, () => null);
+  const avisosPendientes = user ? leerAvisos() : avisosParaVisitas(leerAvisos);
 
   let profile = null;
   /** true solo si la consulta del perfil SALIO BIEN y devolvio 0 filas. */
@@ -131,7 +133,7 @@ export default async function MarketplaceLayout({
   // Avisos del §18: versiones sustanciales publicadas que aun no entran en
   // vigor. Si la consulta falla, la lista queda vacia y no se anuncia nada: un
   // fallo de lectura no puede tumbar el marketplace entero.
-  const avisosLegales = ((await avisosPendientes) ?? []) as AvisoLegal[];
+  const avisosLegales = (await avisosPendientes) ?? [];
   // Si la web todavia no trae uno de esos textos, el equipo se entera con tiempo.
   textosQueFaltan(avisosLegales, "anunciado");
 

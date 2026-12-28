@@ -146,10 +146,19 @@ for (const [ruta, componente] of LIMITES) {
 
 for (const [ruta, componente] of LIMITES.slice(0, 2)) {
   test(`${ruta}: mientras vuelve a pedir la página dice «Reintentando…» y no se puede tocar otra vez`, () => {
-    const { props } = caerEnElLimite(componente);
+    const { props, efectos } = caerEnElLimite(componente);
     const boton = (reintentando: boolean) => buscar(pintar(componente, props, reintentando), (elemento) => elemento.type === "button")!.props;
-    assert.deepEqual([texto(boton(true).children as ReactNode), boton(true).disabled], ["Reintentando…", true]);
-    assert.deepEqual([texto(boton(false).children as ReactNode), boton(false).disabled], ["Reintentar", false]);
+    assert.deepEqual([texto(boton(true).children as ReactNode), boton(true)["aria-disabled"]], ["Reintentando…", true]);
+    assert.deepEqual([texto(boton(false).children as ReactNode), boton(false)["aria-disabled"]], ["Reintentar", false]);
+    (boton(true).onClick as () => void)();
+    assert.equal(efectos.refrescos, 0, "ya hay un reintento en marcha");
+  });
+
+  test(`${ruta}: «Reintentando…» se lee igual de bien que el botón y no pierde el foco`, () => {
+    const { props } = caerEnElLimite(componente);
+    const { className, disabled } = buscar(pintar(componente, props, true), (elemento) => elemento.type === "button")!.props;
+    assert.equal(disabled, undefined, "desactivado soltaria el foco");
+    assert.doesNotMatch(String(className), /opacity/);
   });
 }
 

@@ -26,6 +26,8 @@ const REALES: Record<string, string> = {
   '@/lib/geo/orden-por-cercania': path.join(web, 'lib/geo/orden-por-cercania.ts'),
   // Reparte «Recientes» por cuenta: igual, un stub las dejaria sin publicaciones.
   '@/lib/publicaciones/repartir-por-cuenta': path.join(web, 'lib/publicaciones/repartir-por-cuenta.ts'),
+  // Pide los avisos legales de quien no tiene cuenta: un stub diria que no se consultan.
+  '@/lib/legal/avisos-para-visitas': path.join(web, 'lib/legal/avisos-para-visitas.ts'),
   // Lee las resenas del perfil y lanza si la lectura falla: un stub diria que no hay.
   '@/lib/perfil/resenas': path.join(web, 'lib/perfil/resenas.ts'),
   // Le pide a la base cada pagina de /buscar: un stub la dejaria sin ninguna consulta.

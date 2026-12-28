@@ -114,9 +114,9 @@ test("category/page/price/type filters remain intact after a store rename", asyn
 });
 
 test("nearby SearchPage preserves store identity and its location/filter contract", async () => {
-  const result = await renderSearch(store, { q: "Playera", lat: "19.4326", lng: "-99.1332", radio: "5000", page: "2", tipo: "producto", price_min: "100", sort: "price_desc" });
+  const result = await renderSearch(store, { q: "Playera", lat: "19.433", lng: "-99.133", radio: "5000", page: "2", tipo: "producto", price_min: "100", sort: "price_desc" });
   assert.ok(result.html.includes("Zafiro"));
   assert.ok(!result.html.includes("Marta Prueba"));
-  assert.deepEqual(result.asked, { p_texto: "Playera", p_tipo: "producto", p_precio_min: 100, p_lat: 19.4326, p_lng: -99.1332, p_radio: 5000, p_orden: "price_desc", p_desde: 20, p_cuantas: 20 });
+  assert.deepEqual(result.asked, { p_texto: "Playera", p_tipo: "producto", p_precio_min: 100, p_lat: 19.433, p_lng: -99.133, p_radio: 5000, p_orden: "price_desc", p_desde: 20, p_cuantas: 20 });
   assert.equal(result.ids.join(), "synthetic-20");
 });

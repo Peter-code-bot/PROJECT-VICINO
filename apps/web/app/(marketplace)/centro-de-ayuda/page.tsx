@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { ChevronDown, Mail, ShieldCheck } from "lucide-react";
 import AuthLink from "@/components/auth/auth-link";
 import { BajarLaApp } from "@/components/shared/bajar-la-app";
+import { AbrirRespuesta } from "./abrir-respuesta";
 import { CONSEJOS_DE_SEGURIDAD, CORREO_DE_SOPORTE, TEMAS_DE_AYUDA, type Pregunta } from "@/lib/ayuda/preguntas";
 
 export const metadata: Metadata = {
@@ -43,6 +44,7 @@ function Respuesta({ pasos, texto, enlace, tiendas }: Pregunta) {
 export default function CentroDeAyudaPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-8 px-4 py-8 md:py-12">
+      <AbrirRespuesta />
       <header>
         <h1 className="mb-2 font-heading text-3xl font-bold">Centro de ayuda</h1>
         <p className="text-sm text-[color:var(--fg-muted)]">Elige un tema o toca una pregunta.</p>

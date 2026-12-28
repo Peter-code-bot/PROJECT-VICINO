@@ -68,6 +68,7 @@ async function pestana() {
   const cargar = bajarPestana(() => { pedidas += 1; return llega(); });
   return {
     cargar,
+    bajarPestana,
     PestanaDelServidor,
     correr,
     pedidas: () => pedidas,
@@ -91,6 +92,13 @@ test("si el código llega, la pestaña es la de siempre", async () => {
   const { cargar, red } = await pestana();
   red(async () => Feed);
   assert.equal(await cargar(), Feed);
+});
+
+test("fuera de Inicio dice lo suyo y se reporta de donde es", async () => {
+  const { bajarPestana, montar, reportes } = await pestana();
+  const pintada = montar(await bajarPestana<typeof zona>(async () => { throw new Error("ChunkLoadError"); }, { aviso: "No pudimos cargar el mapa.", action: "ubicacion" })(), zona);
+  assert.match(textoDe(pintada.arbol()), /^No pudimos cargar el mapa\./);
+  assert.deepEqual((reportes[0] as unknown as [unknown, { tags: { action: string } }])[1].tags.action, "ubicacion");
 });
 
 test("si no llega lo dice, y «Reintentar» la pinta ahí mismo", async () => {

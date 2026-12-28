@@ -14,7 +14,7 @@ import { crearSupabaseFalso, type Fila } from "../../../lib/pruebas/supabase-fal
 type Pagina = { default: (props: { searchParams: Promise<Record<string, string>> }) => Promise<unknown> };
 type Pedido = { p_orden: string; p_desde: number; p_cuantas: number; p_categoria?: string; p_lat?: number; p_lng?: number };
 
-const REALES = ["@vicino/shared", "@/lib/catalogo/buscar-publicaciones", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/university", "@/lib/precio/leer-unidades"];
+const REALES = ["@vicino/shared", "@/lib/catalogo/buscar-publicaciones", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/punto-en-direccion", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/university", "@/lib/precio/leer-unidades"];
 const CENTRO = "19.0437,-98.1987";
 
 const fila = (id: string): Fila => ({
@@ -61,7 +61,7 @@ async function buscar(params: Record<string, string>, { ubicacion, enOrden = [] 
 test("con ubicación guardada, o la de la dirección de la página, primero lo más cercano", async () => {
   const enOrden = ["cafe", "tacos", "pan"];
   assert.deepEqual(await buscar({}, { ubicacion: CENTRO, enOrden }), { pide: ["nearest", undefined, 19.0437, -98.1987], tarjetas: enOrden });
-  assert.deepEqual(await buscar({ q: "mesa", lat: "19.0437", lng: "-98.1987" }, { enOrden }), { pide: ["nearest", undefined, 19.0437, -98.1987], tarjetas: enOrden });
+  assert.deepEqual(await buscar({ q: "mesa", lat: "19.0437", lng: "-98.1987" }, { enOrden }), { pide: ["nearest", undefined, 19.044, -98.199], tarjetas: enOrden });
   assert.deepEqual(await buscar({ category: "comida" }, { ubicacion: CENTRO, enOrden }), { pide: ["nearest", "comida", 19.0437, -98.1987], tarjetas: enOrden });
 });
 

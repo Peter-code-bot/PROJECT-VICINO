@@ -145,6 +145,30 @@ test("la API rechaza el envio (422): error de proveedor con el nombre y el mensa
   assert.equal(aviso.level, "error");
   assert.equal(aviso.tags?.failure, "provider_error");
   assert.equal(aviso.tags?.resend_error, rechazo.name);
+  assert.equal(aviso.tags?.resend_status, "422");
+});
+
+test("si Resend no contesta, a los 8 segundos se deja de esperar y se dice", { timeout: 20_000 }, async (t) => {
+  t.mock.method(console, "error", () => {});
+  const topes: number[] = [];
+  const tope = new AbortController();
+  t.mock.method(AbortSignal, "timeout", (ms: number) => { topes.push(ms); return tope.signal; });
+  // Como el de verdad: colgado hasta que alguien lo suelta.
+  t.mock.method(globalThis, "fetch", (_: unknown, init?: RequestInit) =>
+    new Promise((_listo, falla) => { init?.signal?.addEventListener("abort", () => falla(init.signal?.reason)); }));
+  const sentry = sentryEspia();
+  await conEntorno(ENTORNO, async () => {
+    const { sendAdminEmail } = await cargarEnvoltorio(sentry);
+    const envio = sendAdminEmail({ ...CORREO, urgent: true });
+    setTimeout(() => tope.abort(new DOMException("tarda", "TimeoutError")), 10);
+    const resultado = await envio;
+    assert.ok(!resultado.sent);
+    assert.equal(resultado.reason, "provider_error");
+  });
+  assert.deepEqual(topes, [8_000]);
+  const aviso = sentry.captureMessage.llamadas[0]?.[1] as { level?: string; tags?: Record<string, string> };
+  assert.equal(aviso.level, "error");
+  assert.equal(aviso.tags?.resend_status, "sin_respuesta_a_tiempo");
 });
 
 test("un error que no es JSON (502 de una pasarela): error de proveedor, sin lanzar", async (t) => {
@@ -186,6 +210,21 @@ test("la red se corta (fetch rechaza): error de proveedor, sin lanzar", async (t
   const aviso = sentry.captureMessage.llamadas[0]?.[1] as { level?: string; tags?: Record<string, string> };
   assert.equal(aviso.level, "warning");
   assert.equal(aviso.tags?.resend_error, "application_error");
+  assert.equal(aviso.tags?.resend_status, "sin_respuesta");
+});
+
+test("lo que se reporta no lleva direcciones de correo", async (t) => {
+  const escrito: unknown[] = [];
+  t.mock.method(console, "error", (...partes: unknown[]) => { escrito.push(...partes); });
+  simularFetch(t, () => json(403, { statusCode: 403, name: "validation_error", message: `You can only send to ${ENTORNO.ADMIN_EMAIL}.` }));
+  const sentry = sentryEspia();
+  await conEntorno(ENTORNO, async () => {
+    const { sendAdminEmail } = await cargarEnvoltorio(sentry);
+    const resultado = await sendAdminEmail(CORREO);
+    assert.ok(!resultado.sent);
+    assert.equal(resultado.detail, "validation_error: You can only send to [correo].");
+  });
+  assert.doesNotMatch(JSON.stringify([sentry.captureMessage.llamadas, escrito]), /@/);
 });
 
 test("sin llave: «no configurado» y no se llama a fetch", async (t) => {

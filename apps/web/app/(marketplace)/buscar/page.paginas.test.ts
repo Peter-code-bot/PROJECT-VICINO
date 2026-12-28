@@ -15,7 +15,7 @@ const SinResultados = () => null;
 
 type Pagina = { default: (props: { searchParams: Promise<Record<string, string>> }) => Promise<unknown> };
 
-const REALES = ["@vicino/shared", "@/lib/catalogo/buscar-publicaciones", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/university", "@/lib/precio/leer-unidades"];
+const REALES = ["@vicino/shared", "@/lib/catalogo/buscar-publicaciones", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/punto-en-direccion", "@/lib/geo/orden-por-cercania", "@/lib/catalogo/estado-consulta", "@/lib/university", "@/lib/precio/leer-unidades"];
 
 const vendedor = (id: string): Fila => ({
   id, nombre: id, avatar_url: null, trust_level: "nuevo", average_rating: 0, reviews_count: 0, es_vendedor: true, seller_type: null, nombre_negocio: null,
