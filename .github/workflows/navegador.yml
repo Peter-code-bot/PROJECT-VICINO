@@ -103,9 +103,9 @@ jobs:
   # Los guiones que arman su propia pagina con componentes reales. No usan el
   # corredor de Playwright, asi que no caben en las configuraciones de arriba.
   #
-  # Uno nuevo se agrega al grupo que menos tarde. Quedan fuera los que necesitan la
-  # app corriendo o cuentas (home-guest-http, registro-http, onboarding-performance,
-  # verify-s01-browser) y test-browser-video, que pide ffmpeg.
+  # Uno nuevo se agrega al grupo que menos tarde. home-guest-http y registro-http
+  # necesitan la app corriendo: van en el trabajo de la primera visita. Queda fuera
+  # verify-s01-browser: busca y entra a su perfil sin cuenta, y eso ya la pide.
   guiones:
     name: Guiones en Chrome (${{ matrix.grupo }})
     runs-on: ubuntu-latest
@@ -132,6 +132,7 @@ jobs:
               scripts/verify-publicacion-perfil.mjs
           - grupo: mapa, cuentas y bandeja
             compilar: false
+            video: true
             guiones: |
               scripts/test-mapa-temprano-browser.ts
               scripts/test-pestana-del-servidor-browser.ts
@@ -213,6 +214,27 @@ jobs:
           done <<< "$GUIONES"
           exit $rojo
 
+      # Reduce videos de verdad con el codificador de Chrome. Los hace ffmpeg, que la maquina no trae.
+      - name: Reducir videos en el navegador
+        if: ${{ !cancelled() && matrix.video }}
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          timeout 120 node apps/web/scripts/test-browser-video.mjs
+
+      # Con pocas vueltas: no compara tiempos, ve que cada paso del alta responde.
+      - name: Medir los pasos del alta
+        if: ${{ !cancelled() && matrix.historia && steps.compilar.outcome == 'success' }}
+        timeout-minutes: 4
+        env:
+          VUELTAS: "10"
+        run: |
+          node scripts/test-onboarding-ui.mjs serve &
+          trap "kill $!" EXIT
+          curl --silent --show-error --fail --output /dev/null --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:4179/completar-perfil/nombre
+          timeout 180 node scripts/test-onboarding-performance.mjs http://127.0.0.1:4179 candidate
+
       # Dos de Playwright que tambien leen el CSS compilado.
       - name: Selector de ubicacion y recuperacion del mapa
         if: ${{ !cancelled() && matrix.configuracion && steps.compilar.outcome == 'success' }}
@@ -247,6 +269,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Compilar
+        id: compilar
         working-directory: apps/web
         run: pnpm exec next build --webpack
 
@@ -266,3 +289,24 @@ jobs:
           # Sin ella, Solicitudes y Comunidades no abren sin cuenta.
           SUPABASE_SERVICE_ROLE_KEY: falsa
         run: pnpm exec playwright test -c playwright.primera-visita.config.ts --forbid-only --reporter=list,github
+
+      # La misma app, con una base que contesta sin filas: que abre sin cuenta, que
+      # manda a entrar y a donde se vuelve despues.
+      - name: Entrar sin cuenta
+        if: ${{ !cancelled() && steps.compilar.outcome == 'success' }}
+        timeout-minutes: 6
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: falsa
+          HOME_GUEST_BASE_URL: http://localhost:3116
+          REGISTRO_BASE_URL: http://localhost:3116
+          REGISTRO_SIN_CATALOGO: "1"
+        run: |
+          (cd apps/web && NODE_OPTIONS="--import=$GITHUB_WORKSPACE/scripts/lib/base-vacia.mjs" exec node_modules/.bin/next start -p 3116) &
+          trap "kill $!" EXIT
+          curl --silent --show-error --fail --output /dev/null --retry 30 --retry-delay 1 --retry-connrefused http://localhost:3116/offline.html
+          rojo=0
+          for guion in scripts/test-home-guest-http.ts scripts/test-registro-http.ts; do
+            echo "##### $guion"
+            timeout 150 pnpm exec tsx "$guion" < /dev/null || { rojo=1; echo "::error title=Guion en rojo::$guion"; }
+          done
+          exit $rojo
