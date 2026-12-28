@@ -11,13 +11,15 @@ import { MAX_PRODUCT_MEDIA } from "@/lib/media/product-media-policy";
 const NO_SE_GUARDO = "No se pudo guardar el diseño de la galería. Intenta de nuevo.";
 const CAMBIO = "Las fotos de esta publicación cambiaron en otra pestaña o teléfono. Recarga la página para acomodarlas como están ahora.";
 
+/** De sobra para lo que hoy se puede elegir: uno guardado hace tiempo no debe impedir acomodar. */
+const espacios = z.number().int().min(1).max(12);
 const fotos = z.array(z.string().min(1).max(2048)).min(1).max(MAX_PRODUCT_MEDIA);
 const pedido = z.object({
   id: z.string().uuid(),
   fotos,
   /** Como estaban al abrir el diseño. */
   antes: fotos,
-  tamanos: z.array(z.object({ colSpan: z.number().int().min(1).max(3), rowSpan: z.number().int().min(1).max(2) })).max(MAX_PRODUCT_MEDIA),
+  tamanos: z.array(z.object({ colSpan: espacios, rowSpan: espacios })).max(MAX_PRODUCT_MEDIA),
 });
 
 const igual = (unas: string[], otras: string[]) => JSON.stringify(unas) === JSON.stringify(otras);

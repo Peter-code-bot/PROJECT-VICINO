@@ -96,10 +96,14 @@ test("el segundo toque de un guardado que sí había quedado sale bien", async (
 });
 
 test("un tamaño que no existe o un pedido mal hecho no llega a la base", async () => {
-  for (const pedido of [{ tamanos: [{ colSpan: 9, rowSpan: 1 }] }, { id: "otra" }, { fotos: [] }, { fotos: "x" }, { tamanos: Array(11).fill(TAMANOS[1]) }]) {
+  for (const pedido of [{ tamanos: [{ colSpan: 99, rowSpan: 1 }] }, { id: "otra" }, { fotos: [] }, { fotos: "x" }, { tamanos: Array(11).fill(TAMANOS[1]) }]) {
     const { fin, escrituras, lecturas } = await guardar({ pedido });
     assert.deepEqual([fin, escrituras, lecturas], [NO_SE_GUARDO, [], []]);
   }
+});
+
+test("un tamaño guardado de los de antes no impide acomodar", async () => {
+  assert.deepEqual((await guardar({ pedido: { tamanos: [{ colSpan: 4, rowSpan: 3 }, { colSpan: 1, rowSpan: 1 }] } })).fin, {});
 });
 
 test("si la base falla, se dice y queda apuntado", async () => {
