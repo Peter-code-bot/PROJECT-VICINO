@@ -24,10 +24,10 @@
 import { PostgrestError, type SupabaseClient } from "@supabase/supabase-js";
 import { RETRASOS_REINTENTO_MS, SesionDeCuentaNoDisponible } from "@/lib/cuentas/llavero";
 import type { Database } from "@/types/database.types";
-import { listaDeChats, type ChatDeLista } from "./lista-core";
+import { listaDeChats, type ChatDeLista, type CorteDeChats } from "./lista-core";
 
 export type EstadoLista =
-  | { estado: "ok"; chats: ChatDeLista[] }
+  | { estado: "ok"; chats: ChatDeLista[]; /** Null si es la lista entera. */ siguiente: CorteDeChats | null }
   | { estado: "vencida" }
   | { estado: "fuera" }
   | { estado: "reintentando"; dentroDeMs: number };
@@ -38,6 +38,8 @@ export interface DepsListaDeCuenta {
   token(userId: string, rechazado?: string): Promise<string>;
   /** Los fallos seguidos de esta cuenta: elige la espera del siguiente reintento. */
   intento: number;
+  /** Hasta donde se ve su lista: ver listaDeChats. */
+  leidos?: number;
   /**
    * Un error que contesto PostgREST con su codigo y que no se arreglo
    * renovando el token: Sentry `warning` (tabla de fallos de design.md). Lleva
@@ -58,22 +60,22 @@ export async function cargarListaDeCuenta(userId: string, deps: DepsListaDeCuent
   }
 
   try {
-    return await leer(userId, deps.supabase);
+    return await leer(userId, deps);
   } catch (error) {
     if (!esRechazoDeSesion(error)) return clasificar(error, deps);
   }
 
   try {
     await deps.token(userId, usado);
-    return await leer(userId, deps.supabase);
+    return await leer(userId, deps);
   } catch (error) {
     return clasificar(error, deps);
   }
 }
 
-async function leer(userId: string, supabase: SupabaseClient<Database>): Promise<EstadoLista> {
-  const { value } = await listaDeChats({ supabase, userId });
-  return { estado: "ok", chats: value.visibleChats };
+async function leer(userId: string, { supabase, leidos }: DepsListaDeCuenta): Promise<EstadoLista> {
+  const { value } = await listaDeChats({ supabase, userId }, leidos);
+  return { estado: "ok", chats: value.visibleChats, siguiente: value.siguiente };
 }
 
 function esRechazoDeSesion(error: unknown): boolean {

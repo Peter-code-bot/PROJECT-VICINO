@@ -24,7 +24,7 @@ function CuadroFecha({ iso }: { iso: string }) {
   return (
     <div
       aria-hidden="true"
-      className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]"
+      className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-[color:var(--brand-tint)] text-brand-texto"
     >
       <span className="font-heading text-xl font-bold leading-none">{fecha?.dia ?? "–"}</span>
       <span className="mt-0.5 text-[11px] font-bold uppercase tracking-wide">{fecha?.mes ?? ""}</span>

@@ -11,7 +11,7 @@ import { test, expect } from "@playwright/test";
 // Post-login the server action calls router.push("/"), so we wait for that.
 //
 // Rate-limit aware: the /login server action has Upstash sliding-window of
-// 5 req / 15 min per IP. Storing the storageState lets every downstream
+// 5 req / 15 min per IP and email. Storing the storageState lets every downstream
 // test skip re-login.
 
 const STORAGE_STATE = "tests/storage-state.json";

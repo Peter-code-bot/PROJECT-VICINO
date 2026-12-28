@@ -43,9 +43,7 @@ export function RatingStars({
       {rating > 0 && (
         <span className="text-xs text-muted-foreground font-medium whitespace-nowrap tabular-nums">
           {rating.toFixed(1)}
-          {count !== undefined && (
-            <span className="text-muted-foreground/60"> ({count})</span>
-          )}
+          {count !== undefined && ` (${count})`}
         </span>
       )}
     </div>

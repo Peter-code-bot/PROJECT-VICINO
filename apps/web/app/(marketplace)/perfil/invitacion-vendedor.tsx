@@ -33,7 +33,7 @@ export function InvitacionVendedor({
       className="flex items-center gap-3 rounded-2xl bg-card p-4 shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-[color:var(--bg-elev-2)]"
     >
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand)]/10">
-        <Store className="h-5 w-5 text-[color:var(--brand)]" />
+        <Store className="h-5 w-5 text-brand-texto" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block font-heading font-semibold">

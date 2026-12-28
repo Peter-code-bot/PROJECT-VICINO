@@ -1,9 +1,7 @@
+import { formatPrice } from "@vicino/shared";
 import type { ProductoChat } from "./producto-activo";
 
 const MAX_TOTAL_CENTS = 9_999_999_900;
-const money = new Intl.NumberFormat("es-MX", {
-  style: "currency", currency: "MXN", minimumFractionDigits: 0, maximumFractionDigits: 2,
-});
 
 export function precioFijo(product: ProductoChat | null): boolean {
   return product?.modo_precio === "precio" && product.precio_negociable === false;
@@ -20,5 +18,5 @@ export function totalPrecioFijo(price: number | null, quantity: string): number 
 }
 
 export function importeVenta(value: number): string {
-  return money.format(value);
+  return formatPrice(value) ?? "";
 }

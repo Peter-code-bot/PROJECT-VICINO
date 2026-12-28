@@ -46,6 +46,7 @@ export function depsDePrueba(o: {
   config?: Partial<ConfigPagos>;
   servicio?: Record<string, RespuestaRpcFalsa>;
   usuarios?: Record<string, Record<string, RespuestaRpcFalsa>>;
+  enPausaGeneral?: (vendedorId: string) => Promise<boolean>;
   proveedor?: ProveedorFalso;
 } = {}): DepsDePrueba {
   const rpcDeUsuario = new Map<string, RpcFalso>();
@@ -55,6 +56,7 @@ export function depsDePrueba(o: {
   return {
     config: configDePrueba(o.config),
     servicio: crearRpcFalso(o.servicio ?? {}),
+    enPausaGeneral: o.enPausaGeneral ?? (async () => false),
     proveedor: o.proveedor ?? crearProveedorFalso(),
     rpcDeUsuario,
     avisos,

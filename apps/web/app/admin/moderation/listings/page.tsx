@@ -3,8 +3,10 @@ import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
-import { formatDate, formatPrice, primaryCategorySlug, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
+import { formatDate, primaryCategorySlug, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { priceFallbackLabel } from "@/lib/price-mode";
+import { leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
+import { precioConUnidad } from "@/lib/precio/unidad-del-precio";
 import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
 import { ReportRowActions } from "../report-row-actions";
 import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
@@ -47,6 +49,7 @@ export default async function ListingsModerationPage() {
   }
 
   const listingById = new Map((listings ?? []).map((l) => [l.id, l]));
+  const unidades = await leerUnidadesDePrecio(supabase, [...listingById.keys()]);
 
   return (
     <div className="space-y-4 flex flex-col flex-1 h-full">
@@ -76,7 +79,7 @@ export default async function ListingsModerationPage() {
                   <span className="text-xs text-muted-foreground flex-1 min-w-0 break-words">
                     Reportado por {nombreDeReportero(reporterById, rep.reporter_id)} · {formatDate(rep.created_at)}
                   </span>
-                  <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-warning/10 text-warning shrink-0 text-center">
+                  <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-warning/10 text-foreground shrink-0 text-center">
                     {REPORT_REASON_LABELS[rep.reason as ReportReason] ?? rep.reason}
                   </span>
                 </div>
@@ -99,7 +102,7 @@ export default async function ListingsModerationPage() {
                       </Link>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      <span>{formatPrice(listing.precio) ?? priceFallbackLabel(listing.modo_precio)}</span>
+                      <span>{precioConUnidad(listing.precio, unidades.get(listing.id)) ?? priceFallbackLabel(listing.modo_precio)}</span>
                       <span className="hidden sm:inline">·</span>
                       <span className="truncate flex-1 min-w-0">Vendedor: {publicProfileName(creador, "?")}</span>
                     </div>

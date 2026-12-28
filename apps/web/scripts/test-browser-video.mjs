@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { abrir } from '../../../scripts/lib/navegador.mjs';
 
 const webRoot = fileURLToPath(new URL('..', import.meta.url));
 const repoRoot = resolve(webRoot, '../..');
@@ -64,7 +65,7 @@ try {
     mediabunny: readFileSync(resolve(webRoot, 'node_modules/mediabunny/dist/bundles/mediabunny.cjs'), 'utf8'),
   };
 
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   try {
     const page = await browser.newPage();
     await page.route('https://vicino.test/**', route =>

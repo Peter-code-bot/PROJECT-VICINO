@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { abrir } from "./lib/navegador.mjs";
 
 const root = path.resolve(__dirname, ".."), web = path.join(root, "apps/web");
 const req = createRequire(path.join(web, "package.json"));
@@ -34,14 +35,14 @@ async function main() {
   ` }, bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic", tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" }, plugins: [{ name: "controlled-seams", setup(build: any) {
     build.onResolve({ filter: /.*/ }, (args: any) => Object.hasOwn(mocks, args.path) ? { path: args.path, namespace: "mock" } : undefined);
     build.onLoad({ filter: /.*/, namespace: "mock" }, (args: any) => ({ contents: mocks[args.path], loader: "tsx", resolveDir: web }));
-    build.onLoad({filter:/change-location-sheet\.tsx$/}, args => {
+    build.onLoad({filter:/change-location-sheet\.tsx$/}, (args: { path: string }) => {
       const contents = baseline ? execFileSync('git',['show',baselineRef+':apps/web/components/home/change-location-sheet.tsx'],{cwd:root,encoding:'utf8'}) : readFileSync(args.path,'utf8');
       return {contents:contents.replace('  const reducedMotion = useReducedMotion();','  window.f.sheetRenders++;\n  const reducedMotion = useReducedMotion();'),loader:'tsx',resolveDir:path.join(web,'components/home')};
     });
   } }] });
   const postcss = createRequire(req.resolve("@tailwindcss/postcss"))("postcss");
   const { css } = await postcss([req("@tailwindcss/postcss")({ base: web })]).process(readFileSync(path.join(web, "app/globals.css"), "utf8"), { from: path.join(web, "app/globals.css") });
-  const browser = await (engine === "webkit" ? webkit : chromium).launch({headless:true});
+  const browser = await abrir(engine === "webkit" ? webkit : chromium);
   const metrics: Record<string, unknown> = { engine, baseline, controlledTransport:true };
   try {
     const page = await browser.newPage({viewport:{width:390,height:844}});
@@ -94,6 +95,9 @@ async function main() {
     console.log('PASS GPS applies before delayed name, all hook consumers update, one location event');
     await dialog().getByRole('button',{name:'Listo',exact:true}).click();await expect(dialog()).toHaveCount(0);await open();await expect(dialog().getByRole('textbox')).toHaveValue('');await expect(dialog().getByText('Dirección GPS, Puebla',{exact:true})).toBeVisible();
     console.log('PASS confirmation and reopen preserve enriched recent without extra refresh');
+    assert.equal(await page.evaluate(()=>/07238|22414/.test(JSON.stringify({...localStorage})+document.cookie)),false);
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('vicino_recent_locations')!)[0].lat),19.072);
+    console.log('PASS el telefono solo guarda el punto redondeado, tambien en los recientes');
     await reset();await open();await page.evaluate(()=>{(window as any).f.labels='pending'});await gps();
     await expect.poll(cookie).toContain('19.072,-98.224');await dialog().getByRole('combobox').selectOption('25000');
     await page.evaluate(()=>{for(const item of (window as any).f.labelsPending)item.resolve({name:'Con radio nuevo',fullName:'Con radio nuevo, Puebla'})});
@@ -111,7 +115,7 @@ async function main() {
     await reset();await open();await dialog().getByRole('button',{name:/Usar mi ubicación actual/}).click();await page.evaluate(()=>{(window as any).f.gps.at(-1).fail({code:1})});await expect(dialog().getByText('Permiso de ubicación denegado')).toBeVisible();assert.ok((await cookie()).includes('19.040,-98.200'));
     console.log('PASS typed search survives enrichment; denied GPS preserves previous zone');
     for(const code of [2,3]){
-      await reset();await open();await dialog().getByRole('button',{name:/Usar mi ubicación actual/}).click();await page.evaluate(code=>{(window as any).f.gps.at(-1).fail({code})},code);
+      await reset();await open();await dialog().getByRole('button',{name:/Usar mi ubicación actual/}).click();await page.evaluate((code: number)=>{(window as any).f.gps.at(-1).fail({code})},code);
       await expect(dialog().getByText(code===2?'Ubicación no disponible':'Tiempo de espera agotado',{exact:true})).toBeVisible();assert.ok((await cookie()).includes('19.040,-98.200'));
     }
     await reset();await open();await dialog().getByRole('button',{name:/Usar mi ubicación actual/}).click();await page.evaluate(()=>{(window as any).f.gps.at(-1).ok({coords:{latitude:52,longitude:8,accuracy:50}})});await expect(dialog().getByText('La ubicación debe estar en México y tener un radio válido.')).toBeVisible();assert.ok((await cookie()).includes('19.040,-98.200'));
@@ -120,7 +124,7 @@ async function main() {
     await reset();await open();await page.evaluate(()=>{(window as any).f.labels='pending'});await gps();await page.evaluate(()=>{for(const item of (window as any).f.labelsPending)item.resolve(null)});await expect(dialog().getByText(/No pudimos obtener la dirección/)).toBeVisible();assert.ok((await cookie()).includes('19.072,-98.224'));
     console.log('PASS failed name lookup keeps applied GPS and offers clear feedback');
     for(const failure of ['error','throw']){
-      await reset();await open();await page.evaluate(mode=>{(window as any).f.search=mode},failure);await dialog().getByRole('textbox').fill('Centro');await expect(dialog().getByText('Buscando…',{exact:true})).toBeVisible();await expect(dialog().getByText('No pudimos buscar. Intenta de nuevo.',{exact:true})).toBeVisible();await expect(dialog().getByRole('textbox')).toHaveValue('Centro');
+      await reset();await open();await page.evaluate((mode: string)=>{(window as any).f.search=mode},failure);await dialog().getByRole('textbox').fill('Centro');await expect(dialog().getByText('Buscando…',{exact:true})).toBeVisible();await expect(dialog().getByText('No pudimos buscar. Intenta de nuevo.',{exact:true})).toBeVisible();await expect(dialog().getByRole('textbox')).toHaveValue('Centro');
       await page.evaluate(()=>{(window as any).f.search='empty'});await dialog().getByRole('button',{name:'Reintentar búsqueda'}).click();await expect(dialog().getByText('No encontramos lugares. Prueba con otra zona o dirección.',{exact:true})).toBeVisible();assert.ok((await cookie()).includes('19.040,-98.200'));
     }
     console.log('PASS provider failure and thrown transport error differ from empty; retry preserves query/zone');

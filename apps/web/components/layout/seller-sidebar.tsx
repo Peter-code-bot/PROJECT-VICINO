@@ -6,6 +6,9 @@ import {
   LayoutDashboard,
   Package,
   Handshake,
+  MessageCircle,
+  Calendar,
+  Store,
   Star,
   BarChart3,
   ShieldCheck,
@@ -27,6 +30,8 @@ export const SELLER_NAV_ITEMS: readonly SellerNavItem[] = [
   { href: "/seller", label: "Resumen", icon: LayoutDashboard, exact: true },
   { href: "/seller/listings", label: "Publicaciones", icon: Package },
   { href: "/seller/ventas", label: "Ventas", icon: Handshake },
+  { href: "/chat", label: "Mensajes", icon: MessageCircle },
+  { href: "/citas", label: "Citas", icon: Calendar },
   { href: "/seller/reviews", label: "Reseñas", icon: Star },
   { href: "/seller/analytics", label: "Estadísticas", icon: BarChart3 },
   { href: "/seller/verificacion", label: "Verificación", icon: ShieldCheck },
@@ -47,17 +52,22 @@ export const SELLER_NAV_ITEMS: readonly SellerNavItem[] = [
   // { href: "/seller/cupones", label: "Cupones", icon: Tag },
 ] as const;
 
-export const SELLER_SETTINGS_ITEM: SellerNavItem = {
+const SELLER_SETTINGS_ITEM: SellerNavItem = {
   href: "/configuracion",
   label: "Configuración",
   icon: Settings,
 };
 
+/** Lo que va al pie del menú: salir a ver la tienda como la ven los demás, y la configuración. */
+export function enlacesAlPie(vendedorId: string): SellerNavItem[] {
+  return [{ href: `/vendedor/${vendedorId}`, label: "Ver mi tienda", icon: Store }, SELLER_SETTINGS_ITEM];
+}
+
 export function isSellerNavItemActive(item: SellerNavItem, pathname: string): boolean {
   return item.exact ? pathname === item.href : pathname.startsWith(item.href);
 }
 
-export function SellerSidebar() {
+export function SellerSidebar({ vendedorId }: { vendedorId: string }) {
   const pathname = usePathname();
 
   return (
@@ -84,24 +94,18 @@ export function SellerSidebar() {
           </Link>
         );
       })}
-      <div className="mt-4 pt-4 shadow-[inset_0_1px_0_0_var(--border)]">
-        <Link
-          href={SELLER_SETTINGS_ITEM.href}
-          className={cn(
-            "flex items-center gap-3 rounded-full px-4 py-2.5 text-sm font-medium transition-all duration-200",
-            pathname.startsWith(SELLER_SETTINGS_ITEM.href)
-              ? "bg-gradient-to-r from-[#EAF5EF] to-[#DDF0E6] dark:from-emerald-950/50 dark:to-emerald-900/30 shadow-[0_6px_20px_rgba(46,135,115,0.25),0_2px_4px_rgba(0,0,0,0.06)] text-foreground font-semibold"
-              : "text-[color:var(--fg-muted)] hover:bg-[color:var(--sidebar-bg)] hover:text-[color:var(--fg)]"
-          )}
-        >
-          <SELLER_SETTINGS_ITEM.icon
-            className={cn(
-              "h-4 w-4",
-              pathname.startsWith(SELLER_SETTINGS_ITEM.href) ? "text-emerald-700 dark:text-emerald-400" : ""
-            )}
-          />
-          {SELLER_SETTINGS_ITEM.label}
-        </Link>
+      {/* Llevan fuera del panel: aqui nunca son la pantalla abierta. */}
+      <div className="mt-4 flex flex-col gap-1.5 pt-4 shadow-[inset_0_1px_0_0_var(--border)]">
+        {enlacesAlPie(vendedorId).map(({ href, label, icon: Icon }) => (
+          <Link
+            key={href}
+            href={href}
+            className="flex items-center gap-3 rounded-full px-4 py-2.5 text-sm font-medium text-[color:var(--fg-muted)] transition-all duration-200 hover:bg-[color:var(--sidebar-bg)] hover:text-[color:var(--fg)]"
+          >
+            <Icon className="h-4 w-4" />
+            {label}
+          </Link>
+        ))}
       </div>
     </nav>
   );

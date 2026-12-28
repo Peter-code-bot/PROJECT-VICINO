@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { resolveObjectURL } from "node:buffer";
 import { test } from "node:test";
 import { readProductImageMetadata } from "../../../../lib/media/prepare-product-image";
-import { buscarElementos, cargarReal, espia } from "../../../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../../lib/pruebas/pintar-cliente";
 
 /** Los del almacén: supabase/migrations/20260320000017_storage_buckets.sql. */
@@ -70,13 +70,21 @@ interface Opciones {
   navegador?: Record<string, unknown>;
   /** Corre mientras cada foto se sube. */
   alSubir?: () => void;
+  /** Lo que contesta la base al guardar la reseña. */
+  alPublicar?: { code: string; message: string };
+  /** La foto que el almacén rechaza, contando desde cero. */
+  fallaLaSubida?: number;
+  /** Se corta la red al retirar las fotos. */
+  sinRedAlRetirar?: boolean;
 }
 
 const Miniatura = () => null;
+const clasesDe = (props?: Record<string, unknown>) => String(props?.className).split(/\s+/);
 
-async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubir }: Opciones = {}) {
+async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubir, alPublicar, fallaLaSubida, sinRedAlRetirar }: Opciones = {}) {
   const pintor = pintorDeCliente();
   const subidas = espia<[string, Blob]>();
+  const retiradas = espia<[string[]]>();
   const publicadas = espia<[Record<string, unknown>]>();
   const { ReviewForm } = await cargarReal<{ ReviewForm: (props: object) => unknown }>("app/(account)/historial/review/review-form.tsx", {
     stubs: {
@@ -88,11 +96,21 @@ async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubi
           auth: { getUser: async () => ({ data: { user: { id: USUARIO } } }) },
           storage: {
             from: (cubeta: string) => ({
-              upload: async (ruta: string, cuerpo: Blob) => { alSubir?.(); subidas(`${cubeta}/${ruta}`, cuerpo); return { error: null }; },
+              upload: async (ruta: string, cuerpo: Blob) => {
+                alSubir?.();
+                if (subidas.llamadas.length === fallaLaSubida) return { error: { message: "rechazada" } };
+                subidas(`${cubeta}/${ruta}`, cuerpo);
+                return { error: null };
+              },
+              remove: async (rutas: string[]) => {
+                if (sinRedAlRetirar) throw new TypeError("Failed to fetch");
+                retiradas(rutas.map((ruta) => `${cubeta}/${ruta}`));
+                return { error: null };
+              },
               getPublicUrl: (ruta: string) => ({ data: { publicUrl: `${PUBLICAS}/${cubeta}/${ruta}` } }),
             }),
           },
-          from: () => ({ insert: async (fila: Record<string, unknown>) => { publicadas(fila); return { error: null }; } }),
+          from: () => ({ insert: async (fila: Record<string, unknown>) => { publicadas(fila); return { error: alPublicar ?? null }; } }),
         }),
       },
     },
@@ -108,13 +126,24 @@ async function montar({ preparar = async () => jpg(1200, 900), navegador, alSubi
     return elemento.props;
   };
   return {
-    selector, subidas, publicadas,
+    selector, subidas, publicadas, retiradas,
+    rutas: () => subidas.llamadas.map(([ruta]) => ruta),
     texto: () => textoDe(pintado.arbol()),
     miniaturas: () => buscarElementos(pintado.arbol(), Miniatura).map(({ props }) => String(props?.src)),
     desactivado: (nombre: string) => {
       const boton = buscarElementos(pintado.arbol(), "button").find((b) => textoDe(b).trim() === nombre);
       assert.ok(boton?.props, `no hay un botón «${nombre}»: ${pintado.botones().join(" · ")}`);
       return boton.props.disabled === true;
+    },
+    /** Las clases de cada botón de quitar y las del recuadro que lleva solo ese botón. */
+    botonesDeQuitar: () => buscarElementos(pintado.arbol(), "div").flatMap((div) => {
+      const botones = buscarPorProp(div, "aria-label", "Quitar foto");
+      return botones.length === 1 ? [{ clases: clasesDe(botones[0]), deLaMiniatura: clasesDe(div.props) }] : [];
+    }),
+    quitarDesactivado: () => buscarPorProp(pintado.arbol(), "aria-label", "Quitar foto").map(({ disabled }) => disabled === true),
+    quitar: async (i: number) => {
+      const boton = buscarPorProp(pintado.arbol(), "aria-label", "Quitar foto")[i];
+      await (boton?.onClick as () => unknown)();
     },
     calificar: () => pintado.tocar("5 estrellas"),
     /** Elige esas fotos y devuelve el campo tal como queda. */
@@ -226,10 +255,71 @@ test("mientras se prepara una foto, la reseña no se puede enviar sin ella", asy
   assert.equal(pantalla.desactivado("Agregar"), false);
 });
 
-test("mientras se envía la reseña no se agregan fotos, que ya no irían en ella", async () => {
-  const alSubirla: boolean[] = [];
-  const pantalla = await montar({ alSubir: () => { alSubirla.push(pantalla.desactivado("Agregar")); } });
+test("mientras se envía la reseña no se agregan ni se quitan fotos: ya van las que había", async () => {
+  const alSubirla: boolean[][] = [];
+  const pantalla = await montar({ alSubir: () => { alSubirla.push([pantalla.desactivado("Agregar"), ...pantalla.quitarDesactivado()]); } });
   await pantalla.elegir(foto("IMG_0042.jpg"));
+  assert.deepEqual(pantalla.quitarDesactivado(), [false]);
   await pantalla.enviar();
-  assert.deepEqual(alSubirla, [true]);
+  assert.deepEqual(alSubirla, [[true, true]]);
+});
+
+test("si la base rechaza la reseña, sus fotos no se quedan guardadas", async () => {
+  const pantalla = await montar({
+    alPublicar: { code: "23505", message: 'duplicate key value violates unique constraint "unique_review_per_sale"' },
+  });
+  await pantalla.elegir(foto("una.jpg"), foto("dos.jpg"));
+  await pantalla.enviar();
+  assert.match(pantalla.texto(), /Ya publicaste tu reseña de esta venta\./);
+  assert.equal(pantalla.rutas().length, 2);
+  assert.deepEqual(pantalla.retiradas.llamadas, [[pantalla.rutas()]]);
+});
+
+test("si solo se perdió la respuesta, las fotos se dejan: la reseña pudo quedar publicada con ellas", async () => {
+  const pantalla = await montar({ alPublicar: { code: "", message: "TypeError: Failed to fetch" } });
+  await pantalla.elegir(foto("una.jpg"));
+  await pantalla.enviar();
+  assert.equal(pantalla.rutas().length, 1);
+  assert.deepEqual(pantalla.retiradas.llamadas, []);
+});
+
+test("si falla una foto a la mitad, se retiran las que ya subieron", async () => {
+  const pantalla = await montar({ fallaLaSubida: 1 });
+  await pantalla.elegir(foto("una.jpg"), foto("dos.jpg"));
+  await pantalla.enviar();
+  assert.match(pantalla.texto(), /No se pudo subir una de las fotos\. Intenta de nuevo\./);
+  assert.deepEqual(pantalla.retiradas.llamadas, [[pantalla.rutas()]]);
+  assert.deepEqual(pantalla.publicadas.llamadas, []);
+});
+
+test("que no se puedan retirar las fotos no tapa el motivo", async () => {
+  const pantalla = await montar({
+    sinRedAlRetirar: true,
+    alPublicar: { code: "23505", message: 'duplicate key value violates unique constraint "unique_review_per_sale"' },
+  });
+  await pantalla.elegir(foto("una.jpg"));
+  await pantalla.enviar();
+  assert.match(pantalla.texto(), /Ya publicaste tu reseña de esta venta\./);
+});
+
+test("con la reseña publicada, las fotos se quedan", async () => {
+  const pantalla = await montar();
+  await pantalla.elegir(foto("una.jpg"));
+  await pantalla.enviar();
+  assert.equal(pantalla.publicadas.llamadas.length, 1);
+  assert.deepEqual(pantalla.retiradas.llamadas, []);
+});
+
+test("cada foto se puede quitar sin ratón: el botón siempre se ve, mide 44 px y no se sale de su miniatura", async () => {
+  const pantalla = await montar();
+  await pantalla.elegir(foto("una.jpg"), foto("dos.jpg"));
+  const quitar = pantalla.botonesDeQuitar();
+  assert.equal(quitar.length, 2, "cada miniatura lleva su botón, con nombre");
+  for (const { clases, deLaMiniatura } of quitar) {
+    assert.ok(["h-11", "w-11", "top-0", "right-0"].every((clase) => clases.includes(clase)), clases.join(" "));
+    assert.ok(!clases.some((clase) => clase.startsWith("opacity-0")), "solo aparecía al pasar el ratón");
+    assert.ok(deLaMiniatura.includes("overflow-hidden"), "se saldría sobre la foto de al lado");
+  }
+  await pantalla.quitar(0);
+  assert.equal(pantalla.miniaturas().length, 1);
 });

@@ -1,4 +1,5 @@
 import type { PublicProfileIdentity, TrustLevel } from "@vicino/shared";
+import type { DiasDeAtencion } from "@/lib/citas/dias-de-atencion";
 import type { OwnLocalReview, SellerReviewSummary } from "@/lib/reviews/contracts";
 
 export interface ProductDetailProduct {
@@ -8,6 +9,8 @@ export interface ProductDetailProduct {
   descripcion: string | null;
   precio: number | string | null;
   modo_precio: string | null;
+  /** Por qué se cobra. Sin ella, o si no se pudo leer, el precio sale solo. */
+  unidad_precio?: string | null;
   precio_negociable: boolean | null;
   categoria: string;
   tipo: string | null;
@@ -31,6 +34,8 @@ export interface ProductDetailProduct {
   appointment_start_time: string | null;
   appointment_end_time: string | null;
   appointment_duration_minutes: number | null;
+  /** Los días que da citas. Sin valor, no se pudieron leer. */
+  appointment_days?: DiasDeAtencion;
   created_at: string;
 }
 
@@ -69,6 +74,8 @@ export interface ProductDetailReview {
   respuesta: string | null;
   respuesta_fecha: string | null;
   reviewer_id: string;
+  /** Las que subió quien la escribió. Se pintan con FotosDeResena, que quita huecos y direcciones ajenas. */
+  fotos?: (string | null)[] | null;
   origen?: string | null;
   sale_confirmation_id?: string | null;
   /** Derived by the read RPC from the completed matching sale. */
@@ -113,6 +120,8 @@ export interface ProductDetailData {
   isFavorite: boolean;
   user: ProductDetailUser | null;
   isOwner: boolean;
+  /** false solo para quien publicó, mientras está en revisión. */
+  sePuedeCompartir?: boolean;
   deliveryLabel: string;
   // MP#08 #4 Fase 1A: nombre display de la primary derivado en el page
   // parent (via primaryCategoryFull del pivote). Null si no hay primary

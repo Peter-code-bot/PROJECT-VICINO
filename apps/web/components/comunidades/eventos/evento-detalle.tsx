@@ -65,7 +65,7 @@ export function EventoDetalle({ evento, ahora, organizadorNombre, accesoInvitado
           <BotonRegresar href={`${rutaComunidad}/eventos`} aria-label="Volver a los eventos" />
         )}
         <div className="min-w-0 flex-1">
-          <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">Evento</p>
+          <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brand-texto">Evento</p>
           <Link
             href={rutaComunidad}
             prefetch={accesoInvitado ? false : undefined}
@@ -76,7 +76,7 @@ export function EventoDetalle({ evento, ahora, organizadorNombre, accesoInvitado
           </Link>
           {organizador && (
             <p className="mt-0.5 inline-flex max-w-full items-center gap-1 text-xs font-medium text-[color:var(--fg-muted)]">
-              <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-[color:var(--brand-hi)]" aria-hidden="true" />
+              <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-brand-texto" aria-hidden="true" />
               <span className="truncate">Organiza {organizador}</span>
             </p>
           )}

@@ -17,7 +17,7 @@ const AppleMapContainer = dynamic(() => import("./apple-map-container"), {
   ssr: false,
   loading: () => (
     <div className="flex h-[240px] items-center justify-center rounded-2xl bg-[color:var(--card-2)]">
-      <Loader2 className="h-5 w-5 animate-spin text-[color:var(--brand)]" />
+      <Loader2 className="h-5 w-5 animate-spin text-brand-texto" />
     </div>
   ),
 });
@@ -53,6 +53,7 @@ export default function OnboardingLocationMap({
   const [hasSearched, setHasSearched] = useState(false);
   const [outOfCoverage, setOutOfCoverage] = useState(false);
   const [outsideMexico, setOutsideMexico] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [requestingGps, setRequestingGps] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
 
@@ -181,6 +182,7 @@ export default function OnboardingLocationMap({
           setSuggestions(results.results);
           setOutOfCoverage(results.outOfCoverage);
           setOutsideMexico(results.reason === "fuera-de-mexico");
+          setSearchFailed(Boolean(results.error));
           setHasSearched(true);
         }
       } catch {
@@ -188,6 +190,7 @@ export default function OnboardingLocationMap({
           setSuggestions([]);
           setOutOfCoverage(false);
           setOutsideMexico(false);
+          setSearchFailed(true);
           setHasSearched(true);
         }
       } finally {
@@ -219,6 +222,7 @@ export default function OnboardingLocationMap({
     if (resolved.needsResolution || !Number.isFinite(resolved.lat) || !Number.isFinite(resolved.lng)) {
       setOutOfCoverage(!!resolved.outOfCoverage);
       setOutsideMexico(resolved.rejectionReason === "fuera-de-mexico");
+      setSearchFailed(!resolved.rejectionReason);
       setHasSearched(true);
       return;
     }
@@ -313,7 +317,7 @@ export default function OnboardingLocationMap({
         {/* Searching indicator dropdown */}
         {searching && suggestions.length === 0 && (
           <div className="absolute left-0 right-0 z-[60] mt-1.5 rounded-2xl bg-[color:var(--card-2)] p-3 text-xs text-[color:var(--fg-dim)] shadow-[0_8px_24px_rgba(0,0,0,0.35)] border border-[color:var(--border)] flex items-center justify-center gap-2">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-[color:var(--brand)]" />
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-texto" />
             <span>Buscando en México…</span>
           </div>
         )}
@@ -326,14 +330,26 @@ export default function OnboardingLocationMap({
                 ? "Ese lugar está fuera de México."
                 : outOfCoverage
                 ? "Encontramos ese lugar, pero está fuera de la zona donde VICINO opera por ahora."
+                : searchFailed
+                ? "No pudimos buscar. Intenta de nuevo."
                 : "No encontramos lugares con ese nombre."}
             </p>
+            {searchFailed && !outOfCoverage && !outsideMexico && (
+              <button
+                type="button"
+                aria-label="Reintentar búsqueda"
+                onClick={() => handleSearch(searchQuery)}
+                className="block min-h-11 font-semibold text-brand-texto underline underline-offset-4"
+              >
+                Reintentar
+              </button>
+            )}
             {/* El escape usa el pin visible sin adjudicarle el texto no resuelto. */}
             {!outOfCoverage && !outsideMexico && (
               <button
                 type="button"
                 onClick={handleConfirmManualText}
-                className="w-full rounded-xl bg-[color:var(--brand)]/15 px-3 py-1.5 text-center font-medium text-[color:var(--brand)] hover:bg-[color:var(--brand)]/25"
+                className="w-full rounded-xl bg-[color:var(--brand)]/15 px-3 py-1.5 text-center font-medium text-brand-texto hover:bg-[color:var(--brand)]/25"
               >
                 Usar el punto del mapa sin asociarlo al texto buscado
               </button>
@@ -351,7 +367,7 @@ export default function OnboardingLocationMap({
                 onClick={() => selectSuggestion(s)}
                 className="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left text-xs text-[color:var(--fg)] hover:bg-[color:var(--card)] border-b border-[color:var(--border)]/40 last:border-0"
               >
-                <MapPin className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[color:var(--brand)]" />
+                <MapPin className="h-3.5 w-3.5 mt-0.5 shrink-0 text-brand-texto" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium truncate">{s.name}</span>
@@ -388,7 +404,7 @@ export default function OnboardingLocationMap({
         {addressLabel && (
           <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 flex items-center justify-between rounded-xl bg-[color:var(--bg)]/90 backdrop-blur-md px-3 py-1.5 border border-[color:var(--border)]/80 text-xs">
             <div className="flex items-center gap-1.5 truncate">
-              <MapPin className="h-3.5 w-3.5 text-[color:var(--brand)] shrink-0" />
+              <MapPin className="h-3.5 w-3.5 text-brand-texto shrink-0" />
               <span className="truncate font-medium text-[color:var(--fg)]">
                 {addressLabel}
               </span>
@@ -406,7 +422,7 @@ export default function OnboardingLocationMap({
           type="button"
           onClick={handleGps}
           disabled={requestingGps}
-          className="inline-flex items-center gap-2 text-xs font-medium text-[color:var(--brand)] hover:underline disabled:opacity-50"
+          className="inline-flex items-center gap-2 text-xs font-medium text-brand-texto hover:underline disabled:opacity-50"
         >
           {requestingGps ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />

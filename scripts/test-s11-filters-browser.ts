@@ -24,6 +24,8 @@ async function main() {
       }
       export const useRouter=()=>useContext(Context).router;
       export const useSearchParams=()=>useContext(Context).params;`,
+    // El de verdad arrastra el router viejo de Next, que no se puede empaquetar para el navegador.
+    "@sentry/nextjs": `module.exports=new Proxy({},{get:()=>()=>{}});`,
     "@/hooks/use-search-suggestions": `export const useSearchSuggestions=()=>({suggestions:[],loading:false});`,
   };
   const bundle = await esbuild.build({
@@ -38,7 +40,7 @@ async function main() {
       window.f.confirm=i=>{const n=window.f.pending[i];window.f.setParams(n.url.split('?')[1]??'');n.resolve();};
     ` },
     bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic",
-    tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"production"' },
+    tsconfig: path.join(web, "tsconfig.json"), define: { "process.env": "{}", "process.env.NODE_ENV": '"production"' },
     plugins: [{ name: "navigation-boundary", setup(build: any) {
       build.onResolve({ filter: /.*/ }, (args: any) => Object.hasOwn(mocks, args.path) ? { path: args.path, namespace: "mock" } : undefined);
       build.onLoad({ filter: /.*/, namespace: "mock" }, (args: any) => ({ contents: mocks[args.path], loader: "tsx", resolveDir: web }));

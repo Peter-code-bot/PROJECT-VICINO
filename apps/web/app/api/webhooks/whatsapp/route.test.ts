@@ -144,6 +144,26 @@ test("POST: lo que no es un webhook no llega a la base (JSON roto 400, forma rar
   ]);
 });
 
+test("POST: un campo que no conocemos no tira lo demas del mismo aviso: llega a la base entero y se contesta 200", async () => {
+  const { ruta, llamadas, sentry } = await cargar();
+  const conotros = JSON.stringify({
+    ...JSON.parse(CUERPO),
+    entry: [null, "raro", { changes: 7 }, { id: "1", changes: [{ field: "un_campo_nuevo", value: null }, { field: "smb_message_echoes", value: {} }] }, ...JSON.parse(CUERPO).entry],
+  });
+  const firma = firmarCuerpoWebhook(conotros, SECRETO);
+  assert.equal((await ruta.POST(post(conotros, { "x-hub-signature-256": firma }))).status, 200);
+  assert.deepEqual(llamadas, [{ name: "ingerir_webhook_whatsapp", args: { p_firma: firma, p_cuerpo: conotros } }]);
+  assert.equal(sentry.captureMessage.llamadas.length + sentry.captureException.llamadas.length, 0);
+});
+
+test("POST: si la base no pudo guardar uno de los eventos, se contesta 200 y se avisa con su codigo, sin nada del cliente", async () => {
+  const { ruta, sentry } = await cargar({ rpc: { data: { ...RESUMEN_OK, fallidos: 1, codigo: "23514" } } });
+  assert.equal((await ruta.POST(post(CUERPO, FIRMA_OK))).status, 200);
+  assert.deepEqual(sentry.captureMessage.llamadas, [
+    ["Webhook de WhatsApp: la base no pudo guardar un evento", { level: "error", tags: { route: "webhooks/whatsapp", codigo: "23514" } }],
+  ]);
+});
+
 test("POST: un cuerpo de mas de 3 MB se rechaza con 413 (por cabecera y por bytes reales)", async () => {
   const { ruta, llamadas } = await cargar();
   const porCabecera = await ruta.POST(post(CUERPO, { ...FIRMA_OK, "content-length": String(LIMITE_CUERPO_WEBHOOK_BYTES + 1) }));

@@ -1,15 +1,16 @@
 // PostgreSQL en WASM, sin red, cuentas ni claves reales.
 //
-// Comprueba 20261222224103_avisos_de_la_campana_al_telefono: los recordatorios de cita y las
-// ofertas recibidas llegan a send-push una vez cada uno, lo demas se queda en la campana, y
-// ningun fallo del aviso al telefono impide guardar el de la campana.
+// Comprueba 20261222224103_avisos_de_la_campana_al_telefono, con la lista de tipos de la ultima
+// migracion que la cambia: los recordatorios y las ofertas recibidas llegan a send-push una vez
+// cada uno, lo demas se queda en la campana, y ningun fallo del aviso al telefono impide guardar
+// el de la campana.
 //
 // Vault y pg_net son de mentira: cada llamada se anota en net.llamadas en vez de salir. Las
 // funciones que escriben avisos (la de las ofertas y la del equipo) son las de sus migraciones.
 //
 //   pnpm exec tsx scripts/test-avisos-al-telefono-sql.ts
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
@@ -60,6 +61,19 @@ async function abrirBase() {
   return db;
 }
 
+/** Las sentencias que crean o quitan el disparador del telefono, en mayusculas o minusculas y con o sin OR REPLACE. */
+const sobreElDisparador = (sql: string): string[] =>
+  sql.match(/^[ \t]*(?:CREATE|DROP)\s+(?:OR\s+REPLACE\s+)?TRIGGER\s+(?:IF\s+EXISTS\s+)?"?push_on_notification_pgnet\b[^;]*;/gim) ?? [];
+
+/** El disparador del telefono como lo deja la ultima migracion que lo toca: ahi esta la lista vigente. */
+async function disparadorVigente(): Promise<string> {
+  const archivos = (await readdir(path.join(root, "supabase/migrations"))).filter((archivo) => archivo.endsWith(".sql")).sort();
+  const textos = await Promise.all(archivos.map((archivo) => leer(`supabase/migrations/${archivo}`)));
+  const ultima = textos.map(sobreElDisparador).filter((sentencias) => sentencias.length > 0).at(-1);
+  assert.ok(ultima, "ninguna migracion define push_on_notification_pgnet");
+  return ultima.join("\n");
+}
+
 interface Llamada {
   url: string;
   headers: Record<string, string>;
@@ -101,9 +115,23 @@ async function check(nombre: string, fn: () => Promise<void>) {
 }
 
 async function main() {
-  const migracion = await leer(`supabase/migrations/${NOMBRE}.sql`);
+  const disparador = await disparadorVigente();
+  const migracion = `${await leer(`supabase/migrations/${NOMBRE}.sql`)}\n${disparador}`;
   const reversion = await leer(`docs/rollback/${NOMBRE}_rollback.sql`);
   const db = await abrirBase();
+
+  await check("la ultima definicion del disparador se encuentra escrita de cualquier forma", async () => {
+    const quitar = "DROP TRIGGER IF EXISTS push_on_notification_pgnet ON public.notifications;";
+    for (const crear of [
+      "CREATE OR REPLACE TRIGGER push_on_notification_pgnet",
+      "CREATE TRIGGER push_on_notification_pgnet",
+      "create or replace trigger push_on_notification_pgnet",
+      '  create  trigger "push_on_notification_pgnet"',
+    ]) {
+      const sentencia = `${crear}\n  AFTER INSERT ON public.notifications\n  FOR EACH ROW EXECUTE FUNCTION f();`;
+      assert.deepEqual(sobreElDisparador(`-- ${sentencia}\n${quitar}\n${sentencia}`), [quitar, sentencia]);
+    }
+  });
 
   await check("antes de la migracion, un recordatorio solo enciende la campana", async () => {
     await recordar(db);
@@ -157,7 +185,7 @@ async function main() {
     ];
     for (const tipo of otros) await recordar(db, tipo);
     assert.deepEqual(await salieron(db), []);
-    const enElDisparador = /WHEN \(NEW\.tipo IN \(([^)]*)\)\)/.exec(migracion)?.[1] ?? "";
+    const enElDisparador = /WHEN \(NEW\.tipo IN \(([^)]*)\)\)/i.exec(disparador)?.[1] ?? "";
     assert.deepEqual([...enElDisparador.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort(), [...AVISOS_DE_LA_CAMPANA.keys()].sort());
   });
 
@@ -198,15 +226,19 @@ async function main() {
     assert.deepEqual(rows, ["anon", "authenticated"].map((rol) => ({ prosecdef: true, proconfig: ['search_path=""'], rol, puede: false })));
   });
 
-  await check("la reversion calla el telefono sin perder avisos, y volver a aplicar lo enciende", async () => {
+  await check("la reversion calla el telefono sin perder avisos, y lo que ella dice para encenderlo hace sonar todos", async () => {
+    const encender = /^--\s+(ALTER TABLE .+ ENABLE TRIGGER .+;)$/m.exec(reversion)?.[1];
+    assert.ok(encender, "la reversion no dice como encenderlo otra vez");
     const antes = (await enLaCampana(db)).length;
     await db.exec(reversion);
-    await recordar(db);
+    for (const tipo of AVISOS_DE_LA_CAMPANA.keys()) await recordar(db, tipo);
     assert.deepEqual(await salieron(db), []);
-    await db.exec(migracion);
-    await recordar(db);
-    assert.equal((await salieron(db)).length, 2);
-    assert.equal((await enLaCampana(db)).length, antes + 4);
+    await db.exec(encender);
+    for (const tipo of AVISOS_DE_LA_CAMPANA.keys()) {
+      await recordar(db, tipo);
+      assert.equal((await salieron(db)).length, 2, tipo);
+    }
+    assert.equal((await enLaCampana(db)).length, antes + 4 * AVISOS_DE_LA_CAMPANA.size);
   });
 
   await db.close();

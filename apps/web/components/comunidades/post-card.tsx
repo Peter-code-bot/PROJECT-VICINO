@@ -18,7 +18,8 @@ import {
   PinOff,
   X,
 } from "lucide-react";
-import { formatRelativeTime, TRUST_LEVELS, type TrustLevel } from "@vicino/shared";
+import { formatRelativeTime } from "@vicino/shared";
+import { esNivel } from "@/lib/perfil/confianza";
 import { cn } from "@/lib/utils";
 import { cortarTexto } from "@/lib/cortar-texto";
 import { hapticLight } from "@/lib/haptics";
@@ -26,11 +27,12 @@ import { enlaceAlChat } from "@/lib/chat/entrada-chat";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { PublicationOptionsSheet, type PublicationOption } from "@/components/shared/publication-options-sheet";
-import { SellerBadge } from "@/components/shared/seller-badge";
+import { InsigniasDeConfianza } from "@/components/shared/insignias-de-confianza";
 import { ReportModal } from "@/components/moderation/report-modal";
 import { alternarLike, eliminarPublicacion } from "@/app/(marketplace)/comunidades/actions";
 import { fijarPublicacion, establecerPublicacionGuardada } from "@/app/(marketplace)/comunidades/acciones-muro";
 import { createClient } from "@/lib/supabase/client";
+import { cambiando } from "@/lib/comunidades/al-dia";
 import {
   FIRMA_TTL_SEGUNDOS,
   firmarImagenesComunidad,
@@ -40,10 +42,6 @@ import type { PostComunidad } from "@/lib/comunidades/tipos";
 import type { EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 import { ConfirmarDialog } from "./confirmar-dialog";
 import { EventoTarjeta } from "./eventos/evento-tarjeta";
-
-function esTrustLevel(v: string | null | undefined): v is TrustLevel {
-  return typeof v === "string" && v in TRUST_LEVELS;
-}
 
 /** Identidad estable para el caso sin firmas: evita repintados por un Map nuevo. */
 const SIN_FIRMAS: ReadonlyMap<string, string> = new Map<string, string>();
@@ -252,9 +250,8 @@ interface PostCardProps {
   onCambio?: (postId: string, cambios: Partial<PostComunidad>) => void;
   onGuardada?: (postId: string, guardada: boolean) => void;
   /**
-   * El evento de esta publicacion (eventos_de_publicaciones), solo en el muro
-   * de una comunidad: la tarjeta compacta toma el lugar del texto, que es el
-   * titulo del evento. Lleva los NULL reales y la foto firmada (EventoConFoto);
+   * El evento de esta publicacion (eventos_de_publicaciones): la tarjeta
+   * compacta toma el lugar del texto, que es el titulo del evento. Lleva los NULL reales y la foto firmada (EventoConFoto);
    * una fila de EventoDePublicacion cabe tal cual.
    */
   evento?: EventoConFoto;
@@ -300,12 +297,16 @@ export function PostCard({
     onCambio?.(local.id, cambios);
   }
 
-  const like = useOptimisticMutation(() => alternarLike(local.id), {
-    onMutate: () => {
+  // De las listas que esperan a lo que va en camino (lib/comunidades/al-dia.ts), solo la de guardadas pinta este corazon.
+  const like = useOptimisticMutation((quiere: boolean) => {
+    const cambio = alternarLike(local.id, quiere);
+    return local.guardada ? cambiando(cambio) : cambio;
+  }, {
+    onMutate: (quiere) => {
       const previo = { le_di_like: local.le_di_like, likes_count: local.likes_count };
       aplicar({
-        le_di_like: !previo.le_di_like,
-        likes_count: Math.max(0, previo.likes_count + (previo.le_di_like ? -1 : 1)),
+        le_di_like: quiere,
+        likes_count: Math.max(0, previo.likes_count + (quiere ? 1 : -1)),
       });
       return () => aplicar(previo);
     },
@@ -347,7 +348,7 @@ export function PostCard({
       ),
   });
 
-  const guardar = useOptimisticMutation((guardada: boolean) => establecerPublicacionGuardada(local.id, guardada), {
+  const guardar = useOptimisticMutation((guardada: boolean) => cambiando(establecerPublicacionGuardada(local.id, guardada)), {
     onSuccess: (r) => {
       if ("data" in r) {
         aplicar({ guardada: r.data.guardada });
@@ -408,7 +409,7 @@ export function PostCard({
   return (
     <article className="rounded-2xl bg-[color:var(--sidebar-bg)] p-4 shadow-[0_3px_9px_rgba(26,26,46,.13)]">
       {fijada && (
-        <p className="mb-2 flex items-center gap-1 text-[11px] font-bold text-[color:var(--brand-hi)]">
+        <p className="mb-2 flex items-center gap-1 text-[11px] font-bold text-brand-texto">
           <Pin className="h-3 w-3" aria-hidden="true" />
           Fijada
         </p>
@@ -422,14 +423,14 @@ export function PostCard({
             <Link href={`/vendedor/${local.author_id}`} className="truncate text-sm font-semibold text-[color:var(--fg)]">
               {local.author_nombre}
             </Link>
-            {esTrustLevel(local.author_trust_level) && (
-              <SellerBadge level={local.author_trust_level} size="sm" />
+            {(local.author_verificada || esNivel(local.author_trust_level)) && (
+              <InsigniasDeConfianza cuenta={{ is_verified: local.author_verificada, trust_level: local.author_trust_level }} />
             )}
           </div>
           {conComunidad && (
-            <Link href={`/comunidades/${local.community_id}`} className="inline-flex items-center gap-1 text-xs font-medium text-[#3D3D48] hover:underline dark:text-fg-muted">
+            <Link href={`/comunidades/${local.community_id}`} className="flex w-fit max-w-full items-center gap-1 text-xs font-medium text-[#3D3D48] hover:underline dark:text-fg-muted">
               {local.community_es_privada && <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
-              {local.community_nombre}
+              <span className="truncate">{local.community_nombre}</span>
             </Link>
           )}
         </div>
@@ -461,7 +462,7 @@ export function PostCard({
               toast.info(`Únete a ${nombreComunidad ?? "la comunidad"} para reaccionar`);
               return;
             }
-            void like.mutate(undefined);
+            void like.mutate(!local.le_di_like);
           }}
           disabled={guardar.isPending}
           aria-disabled={!puedeReaccionar || undefined}
@@ -473,7 +474,7 @@ export function PostCard({
             !puedeReaccionar && "opacity-60",
           )}
         >
-          <Heart className={cn("size-[22px]", local.le_di_like && "fill-current text-danger")} aria-hidden="true" />
+          <Heart className={cn("size-[22px]", local.le_di_like && "fill-current text-corazon")} aria-hidden="true" />
           {local.likes_count > 0 ? local.likes_count : ""}
         </button>
         {esCabeceraDeHilo ? (
@@ -496,7 +497,7 @@ export function PostCard({
           <Link
             {...enlaceAlChat({ vendedorId: local.author_id })}
             aria-label={`Escribirle a ${local.author_nombre} por chat`}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-[color:var(--brand-hi)] transition-colors hover:bg-[color:var(--brand-tint-strong)]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-brand-texto transition-colors hover:bg-[color:var(--brand-tint-strong)]"
           >
             <Send className="h-4 w-4" aria-hidden="true" />
             Mensaje

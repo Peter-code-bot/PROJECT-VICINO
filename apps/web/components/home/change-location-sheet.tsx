@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback, useMemo, startTransition } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -18,13 +18,13 @@ import { useReglaCobertura } from "@/lib/geo/cobertura";
 import { mismoPunto } from "@/lib/geo/cambios-ubicacion";
 import { hapticSelection } from "@/lib/haptics";
 import { reverseGeocodeWithApple } from "@/lib/geo/apple-geocoder";
-import { isValidRadius, RECENT_LOCATIONS_KEY, updateLocationLabel, type GeoPosition } from "@/lib/geo/location-storage";
+import { isValidRadius, nombreDePunto, RECENT_LOCATIONS_KEY, redondearPunto, updateLocationLabel, type GeoPosition } from "@/lib/geo/location-storage";
 
 const ChangeLocationMap = dynamic(() => import("./change-location-map"), {
   ssr: false,
   loading: () => (
     <div className="mx-5 flex h-[200px] items-center justify-center rounded-2xl bg-[color:var(--card-2)]">
-      <Loader2 className="h-5 w-5 animate-spin text-[color:var(--brand-hi)]" />
+      <Loader2 className="h-5 w-5 animate-spin text-brand-texto" />
     </div>
   ),
 });
@@ -80,7 +80,7 @@ function readRecents(): SavedLocation[] {
 
 function writeRecents(items: SavedLocation[]) {
   try {
-    localStorage.setItem(RECENT_LOCATIONS_KEY, JSON.stringify(items.slice(0, MAX_RECENTS)));
+    localStorage.setItem(RECENT_LOCATIONS_KEY, JSON.stringify(items.slice(0, MAX_RECENTS).map(redondearPunto)));
   } catch {
     // quota o modo privado — ignorar
   }
@@ -138,7 +138,9 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
     previewPosition ?? PUEBLA_DEFAULT,
   );
   const [view, setView] = useState(center);
-  const [draft, setDraft] = useState<SavedLocation | null>(null);
+  // No se pinta. Va en un ref para que el radio y «Listo» usen el punto de este momento: con el del último dibujo,
+  // cambiar el radio justo al llegar el GPS regresaba a la ubicación anterior.
+  const draftRef = useRef<SavedLocation | null>(null);
   const [draftRadius, setDraftRadius] = useState(previewPosition?.radius ?? 10000);
   const [centerLabels, setCenterLabels] = useState<{
     zone: string | null;
@@ -236,24 +238,24 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
   // Reset state al abrir
   useEffect(() => {
     if (!open || draftTouchedRef.current) return;
-    startTransition(() => {
-      setRecents(readRecents());
-      setCenter(previewPosition ?? PUEBLA_DEFAULT);
-      setView(previewPosition ?? PUEBLA_DEFAULT);
-      const previous = previewPosition;
-      setDraft(previous ? { ...previous, name: previous.name ?? "Mi ubicación", fullName: previous.fullName ?? "Mi ubicación", timestamp: Date.now() } : null);
-      setDraftRadius(previous?.radius !== undefined && isValidRadius(previous.radius) ? previous.radius : 10000);
-      setQuery("");
-      setResults([]);
-      setSearching(false);
-      setGpsError(null);
-      setRequestingGps(false);
-      setSearchNotice(null);
-      setSearchFailed(false);
-      setResolvingGpsLabel(false);
-      setGpsLabelError(null);
-      setSelectionReady(true);
-    });
+    // Sin startTransition: con una página en camino (elegir la zona ya la pide), React deja en espera las demás
+    // transiciones, y «Listo» se quedaba apagado hasta que llegaba.
+    setRecents(readRecents());
+    setCenter(previewPosition ?? PUEBLA_DEFAULT);
+    setView(previewPosition ?? PUEBLA_DEFAULT);
+    const previous = previewPosition;
+    draftRef.current = previous ? { ...previous, name: previous.name ?? "Mi ubicación", fullName: previous.fullName ?? "Mi ubicación", timestamp: Date.now() } : null;
+    setDraftRadius(previous?.radius !== undefined && isValidRadius(previous.radius) ? previous.radius : 10000);
+    setQuery("");
+    setResults([]);
+    setSearching(false);
+    setGpsError(null);
+    setRequestingGps(false);
+    setSearchNotice(null);
+    setSearchFailed(false);
+    setResolvingGpsLabel(false);
+    setGpsLabelError(null);
+    setSelectionReady(true);
   }, [open, previewPosition]);
 
   // Reverse geocode del centro para overlays del mapa
@@ -350,7 +352,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
     const nextRecents = dedupAndPrepend(readRecents(), { ...candidate, timestamp: Date.now() });
     writeRecents(nextRecents);
     setRecents(nextRecents);
-    setDraft(candidate);
+    draftRef.current = candidate;
     setDraftRadius(radius);
     setSearchNotice(null);
     return true;
@@ -374,7 +376,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
   }, [cancelPending, applyLocation, draftRadius, invalidateGpsLabel]);
 
   const finish = () => {
-    if (draft && !applyLocation(draft, draftRadius)) return;
+    if (draftRef.current && !applyLocation(draftRef.current, draftRadius)) return;
     closeSheet();
   };
 
@@ -457,7 +459,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
             setGpsLabelError("Tu ubicación está aplicada, pero no pudimos guardar su dirección.");
             return;
           }
-          setDraft(previous => previous && mismoPunto(previous, pending) ? { ...previous, name: label.name, fullName: label.fullName } : previous);
+          if (draftRef.current && mismoPunto(draftRef.current, pending)) draftRef.current = { ...draftRef.current, name: label.name, fullName: label.fullName };
           const next = readRecents().map(location => mismoPunto(location, pending) ? { ...location, name: label.name, fullName: label.fullName } : location);
           writeRecents(next);
           setRecents(next);
@@ -563,7 +565,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
                 lat={center.lat}
                 lng={center.lng}
                 view={view}
-                onMove={(lat, lng) => selectLocation({ lat, lng, name: `Punto del mapa (${lat.toFixed(4)}, ${lng.toFixed(4)})`, fullName: `Punto del mapa (${lat.toFixed(4)}, ${lng.toFixed(4)})`, timestamp: Date.now() }, false)}
+                onMove={(lat, lng) => selectLocation({ lat, lng, name: nombreDePunto(lat, lng), fullName: nombreDePunto(lat, lng), timestamp: Date.now() }, false)}
                 zoneLabel={centerLabels.zone}
                 cityLabel={centerLabels.city}
               />
@@ -598,7 +600,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
                     className="mt-2 rounded-xl bg-[color:var(--card-2)] px-3 py-2 text-xs leading-snug text-[color:var(--fg-dim)]"
                   >
                     <span>{searchNotice}</span>
-                    {searchFailed && <button type="button" aria-label="Reintentar búsqueda" onClick={() => handleSearchChange(query)} className="mt-1 block min-h-12 font-semibold text-[color:var(--brand-hi)] underline underline-offset-4">Reintentar</button>}
+                    {searchFailed && <button type="button" aria-label="Reintentar búsqueda" onClick={() => handleSearchChange(query)} className="mt-1 block min-h-12 font-semibold text-brand-texto underline underline-offset-4">Reintentar</button>}
                   </div>
                 )}
 
@@ -613,7 +615,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
                       >
                         <MapPin
                           size={16}
-                          className="mt-0.5 flex-shrink-0 text-[color:var(--brand-hi)]"
+                          className="mt-0.5 flex-shrink-0 text-brand-texto"
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
@@ -648,7 +650,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
                       cancelPending();
                       const newRadius = Number(e.target.value);
                       if (!isValidRadius(newRadius)) return;
-                      if (draft) applyLocation(draft, newRadius);
+                      if (draftRef.current) applyLocation(draftRef.current, newRadius);
                       else setDraftRadius(newRadius);
                     }}
                     className="w-full appearance-none rounded-2xl bg-[color:var(--card-2)] px-4 py-3.5 text-sm font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] outline-none transition-shadow focus:shadow-[inset_0_0_0_1px_var(--brand-hi)]"
@@ -682,12 +684,12 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
                   {requestingGps ? (
                     <Loader2
                       size={18}
-                      className="animate-spin text-[color:var(--brand-hi)]"
+                      className="animate-spin text-brand-texto"
                     />
                   ) : (
                     <LocateFixed
                       size={18}
-                      className="text-[color:var(--brand-hi)]"
+                      className="text-brand-texto"
                     />
                   )}
                 </span>
@@ -737,7 +739,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
                                 {loc.fullName}
                               </span>
                               {active && (
-                                <span className="text-xs text-[color:var(--brand-hi)]">
+                                <span className="text-xs text-brand-texto">
                                   Ubicación actual
                                 </span>
                               )}
@@ -745,7 +747,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
                             {active && (
                               <Check
                                 size={16}
-                                className="flex-shrink-0 text-[color:var(--brand-hi)]"
+                                className="flex-shrink-0 text-brand-texto"
                               />
                             )}
                           </button>

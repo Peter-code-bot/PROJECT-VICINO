@@ -157,7 +157,9 @@ test("product core returns while reviews and coupons are unresolved; RSC never c
     assert.equal(mobile?.props.product.titulo, "Synthetic");
     assert.ok(operations.some(op => op.endsWith("/rpc/leer_resenas_local")));
     assert.ok(operations.some(op => op.endsWith("/coupons")));
-    assert.ok(operations.every(op => op.startsWith("GET:") || op === "POST:/rest/v1/rpc/leer_resenas_local"), operations.join(","));
+    // Las dos son de solo lectura: van por POST porque son funciones.
+    const lecturasPorPost = ["POST:/rest/v1/rpc/leer_resenas_local", "POST:/rest/v1/rpc/unidades_de_precio"];
+    assert.ok(operations.every(op => op.startsWith("GET:") || lecturasPorPost.includes(op)), operations.join(","));
     release();
     await mobile?.props.extras;
   } finally { clearTimeout(timer); release(); }
@@ -170,6 +172,7 @@ test("profile core and products are independent of slow reviews and counts", asy
     if (url.pathname.endsWith("/profiles")) return json({ id: userId, nombre: "Synthetic profile", es_vendedor: true });
     if (url.pathname.endsWith("/rpc/mi_perfil")) return json({ alta_vendedor_paso: "publicacion" });
     if (url.pathname.endsWith("/products_services")) return json([{ id: chatId, slug: null, sort_order: 4 }]);
+    if (url.pathname.endsWith("/rpc/unidades_de_precio")) return json([{ id: chatId, unidad_precio: "mes" }]);
     throw new Error("secondary read must be deferred");
   });
   const loaded = await load(path.join(web, "lib/profile-session-data.ts"), sdk) as unknown as { getProfileSession: (part: string) => Promise<{value: any}> };
@@ -178,7 +181,8 @@ test("profile core and products are independent of slow reviews and counts", asy
   assert.equal(core.value.nombre, "Synthetic profile");
   assert.equal(core.value.alta_vendedor_paso, "publicacion");
   assert.equal(products.value[0].sort_order, 4);
-  assert.deepEqual(operations.map(ruta => ruta.split("/").at(-1)).sort(), ["mi_perfil", "products_services", "profiles"]);
+  assert.equal(products.value[0].unidad_precio, "mes");
+  assert.deepEqual(operations.map(ruta => ruta.split("/").at(-1)).sort(), ["mi_perfil", "products_services", "profiles", "unidades_de_precio"]);
 });
 
 test("failed profile panels reject instead of fabricating empty products or reviews", async () => {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { createClient } from "@supabase/supabase-js";
 import { buscarElementos, buscarPorProp, cargarReal, sentryEspia, WEB } from "../pruebas/cargar-real";
 import { pintorDeCliente } from "../pruebas/pintar-cliente";
 
@@ -334,8 +335,8 @@ test("la resena: si ya estaba publicada (dos pestañas, o una respuesta perdida)
 
 const abrirFoto = async () => ({ width: 10, height: 10, close: () => undefined });
 
-/** Las fotos del chat, con un Storage que las rechaza. */
-async function fotosDelChat(createImageBitmap: () => Promise<unknown> = abrirFoto) {
+/** Las fotos del chat, con un Storage que las rechaza, o con el que se diga. */
+async function fotosDelChat(createImageBitmap: () => Promise<unknown> = abrirFoto, otroStorage?: unknown) {
   const { supabase, sentry, stubs } = preparar({ name: "StorageApiError", message: "The object exceeded the maximum allowed size", statusCode: "413" });
   const lienzo = { getContext: () => ({ drawImage: () => undefined }), toBlob: (listo: (b: Blob) => void) => listo(new Blob(["x"], { type: "image/webp" })) };
   const { subirAdjuntos } = await cargarReal<{ subirAdjuntos: Accion }>("lib/chat/attachments.ts", {
@@ -345,13 +346,26 @@ async function fotosDelChat(createImageBitmap: () => Promise<unknown> = abrirFot
       document: { createElement: () => ({ ...lienzo }) },
     },
   });
-  return { sentry, subir: () => subirAdjuntos(supabase, OTRO, UID, [new File(["x"], "foto.png", { type: "image/png" })]) };
+  return { sentry, subir: () => subirAdjuntos(otroStorage ?? supabase, OTRO, UID, [new File(["x"], "foto.png", { type: "image/png" })]) };
 }
 
 test("las fotos del chat: si Storage falla, no se lanza su texto", async () => {
   const { sentry, subir } = await fotosDelChat();
   await assert.rejects(subir(), { message: "no se pudo subir una de ellas. Intenta de nuevo." });
   comprobarReporte(sentry, "subirAdjuntos");
+});
+
+test("las fotos del chat: si se corta la conexion, quien las sube lo puede saber por la causa", async () => {
+  const sinRed = createClient("https://supabase-falso.invalid", "anon-de-prueba", {
+    global: { fetch: async () => { throw new TypeError("Failed to fetch"); } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { subir } = await fotosDelChat(abrirFoto, sinRed);
+  await assert.rejects(subir(), (error: Error) => {
+    assert.equal(error.message, "no se pudo subir una de ellas. Intenta de nuevo.");
+    assert.equal((error.cause as Error).name, "StorageUnknownError");
+    return true;
+  });
 });
 
 test("las fotos del chat: una que el navegador no puede abrir se dice en español", async () => {
@@ -364,7 +378,7 @@ test("las fotos del muro: si Storage las rechaza, texto nuestro en el cuadro y e
   const { sentry, stubs } = preparar(null);
   const pintor = pintorDeCliente();
   const { PostComposer } = await cargarReal<{ PostComposer: (props: Record<string, unknown>) => unknown }>("components/comunidades/post-composer.tsx", {
-    aislarEntrada: { reales: ["@/lib/errores/traducir", "@/lib/observability/reportar", "@vicino/shared"] },
+    aislarEntrada: { reales: ["@/lib/comunidades/fallo-de-subida", "@vicino/shared"] },
     stubs: {
       ...stubs,
       react: pintor.react,

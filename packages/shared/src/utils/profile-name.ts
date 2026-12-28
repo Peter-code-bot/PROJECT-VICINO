@@ -29,11 +29,13 @@ const LETTERS_WITH_ACCENTS = ["aáàâäãåā", "eéèêëē", "iíìîïī", "
 
 /**
  * What a person typed as a pattern for PostgREST `imatch`: found anywhere, ignoring case
- * and accents, with every sign taken literally. Only the first 60 characters count,
- * because the pattern travels in the URL.
+ * and accents, with every sign taken literally. Words may have others between them:
+ * "maria perez" finds "María José Pérez". Only the first 60 characters count, because the
+ * pattern travels in the URL.
  */
 export function searchPattern(text: string): string {
-  return Array.from(text.normalize("NFC").toLowerCase()).slice(0, 60).map((char) => {
+  return Array.from(text.normalize("NFC").toLowerCase().trim().replace(/\s+/g, " ")).slice(0, 60).map((char) => {
+    if (char === " ") return ".*";
     const forms = LETTERS_WITH_ACCENTS.find((letters) => letters.includes(char));
     return forms ? `[${forms}]` : char.replace(/[\\^$.|?*+()[\]{}]/, "\\$&");
   }).join("");

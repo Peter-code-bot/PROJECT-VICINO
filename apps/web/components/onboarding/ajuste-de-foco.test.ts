@@ -5,9 +5,10 @@
  * registro sube el campo enfocado para que el teclado no lo tape. Lo hacía con
  * cualquier `input`: también con los radios y las casillas, que no abren
  * teclado. Esos llevan `sr-only` (position: absolute) y dentro de la lista no
- * tienen un ancestro posicionado, así que su caja no sigue al scroll: el ajuste
- * la veía siempre «debajo» y mandaba la lista hacia el fondo. El PR #96 lo midió
- * en Chromium: unos 1000 px en «¿Qué vendes?» y 210 px en los métodos de pago.
+ * tenían un ancestro posicionado (hoy la lista lo es), así que su caja no seguía
+ * al scroll: el ajuste la veía siempre «debajo» y mandaba la lista hacia el
+ * fondo. El PR #96 lo midió en Chromium: unos 1000 px en «¿Qué vendes?» y 210 px
+ * en los métodos de pago.
  *
  * Aquí se carga el onboarding-shell.tsx real y se corren sus dos efectos con una
  * ventana y un documento de mentira. Sin navegador no hay layout: la geometría

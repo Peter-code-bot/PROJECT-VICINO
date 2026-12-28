@@ -9,30 +9,52 @@ name: Fallos silenciosos
 # tiempo sin llegar mientras el panel decia que todo iba bien.
 #
 # La unica evidencia real vive en net._http_response y SE AUTOBORRA A LAS 6
-# HORAS. De ahi el cada-3-horas: con esa cadencia no se pierde ninguna ventana.
-# Una vez al dia veria como mucho las ultimas 6 horas y perderia las otras 18.
+# HORAS, y GitHub retrasa las corridas programadas y se salta muchas. Por eso la
+# base guarda cada hora lo que fallo (vigilancia_privada.respuestas_por_hora), y
+# aqui se leen las ultimas 24 horas. Se pide cada hora para avisar pronto, y no en
+# punto, que es cuando mas se salta.
 #
-# Va en su propio archivo para que el cron no arrastre a los cuatro jobs de
+# Una falla que sigue ahi no avisa cada hora: cada check falla sin detener el
+# flujo (continue-on-error), y el ultimo paso lo pone en rojo solo por lo que no
+# se habia avisado, por un tropiezo que ya es constante, por lo que se habia
+# arreglado y vuelve, o por lo que un dia despues no ha parado. Lo ya avisado sale
+# como advertencia, o como nota si ya no ha vuelto a fallar. Corrido a mano, o con
+# «Re-run jobs», dice como esta ahora: ahi lo repetido tambien es rojo.
+#
+# Va en su propio archivo para que el cron no arrastre a los jobs de
 # security.yml, que solo tienen sentido sobre un push.
 
 on:
   schedule:
-    - cron: "17 */3 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   respuestas-salientes:
     name: Respuestas de las llamadas salientes
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
+
+      # Lo que ya se aviso. Solo huellas y horas: el repo es publico. Si se
+      # pierde, se vuelve a avisar.
+      - name: Traer lo ya avisado
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: avisados.json
+          key: avisados-${{ github.run_id }}
+          restore-keys: avisados-
 
       # Sin el secreto no se puede comprobar nada. Se avisa en voz alta y se
       # sale con error, no en verde: un check que aprueba sin mirar es
@@ -41,6 +63,8 @@ jobs:
       # de estricta a proposito: alli la divergencia puede ser legitima
       # mientras una migracion espera; aqui una respuesta 500 nunca lo es.
       - name: Comprobar que hay credencial
+        id: credencial
+        continue-on-error: true
         run: |
           if [ -z "${{ secrets.SUPABASE_ACCESS_TOKEN }}" ]; then
             echo "::error title=No se comprobo nada::Falta el secreto SUPABASE_ACCESS_TOKEN. Anadelo en Settings > Secrets and variables > Actions."
@@ -50,14 +74,19 @@ jobs:
       # Que el secreto exista no dice que valga. Del 24-nov al 6-dic-2026 este
       # workflow fallo en cada corrida con "Management API 401" y un volcado de
       # error, y nada decia que el token habia caducado. Este paso lo dice una
-      # vez, con su nombre, y si falla no arranca ninguno de los dos de abajo.
+      # vez, con su nombre, y si falla no arranca ninguno de los que miran.
       - name: Comprobar que Supabase acepta el token
         id: token
+        if: ${{ steps.credencial.outcome == 'success' }}
+        continue-on-error: true
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node scripts/check-token-supabase.mjs
 
-      - name: Leer net._http_response
+      - name: Leer lo que contestaron las llamadas salientes
+        id: respuestas
+        if: ${{ steps.token.outcome == 'success' }}
+        continue-on-error: true
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node scripts/check-fallos-silenciosos.mjs
@@ -69,7 +98,34 @@ jobs:
       # paso anterior falle, porque son dos alarmas independientes; pero no sin
       # un token que Supabase acepte, que solo repetiria el mismo 401.
       - name: Buscar texto corrupto en lo que se lee en pantalla
-        if: ${{ !cancelled() && steps.token.outcome == 'success' }}
+        id: texto
+        if: ${{ steps.token.outcome == 'success' }}
+        continue-on-error: true
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node scripts/check-texto-corrupto.mjs
+
+      # limpiar-mis-redes corre entera dentro de la base: ahi pg_cron si sabe si
+      # fallo, pero no se lo dice a nadie, y lo que una tienda o alguien desde
+      # Meta pidio borrar se quedaria guardado. Otra alarma independiente, igual
+      # que la de arriba. Sin la migracion 20261231001100 no hay nada que mirar.
+      - name: Comprobar que se borra lo que se pidio borrar
+        id: limpieza
+        if: ${{ steps.token.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/check-limpieza-de-redes.mjs
+
+      - name: Avisar solo de lo nuevo
+        env:
+          PASOS: ${{ toJSON(steps) }}
+        run: node scripts/avisar-de-lo-nuevo.mjs avisados.json
+
+      # Tambien cuando el paso de arriba avisa, que es cuando mas hay que recordar.
+      - name: Guardar lo ya avisado
+        if: ${{ !cancelled() && hashFiles('avisados.json') != '' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: avisados.json
+          key: avisados-${{ github.run_id }}-${{ github.run_attempt }}

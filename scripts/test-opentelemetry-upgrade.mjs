@@ -7,8 +7,10 @@ const next = createRequire(web.resolve('@sentry/nextjs'));
 const sentryNode = createRequire(next.resolve('@sentry/node'));
 const core = sentryNode('@opentelemetry/core');
 const api = sentryNode('@opentelemetry/api');
-assert.equal(sentryNode('@opentelemetry/core/package.json').version, '2.8.0');
-console.log('PASS Sentry resolves patched OpenTelemetry core 2.8.0');
+const { version } = sentryNode('@opentelemetry/core/package.json');
+const [major, minor] = version.split('.').map(Number);
+assert.ok(major > 2 || (major === 2 && minor >= 8), `OpenTelemetry core ${version} is older than the patched 2.8.0`);
+console.log(`PASS Sentry resolves patched OpenTelemetry core ${version}`);
 
 const propagator = new core.W3CBaggagePropagator();
 const carrier = {baggage: Array.from({length:1000}, (_, i) => `k${i}=value`).join(',')};

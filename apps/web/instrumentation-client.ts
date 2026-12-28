@@ -9,7 +9,8 @@ import {
   opcionesDeReplay,
   transporteConSaneoDeReplay,
 } from "./lib/observability/saneo-replay";
-import { rutaSinReplay } from "./lib/observability/rutas-sin-replay";
+import { alQuedarLibre, telefonoModesto } from "./lib/observability/cuando-grabar";
+import { frenarReplayHacia, recordarGrabacion, sePuedeGrabar } from "./lib/observability/freno-de-replay";
 import { sanitizeBodySupabase } from "./lib/observability/saneo-supabase";
 import { sanearBreadcrumb, sanearEvento, sanearSpanEnviado } from "./lib/observability/saneo-ubicacion";
 
@@ -130,7 +131,12 @@ if (!isCapacitor) {
     // spans de cada transaccion. Lo mismo la busqueda del panel de admin
     // (/admin/users?q=...). Solo cambia lo que llevan, no que se reporta.
     beforeBreadcrumb: sanearBreadcrumb,
-    beforeSendTransaction: sanearEvento,
+    // Y sin los archivos que baja la pagina: eran dos de cada tres renglones de una carga, y los
+    // pagaba el telefono al mandarlos. Se quitan aqui y no con ignoreResourceSpans porque hay que
+    // medirlos: el SDK cierra una navegacion en su ultimo renglon, y sin ninguno anota su espera de
+    // 1 s aunque la pantalla saliera en 20 ms.
+    beforeSendTransaction: (evento) =>
+      sanearEvento({ ...evento, spans: evento.spans?.filter(({ op }) => !op?.startsWith("resource.")) }),
     // Los spans que salen sueltos (INP y otros web vitals) no pasan por
     // beforeSendTransaction; los de una transaccion pasan por los dos.
     beforeSendSpan: sanearSpanEnviado,
@@ -138,8 +144,7 @@ if (!isCapacitor) {
     // Es el mismo beforeSend de la app nativa (lib/observability/ruido-conocido.ts).
     beforeSend: antesDeEnviarError,
   });
-  // En /pagar Replay no se carga (Pago al recibir, B15); la pantalla lo detiene si ya venia cargado.
-  if (typeof window === "undefined" || !rutaSinReplay(window.location.pathname)) void cargarReplay();
+  if (typeof window !== "undefined" && !telefonoModesto(navigator)) alQuedarLibre(cargarReplay);
 } else {
   // Arranca imports del SDK antes de hidratar; el componente es fallback.
   void iniciarSentryNativo().catch(() => {});
@@ -149,6 +154,8 @@ export function onRouterTransitionStart(url: string, navigationType: "push" | "r
   if (isCapacitor) {
     empezarRutaNativa(url, window.location.pathname);
   } else {
+    // Antes que nada: hacia /pagar la grabacion se detiene aqui, no al pintar esa pagina.
+    frenarReplayHacia(url);
     Sentry.captureRouterTransitionStart(url, navigationType);
   }
 }
@@ -160,16 +167,24 @@ export function onRouterTransitionStart(url: string, navigationType: "push" | "r
  * Android, que ni siquiera usa Replay (alli Sentry lo inicia @sentry/capacitor).
  * Patron de la guia de Replay de Sentry para Next.js: import dinamico +
  * addIntegration. Plan Android 3-oct-2026, Fase 3.1.
+ *
+ * Al arrancar copia la pantalla entera, y otra vez cada minuto. A un cuarto de la
+ * velocidad de una laptop son 0.4 de los 1.9 s que Inicio pasa sin responder al
+ * abrir (23-dic-2026): por eso espera, y en un telefono modesto no graba.
  */
 async function cargarReplay(): Promise<void> {
   try {
     const { replayIntegration } = await import("@sentry/nextjs");
+    // Pago al recibir, B15. Va aqui y no antes: mientras tanto pudo cambiar de pantalla, o ir a medio camino.
+    if (!sePuedeGrabar()) return;
     // Marketplace data is PII-heavy (names, addresses, prices, messages).
     // Keep aggressive defaults — D4 in the integration plan. Ademas:
     // beforeAddRecordingEvent limpia los spans y migas propios de Replay, sin
     // cabeceras ni cuerpos de red, y sin compresion del SDK para que el
     // transporte pueda limpiar la grabacion (opcionesDeReplay).
-    Sentry.addIntegration(replayIntegration(opcionesDeReplay()));
+    const grabacion = replayIntegration(opcionesDeReplay());
+    recordarGrabacion(grabacion);
+    Sentry.addIntegration(grabacion);
   } catch {
     // Sin Replay los errores se siguen reportando; no vale la pena tirar nada.
   }

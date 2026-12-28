@@ -3,8 +3,11 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import dynamic from "next/dynamic";
 import { Loader2 } from "lucide-react";
+import { esFaltaDeSesion } from "@/lib/auth/falta-de-sesion";
 import { reportarError } from "@/lib/observability/reportar";
+import { SIN_SESION } from "@/lib/perfil/sin-sesion";
 import { CACHE_INMUTABLE } from "@/lib/storage/cache";
+import { AVATAR_MAX_BYTES, AVATAR_MAX_SIDE } from "@/lib/perfil/avatar-limits";
 import { fileToDataURL } from "@/lib/crop-image";
 import type { CropResult } from "@/components/product/product-media-cropper";
 
@@ -18,11 +21,9 @@ const ProductMediaCropper = dynamic(
   { ssr: false, loading: () => <p role="status" className="mt-3 text-sm text-muted-foreground">Abriendo el recortador…</p> },
 );
 
-interface AvatarInlineUploadProps {
+interface AvatarInlineUploadBase {
   initial: string;
   avatarUrl: string;
-  /** `descartar` borra esa foto del almacén: es para quien la recibe y al final no la guarda. */
-  onUploadSuccess: (url: string, descartar: () => void) => void;
   onError: (msg: string) => void;
   onBusyChange?: (busy: boolean) => void;
   /**
@@ -40,6 +41,12 @@ interface AvatarInlineUploadProps {
   conRecorte?: boolean;
 }
 
+type AvatarInlineUploadProps = AvatarInlineUploadBase & (
+  // Quien recibe una foto ya subida puede descartarla si finalmente no la guarda.
+  | { onUploadSuccess: (url: string, descartar: () => void) => void; onAvatarPrepared?: never }
+  | { onAvatarPrepared: (blob: Blob) => void; onUploadSuccess?: never }
+);
+
 const MAX_SAFE_SIZE_MB = 25;
 
 /**
@@ -52,19 +59,25 @@ export function AvatarInlineUpload({
   initial,
   avatarUrl,
   onUploadSuccess,
+  onAvatarPrepared,
   onError,
   onBusyChange,
   conRecorte = false,
 }: AvatarInlineUploadProps) {
-  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [processing, setProcessing] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const busy = useRef(false);
+  const mounted = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [recorteSrc, setRecorteSrc] = useState<string | null>(null);
 
   useEffect(() => {
-    onBusyChange?.(avatarUploading || preparing || !!recorteSrc);
-  }, [avatarUploading, preparing, recorteSrc, onBusyChange]);
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useEffect(() => {
+    onBusyChange?.(processing || preparing || !!recorteSrc);
+  }, [processing, preparing, recorteSrc, onBusyChange]);
   // Si la foto desaparece estando ocupada, su pantalla no se queda esperándola.
   useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
 
@@ -77,74 +90,64 @@ export function AvatarInlineUpload({
     async (origen: Blob) => {
       if (busy.current) return;
       busy.current = true;
-      setAvatarUploading(true);
+      setProcessing(true);
       const estaFoto = ++fotosMandadas;
-      // El aviso de una foto anterior no se queda encima de esta.
       onError("");
-      /** Si ya se eligió otra, lo que le pase a esta no se enseña. */
       const avisar = (msg: string) => {
-        if (estaFoto === fotosMandadas) onError(msg);
+        if (estaFoto === fotosMandadas && (!onAvatarPrepared || mounted.current)) onError(msg);
       };
       try {
-        let uploadBlob: Blob = origen;
-        let ext = "jpg";
-
         if (typeof window === "undefined" || !window.createImageBitmap) {
           avisar("No pudimos procesar la foto en este navegador");
-          setAvatarUploading(false);
           return;
         }
 
+        let uploadBlob: Blob;
         try {
           const bmp = await window.createImageBitmap(origen);
           try {
-            const MAX_SIZE = 800;
-            let width = bmp.width;
-            let height = bmp.height;
-
-            if (width > MAX_SIZE || height > MAX_SIZE) {
-              if (width > height) {
-                height = Math.round(height * (MAX_SIZE / width));
-                width = MAX_SIZE;
-              } else {
-                width = Math.round(width * (MAX_SIZE / height));
-                height = MAX_SIZE;
-              }
-            }
-
+            const scale = Math.min(1, AVATAR_MAX_SIDE / Math.max(bmp.width, bmp.height));
             const canvas = document.createElement("canvas");
-            canvas.width = width;
-            canvas.height = height;
+            canvas.width = Math.max(1, Math.round(bmp.width * scale));
+            canvas.height = Math.max(1, Math.round(bmp.height * scale));
             const ctx = canvas.getContext("2d");
-            if (ctx) {
-              ctx.drawImage(bmp, 0, 0, width, height);
-              const compressedBlob = await new Promise<Blob | null>((resolve) =>
-                canvas.toBlob(resolve, "image/jpeg", 0.85),
-              );
-              if (!compressedBlob) throw new Error("Fallo al exportar blob");
-              uploadBlob = compressedBlob;
-              ext = "jpg";
-            } else {
-              throw new Error("No se pudo crear contexto 2d");
+            if (!ctx) throw new Error("No se pudo crear contexto 2d");
+            ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+            const encode = (quality: number) => new Promise<Blob | null>((resolve) =>
+              canvas.toBlob(resolve, "image/jpeg", quality),
+            );
+            let compressed = await encode(0.85);
+            if (onAvatarPrepared && compressed && compressed.size > AVATAR_MAX_BYTES) {
+              compressed = await encode(0.65);
             }
+            if (!compressed || (onAvatarPrepared && compressed.size > AVATAR_MAX_BYTES)) {
+              throw new Error("No se pudo comprimir la foto");
+            }
+            uploadBlob = compressed;
           } finally { bmp.close(); }
         } catch (compressErr) {
           console.warn("avatar compression failed", compressErr);
           avisar("No pudimos procesar la foto en tu dispositivo.");
-          setAvatarUploading(false);
+          return;
+        }
+
+        if (onAvatarPrepared) {
+          if (mounted.current && estaFoto === fotosMandadas) onAvatarPrepared(uploadBlob);
           return;
         }
 
         const supabase = (await import("@/lib/supabase/client")).createClient();
         const {
           data: { user },
+          error: authError,
         } = await supabase.auth.getUser();
+        // Sin señal tampoco llega el usuario, y la sesión sigue abierta.
+        if (authError && !esFaltaDeSesion(authError)) throw authError;
         if (!user) {
-          avisar("Tu sesión expiró. Vuelve a entrar y reinténtalo.");
-          setAvatarUploading(false);
+          avisar(SIN_SESION);
           return;
         }
-        const path = `${user.id}/avatar-${Date.now()}.${ext}`;
+        const path = `${user.id}/avatar-${Date.now()}.jpg`;
         // Un solo reintento: el fallo tipico aqui es de red — se vio en un
         // iPhone con senal debil, y al segundo intento manual entro. Con
         // upsert:true reintentar sobre el mismo path es seguro.
@@ -169,7 +172,7 @@ export function AvatarInlineUpload({
             reportarError(err, { tags: { action: "avatar_discard" } });
           }
         };
-        if (estaFoto === fotosMandadas) onUploadSuccess(urlData.publicUrl, descartar);
+        if (estaFoto === fotosMandadas && onUploadSuccess) onUploadSuccess(urlData.publicUrl, descartar);
         else void descartar();
       } catch (err) {
         // Nunca ensenar err.message: en Safari un fallo de red da
@@ -186,10 +189,10 @@ export function AvatarInlineUpload({
         avisar("No se pudo subir la foto. Revisa tu conexión e inténtalo de nuevo.");
       } finally {
         busy.current = false;
-        setAvatarUploading(false);
+        setProcessing(false);
       }
     },
-    [onError, onUploadSuccess],
+    [onAvatarPrepared, onError, onUploadSuccess],
   );
 
   function alRecortar(resultado: CropResult) {
@@ -211,7 +214,7 @@ export function AvatarInlineUpload({
             {initial}
           </div>
         )}
-        {(avatarUploading || preparing) && (
+        {(processing || preparing) && (
           <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
             <Loader2 className="w-5 h-5 text-white animate-spin" />
           </div>
@@ -223,7 +226,7 @@ export function AvatarInlineUpload({
           type="file"
           accept="image/jpeg,image/png,image/webp"
           className="hidden"
-          disabled={avatarUploading || preparing || !!recorteSrc}
+          disabled={processing || preparing || !!recorteSrc}
           onChange={async (e) => {
             const file = e.target.files?.[0];
             // El input se limpia SIEMPRE. Sin esto, elegir la misma foto dos
@@ -257,16 +260,16 @@ export function AvatarInlineUpload({
             await procesarYSubir(file);
           }}
         />
-        <button type="button" disabled={avatarUploading || preparing || !!recorteSrc}
+        <button type="button" disabled={processing || preparing || !!recorteSrc}
           onClick={() => fileInput.current?.click()}
-          className="min-h-12 rounded-xl px-4 py-3 text-sm font-medium text-primary hover:underline disabled:opacity-50 dark:text-fg">
+          className="min-h-12 rounded-xl px-4 py-3 text-sm font-medium text-brand-texto hover:underline disabled:opacity-50">
           {avatarUrl ? "Cambiar foto" : "Subir foto"}
         </button>
       </div>
 
-      {(preparing || avatarUploading) && (
+      {(preparing || processing) && (
         <p role="status" className="mt-2 text-sm text-muted-foreground">
-          {preparing ? "Preparando foto…" : "Subiendo foto…"}
+          {preparing || onAvatarPrepared ? "Preparando foto…" : "Subiendo foto…"}
         </p>
       )}
 

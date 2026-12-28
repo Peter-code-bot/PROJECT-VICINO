@@ -19,7 +19,7 @@ import type { ProductInitialValues } from "./product-form";
 const formulario = cargarReal<{ ProductForm: ComponentType<Record<string, unknown>> }>("app/(marketplace)/vender/product-form.tsx", {
   stubs: { "next/dynamic": { default: () => () => null } },
   aislarEntrada: {
-    reales: ["react", "@vicino/shared", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
+    reales: ["./use-respaldo", "@/lib/publicaciones/respaldo-de-publicar", "react", "@vicino/shared", "@/lib/geo/ubicacion-publica", "@/lib/geo/escritura-ubicacion", "@/lib/media/product-media-policy", "@/lib/utils"],
   },
 });
 

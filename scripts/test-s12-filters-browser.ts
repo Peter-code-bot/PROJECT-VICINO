@@ -18,14 +18,19 @@ const changedPoint = { lat: 19.072, lng: -98.224 };
 
 async function main() {
   const mocks: Record<string, string> = {
-    "next/navigation": `import React,{createContext,useContext,useMemo,useState} from 'react';import {flushSync} from 'react-dom';
+    "next/navigation": `import React,{createContext,startTransition,use,useContext,useMemo,useState} from 'react';import {flushSync} from 'react-dom';
       import {readLocation} from '@/lib/geo/location-storage';
       const Context=createContext(null);
       export function Provider({children}) {
-        const [snapshot,setSnapshot]=useState(()=>({params:new URLSearchParams(window.f.initial),stored:readLocation()}));
-        window.f.setParams=q=>flushSync(()=>setSnapshot({params:new URLSearchParams(q),stored:readLocation()}));
-        const router=useMemo(()=>({refresh:()=>{window.f.refreshes++;},push:url=>new Promise(resolve=>{
-          window.f.requested.push(url);window.f.pending.push({url,resolve});})}),[]);
+        const leer=q=>({params:new URLSearchParams(q),stored:readLocation()});
+        const [llegada,setLlegada]=useState(()=>leer(window.f.initial));
+        window.f.setParams=q=>flushSync(()=>setLlegada(leer(q)));
+        // Como el router de Next: push no devuelve nada, y la pantalla nueva llega por una promesa que se lee al pintar.
+        // Si push devolviera la promesa, React dejaria en espera las demas transiciones y «Listo» no se encenderia.
+        const router=useMemo(()=>({refresh:()=>{window.f.refreshes++;},push:url=>{
+          let listo;const promesa=new Promise(r=>{listo=()=>r(leer(url.split('?')[1]??''));});
+          window.f.requested.push(url);window.f.pending.push({url,listo});startTransition(()=>setLlegada(promesa));}}),[]);
+        const snapshot=llegada instanceof Promise?use(llegada):llegada;
         return <Context.Provider value={{...snapshot,router}}>{children}</Context.Provider>;
       }
       export const useRouter=()=>useContext(Context).router;
@@ -62,7 +67,7 @@ async function main() {
           initialTipo={params.get('tipo')??undefined} initialPriceMin={params.get('price_min')??undefined}
           initialPriceMax={params.get('price_max')??undefined} initialSort={params.get('sort')??undefined}/>;}
       createRoot(document.getElementById('root')).render(<Provider><Harness/></Provider>);
-      window.f.confirm=i=>{const n=window.f.pending[i];window.f.setParams(n.url.split('?')[1]??'');n.resolve();};
+      window.f.confirm=i=>window.f.pending[i].listo();
     ` },
     bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic",
     tsconfig: path.join(web, "tsconfig.json"),
@@ -233,6 +238,9 @@ async function main() {
       await page.getByRole("button", { name: "Elegir punto de prueba", exact: true }).click();
       await page.getByRole("button", { name: "Listo", exact: true }).click();
       await expect(page.getByRole("dialog", { name: "Filtros", exact: true })).toBeVisible();
+      // Otra zona es otra lista: vuelve a la primera pagina.
+      assert.deepEqual(await page.evaluate(() => (window as any).f.requested), ["/buscar?q=cafe"]);
+      await page.evaluate(() => (window as any).f.confirm(0));
       await page.getByRole("button", { name: "Cancelar", exact: true }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await openFilters();
@@ -240,7 +248,7 @@ async function main() {
       await openLocation();
       await expect(page.getByTestId("location-center")).toHaveText("19.072,-98.224");
       assert.equal(await page.evaluate(() => (window as any).f.locationEvents), 1);
-      assert.deepEqual(await page.evaluate(() => (window as any).f.requested), []);
+      assert.equal(await page.evaluate(() => (window as any).f.requested.length), 1);
       await returnWithEscape();
       pass("Cancel discards only the filter draft after a separately confirmed zone; saved zone immediately seeds reopening");
 

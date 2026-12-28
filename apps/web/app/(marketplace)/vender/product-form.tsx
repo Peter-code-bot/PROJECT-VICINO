@@ -11,7 +11,7 @@ import {
 import { mismoPunto, type AccionUbicacion } from "@/lib/geo/escritura-ubicacion";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { CATEGORIES, DELIVERY_OPTIONS, textoDeEntrega, updateProductSchema } from "@vicino/shared";
+import { buscarCategorias, CATEGORIES, DELIVERY_OPTIONS, textoDeEntrega, updateProductSchema } from "@vicino/shared";
 
 const DeliveryMap = dynamic(() => import("@/components/map/delivery-map"), { ssr: false });
 const ProductMediaCropper = dynamic(
@@ -19,6 +19,9 @@ const ProductMediaCropper = dynamic(
   { ssr: false },
 );
 import { createProduct, updateProductFull } from "./actions";
+import { citasAlDejarDeDarlas, citasFueraDelHorario, type CitasPorVenir } from "./citas-que-quedan";
+import { DiasQueAtiende } from "./dias-que-atiende";
+import type { DiasDeAtencion } from "@/lib/citas/dias-de-atencion";
 import { idSesionParaPublicacion } from "@/components/metricas/interacciones-sesion-capture";
 import { createClient } from "@/lib/supabase/client";
 import { hapticMedium } from "@/lib/haptics";
@@ -33,13 +36,23 @@ import {
   esEntradaDirectaVender,
 } from "@/lib/navigation/retorno-vender";
 import { cn } from "@/lib/utils";
+import "@/lib/respaldo-de-inert";
 import { esAccionDeOtraVersion } from "@/lib/accion-de-otra-version";
 import { esNavegacionDeNext } from "@/lib/next-navigation-error";
+import { useRespaldo } from "./use-respaldo";
+import { conInmuebles, esRentaOInmueble, IconoDeRenta, opcionDeRenta, sinInmuebles, TEXTOS_DE_RENTA } from "./renta-o-inmueble";
+import { campoDeUnidad, unidadAlAbrir } from "./por-que-se-cobra";
 import { generateVideoThumbnail } from "@/lib/video-thumbnail";
 import { prepareProductImage } from "@/lib/media/prepare-product-image";
 import { prepareProductVideo } from "@/lib/media/prepare-product-video";
 import { readStoredMedia } from "@/lib/media/read-stored-media";
-import { MAX_PRODUCT_MEDIA, IMAGE_OUTPUT_MAX_BYTES, VIDEO_OUTPUT_MAX_BYTES } from "@/lib/media/product-media-policy";
+import { MAX_PRODUCT_MEDIA, IMAGE_OUTPUT_MAX_BYTES, VIDEO_MAX_SECONDS, VIDEO_OUTPUT_MAX_BYTES } from "@/lib/media/product-media-policy";
+import { conTope, esTope } from "@/lib/auth/con-tope";
+import { irAEntrar, seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
+import { useSalirSinGuardar } from "@/hooks/use-salir-sin-guardar";
+import { Button } from "@/components/ui/button";
+import { ConfirmacionCuenta } from "@/components/cuentas/confirmacion-cuenta";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { reportarError } from "@/lib/observability/reportar";
 import { traducirError } from "@/lib/errores/traducir";
 import { toast } from "sonner";
@@ -77,6 +90,8 @@ export interface ProductInitialValues {
   descripcion: string;
   precio: number | null;
   modo_precio?: string | null;
+  /** null: no tiene. Sin ella, no se pudo saber. */
+  unidad_precio?: string | null;
   tipo: "producto" | "servicio";
   // MP#08 #5c-2: editar page lee el pivote y envia el array de 1..3 categorias
   // con la primary marcada. Para productos pre-5c-1 sin filas en el pivote
@@ -97,9 +112,13 @@ export interface ProductInitialValues {
   appointment_start_time?: string | null;
   appointment_end_time?: string | null;
   appointment_duration_minutes?: number | null;
+  /** Los días que atiende; null son todos. Sin valor, no se pudieron leer. */
+  appointment_days?: DiasDeAtencion;
   imagen_principal?: string | null;
   galeria_imagenes: string[];
 }
+
+export interface UbicacionAnterior { lat: number; lng: number; etiqueta: string }
 
 interface ProductFormProps {
   userId: string;
@@ -108,6 +127,10 @@ interface ProductFormProps {
   sellerInactive?: boolean;
   /** Decimales de la rejilla aproximada que decide el servidor (VICINO_MAPA_RPC). */
   decimalesAproximada?: DecimalesRejilla;
+  /** La de su última publicación: se propone al publicar otra. */
+  ubicacionAnterior?: UbicacionAnterior;
+  /** Al editar, las citas por venir; null si no se pudieron leer. */
+  citasPorVenir?: CitasPorVenir;
 }
 
 /**
@@ -169,6 +192,19 @@ function laHora(hhmm: string): string {
 type ExistingMedia = { id: string; kind: "existing"; url: string; isVideo: boolean };
 type PendingMedia = { id: string; kind: "pending"; file: File; preview: string; isVideo: boolean; coverPreview?: string; };
 type MediaItem = ExistingMedia | PendingMedia;
+
+// Holgados para el archivo más pesado que se admite en una red lenta. Nada de esto se cancela: solo se deja de esperar.
+const TOPE_FOTO_MS = 90_000;
+const TOPE_VIDEO_MS = 240_000;
+const TOPE_GUARDAR_MS = 60_000;
+const TOPE_LIMPIEZA_MS = 10_000;
+
+/** Fotos y videos se cuentan aparte, y solo los que faltan por subir. */
+function avisoDeSubida(item: PendingMedia, porSubir: PendingMedia[]): string {
+  const nombre = item.isVideo ? "video" : "foto";
+  const iguales = porSubir.filter((otro) => otro.isVideo === item.isVideo);
+  return iguales.length > 1 ? `Subiendo ${nombre} ${iguales.indexOf(item) + 1} de ${iguales.length}` : `Subiendo ${nombre}`;
+}
 
 /** Item queued for cropping before being added to media[] */
 type CropQueueItem = { file: File; src: string; isVideo: boolean };
@@ -244,6 +280,10 @@ function SortableMediaItem({
   );
 }
 
+const OTROS_PRODUCTOS = CATEGORIES.find((c) => c.slug === "otros")!;
+const OTROS_SERVICIOS = CATEGORIES.find((c) => c.slug === "otros-servicios")!;
+const OTROS_SERVICIOS_VISIBLE = !OTROS_SERVICIOS.hidden_in_form;
+
 // El schema exige exactamente una primaria. Cuando desaparece la que lo era
 // —al quitarla a mano o al descartarla por cambio de tipo— hay que promover
 // otra. Recibe la lista YA filtrada; con lista vacia no hay nada que
@@ -269,10 +309,16 @@ function filterCategoriesByTipo(
   return ensureOnePrimary(
     list.filter((sel) => {
       const meta = CATEGORIES.find((c) => c.slug === sel.slug);
-      return !!meta && (meta.type === tipo || meta.type === "otro");
+      return !!meta && (meta.type === tipo || (meta.type === "otro" && (tipo === "producto" || !OTROS_SERVICIOS_VISIBLE || meta.slug !== "otros")));
     }),
   );
 }
+
+/** Lo que falta o no pasa, y el id de su sitio en el formulario. */
+type Rechazo = { aviso: string; campo: string };
+const SITIO_DEL_CAMPO: Record<string, string> = {
+  titulo: "titulo", descripcion: "descripcion", categories: "categorias", ubicacion: "aviso-ubicacion", color: "color",
+};
 
 /**
  * Lo que la accion rechazaria por lo escrito en los campos, con su mismo esquema y su mismo
@@ -283,7 +329,7 @@ function filterCategoriesByTipo(
  * mira un titulo vacio ni cruza el tipo con las categorias: aqui tampoco, para no frenar
  * un guardado que el servidor si acepta. Un campo que no viene en el envio no se revisa.
  */
-function rechazoDeLosCampos(formData: FormData, mode: Mode): string | null {
+function rechazoDeLosCampos(formData: FormData, mode: Mode): Rechazo | null {
   const texto = (nombre: string) => {
     const valor = formData.get(nombre);
     return typeof valor === "string" ? valor : undefined;
@@ -311,7 +357,9 @@ function rechazoDeLosCampos(formData: FormData, mode: Mode): string | null {
   if (color !== undefined) campos.color = color.trim() === "" ? null : color;
 
   const revision = updateProductSchema.safeParse(campos);
-  return revision.success ? null : revision.error.issues[0]?.message ?? "Datos inválidos";
+  if (revision.success) return null;
+  const [primero] = revision.error.issues;
+  return { aviso: primero?.message ?? "Datos inválidos", campo: SITIO_DEL_CAMPO[String(primero?.path[0])] ?? "titulo" };
 }
 
 /** El servidor es de una version nueva y ya no conoce la accion de este formulario: repetir el envio no sirve. */
@@ -322,7 +370,28 @@ const OTRA_VERSION = {
   editar: "VICINO se actualizó mientras editabas y estos cambios ya no se pueden guardar. Copia lo que escribiste, actualiza la página y vuelve a hacerlos.",
 } as const;
 
-export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2 }: ProductFormProps) {
+const SE_PIERDEN_LOS_CAMBIOS = "Se perderán los cambios que hiciste en esta publicación.";
+
+/** Sin sesión el almacén no recibe las fotos, y volver a tocar el botón no sirve. */
+const SESION_CERRADA = {
+  create: "Tu sesión se cerró. Entra otra vez para publicar. Lo que escribiste se queda guardado; las fotos y la ubicación se vuelven a poner.",
+  edit: "Tu sesión se cerró. Entra otra vez para guardar y vuelve a hacer estos cambios.",
+} as const;
+
+const AVISO_DEL_RESPALDO = {
+  buscando: "Un momento: vemos si lo último que mandaste se publicó.",
+  publicada: "Lo último que mandaste sí se publicó. Aquí puedes hacer otra publicación.",
+  repuesto: "Recuperamos lo que habías escrito. Vuelve a poner las fotos y la ubicación.",
+  "con duda": "Recuperamos lo que habías escrito, pero no pudimos ver si ya se publicó. Revisa tus publicaciones: si ya está, toca «Empezar de nuevo». Si no, vuelve a poner las fotos y la ubicación.",
+} as const;
+
+/** Publicada: la accion redirige a su ficha. A /login tambien redirige, y ahi no se guardo nada. */
+function yaSePublico(redireccion: unknown): boolean {
+  const { digest } = redireccion as { digest?: unknown };
+  return typeof digest === "string" && digest.includes("from=publication");
+}
+
+export function ProductForm({ userId, mode = "create", initialValues, sellerInactive = false, decimalesAproximada = 2, ubicacionAnterior, citasPorVenir }: ProductFormProps) {
   const navigationId = useId();
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
   const router = useRouter();
@@ -330,7 +399,12 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const submittingRef = useRef(false);
   const idPublicacionRef = useRef<string | null>(null);
   const [error, setError] = useState("");
+  // Un objeto nuevo en cada toque: el mismo rechazo vuelve a llevar a su campo.
+  const [rechazo, setRechazo] = useState<Rechazo | null>(null);
   const [loading, setLoading] = useState(false);
+  const [progreso, setProgreso] = useState("");
+  const [preguntaSinFoto, setPreguntaSinFoto] = useState(false);
+  const sinFotoRespondidaRef = useRef(false);
   const [tipoSeleccionado, setTipoSeleccionado] = useState<"producto" | "servicio">(
     initialValues?.tipo ?? "producto",
   );
@@ -342,6 +416,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   );
   const [estado, setEstado] = useState<string>(initialValues?.estado ?? "");
   const [color, setColor] = useState<string>(initialValues?.color ?? "");
+  // null: nadie la ha elegido y sale la que toca a esa opcion.
+  const [entrega, setEntrega] = useState<string | null>(null);
   const [categorySearch, setCategorySearch] = useState("");
   const [categoryOpen, setCategoryOpen] = useState(false);
   // lat/lng nacen de lo guardado cuando se edita. Antes arrancaban en 0,0
@@ -361,20 +437,31 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   // Solo una accion del vendedor sobre el mapa o el modo la enciende: abrir la
   // edicion y guardar el precio o las fotos deja la ubicacion como estaba.
   const [ubicacionTocada, setUbicacionTocada] = useState(false);
+  // Cuántas veces puso la anterior: el mapa solo lee su punto inicial al montarse.
+  const [vecesAnterior, setVecesAnterior] = useState(0);
+  const avisoUbicacionRef = useRef<HTMLParagraphElement>(null);
   const [precioNegociable, setPrecioNegociable] = useState(initialValues?.precio_negociable ?? false);
   const [modoPrecio, setModoPrecio] = useState(initialValues?.modo_precio ?? "precio");
+  const [unidad, setUnidad] = useState(unidadAlAbrir(initialValues?.unidad_precio, mode === "edit"));
   const [allowAppointments, setAllowAppointments] = useState(initialValues?.allow_appointments ?? false);
-  const [apptStart, setApptStart] = useState(
-    toHHMM(initialValues?.appointment_start_time, "09:00"),
+  const horarioGuardado = {
+    empieza: toHHMM(initialValues?.appointment_start_time, "09:00"),
+    termina: toHHMM(initialValues?.appointment_end_time, "18:00"),
+  };
+  const [apptStart, setApptStart] = useState(horarioGuardado.empieza);
+  const [apptEnd, setApptEnd] = useState(horarioGuardado.termina);
+  const fueraDelHorario = citasFueraDelHorario(
+    citasPorVenir, { empieza: apptStart, termina: apptEnd }, apptStart !== horarioGuardado.empieza || apptEnd !== horarioGuardado.termina,
   );
-  const [apptEnd, setApptEnd] = useState(
-    toHHMM(initialValues?.appointment_end_time, "18:00"),
-  );
+  // Solo si las daba al abrir: es lo que está por cambiar.
+  const sinDarCitas = initialValues?.allow_appointments && !allowAppointments ? citasAlDejarDeDarlas(citasPorVenir) : null;
   const [apptDuration, setApptDuration] = useState(
     initialValues?.appointment_duration_minutes != null
       ? String(initialValues.appointment_duration_minutes)
       : "60",
   );
+  // Al editar, undefined mientras no se toquen: una pestaña abierta desde hace rato no pisa los de ahora.
+  const [diasElegidos, setDiasElegidos] = useState<DiasDeAtencion | undefined>(mode === "edit" ? undefined : null);
   const [media, setMedia] = useState<MediaItem[]>(
     (initialValues?.galeria_imagenes ?? []).map((url) => ({
       id: url,
@@ -392,10 +479,52 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   const objectUrlsRef = useRef(new Set<string>());
   const uploadPathsRef = useRef(new Map<File, string>());
   const uploadedRef = useRef(new Map<File, string>());
+  /** Por ruta: subidas que vencieron su tope y siguen vivas. Se cumplen solo si terminan bien. */
+  const subidasTardiasRef = useRef(new Map<string, Promise<{ error: null }>>());
   const newPathsRef = useRef(new Set<string>());
   const uncertainSavePathsRef = useRef(new Set<string>());
   // Un envio sin respuesta pudo quedar guardado, y el tipo no cambia despues de publicar.
   const [respuestaPerdida, setRespuestaPerdida] = useState(false);
+  // La accion contesto que la publicacion ya quedo y que falta algo para terminarla.
+  const [yaSalio, setYaSalio] = useState(false);
+  // Se vuelve a mandar una que ya se habia mandado, y aqui faltan las fotos y otras cosas de aquel envio.
+  const recuperadaRef = useRef(false);
+  const respaldo = useRespaldo({
+    formRef, userId, activo: mode === "create", categories, tipo: tipoSeleccionado, modoPrecio, unidad: unidad || null,
+    detalles: {
+      estado, color, negociable: precioNegociable, entrega, citas: allowAppointments,
+      empiezan: apptStart, terminan: apptEnd, duran: apptDuration, dias: diasElegidos ?? null,
+    },
+    poner: (guardado, conDuda) => {
+      // Sin tipo guardado lo dicen las categorias: las de un servicio se descartarian.
+      const deServicio = guardado.categories.some(({ slug }) => CATEGORIES.find((c) => c.slug === slug)?.type === "servicio");
+      const tipo = guardado.tipo ?? (deServicio ? "servicio" : "producto");
+      const conReservacion = tipo === "servicio" && guardado.modoPrecio === "reservacion";
+      setTipoSeleccionado(tipo);
+      setCategories(filterCategoriesByTipo(guardado.categories, tipo).slice(0, 3));
+      setModoPrecio(guardado.modoPrecio === "reservacion" && !conReservacion ? "precio" : guardado.modoPrecio ?? "precio");
+      setUnidad(guardado.unidad ?? "");
+      setEstado(guardado.detalles.estado);
+      setColor(guardado.detalles.color);
+      setPrecioNegociable(guardado.detalles.negociable);
+      setEntrega(guardado.detalles.entrega);
+      setAllowAppointments(guardado.detalles.citas);
+      setApptStart(guardado.detalles.empiezan);
+      setApptEnd(guardado.detalles.terminan);
+      setApptDuration(guardado.detalles.duran);
+      setDiasElegidos(guardado.detalles.dias);
+      idPublicacionRef.current = guardado.enDuda;
+      recuperadaRef.current = guardado.enDuda !== null;
+      setRespuestaPerdida(conDuda);
+      setYaSalio(false);
+    },
+  });
+  useEffect(() => {
+    const campo = rechazo && formRef.current?.querySelector<HTMLElement>(`#${rechazo.campo}`);
+    if (!campo) return;
+    campo.scrollIntoView({ block: "center", behavior: "instant" });
+    campo.focus({ preventScroll: true });
+  }, [rechazo]);
   useEffect(() => () => {
     preparationRef.current?.abort();
     objectUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
@@ -582,25 +711,63 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   async function cleanupNewUploads() {
     const paths = [...newPathsRef.current].filter(path => !uncertainSavePathsRef.current.has(path));
     if (!paths.length) return;
-    const { error } = await createClient().storage.from("product-media").remove(paths);
-    if (error) { console.warn("Could not clean new media uploads", error.message); return; }
-    paths.forEach(path => newPathsRef.current.delete(path));
-    for (const file of uploadedRef.current.keys()) {
-      const path = uploadPathsRef.current.get(file);
-      if (path && paths.includes(path)) uploadedRef.current.delete(file);
+    let confirmada = false;
+    try {
+      const { error } = await conTope(createClient().storage.from("product-media").remove(paths), TOPE_LIMPIEZA_MS);
+      if (error) console.warn("Could not clean new media uploads", error.message);
+      else confirmada = true;
+    } catch (error) { console.warn("Could not clean new media uploads", error); }
+    if (confirmada) paths.forEach(path => newPathsRef.current.delete(path));
+    paths.forEach(path => subidasTardiasRef.current.delete(path));
+    for (const [file, path] of [...uploadPathsRef.current]) {
+      if (!paths.includes(path)) continue;
+      uploadedRef.current.delete(file);
+      // Un borrado sin confirmar puede llegar tarde: el siguiente intento sube a otra ruta,
+      // para que no se lleve la foto ya publicada.
+      if (!confirmada) uploadPathsRef.current.delete(file);
     }
+  }
+
+  /** Sin portada también se publica: un fallo aquí no detiene el envío. */
+  async function subirPortada(video: File) {
+    const path = uploadPathsRef.current.get(video);
+    if (!path) return;
+    const thumbPath = path.replace(/\.[^.]+$/, "_thumb.jpg");
+    if (newPathsRef.current.has(thumbPath)) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const thumb = await Promise.race([
+        pendingThumbsRef.current.get(video) ?? Promise.resolve(null),
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 8000); }),
+      ]);
+      if (thumb) {
+        const bucket = createClient().storage.from("product-media");
+        const { error: thumbError } = await conTope(bucket.upload(thumbPath, thumb, { contentType: "image/jpeg", cacheControl: CACHE_INMUTABLE }));
+        if (!thumbError) newPathsRef.current.add(thumbPath);
+        else console.warn("Video thumbnail upload failed", thumbError.message);
+      }
+    } catch (error) {
+      reportarError(error, { tags: { action: "productForm", step: "video_thumbnail" }, level: "warning" });
+    } finally { clearTimeout(timer); }
   }
 
   async function uploadMediaAndBuildGallery(): Promise<string[]> {
     setUploading(true);
     const bucket = createClient().storage.from("product-media");
     const finalUrls: string[] = [];
+    const porSubir = media.filter((item): item is PendingMedia => item.kind === "pending" && !uploadedRef.current.has(item.file));
+    let vencioUnaSubida = false;
     try {
       // Sequential upload bounds memory/network pressure and lets cleanup wait for every completed write.
       for (const item of media) {
         if (item.kind === "existing") { finalUrls.push(item.url); continue; }
         const cached = uploadedRef.current.get(item.file);
-        if (cached) { finalUrls.push(cached); continue; }
+        if (cached) {
+          // Si terminó después del tope, su portada quedó pendiente.
+          if (item.isVideo) await subirPortada(item.file);
+          finalUrls.push(cached);
+          continue;
+        }
         const limit = item.isVideo ? VIDEO_OUTPUT_MAX_BYTES : IMAGE_OUTPUT_MAX_BYTES;
         if (item.file.size > limit) throw new Error("El archivo preparado supera el límite de publicación. Vuelve a seleccionarlo.");
         let path = uploadPathsRef.current.get(item.file);
@@ -609,14 +776,37 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           path = `${userId}/${crypto.randomUUID()}.${extension}`;
           uploadPathsRef.current.set(item.file, path);
         }
+        setProgreso(avisoDeSubida(item, porSubir));
+        const tope = item.isVideo ? TOPE_VIDEO_MS : TOPE_FOTO_MS;
+        const { data } = bucket.getPublicUrl(path);
+        const anotar = () => {
+          // Tras «Empezar de nuevo» ya no es de esta publicacion.
+          if (uploadPathsRef.current.get(item.file) !== path) return;
+          newPathsRef.current.add(path);
+          uploadedRef.current.set(item.file, data.publicUrl);
+        };
         // Storage deliberately grants no UPDATE. Recover a lost response by
         // comparing bytes at this File's UUID; never overwrite an existing object.
-        const { error: uploadError } = await bucket.upload(path, item.file, { cacheControl: CACHE_INMUTABLE, contentType: item.file.type });
+        const subida = bucket.upload(path, item.file, { cacheControl: CACHE_INMUTABLE, contentType: item.file.type });
+        const tardia = subidasTardiasRef.current.get(path);
+        const { error: uploadError } = await conTope(tardia ? Promise.race([subida, tardia]) : subida, tope).catch((err: unknown) => {
+          if (!esTope(err)) throw err;
+          vencioUnaSubida = true;
+          // La petición no se puede cancelar. Si termina bien después, el reintento no la sube otra vez.
+          const termina = new Promise<{ error: null }>((bien) => {
+            void subida.then(({ error }) => { if (!error) { anotar(); bien({ error: null }); } }, () => {});
+          });
+          subidasTardiasRef.current.set(path, tardia ? Promise.race([tardia, termina]) : termina);
+          throw new Error(`${item.isVideo ? "Un video" : "Una foto"} tardó demasiado en subir. Revisa tu conexión y vuelve a tocar «${mode === "edit" ? "Guardar" : "Publicar"}»: lo que escribiste y tus fotos siguen aquí.`);
+        });
         if (uploadError) {
           const duplicate = uploadError.statusCode === "409" || uploadError.statusCode === "400" && /already exists/i.test(uploadError.message);
           if (!duplicate) throw new Error("No pudimos subir uno de los archivos. Inténtalo de nuevo.");
-          const { data: previous } = bucket.getPublicUrl(path);
-          const stored = await readStoredMedia(previous.publicUrl, limit);
+          const stored = await readStoredMedia(data.publicUrl, limit, fetch, tope).catch((err: unknown) => {
+            // Ya está en el almacén y no se pudo comparar: es la red, no el archivo.
+            vencioUnaSubida = true;
+            throw err;
+          });
           const [expected, actual] = await Promise.all([
             crypto.subtle.digest("SHA-256", await item.file.arrayBuffer()),
             crypto.subtle.digest("SHA-256", await stored.arrayBuffer()),
@@ -625,31 +815,15 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             throw new Error("El archivo guardado no coincide. Vuelve a seleccionar la foto o video.");
           }
         }
-        newPathsRef.current.add(path);
-        const { data } = bucket.getPublicUrl(path);
-        uploadedRef.current.set(item.file, data.publicUrl);
+        anotar();
         finalUrls.push(data.publicUrl);
-        if (item.isVideo) {
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          try {
-            const thumb = await Promise.race([
-              pendingThumbsRef.current.get(item.file) ?? Promise.resolve(null),
-              new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 8000); }),
-            ]);
-            if (thumb) {
-              const thumbPath = path.replace(/\.[^.]+$/, "_thumb.jpg");
-              const { error: thumbError } = await bucket.upload(thumbPath, thumb, { contentType: "image/jpeg", cacheControl: CACHE_INMUTABLE });
-              if (!thumbError) newPathsRef.current.add(thumbPath);
-              else console.warn("Video thumbnail upload failed", thumbError.message);
-            }
-          } catch (error) {
-            reportarError(error, { tags: { action: "productForm", step: "video_thumbnail" }, level: "warning" });
-          } finally { clearTimeout(timer); }
-        }
+        if (item.isVideo) await subirPortada(item.file);
       }
       return finalUrls;
     } catch (error) {
-      await cleanupNewUploads();
+      setProgreso("");
+      // Con una subida lenta, lo que ya llegó se queda: el reintento sigue desde ahí.
+      if (!vencioUnaSubida) await cleanupNewUploads();
       throw error;
     } finally { setUploading(false); }
   }
@@ -670,23 +844,29 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     if (hayPunto) setUbicacionTocada(true);
   }
 
-  function validarAntesDeEnviar(): string | null {
+  function rechazar(motivo: Rechazo) {
+    setError(motivo.aviso);
+    setRechazo({ ...motivo });
+    setLoading(false);
+  }
+
+  function validarAntesDeEnviar(): Rechazo | null {
     if (mode === "create" && locationData.lat === 0 && locationData.lng === 0) {
-      return "Selecciona una ubicación en el mapa para tu publicación";
+      return { aviso: "Selecciona una ubicación en el mapa para tu publicación", campo: "aviso-ubicacion" };
     }
     // MP#08 #5c-2: validacion cliente del array de categorias. El zod del
     // servidor enforza la misma regla; este check ahorra un round-trip y
     // muestra el error en linea sin tocar la red.
     if (categories.length === 0) {
-      return "Selecciona al menos una categoría";
+      return { aviso: "Selecciona al menos una categoría", campo: "categorias" };
     }
     if (categories.filter((c) => c.is_primary).length !== 1) {
-      return "Marca exactamente una categoría como principal";
+      return { aviso: "Marca exactamente una categoría como principal", campo: "categorias" };
     }
     // La ventana de disponibilidad tiene que dar para al menos una cita.
     // Sin esto se guarda un rango invalido (ej. 12:00 a.m. a 12:00 a.m.) y
     // el calendario resultante no ofrece ni un horario, sin avisar nada.
-    if (allowAppointments) {
+    if (tipoSeleccionado === "servicio" && allowAppointments) {
       const [startH = 0, startM = 0] = apptStart.split(":").map(Number);
       const [endH = 0, endM = 0] = apptEnd.split(":").map(Number);
       const startMinutes = startH * 60 + startM;
@@ -695,17 +875,70 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       // es un horario sin llenar, no 24 horas.
       const ventana = endMinutes - startMinutes + (endMinutes < startMinutes ? 24 * 60 : 0);
       if (ventana < Number(apptDuration)) {
-        return "Tu horario de citas no alcanza para una sola cita. Revisa la hora de inicio, la de fin y la duración.";
+        return {
+          aviso: "Tu horario de citas no alcanza para una sola cita. Revisa la hora de inicio, la de fin y la duración.",
+          campo: "appointment_start_time",
+        };
       }
     }
     return null;
+  }
+
+  /** Este no quedo. Si uno anterior quedo, o se quedo sin respuesta, sigue apuntado. */
+  function olvidarEsteEnvio() {
+    if (!respuestaPerdida) respaldo.olvidarEnvio();
+  }
+
+  /** La publicacion quedo, o pudo quedar: lo que se subio es suyo y ningun intento posterior lo quita. */
+  function conservarLoSubido() {
+    newPathsRef.current.forEach(path => uncertainSavePathsRef.current.add(path));
+    setRespuestaPerdida(true);
+  }
+
+  /** La accion contesto con un aviso: el formulario se queda abierto, con todo en su sitio. */
+  async function atenderAviso(aviso: string, guardada = false) {
+    if (guardada) {
+      conservarLoSubido();
+      setYaSalio(true);
+    } else {
+      olvidarEsteEnvio();
+      await cleanupNewUploads();
+    }
+    setError(aviso);
+    liberarEnvio();
+  }
+
+  /** Otra publicacion. Del almacen no se borra nada: lo subido puede ser de una que si salio. */
+  function empezarDeNuevo() {
+    if (submittingRef.current) return;
+    media.forEach((item) => {
+      if (item.kind !== "pending") return;
+      releasePreview(item.preview);
+      if (item.coverPreview) releasePreview(item.coverPreview);
+    });
+    setMedia([]);
+    setMediaLimitExceeded(false);
+    setError("");
+    sinFotoRespondidaRef.current = false;
+    for (const ref of [pendingThumbsRef, uploadPathsRef, uploadedRef, subidasTardiasRef, newPathsRef, uncertainSavePathsRef]) ref.current.clear();
+    respaldo.empezarDeNuevo();
+  }
+
+  function liberarEnvio() {
+    setLoading(false);
+    setProgreso("");
+    submittingRef.current = false;
   }
 
   async function handleSubmit(formData: FormData) {
     if (submittingRef.current || preparationRef.current || cropperOpen) return;
     const validationError = validarAntesDeEnviar() ?? rechazoDeLosCampos(formData, mode);
     if (validationError) {
-      setError(validationError);
+      rechazar(validationError);
+      return;
+    }
+    if (mode === "create" && media.length === 0 && !sinFotoRespondidaRef.current) {
+      setPreguntaSinFoto(true);
       setLoading(false);
       return;
     }
@@ -719,8 +952,11 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     let saveStarted = false;
     try {
       const finalUrls = await uploadMediaAndBuildGallery();
+      setProgreso("Guardando…");
       formData.set("imagen_principal", finalUrls[0] ?? "");
       formData.set("galeria_imagenes", JSON.stringify(finalUrls));
+      // Si la publicacion queda y falta algo, este formulario se queda abierto y otro toque la termina.
+      formData.set("termina_lo_que_falte", "1");
 
       if (mode === "edit" && initialValues) {
         // Compute removed URLs = initial gallery minus surviving existing URLs.
@@ -733,50 +969,55 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         formData.set("removed_urls", JSON.stringify(removedUrls));
 
         saveStarted = true;
-        const result = await updateProductFull(initialValues.id, formData);
-        if (result?.error) {
-          await cleanupNewUploads();
-          setError(result.error);
-          setLoading(false);
-          submittingRef.current = false;
-        }
+        const result = await conTope(updateProductFull(initialValues.id, formData), TOPE_GUARDAR_MS);
+        if (result?.error) await atenderAviso(result.error, result.guardada);
         // El guardado confirmado vuelve al perfil con la cuadricula visible.
       } else {
         const sesionInteracciones = idSesionParaPublicacion();
         if (sesionInteracciones) formData.set("sesion_interacciones", sesionInteracciones);
         // El mismo id en cada intento: si el anterior si se guardo, la accion
         // encuentra esa publicacion en vez de crear otra igual.
-        idPublicacionRef.current ??= crypto.randomUUID();
-        formData.set("publicacion_id", idPublicacionRef.current);
+        const id = idPublicacionRef.current ??= crypto.randomUUID();
+        formData.set("publicacion_id", id);
+        // Lo que falta no es que se haya quitado: la accion conserva lo que ya estaba.
+        if (recuperadaRef.current) formData.set("recuperado", "1");
         saveStarted = true;
-        const result = await createProduct(formData);
-        if (result?.error) {
-          await cleanupNewUploads();
-          setError(result.error);
-          setLoading(false);
-          submittingRef.current = false;
-        }
+        respaldo.apuntarEnvio(id);
+        const envio = createProduct(formData);
+        // Aparte del tope: la respuesta puede llegar despues.
+        envio.catch((err: unknown) => {
+          if (yaSePublico(err) && idPublicacionRef.current === id) respaldo.terminar();
+        });
+        const result = await conTope(envio, TOPE_GUARDAR_MS);
+        if (result?.error) await atenderAviso(result.error, result.guardada);
       }
     } catch (err) {
-      if (esNavegacionDeNext(err)) throw err;
+      if (esNavegacionDeNext(err)) {
+        if (!yaSePublico(err)) olvidarEsteEnvio();
+        throw err;
+      }
       if (esAccionDeOtraVersion(err)) {
         // La accion no llego a correr: lo que se subio en este intento no lo usa nadie.
+        olvidarEsteEnvio();
         await cleanupNewUploads().catch(() => undefined);
         setError(mode === "edit"
           ? OTRA_VERSION.editar
           : respuestaPerdida ? OTRA_VERSION.crearConDuda : OTRA_VERSION.crear);
       } else if (saveStarted) {
-        // A lost action response may hide a committed row. Preserve its files across later retries too.
-        newPathsRef.current.forEach(path => uncertainSavePathsRef.current.add(path));
-        setRespuestaPerdida(true);
+        // A lost or late action response may hide a committed row. Preserve its files across later retries too.
+        conservarLoSubido();
         setError(mode === "edit"
           ? "No pudimos confirmar si se guardó. Vuelve a tocar «Guardar»."
           : "No pudimos confirmar si se publicó. Vuelve a tocar «Publicar»: no saldrá repetida.");
       } else {
-        setError(traducirError(err, "No se pudo guardar la publicación. Revisa tu conexión e intenta de nuevo.", (e) => reportarError(e, { tags: { action: "productForm", step: "submit" } })));
+        const aviso = traducirError(err, "No se pudo guardar la publicación. Revisa tu conexión e intenta de nuevo.", (e) => reportarError(e, { tags: { action: "productForm", step: "submit" } }));
+        setError(aviso);
+        liberarEnvio();
+        // Se pregunta después para no retrasar el aviso, y no pisa el de otro intento.
+        if (await seCerroLaSesion()) setError((actual) => (actual === aviso ? SESION_CERRADA[mode] : actual));
+        return;
       }
-      setLoading(false);
-      submittingRef.current = false;
+      liberarEnvio();
     }
   }
 
@@ -790,20 +1031,108 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
    */
   function enviarFormulario(form: HTMLFormElement) {
     const formData = new FormData(form);
-    startTransition(async () => { await handleSubmit(formData); });
+    startTransition(async () => {
+      // Lo que cambia antes del primer await no se pinta hasta que termina la transición entera.
+      await null;
+      await handleSubmit(formData);
+    });
+  }
+
+  function responderSinFoto(publicar: boolean) {
+    if (publicar) sinFotoRespondidaRef.current = true;
+    setPreguntaSinFoto(false);
+    if (!publicar) {
+      openMediaPicker();
+    } else if (formRef.current) {
+      setLoading(true);
+      enviarFormulario(formRef.current);
+    }
   }
 
   const isEdit = mode === "edit";
+  const esRenta = esRentaOInmueble(tipoSeleccionado, categories);
   // El aviso pide actualizar la pagina y dentro de la app no hay con que.
   const pideActualizar = (Object.values(OTRA_VERSION) as string[]).includes(error);
   const opcionesDeEntrega = DELIVERY_OPTIONS.filter((o) => (o.for as readonly string[]).includes(tipoSeleccionado));
   // Una entrega que ya no se ofrece se queda como esta mientras no se elija
   // otra: su opcion va sin valor y la accion no toca la columna. Sin ella el
   // navegador elige la primera y guardar otro cambio la reescribe.
-  const entregaGuardada = initialValues?.tipo_entrega ?? "punto_encuentro";
+  const entregaGuardada = initialValues?.tipo_entrega ?? (esRenta ? "acordar_chat" : "punto_encuentro");
   const conservarEntrega = isEdit && !opcionesDeEntrega.some((o) => o.value === entregaGuardada);
+  const entregaALaVista = opcionesDeEntrega.find((o) => o.value === entrega)?.value ?? (conservarEntrega ? "" : entregaGuardada);
 
+  function cambiarTipo(tipo: "producto" | "servicio") {
+    setTipoSeleccionado(tipo);
+    // "Reservación" solo existe para servicios; al cambiar a
+    // producto la opcion desaparece del select y el estado
+    // quedaria apuntando a un value inexistente.
+    if (tipo === "producto" && modoPrecio === "reservacion") setModoPrecio("precio");
+    setCategories((prev) => filterCategoriesByTipo(prev, tipo));
+  }
+
+  function elegirServicio() {
+    cambiarTipo("servicio");
+    // Con Inmuebles de principal seguiria marcada «Renta o inmueble».
+    if (esRenta) setCategories((prev) => ensureOnePrimary(sinInmuebles(prev)));
+  }
+
+  function elegirRenta() {
+    cambiarTipo("servicio");
+    setCategories(conInmuebles);
+  }
+
+  const esServicio = tipoSeleccionado === "servicio" && !esRenta;
+  const tipoFijo = isEdit || respuestaPerdida;
+  const ocupado = loading || uploading || !!preparing || cropperOpen;
+  const otroTipo = tipoSeleccionado === "producto" ? "servicio" : "producto";
+  // Con algo escrito se busca en los dos tipos: quien renta un cuarto no sabe que cuenta como servicio.
+  const gruposDeCategorias = categorySearch.trim() && !tipoFijo
+    ? [tipoSeleccionado, otroTipo, "otro"]
+    : [tipoSeleccionado, "otro"];
+  const categoriaOtros = tipoSeleccionado === "servicio" && OTROS_SERVICIOS_VISIBLE ? OTROS_SERVICIOS : OTROS_PRODUCTOS;
+  const categoriasEncontradas = buscarCategorias(categorySearch).filter(
+    (c) => gruposDeCategorias.includes(c.type) && (tipoSeleccionado === "producto" || !OTROS_SERVICIOS_VISIBLE || c.slug !== "otros"),
+  );
+  const yaElegida = (slug: string) => categories.some((sel) => sel.slug === slug);
+
+  function agregarCategoria({ slug, type }: (typeof CATEGORIES)[number]) {
+    if (type !== "otro" && type !== tipoSeleccionado) cambiarTipo(type);
+    // La primera categoria seleccionada se marca como principal.
+    setCategories((prev) => ensureOnePrimary([...prev, { slug, is_primary: false }]));
+    setCategoryOpen(false);
+    setCategorySearch("");
+  }
+
+  /** Al editar no hay respaldo: lo que no se guarda se pierde al salir. */
+  const elegidoAhora = JSON.stringify([
+    categories, estado, color, entregaALaVista, precioNegociable, modoPrecio, unidad, allowAppointments, apptStart, apptEnd, apptDuration,
+    diasElegidos === undefined ? "sin tocar" : diasElegidos, accionUbicacion, media.map(({ id }) => id),
+  ]);
+  const [elegidoAlAbrir] = useState(elegidoAhora);
+  const [preguntaSalir, setPreguntaSalir] = useState(false);
+  function hayCambios() {
+    if (elegidoAhora !== elegidoAlAbrir) return true;
+    const enUnaLinea = (texto: string) => texto.replace(/\r\n?/g, "\n");
+    return ["titulo", "descripcion", "precio"].some((nombre) => {
+      const campo = formRef.current?.elements.namedItem(nombre) as HTMLInputElement | HTMLTextAreaElement | null | undefined;
+      return !!campo && enUnaLinea(campo.value) !== enUnaLinea(campo.defaultValue);
+    });
+  }
+
+  // «Volver» pregunta aquí mismo; lo demás que saca de la pantalla, el «atrás» de Android incluido, con esto.
+  const preguntaAlSalir = useSalirSinGuardar(
+    () => isEdit && !submittingRef.current && hayCambios(),
+    SE_PIERDEN_LOS_CAMBIOS,
+  );
+
+  const focoAlVolver = useRef<Element | null>(null);
   function handleVolver() {
+    if (!isEdit || !hayCambios()) return salir();
+    focoAlVolver.current = document.activeElement;
+    setPreguntaSalir(true);
+  }
+
+  function salir() {
     const fromParam =
       typeof window !== "undefined"
         ? new URLSearchParams(window.location.search).get("from")
@@ -850,7 +1179,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             aria-label={isEdit ? "Volver a mis publicaciones" : "Volver"}
           />
           <h1 className="min-w-0 flex-1 font-heading text-xl font-bold text-[color:var(--fg)]">
-            {isEdit ? "Editar publicación" : "Publicar producto"}
+            {isEdit ? "Editar publicación" : "Nueva publicación"}
           </h1>
           <button
             type="button"
@@ -867,14 +1196,14 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               }
               const err = validarAntesDeEnviar();
               if (err) {
-                setError(err);
+                rechazar(err);
                 return;
               }
               setError("");
               setLoading(true);
               enviarFormulario(form);
             }}
-            disabled={loading || uploading || !!preparing || cropperOpen}
+            disabled={ocupado}
             className="min-h-12 min-w-[8rem] justify-center shrink-0 inline-flex items-center gap-2 rounded-full bg-[color:var(--brand)] px-4 py-2 text-sm font-semibold text-white transition-all hover:bg-[color:var(--brand-dark)] active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-[color:var(--brand-tint-strong)]"
           >
             {loading || uploading ? (
@@ -889,18 +1218,22 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             )}
           </button>
         </div>
+        {/* Al editar, el botón ya dice «Guardando…»: ahí solo se anuncia. */}
+        <p role="status" className={progreso && (uploading || !isEdit) ? "mt-2 text-right text-sm text-[color:var(--fg-muted)]" : "sr-only"}>
+          {progreso}
+        </p>
         {error && (
           <div role="alert" className="mt-3 rounded-xl bg-[rgba(255,59,48,0.10)] p-4 text-sm text-[color:var(--danger)] shadow-[inset_0_0_0_1px_rgba(255,59,48,0.30)]">
             <p className="flex items-center gap-2 font-semibold">
               <span aria-hidden="true" className="text-lg">⚠️</span> {error}
             </p>
-            {pideActualizar && (
+            {(pideActualizar || error === SESION_CERRADA[mode]) && (
               <button
                 type="button"
-                onClick={() => window.location.reload()}
+                onClick={() => (pideActualizar ? window.location.reload() : irAEntrar())}
                 className="mt-3 min-h-11 rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
-                Actualizar
+                {pideActualizar ? "Actualizar" : "Entrar"}
               </button>
             )}
           </div>
@@ -913,15 +1246,34 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             Tu perfil de vendedor está inactivo
           </p>
           <p className="text-[color:var(--fg-muted)]">
-            Para publicar productos, necesitas activar el modo vendedor en{" "}
+            Para publicar, necesitas activar el modo vendedor en{" "}
             <Link
               href="/perfil"
-              className="font-semibold text-[color:var(--brand-hi)] underline transition-colors hover:text-[color:var(--brand)]"
+              className="font-semibold text-brand-texto underline transition-colors hover:decoration-2"
             >
               tu perfil
             </Link>
             .
           </p>
+        </div>
+      )}
+
+      {respaldo.recuperado && (
+        <div role="status" className="mb-6 rounded-2xl bg-[color:var(--card-2)] p-4 text-sm text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)]">
+          <p>{AVISO_DEL_RESPALDO[respaldo.recuperado]}</p>
+          {/* El margen se come el relleno de los enlaces: así empiezan donde empieza el texto. */}
+          <div className="-mx-3 -mb-2 mt-1 flex flex-wrap empty:hidden">
+            {(respaldo.recuperado === "con duda" || respaldo.recuperado === "publicada") && (
+              <Link href="/perfil?tab=products" className="inline-flex min-h-11 items-center rounded-full px-3 font-semibold underline underline-offset-4">
+                Ver mis publicaciones
+              </Link>
+            )}
+            {(respaldo.recuperado === "con duda" || respaldo.recuperado === "repuesto") && (
+              <button type="button" onClick={empezarDeNuevo} disabled={ocupado} className="min-h-11 rounded-full px-3 font-semibold underline underline-offset-4 disabled:opacity-40">
+                Empezar de nuevo
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -932,6 +1284,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         // Lo que se manda se leyo al tocar el boton: un cambio hecho mientras sube no saldria.
         // El boton y el aviso van fuera del formulario y siguen vivos.
         inert={loading}
+        onInput={respaldo.alEscribir}
         onSubmit={(event) => {
           event.preventDefault();
           enviarFormulario(event.currentTarget);
@@ -939,23 +1292,27 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         className="rounded-3xl product-card-custom p-6 md:p-8 space-y-6 animate-scale-in"
       >
       {/* Tipo Toggle / Locked Display */}
-      {isEdit || respuestaPerdida ? (
+      {tipoFijo ? (
         <div className="space-y-3 pb-4 border-b border-border/40">
-          <label className="text-sm font-semibold tracking-wide uppercase text-muted-foreground/80">Tipo de publicación</label>
+          <label className="text-sm font-semibold tracking-wide uppercase text-muted-foreground">Tipo de publicación</label>
           <div className="flex items-center gap-3 rounded-2xl product-card-custom p-4">
             {tipoSeleccionado === "producto" ? (
               <PackageOpen className="h-5 w-5 text-[color:var(--fg)]" />
+            ) : esRenta ? (
+              <IconoDeRenta className="h-5 w-5 text-[color:var(--fg)]" />
             ) : (
               <Store className="h-5 w-5 text-[color:var(--fg)]" />
             )}
             <div className="flex-1">
               <p className="text-sm font-semibold text-[color:var(--fg)]">
-                {tipoSeleccionado === "producto" ? "Producto físico" : "Servicio local"}
+                {tipoSeleccionado === "producto" ? "Producto físico" : esRenta ? TEXTOS_DE_RENTA.nombre : "Servicio local"}
               </p>
               <p className="text-xs text-[color:var(--fg-muted)] mt-0.5">
-                {isEdit
+                {isEdit || yaSalio
                   ? "No se puede cambiar después de publicar."
-                  : "Puede que ya se haya publicado así, y después no se puede cambiar. Para elegir otro, sal y vuelve a entrar a «Vender»; lo que escribiste no se guarda."}
+                  : `Puede que ya se haya publicado así, y después no se puede cambiar. Para elegir otro, ${respaldo.recuperado
+                    ? "toca «Empezar de nuevo»."
+                    : "sal y vuelve a entrar a «Vender»; las fotos y la ubicación no se guardan."}`}
               </p>
             </div>
           </div>
@@ -963,7 +1320,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         </div>
       ) : (
         <div className="space-y-3 pb-4 border-b border-border/40">
-          <label className="text-sm font-semibold tracking-wide uppercase text-muted-foreground/80">¿Qué tipo de publicación es?</label>
+          <label className="text-sm font-semibold tracking-wide uppercase text-muted-foreground">¿Qué tipo de publicación es?</label>
           <div className="grid grid-cols-2 gap-3">
             <label className="group relative cursor-pointer">
               <input
@@ -971,18 +1328,11 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 name="tipo"
                 value="producto"
                 checked={tipoSeleccionado === "producto"}
-                onChange={() => {
-                  setTipoSeleccionado("producto");
-                  // "Reservación" solo existe para servicios; al cambiar a
-                  // producto la opcion desaparece del select y el estado
-                  // quedaria apuntando a un value inexistente.
-                  if (modoPrecio === "reservacion") setModoPrecio("precio");
-                  setCategories((prev) => filterCategoriesByTipo(prev, "producto"));
-                }}
+                onChange={() => cambiarTipo("producto")}
                 className="peer sr-only"
               />
               <div className={cn(
-                "flex flex-col items-center justify-center rounded-2xl p-4 transition-all duration-200",
+                "flex flex-col items-center justify-center rounded-2xl p-4 transition-all duration-200 peer-focus-visible:ring-2 peer-focus-visible:ring-primary",
                 tipoSeleccionado === "producto"
                   ? "bg-white text-black"
                   : "product-card-custom text-[color:var(--fg-muted)] hover:opacity-90"
@@ -1002,28 +1352,26 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 type="radio"
                 name="tipo"
                 value="servicio"
-                checked={tipoSeleccionado === "servicio"}
-                onChange={() => {
-                  setTipoSeleccionado("servicio");
-                  setCategories((prev) => filterCategoriesByTipo(prev, "servicio"));
-                }}
+                checked={esServicio}
+                onChange={elegirServicio}
                 className="peer sr-only"
               />
               <div className={cn(
-                "flex flex-col items-center justify-center rounded-2xl p-4 transition-all duration-200",
-                tipoSeleccionado === "servicio"
+                "flex flex-col items-center justify-center rounded-2xl p-4 transition-all duration-200 peer-focus-visible:ring-2 peer-focus-visible:ring-primary",
+                esServicio
                   ? "bg-white text-black"
                   : "product-card-custom text-[color:var(--fg-muted)] hover:opacity-90"
               )}>
-                <Store className={cn("mb-2 h-6 w-6 transition-colors", tipoSeleccionado === "servicio" ? "text-black" : "text-[color:var(--fg-muted)]")} />
+                <Store className={cn("mb-2 h-6 w-6 transition-colors", esServicio ? "text-black" : "text-[color:var(--fg-muted)]")} />
                 <span className="text-sm font-semibold">Servicio local</span>
               </div>
-              {tipoSeleccionado === "servicio" && (
+              {esServicio && (
                 <div className="absolute right-3 top-3 text-black">
                   <CheckCircle2 className="h-4 w-4" />
                 </div>
               )}
             </label>
+            {opcionDeRenta(esRenta, elegirRenta)}
           </div>
         </div>
       )}
@@ -1034,7 +1382,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           <div className="flex items-center justify-between">
             <div>
               <p id={`${navigationId}-citas`} className="text-sm font-medium text-foreground">Permitir agendar citas</p>
-              <p id={`${navigationId}-citas-ayuda`} className="text-xs text-muted-foreground mt-0.5">Los compradores podrán reservar horarios</p>
+              <p id={`${navigationId}-citas-ayuda`} className="text-xs text-muted-foreground mt-0.5">{esRenta ? TEXTOS_DE_RENTA.citas : "Los compradores podrán reservar horarios"}</p>
+              <div role="status">{sinDarCitas && <p className="mt-1 text-xs font-medium text-foreground">{sinDarCitas}</p>}</div>
             </div>
             <InterruptorFormulario
               activo={allowAppointments}
@@ -1047,6 +1396,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
 
           {allowAppointments && (
             <div className="space-y-3 pt-3 border-t border-border/30">
+              <DiasQueAtiende guardados={initialValues?.appointment_days} elegidos={diasElegidos} onElegir={setDiasElegidos} citasPorVenir={citasPorVenir} />
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label htmlFor="appointment_start_time" className="text-xs text-muted-foreground">Mis citas empiezan a las:</label>
@@ -1078,11 +1428,14 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 </div>
               </div>
               {/* Elegir a.m. por p.m. se nota aqui, antes de publicar. */}
-              <p role="status" className={cn("text-xs", apptEnd < apptStart ? "font-medium text-foreground" : "text-muted-foreground")}>
-                {apptEnd < apptStart
-                  ? `Terminas al día siguiente, a ${laHora(apptEnd)}`
-                  : "Si atiendes de noche, puedes terminar después de medianoche."}
-              </p>
+              <div role="status" className="space-y-1 text-xs">
+                <p className={apptEnd < apptStart ? "font-medium text-foreground" : "text-muted-foreground"}>
+                  {apptEnd < apptStart
+                    ? `Terminas al día siguiente, a ${laHora(apptEnd)}`
+                    : "Si atiendes de noche, puedes terminar después de medianoche."}
+                </p>
+                {fueraDelHorario && <p className="font-medium text-foreground">{fueraDelHorario}</p>}
+              </div>
               <div className="space-y-1.5">
                 <label htmlFor="appointment_duration_minutes" className="text-xs text-muted-foreground">Cada cita dura:</label>
                 <select name="appointment_duration_minutes" id="appointment_duration_minutes" value={apptDuration} onChange={(e) => setApptDuration(e.target.value)}
@@ -1118,7 +1471,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
             minLength={3}
             maxLength={120}
             defaultValue={initialValues?.titulo ?? ""}
-            placeholder={tipoSeleccionado === "producto" ? "Ej: iPhone 13 Pro Max - Como nuevo" : "Ej: Clases de regularización de matemáticas"}
+            placeholder={esRenta ? TEXTOS_DE_RENTA.titulo : tipoSeleccionado === "producto" ? "Ej: iPhone 13 Pro Max - Como nuevo" : "Ej: Clases de regularización de matemáticas"}
             className="w-full rounded-xl product-card-btn px-4 py-3 text-sm outline-none transition-all focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground/50"
           />
         </div>
@@ -1178,8 +1531,9 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               </div>
             </>
           ) : (
-            <p className="text-xs text-muted-foreground">No se mostrará precio. El comprador te contactará.</p>
+            <p className="text-xs text-muted-foreground">{esRenta ? TEXTOS_DE_RENTA.sinPrecio : "No se mostrará precio. El comprador te contactará."}</p>
           )}
+          {campoDeUnidad(unidad, modoPrecio === "precio", setUnidad)}
         </div>
 
         {/* Precio negociable */}
@@ -1188,7 +1542,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           <div className="flex items-center justify-between">
             <div>
               <p id={`${navigationId}-negociable`} className="text-sm font-medium text-foreground">Precio negociable</p>
-              <p id={`${navigationId}-negociable-ayuda`} className="text-xs text-muted-foreground mt-0.5">El comprador puede proponer otro precio</p>
+              <p id={`${navigationId}-negociable-ayuda`} className="text-xs text-muted-foreground mt-0.5">{esRenta ? TEXTOS_DE_RENTA.negociable : "El comprador puede proponer otro precio"}</p>
             </div>
             <InterruptorFormulario
               activo={precioNegociable}
@@ -1202,12 +1556,12 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         )}
 
         {/* Categorias — multi-select hasta 3, una marcada como principal (MP#08 #5c-2) */}
-        <div className="space-y-2 relative">
+        <div id="categorias" role="group" aria-label="Categorías" tabIndex={-1} className="space-y-2 relative">
           <div className="flex items-baseline justify-between gap-2">
             <label className="text-sm font-medium text-foreground/80">
               Categorías
             </label>
-            <span className="text-xs text-muted-foreground/70">{categories.length}/3</span>
+            <span className="text-xs text-muted-foreground">{categories.length}/3</span>
           </div>
           <input
             type="hidden"
@@ -1272,7 +1626,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               className={cn(
                 "w-full flex items-center justify-between rounded-xl product-card-btn px-4 py-3 text-sm outline-none transition-all hover:opacity-90",
                 categoryOpen && "ring-2 ring-primary/20",
-                "text-muted-foreground/80"
+                "text-muted-foreground"
               )}
             >
               {categories.length === 0 ? "Selecciona una categoría" : "Agregar otra categoría"}
@@ -1296,38 +1650,21 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                 </div>
               </div>
               <div className="overflow-y-auto max-h-48 p-1">
-                {[tipoSeleccionado, "otro"].map((type) => {
+                {gruposDeCategorias.map((type) => {
                   const label = type === "producto" ? "Productos" : type === "servicio" ? "Servicios" : "Otros";
-                  const cats = CATEGORIES.filter((c) =>
-                    c.type === type
-                    && !c.hidden_in_form
-                    && !categories.some((sel) => sel.slug === c.slug)
-                    && (
-                      // Se busca tambien en los ejemplos. Sin esto, teclear
-                      // "gomitas" no devolvia nada aunque "Dulces y Postres"
-                      // estuviera ahi: el vendedor no busca el nombre del
-                      // cajon, busca su producto.
-                      c.name.toLowerCase().includes(categorySearch.toLowerCase())
-                      || c.ejemplos.toLowerCase().includes(categorySearch.toLowerCase())
-                    )
-                  );
+                  const cats = categoriasEncontradas.filter((c) => c.type === type && !yaElegida(c.slug));
                   if (cats.length === 0) return null;
                   return (
                     <div key={type}>
-                      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/50 px-3 py-1.5">{label}</p>
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-3 py-1.5">{label}</p>
+                      {type === otroTipo && (
+                        <p className="px-3 pb-1.5 text-xs text-muted-foreground">Tu publicación será un {otroTipo}.</p>
+                      )}
                       {cats.map(cat => (
                         <button
                           key={cat.slug}
                           type="button"
-                          onClick={() => {
-                            setCategories((prev) => {
-                              // La primera categoria seleccionada se marca como principal.
-                              const isFirst = prev.length === 0;
-                              return [...prev, { slug: cat.slug, is_primary: isFirst }];
-                            });
-                            setCategoryOpen(false);
-                            setCategorySearch("");
-                          }}
+                          onClick={() => agregarCategoria(cat)}
                           className="w-full text-left px-3 py-2 rounded-lg transition-colors hover:bg-[color:var(--bg-elev-2)]"
                         >
                           <span className="block text-sm">{cat.name}</span>
@@ -1339,6 +1676,22 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
                     </div>
                   );
                 })}
+                {categoriasEncontradas.every((c) => yaElegida(c.slug)) && (
+                  <div className="px-3 py-2">
+                    <p role="status" className="text-sm text-muted-foreground">
+                      {categoriasEncontradas.length > 0 ? "Ya la elegiste." : "No la encontramos."}
+                    </p>
+                    {categoriasEncontradas.length === 0 && !yaElegida(categoriaOtros.slug) && (
+                      <button
+                        type="button"
+                        onClick={() => agregarCategoria(categoriaOtros)}
+                        className="mt-1 min-h-11 text-sm font-semibold text-brand-texto"
+                      >
+                        Elegir «{categoriaOtros.name}»
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1356,7 +1709,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
           maxLength={5000}
           rows={5}
           defaultValue={initialValues?.descripcion ?? ""}
-          placeholder="Describe los detalles, condición, medidas, o lo que incluye tu servicio..."
+          placeholder={esRenta ? TEXTOS_DE_RENTA.descripcion : "Describe los detalles, condición, medidas, o lo que incluye tu servicio..."}
           className="w-full rounded-xl product-card-btn px-4 py-3 text-sm outline-none transition-all focus:ring-2 focus:ring-primary/20 resize-y placeholder:text-muted-foreground/50"
         />
       </div>
@@ -1415,11 +1768,13 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
       {/* Ubicación con mapa */}
       <div className="space-y-2 pt-2">
         <label className="text-sm font-medium text-foreground/80">
-          Ubicación {!isEdit && <span className="text-[color:var(--brand)] font-medium text-xs ml-1">* obligatorio</span>}
+          Ubicación {!isEdit && <span className="text-brand-texto font-medium text-xs ml-1">* obligatorio</span>}
         </label>
         {isEdit && (
-          <p className="text-xs text-muted-foreground">
-            La ubicación guardada se conserva si no tocas el mapa. Mueve el marcador solo si quieres cambiarla.
+          <p className="text-xs text-muted-foreground" aria-live="polite">
+            {locationCleared
+              ? "Sin ubicación, esta publicación deja de salir en el mapa y entre lo que está cerca."
+              : "La ubicación guardada se conserva si no tocas el mapa. Mueve el marcador solo si quieres cambiarla."}
           </p>
         )}
         <input type="hidden" name="remove_location" value={String(locationCleared)} />
@@ -1428,12 +1783,36 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         <input type="hidden" name="ubicacion" value={locationData.address} />
         <input type="hidden" name="ubicacion_lat" value={locationData.lat || ""} />
         <input type="hidden" name="ubicacion_lng" value={locationData.lng || ""} />
-        {!isEdit && <p className="text-xs text-muted-foreground">Elige en el mapa dónde realizarás la entrega.</p>}
+        {!isEdit && (
+          <p id="aviso-ubicacion" ref={avisoUbicacionRef} tabIndex={-1} className="text-xs text-muted-foreground" aria-live="polite">
+            {vecesAnterior > 0 && hayPunto && mismoPunto(puntoActual, ubicacionAnterior ?? null)
+              ? "Pusimos la ubicación de tu última publicación. Si esta es en otro lugar, cámbiala aquí."
+              : esRenta ? TEXTOS_DE_RENTA.ubicacion : "Elige en el mapa dónde realizarás la entrega."}
+          </p>
+        )}
+        {/* Se ofrece en vez de ponerse sola: «Publicar» está siempre a la vista y el mapa no. */}
+        {!isEdit && ubicacionAnterior && !hayPunto && (
+          <button
+            type="button"
+            onClick={() => {
+              setLocationCleared(false);
+              setLocationData({ lat: ubicacionAnterior.lat, lng: ubicacionAnterior.lng, address: ubicacionAnterior.etiqueta });
+              setVecesAnterior((veces) => veces + 1);
+              // El botón se va al tocarlo: sin esto, el teclado volvía al principio de la página.
+              avisoUbicacionRef.current?.focus();
+            }}
+            className="min-h-11 w-full rounded-xl product-card-btn px-4 py-2 text-left text-sm font-medium text-foreground"
+          >
+            Usar la ubicación de tu última publicación
+            <span className="block text-xs font-normal text-muted-foreground"> {ubicacionAnterior.etiqueta}</span>
+          </button>
+        )}
         <DeliveryMap
+          key={vecesAnterior}
           showMapInitially
-          initialLat={initialValues?.ubicacion_lat ?? undefined}
-          initialLng={initialValues?.ubicacion_lng ?? undefined}
-          initialAddress={initialValues?.ubicacion ?? undefined}
+          initialLat={(vecesAnterior > 0 ? ubicacionAnterior?.lat : initialValues?.ubicacion_lat) ?? undefined}
+          initialLng={(vecesAnterior > 0 ? ubicacionAnterior?.lng : initialValues?.ubicacion_lng) ?? undefined}
+          initialAddress={(vecesAnterior > 0 ? ubicacionAnterior?.etiqueta : initialValues?.ubicacion) ?? undefined}
           precision={precision}
           decimalesAproximada={decimalesAproximada}
           controlEntreBuscadorYMapa={puedeConservarExacta ? (
@@ -1470,11 +1849,12 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
 
         {/* Tipo de entrega */}
         <div className="space-y-2">
-          <label htmlFor="tipo_entrega" className="text-sm font-medium text-foreground/80">Opciones de entrega</label>
+          <label htmlFor="tipo_entrega" className="text-sm font-medium text-foreground/80">{esRenta ? TEXTOS_DE_RENTA.entrega : "Opciones de entrega"}</label>
           <select
             name="tipo_entrega"
             id="tipo_entrega"
-            defaultValue={conservarEntrega ? "" : entregaGuardada}
+            value={entregaALaVista}
+            onChange={(e) => setEntrega(e.target.value)}
             className="w-full rounded-xl product-card-btn px-4 py-3 text-sm outline-none transition-all focus:ring-2 focus:ring-primary/20 appearance-none"
             style={{ backgroundImage: `url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%23666666%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E')`, backgroundRepeat: 'no-repeat', backgroundPosition: 'right .7em top 50%', backgroundSize: '.65em auto' }}
           >
@@ -1491,6 +1871,9 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         <label className="text-sm font-medium text-foreground/80">
           Fotos y videos
         </label>
+        <p className="text-xs text-muted-foreground">
+          {`Hasta ${MAX_PRODUCT_MEDIA} fotos y videos en total. Cada video, de máximo ${VIDEO_MAX_SECONDS} segundos.`}
+        </p>
         <p role="status" className={mediaLimitExceeded ? "text-sm text-muted-foreground" : "sr-only"}>
           {mediaLimitExceeded && `Máximo ${MAX_PRODUCT_MEDIA} archivos entre fotos y videos`}
         </p>
@@ -1518,7 +1901,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
               type="button"
               disabled={!!preparing || cropperOpen || loading || uploading}
               onClick={openMediaPicker}
-              className="w-20 h-20 rounded-xl border-2 border-dashed border-border/50 flex flex-col items-center justify-center text-muted-foreground hover:border-primary/40 hover:text-primary transition-colors"
+              className="w-20 h-20 rounded-xl border-2 border-dashed border-border/50 flex flex-col items-center justify-center text-muted-foreground hover:border-primary/40 hover:text-brand-texto transition-colors"
             >
               <ImagePlus className="w-5 h-5" />
               <span className="text-[10px] mt-0.5">Agregar</span>
@@ -1546,6 +1929,36 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         onCropComplete={handleCropResult}
       />
     </form>
+
+      <Dialog open={preguntaSinFoto} onOpenChange={setPreguntaSinFoto}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-sm" showClose={false}>
+          <DialogHeader>
+            <DialogTitle>¿Publicar sin foto?</DialogTitle>
+            <DialogDescription>También puedes agregarla después, al editar tu publicación.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="secondary" size="lg" onClick={() => responderSinFoto(true)}>Publicar así</Button>
+            <Button type="button" size="lg" onClick={() => responderSinFoto(false)}>Agregar foto</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* La misma pregunta que hace el gancho por los demás caminos de salida. */}
+      <ConfirmacionCuenta
+        open={preguntaSalir}
+        onClose={() => setPreguntaSalir(false)}
+        titulo="¿Salir sin guardar?"
+        descripcion={SE_PIERDEN_LOS_CAMBIOS}
+        cancelar="Seguir editando"
+        confirmar="Salir sin guardar"
+        botones="lg"
+        pendiente={false}
+        onConfirmar={() => { setPreguntaSalir(false); salir(); }}
+        restaurarFoco={() => {
+          if (focoAlVolver.current instanceof HTMLElement) focoAlVolver.current.focus();
+        }}
+      />
+      {preguntaAlSalir}
     </>
   );
 }

@@ -33,17 +33,19 @@ export function nombreSinCorreo(nombre: string): boolean {
   return !/[^\s@]@[^\s@]+\.\p{L}{2}/u.test(nombre);
 }
 
-export const updateProfileSchema = z.object({
-  nombre: z.string().min(1, "El nombre es obligatorio").max(100).refine(nombreSinCorreo, NOMBRE_CON_CORREO),
-  bio: z.string().overwrite(unificarSaltosDeLinea).max(500).optional().nullable(),
+export const updateProfileFieldsSchema = z.object({
+  nombre: z.string().min(1, "El nombre es obligatorio").max(100, "Nombre: máximo 100 caracteres.").refine(nombreSinCorreo, NOMBRE_CON_CORREO),
+  bio: z.string().overwrite(unificarSaltosDeLinea).max(500, "Bio: máximo 500 caracteres.").optional().nullable(),
   foto: z.string().url().max(500).optional().nullable(),
-  ubicacion: z.string().max(200).optional().nullable(),
+  ubicacion: z.string().max(200, "Zona: máximo 200 caracteres.").optional().nullable(),
   es_vendedor: z.boolean().default(false),
   seller_type: z.enum(["casual", "business"]).default("casual"),
-  nombre_negocio: z.string().trim().max(100).refine(nombreSinCorreo, NEGOCIO_CON_CORREO).optional().nullable(),
-  descripcion_negocio: z.string().overwrite(unificarSaltosDeLinea).max(1000).optional().nullable(),
-  metodos_pago_aceptados: z.string().max(500).optional().nullable(),
-}).superRefine((profile, ctx) => {
+  nombre_negocio: z.string().trim().max(100, "Nombre del negocio: máximo 100 caracteres.").refine(nombreSinCorreo, NEGOCIO_CON_CORREO).optional().nullable(),
+  descripcion_negocio: z.string().overwrite(unificarSaltosDeLinea).max(1000, "Descripción del negocio: máximo 1,000 caracteres.").optional().nullable(),
+  metodos_pago_aceptados: z.string().max(500, "Métodos de pago: máximo 500 caracteres.").optional().nullable(),
+});
+
+export const updateProfileSchema = updateProfileFieldsSchema.superRefine((profile, ctx) => {
   if (profile.es_vendedor && profile.seller_type === "business" && !profile.nombre_negocio) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["nombre_negocio"], message: "Escribe el nombre de la tienda" });
   }
@@ -69,18 +71,29 @@ export const usernameSchema = z
     "Solo letras, numeros y guion bajo",
   );
 
-/** Nuevas elecciones del onboarding; los IDs históricos se conservan al omitir. */
-export const onboardingUsernameSchema = z.string().superRefine((value, ctx) => {
-  const message = !value ? "Escribe un ID o elige Omitir."
-    : /\s/u.test(value) ? "El ID no puede tener espacios. Usa guion bajo (_) para separar palabras."
-      : /[A-Z]/.test(value) ? "Usa solo letras minúsculas (a–z)."
-        : /\./.test(value) ? "El ID no admite puntos (.). Usa guion bajo (_), por ejemplo: ana_lopez."
-          : /[-\u2010-\u2015\u2212\uff0d]/u.test(value) ? "El ID no admite guiones (-). Usa guion bajo (_), por ejemplo: ana_lopez."
-        : /[^a-z0-9_]/.test(value) ? "Usa solo letras sin acentos (a–z), números y guion bajo (_)."
-          : value.length < 3 ? "Usa al menos 3 caracteres."
-            : value.length > 30 ? "Usa como máximo 30 caracteres." : null;
-  if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
-});
+export const USERNAME_MAX_LENGTH = 30;
+
+export function usernameCharacterError(value: string): string | null {
+  if (/\s/u.test(value)) return "El ID no puede tener espacios. Usa guion bajo (_) para separar palabras.";
+  if (/[A-Z]/.test(value)) return "Usa solo letras minúsculas (a–z).";
+  if (/\./.test(value)) return "El ID no admite puntos (.). Usa guion bajo (_), por ejemplo: ana_lopez.";
+  if (/[-\u2010-\u2015\u2212\uff0d]/u.test(value)) return "El ID no admite guiones (-). Usa guion bajo (_), por ejemplo: ana_lopez.";
+  if (/[^a-z0-9_]/.test(value)) return "Usa solo letras sin acentos (a–z), números y guion bajo (_).";
+  return null;
+}
+
+function newUsernameSchema(emptyMessage: string) {
+  return z.string().superRefine((value, ctx) => {
+    let message = value ? usernameCharacterError(value) : emptyMessage;
+    if (!message && value.length < 3) message = "Usa al menos 3 caracteres.";
+    if (!message && value.length > USERNAME_MAX_LENGTH) message = "Usa como máximo 30 caracteres.";
+    if (message) ctx.addIssue({ code: "custom", message });
+  });
+}
+
+/** El formato aplica cuando se elige un ID nuevo. Omitir preserva los IDs históricos. */
+export const onboardingUsernameSchema = newUsernameSchema("Escribe un ID, toca una de las opciones o elige Omitir.");
+export const editUsernameSchema = newUsernameSchema("Escribe un ID.");
 
 export const sellerOnboardingSchema = z.object({
   nombre_negocio: z.string().trim().min(2, "Mínimo 2 caracteres").max(100),

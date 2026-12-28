@@ -15,8 +15,7 @@ test.beforeAll(async () => {
     "next-themes": `export const useTheme=()=>({resolvedTheme:window.fixture.theme});`,
     "@/hooks/use-mapkit": `export const useMapKit=()=>({isReady:true,isAvailable:true,retryWaitSeconds:0});`,
     "@/lib/geo/apple-geocoder": `export const reverseGeocodeWithApple=async()=>({fullName:'Puebla, México'});`,
-    "@/lib/geo/location-search": `export const clasificarResultado=()=> 'ok';
-      export const searchLocations=async q=>({results:[{id:q,name:q,fullName:q,lat:19.05,lng:-98.21}],outOfCoverage:false});
+    "@/lib/geo/location-search": `export const searchLocations=async q=>({results:[{id:q,name:q,fullName:q,lat:19.05,lng:-98.21}],outOfCoverage:false});
       export const resolveLocationCoordinates=async s=>s;`,
   };
   const result = await esbuild.build({
@@ -28,7 +27,7 @@ test.beforeAll(async () => {
       const root=createRoot(document.getElementById('root'));
       function Picker(){const [value,setValue]=useState(null);return <><LocationPicker allowGeolocation onChange={setValue}/><output>{value?.address??'sin selección'}</output></>;}
       window.fixture.render=(mode='picker',available=true,theme='light')=>{window.fixture.theme=theme;document.documentElement.classList.toggle('dark',theme==='dark');root.render(mode==='picker'?<Picker/>:<div style={{maxWidth:640,margin:'20px auto'}}>{['mobile','desktop'].map(layout=><div className={layout==='mobile'?'md:hidden':'hidden md:block'} key={layout}><LocationBanner layout={layout} available={available} productId="00000000-0000-4000-8000-000000000001" version={theme} ubicacion="Puebla, México"/></div>)}</div>);};`, loader: "tsx", resolveDir: web },
-    bundle: true, write: false, format: "iife", platform: "browser", jsx: "automatic", tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"production"' },
+    bundle: true, write: false, format: "iife", platform: "browser", jsx: "automatic", tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_COVERAGE_RADIUS_KM": "undefined" },
     plugins: [{ name: "location-fixture", setup(build: any) {
       build.onResolve({ filter: /.*/ }, (args: any) => mocks[args.path] ? { path: args.path, namespace: "fixture" } : undefined);
       build.onLoad({ filter: /.*/, namespace: "fixture" }, (args: any) => ({ contents: mocks[args.path], loader: "tsx", resolveDir: web }));

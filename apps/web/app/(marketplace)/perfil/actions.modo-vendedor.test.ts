@@ -78,12 +78,26 @@ test("un formulario abierto cuando vendía no vuelve a encender lo que se apagó
 test("quien apaga la casilla sí lo apaga, y quien sigue vendiendo guarda su negocio", async () => {
   const apagado = await guardar({ ...COMO_VENDEDOR, es_vendedor_al_abrir: "si" }, VENDE);
   assert.equal(apagado.perfil?.p_es_vendedor, false);
-  assert.equal(apagado.enlaces?.whatsapp_numero, null);
+  assert.equal(apagado.enlaces, undefined, "el mismo RPC apaga el modo, pausa las publicaciones y quita los enlaces");
 
   const encendido = await guardar({ ...COMO_VENDEDOR, nombre_negocio: "Panes de Ana", es_vendedor_al_abrir: "si", es_vendedor: "on" }, VENDE);
   assert.equal(encendido.perfil?.p_es_vendedor, true);
   assert.equal(encendido.perfil?.p_nombre_negocio, "Panes de Ana");
   assert.equal(encendido.enlaces?.whatsapp_numero, "522221234567");
+});
+
+test("un nombre en blanco no se guarda: quedaba como «Usuario»", async () => {
+  for (const nombre of ["", "   ", "\u00a0\t"]) {
+    const { resultado, perfil } = await guardar({ ...SIN_TOCAR, nombre, es_vendedor_al_abrir: "no" }, NO_VENDE);
+    assert.deepEqual(resultado, { error: "Escribe tu nombre." });
+    assert.equal(perfil, undefined, "no se manda nada a la base");
+  }
+});
+
+test("el nombre de la tienda en blanco tampoco", async () => {
+  const { resultado, perfil } = await guardar({ ...COMO_VENDEDOR, nombre_negocio: "   ", es_vendedor_al_abrir: "si", es_vendedor: "on" }, VENDE);
+  assert.match(String("error" in resultado && resultado.error), /Escribe el nombre de la tienda/);
+  assert.equal(perfil, undefined);
 });
 
 test("quien no vende guarda como siempre", async () => {

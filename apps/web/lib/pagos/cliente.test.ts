@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FunctionsFetchError, FunctionsHttpError, FunctionsRelayError, PostgrestError } from "@supabase/supabase-js";
+import { createClient, FunctionsFetchError, FunctionsHttpError, FunctionsRelayError, PostgrestError } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database.types";
 import { TOPE_ACCION_MS } from "@/lib/auth/con-tope";
-import { crearClientePagos } from "./cliente";
+import { crearClientePagos, type ClientePagos } from "./cliente";
 
 const ORDEN = "00000000-0000-4000-8000-000000000001";
 const VENTA = "00000000-0000-4000-8000-000000000002";
@@ -60,10 +60,15 @@ test("cliente: traduce errores de funciones y de rpc", async () => {
     const { cliente } = falso(() => ({ data: null, error: new FunctionsHttpError(new Response("<html>", { status: 500 })) }));
     assert.deepEqual(await cliente.iniciarAlta(), { ok: false, error: "error_interno" });
   }
-  // Error de red y relay -> error_interno.
-  for (const error of [new FunctionsFetchError(new TypeError("Failed to fetch")), new FunctionsRelayError({})]) {
+  // El relay si contesto. Y al cerrojo de la sesion lo rompe otra pestaña, no la red.
+  const cerrojo = new DOMException("Lock broken by another request with the 'steal' option.", "AbortError");
+  for (const error of [new FunctionsRelayError({}), new FunctionsFetchError(cerrojo)]) {
     const { cliente } = falso(() => ({ data: null, error }));
     assert.deepEqual(await cliente.prepararPago(ORDEN), { ok: false, error: "error_interno" });
+  }
+  {
+    const { cliente } = falso(() => ({ data: null, error: { message: `AbortError: ${cerrojo.message}`, details: "", hint: "", code: "" } }));
+    assert.deepEqual(await cliente.puedeOfrecer(VENTA), { ok: false, error: "error_interno" });
   }
   // Si invoke lanza, el cliente no.
   {
@@ -82,11 +87,6 @@ test("cliente: traduce errores de funciones y de rpc", async () => {
   for (const error of [errorDePostgrest("42501", null), errorDePostgrest("P0001", "permission denied for column x")]) {
     const { cliente } = falso(() => ({ data: null, error }));
     assert.deepEqual(await cliente.responderReclamo(RECLAMO, "Respuesta sintetica"), { ok: false, error: "error_interno" });
-  }
-  // Error de red de PostgREST (sin code ni hint).
-  {
-    const { cliente } = falso(() => ({ data: null, error: { message: "TypeError: Failed to fetch", details: "", hint: "", code: "" } }));
-    assert.deepEqual(await cliente.puedeOfrecer(VENTA), { ok: false, error: "error_interno" });
   }
   // codigo_incorrecto conserva datos.intentosRestantes.
   {
@@ -179,35 +179,107 @@ test("cliente: una respuesta ok:false con status 200 o un codigo mal formado no 
 /** Deja correr las promesas pendientes sin mover el reloj de la prueba. */
 const vuelta = () => new Promise<void>((listo) => setImmediate(listo));
 
-test("cliente: sin respuesta en 20 segundos contesta, y de lo que cambia algo dice que no se sabe", async (t) => {
+const reclamo = { ordenId: ORDEN, motivo: "no_recibido" as const, descripcion: "Descripcion sintetica", evidencia: [] };
+/** Todas las llamadas, y si piden un cambio: de esas no se puede afirmar que no se hicieron. */
+const LLAMADAS: Array<{ nombre: keyof ClientePagos; llamar: (cliente: ClientePagos) => Promise<unknown>; cambia: boolean }> = [
+  { nombre: "crearOrden", llamar: (c) => c.crearOrden(VENTA), cambia: true },
+  { nombre: "entregar", llamar: (c) => c.entregar(ORDEN, "048213"), cambia: true },
+  { nombre: "cancelar", llamar: (c) => c.cancelar(ORDEN), cambia: true },
+  { nombre: "abrirReclamo", llamar: (c) => c.abrirReclamo(reclamo), cambia: true },
+  { nombre: "responderReclamo", llamar: (c) => c.responderReclamo(RECLAMO, "Respuesta sintetica"), cambia: true },
+  // Lo que solo trae algo para la pantalla: basta con volver a pedirlo.
+  { nombre: "prepararPago", llamar: (c) => c.prepararPago(ORDEN), cambia: false },
+  { nombre: "sincronizar", llamar: (c) => c.sincronizar(ORDEN), cambia: false },
+  { nombre: "iniciarAlta", llamar: (c) => c.iniciarAlta(), cambia: false },
+  { nombre: "estadoAlta", llamar: (c) => c.estadoAlta(), cambia: false },
+  { nombre: "revelarCodigo", llamar: (c) => c.revelarCodigo(ORDEN), cambia: false },
+  { nombre: "puedeOfrecer", llamar: (c) => c.puedeOfrecer(VENTA), cambia: false },
+];
+
+test("cliente: ninguna llamada se queda sin estas pruebas", () => {
+  const { cliente } = falso(() => ({ data: null, error: null }));
+  assert.deepEqual(LLAMADAS.map(({ nombre }) => nombre).sort(), Object.keys(cliente).sort());
+});
+
+/** Un servidor que nunca contesta: que dice cada llamada justo antes y justo al vencer el plazo. */
+async function alVencer(t: test.TestContext, esperado: (cambia: boolean) => string) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { cliente } = falso(() => new Promise<never>(() => {}));
-  const reclamo = { ordenId: ORDEN, motivo: "no_recibido" as const, descripcion: "Descripcion sintetica", evidencia: [] };
-  const casos: Array<[string, () => Promise<unknown>, string]> = [
-    ["crearOrden", () => cliente.crearOrden(VENTA), "sin_respuesta"],
-    ["entregar", () => cliente.entregar(ORDEN, "048213"), "sin_respuesta"],
-    ["cancelar", () => cliente.cancelar(ORDEN), "sin_respuesta"],
-    ["abrirReclamo", () => cliente.abrirReclamo(reclamo), "sin_respuesta"],
-    ["responderReclamo", () => cliente.responderReclamo(RECLAMO, "Respuesta sintetica"), "sin_respuesta"],
-    // Lo que solo trae algo para la pantalla: basta con volver a pedirlo.
-    ["prepararPago", () => cliente.prepararPago(ORDEN), "error_interno"],
-    ["sincronizar", () => cliente.sincronizar(ORDEN), "error_interno"],
-    ["iniciarAlta", () => cliente.iniciarAlta(), "error_interno"],
-    ["estadoAlta", () => cliente.estadoAlta(), "error_interno"],
-    ["revelarCodigo", () => cliente.revelarCodigo(ORDEN), "error_interno"],
-    ["puedeOfrecer", () => cliente.puedeOfrecer(VENTA), "error_interno"],
-  ];
-  for (const [nombre, llamar, error] of casos) {
+  for (const { nombre, llamar, cambia } of LLAMADAS) {
     let resultado: unknown = "esperando";
-    void llamar().then((r) => { resultado = r; });
+    void llamar(cliente).then((r) => { resultado = r; });
     t.mock.timers.tick(TOPE_ACCION_MS - 1);
     await vuelta();
     assert.equal(resultado, "esperando", nombre);
     t.mock.timers.tick(1);
     await vuelta();
-    assert.deepEqual(resultado, { ok: false, error }, nombre);
+    assert.deepEqual(resultado, { ok: false, error: esperado(cambia) }, nombre);
   }
+}
+
+test("cliente: sin respuesta en 20 segundos contesta, y de lo que cambia algo dice que no se sabe", (t) =>
+  alVencer(t, (cambia) => (cambia ? "sin_respuesta" : "error_interno")));
+
+const siSeCorta = (cambia: boolean) => (cambia ? "sin_conexion_en_duda" : "sin_conexion");
+
+test("cliente: si vence el plazo y el telefono no tiene red, es la conexion", (t) => {
+  const antes = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine: false } });
+  t.after(() => {
+    if (antes) Object.defineProperty(globalThis, "navigator", antes);
+    else Reflect.deleteProperty(globalThis, "navigator");
+  });
+  return alVencer(t, siSeCorta);
 });
+
+/** supabase-js de verdad: se prueba tal como cuenta el lo que pasa con la red. */
+const conRed = (contestar: () => Response) =>
+  crearClientePagos(
+    createClient<Database>("https://supabase-falso.invalid", "anon-de-prueba", {
+      global: { fetch: async () => contestar() },
+      auth: { persistSession: false, autoRefreshToken: false },
+    }),
+  );
+
+const JSON_DE_FUNCION = { "Content-Type": "application/json" };
+/** Una respuesta que empieza a llegar y se corta. */
+const aMedias = (status: number) => () => {
+  const cuerpo = new ReadableStream<Uint8Array>({
+    start: (salida) => salida.enqueue(new TextEncoder().encode('{"ok":')),
+    pull: (salida) => salida.error(new TypeError("network error")),
+  });
+  return new Response(cuerpo, { status, headers: JSON_DE_FUNCION });
+};
+const noLlega = (mensaje: string) => () => {
+  throw new TypeError(mensaje);
+};
+
+const CORTES: Array<[caso: string, contestar: () => Response]> = [
+  ["la peticion no llega", noLlega("Failed to fetch")],
+  ["no llega, y el iPhone lo dice en su idioma", noLlega("La conexión a Internet parece estar desactivada.")],
+  ["la respuesta se corta a la mitad", aMedias(200)],
+  ["un rechazo se corta a la mitad", aMedias(409)],
+];
+for (const [caso, contestar] of CORTES) {
+  test(`cliente: ${caso}: es la conexion, y de un cambio no se sabe si se hizo`, async () => {
+    for (const { nombre, llamar, cambia } of LLAMADAS) {
+      assert.deepEqual(await llamar(conRed(contestar)), { ok: false, error: siSeCorta(cambia) }, nombre);
+    }
+  });
+}
+
+const CONTESTAN: Array<[caso: string, contestar: () => Response]> = [
+  ["un 500", () => new Response('{"message":"boom"}', { status: 500, headers: JSON_DE_FUNCION })],
+  ["un 504 sin explicacion", () => new Response("upstream request timeout", { status: 504 })],
+  ["un 200 que no es JSON", () => new Response("<html>", { headers: JSON_DE_FUNCION })],
+];
+for (const [caso, contestar] of CONTESTAN) {
+  test(`cliente: ${caso} es del servidor: no se culpa a la conexion`, async () => {
+    for (const { nombre, llamar } of LLAMADAS) {
+      assert.deepEqual(await llamar(conRed(contestar)), { ok: false, error: "error_interno" }, nombre);
+    }
+  });
+}
 
 test("cliente: el limite cubre tambien un error que llega sin terminar", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });

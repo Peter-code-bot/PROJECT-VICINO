@@ -36,6 +36,7 @@ type Contestacion = Response | Error;
 interface Peticion {
   url: URL;
   autorizacion: string | null;
+  cuerpo: unknown;
 }
 
 /**
@@ -73,7 +74,7 @@ function llaveroFalso(bitacora: string[]) {
   return { estado, llamadas, token, delCliente };
 }
 
-function clienteFalso(delCliente: () => Promise<string>, responder: (autorizacion: string | null) => Contestacion, bitacora: string[]) {
+function clienteFalso(delCliente: () => Promise<string>, responder: (autorizacion: string | null, url: URL) => Contestacion, bitacora: string[]) {
   const peticiones: Peticion[] = [];
   const supabase = createClient<Database>("https://sintetico.supabase.invalid", "anon-sintetica", {
     accessToken: delCliente,
@@ -81,9 +82,9 @@ function clienteFalso(delCliente: () => Promise<string>, responder: (autorizacio
       fetch: async (entrada, init) => {
         const url = new URL(entrada instanceof Request ? entrada.url : entrada);
         const autorizacion = new Headers(init?.headers).get("authorization");
-        peticiones.push({ url, autorizacion });
+        peticiones.push({ url, autorizacion, cuerpo: typeof init?.body === "string" ? JSON.parse(init.body) : undefined });
         bitacora.push("consulta");
-        const contestacion = responder(autorizacion);
+        const contestacion = responder(autorizacion, url);
         if (contestacion instanceof Error) throw contestacion;
         return contestacion;
       },
@@ -97,7 +98,7 @@ function clienteFalso(delCliente: () => Promise<string>, responder: (autorizacio
  * al construirse (el token inicial de Realtime) y una falla ahi solo seria
  * ruido en la consola.
  */
-function escenario(responder: (autorizacion: string | null) => Contestacion) {
+function escenario(responder: (autorizacion: string | null, url: URL) => Contestacion, leidos?: number) {
   const bitacora: string[] = [];
   const llavero = llaveroFalso(bitacora);
   const cliente = clienteFalso(llavero.delCliente, responder, bitacora);
@@ -107,6 +108,7 @@ function escenario(responder: (autorizacion: string | null) => Contestacion) {
       supabase: cliente.supabase,
       token: llavero.token,
       intento,
+      leidos,
       reportar: (error) => reportados.push(error),
     });
   return { bitacora, llavero, cliente, reportados, cargar };
@@ -123,6 +125,9 @@ function fila(id: string, ocultoParaB: boolean) {
     comprador: { id: B, nombre: "Tacos Lupe", foto: null, es_vendedor: true, seller_type: null, nombre_negocio: null },
     vendedor: { id: OTRA, nombre: "Ana", foto: null, es_vendedor: false, seller_type: null, nombre_negocio: null },
     ultimo_producto: null,
+    deleted_at_comprador: null,
+    deleted_at_vendedor: null,
+    messages: [],
   };
 }
 
@@ -215,6 +220,31 @@ test("ok", async () => {
   // El token viaja solo en Authorization.
   assert.equal(peticion!.url.href.includes(TOKEN_1), false);
   assert.deepEqual(reportados, []);
+});
+
+// --- por paginas -------------------------------------------------------------
+
+const CORTE = { fecha: "2026-12-01T00:00:00+00:00", id: CHAT_VISIBLE, desde: "2026-12-02T00:00:00+00:00" };
+
+test("con cuantos leidos se quieren, trae solo el principio y dice desde donde sigue", async () => {
+  const { bitacora, cliente, cargar } = escenario(() => Response.json({ de: B, chats: [fila(CHAT_VISIBLE, false)], siguiente: CORTE }), 60);
+
+  const resultado = await cargar();
+
+  assert.ok(resultado.estado === "ok");
+  assert.deepEqual([idsDe(resultado), resultado.siguiente], [[CHAT_VISIBLE], CORTE]);
+  assert.deepEqual(cliente.peticiones.map(({ url, cuerpo }) => [url.pathname, cuerpo]), [["/rest/v1/rpc/mis_chats", { p_limite: 60 }]]);
+  assert.deepEqual(bitacora, ["token", "consulta"]);
+});
+
+test("si la base todavia no tiene la funcion, trae la lista entera sin avisar ni esperar", async () => {
+  const { reportados, cargar } = escenario((_, url) => url.pathname.includes("/rpc/")
+    ? Response.json({ code: "PGRST202", details: null, hint: null, message: "sintetico" }, { status: 404 }) : filas(), 30);
+
+  const resultado = await cargar();
+
+  assert.ok(resultado.estado === "ok");
+  assert.deepEqual([idsDe(resultado), resultado.siguiente, reportados], [[CHAT_VISIBLE], null, []]);
 });
 
 // --- los bordes que fijan los fallos de la dispatch ------------------------

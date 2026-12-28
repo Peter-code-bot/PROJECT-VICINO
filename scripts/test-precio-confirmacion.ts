@@ -40,5 +40,5 @@ test("invalid catalog/quantity and overflowing totals never become a zero price"
 test("MXN display is formatted independently of the editable/manual contract", () => {
   assert.equal(importeVenta(12800), "$12,800");
   assert.equal(importeVenta(183.15), "$183.15");
-  assert.equal(importeVenta(.3), "$0.3");
+  assert.equal(importeVenta(.3), "$0.30");
 });

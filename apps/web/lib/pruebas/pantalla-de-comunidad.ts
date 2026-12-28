@@ -1,6 +1,6 @@
 /**
  * Monta una pantalla de comunidades sin navegador, con sus acciones de servidor
- * cambiadas, y apunta los avisos y las navegaciones. Lo usa corte-de-red.test.ts.
+ * cambiadas, y apunta los avisos y las navegaciones.
  */
 import assert from "node:assert/strict";
 import { MENSAJE_OTRA_VERSION } from "../sin-lanzar";
@@ -14,13 +14,19 @@ const ACCIONES = "@/app/(marketplace)/comunidades/actions";
 export const ACCIONES_MIEMBROS = "@/app/(marketplace)/comunidades/acciones-miembros";
 export const ACCIONES_INVITACIONES = "@/app/(marketplace)/comunidades/acciones-invitaciones";
 export const ACCIONES_EVENTOS = "@/app/(marketplace)/comunidades/acciones-eventos";
+export const ACCIONES_MANDO = "@/app/(marketplace)/comunidades/acciones-mando";
 /** De cada pantalla solo se cargan de verdad estas piezas; lo demas no pinta nada. */
 const REALES = [
   "@/hooks/use-infinite-cursor",
+  "@/hooks/use-optimistic-mutation",
   "@/lib/avisar-error",
   "@/lib/cortar-texto",
   "@/lib/sin-lanzar",
+  "@/lib/net/fallo-de-red",
+  "@/lib/nuevo-uuid",
+  "@/lib/comunidades/al-dia",
   "@/lib/comunidades/borrador-descripcion",
+  "@/lib/comunidades/borrador-muro",
   "@/lib/comunidades/errores",
   "@/lib/comunidades/eventos/vista-evento",
   "@/lib/comunidades/confirmar-nombre",
@@ -66,6 +72,9 @@ export async function pantalla<P>(
   const avisos: Array<["bien" | "mal" | "nota", string] | ["mal", string, string]> = [];
   const rutas: string[] = [];
   const pintor = pintorDeCliente();
+  /** Lo que la pantalla pide sola va por una ruta: contesta el doble de esa accion, venga del modulo que venga. */
+  const dobles = new Map([acciones, ...Object.values(stubs)].flatMap((modulo) => Object.entries(modulo)));
+  const enSegundoPlano = (accion: string) => (...datos: unknown[]) => (dobles.get(accion) as (...datos: unknown[]) => unknown)(...datos);
   // El pintor no corre efectos: solo se corren al montar, y solo en la pantalla que los necesita para verse.
   let montando = primerEfecto;
   const modulo = await cargarReal<Record<string, (props: P) => unknown>>(`components/comunidades/${archivo}`, {
@@ -75,6 +84,7 @@ export async function pantalla<P>(
       react: {
         ...pintor.react,
         useCallback: (fn: unknown) => fn,
+        useMemo: (crear: () => unknown) => crear(),
         useId: () => "id",
         startTransition: (fn: () => void) => fn(),
         useEffect: (efecto: () => unknown) => {
@@ -97,6 +107,7 @@ export async function pantalla<P>(
         }),
       },
       [ACCIONES]: acciones,
+      "@/lib/net/segundo-plano": { enSegundoPlano },
       ...stubs,
     },
   });

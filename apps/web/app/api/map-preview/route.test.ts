@@ -13,7 +13,7 @@ afterEach(() => {
   }
 });
 
-async function pedirMapa(signal: AbortSignal, alPedir: (init: RequestInit) => Promise<Response>) {
+async function pedirMapa(signal: AbortSignal, alPedir: (init: RequestInit, url: string) => Promise<Response>, center: { lat: number; lng: number } | null = { lat: 19.04, lng: -98.2 }) {
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   process.env.APPLE_MAPKIT_TEAM_ID = "EQUIPO";
   process.env.APPLE_MAPKIT_KEY_ID = "LLAVE";
@@ -23,10 +23,10 @@ async function pedirMapa(signal: AbortSignal, alPedir: (init: RequestInit) => Pr
       "server-only": {},
       "@/lib/rate-limit": { enforce: async () => ({ ok: true }), getClientIp: () => "203.0.113.1", readHeavyRateLimit: null },
     },
-    globales: { fetch: (_url: string, init: RequestInit) => alPedir(init) },
+    globales: { fetch: (url: string, init: RequestInit) => alPedir(init, url) },
   });
   return POST(new Request("https://vicino.invalid/api/map-preview", {
-    method: "POST", signal, body: JSON.stringify({ center: { lat: 19.04, lng: -98.2 }, theme: "light" }),
+    method: "POST", signal, body: JSON.stringify({ center, theme: "light" }),
   }));
 }
 
@@ -41,6 +41,18 @@ test("al cancelarse la visita se corta la petición a Apple", async () => {
   }));
   assert.equal(cortada, true);
   assert.equal(respuesta.status, 503);
+});
+
+test("sin ubicación enseña Puebla y sus alrededores, sin llegar al mar", async () => {
+  let pedida = "";
+  await pedirMapa(new AbortController().signal, async (_init, url) => {
+    pedida = url;
+    return new Response(new Uint8Array([1]), { headers: { "Content-Type": "image/png" } });
+  }, null);
+  const consulta = new URL(pedida).searchParams;
+  assert.equal(consulta.get("center"), "19.0414,-98.2063");
+  const [, ancho] = consulta.get("spn")!.split(",").map(Number);
+  assert.ok(-98.2063 + ancho! / 2 < -97, "el Golfo no entra en la imagen");
 });
 
 test("si nadie se va, el mapa llega", async () => {

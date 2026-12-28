@@ -104,7 +104,7 @@ export function EventoMapa({ lat, lng }: EventoMapaProps) {
                   <button
                     type="button"
                     onClick={() => setIntento((n) => n + 1)}
-                    className="font-semibold text-[color:var(--brand-hi)] hover:underline"
+                    className="font-semibold text-brand-texto hover:underline"
                   >
                     Reintentar
                   </button>

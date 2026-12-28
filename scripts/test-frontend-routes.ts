@@ -21,10 +21,17 @@ const REALES: Record<string, string> = {
   '@/lib/chat/cargar-chat': path.join(web, 'lib/chat/cargar-chat.ts'),
   '@/lib/chat/lista-core': path.join(web, 'lib/chat/lista-core.ts'),
   '@/lib/chat/nucleos/marcar-leido': path.join(web, 'lib/chat/nucleos/marcar-leido.ts'),
+  '@/lib/chat/nucleos/no-leidos': path.join(web, 'lib/chat/nucleos/no-leidos.ts'),
   // Ordena las filas del inicio: un stub las dejaria sin publicaciones.
   '@/lib/geo/orden-por-cercania': path.join(web, 'lib/geo/orden-por-cercania.ts'),
+  // Reparte «Recientes» por cuenta: igual, un stub las dejaria sin publicaciones.
+  '@/lib/publicaciones/repartir-por-cuenta': path.join(web, 'lib/publicaciones/repartir-por-cuenta.ts'),
   // Lee las resenas del perfil y lanza si la lectura falla: un stub diria que no hay.
   '@/lib/perfil/resenas': path.join(web, 'lib/perfil/resenas.ts'),
+  // Le pide a la base cada pagina de /buscar: un stub la dejaria sin ninguna consulta.
+  '@/lib/catalogo/buscar-publicaciones': path.join(web, 'lib/catalogo/buscar-publicaciones.ts'),
+  // Pone en cada fila por que se cobra su precio: un stub las dejaria sin publicaciones.
+  '@/lib/precio/leer-unidades': path.join(web, 'lib/precio/leer-unidades.ts'),
 };
 
 export async function load(file: string, client: object, overrides: Record<string, string> = {}) {
@@ -60,12 +67,14 @@ export async function load(file: string, client: object, overrides: Record<strin
         if (name === 'headers') value = 'async()=>new Headers()';
         if (name === 'CABECERA_RUTA') value = '"x-vicino-ruta"';
         if (name === 'filasCampus') value = '()=>({filas:[],truncado:false})';
+        if (name === 'marcarVerificadas') value = 'async(_client,products)=>products';
         if (name === 'redirect' || name === 'notFound') value = `()=>{throw new Error("UNEXPECTED_${name}")}`;
         if (name === 'catalogFailure') value = '()=>({kind:"network",message:"unavailable"})';
         if (name === 'legalStateSchema') value = '{safeParse:(v)=>({success:true,data:v&&typeof v==="object"&&"confirmed" in v?v:{confirmed:true,documents:[]}})}';
         if (name === 'rutaConfirmacionCuenta') value = '()=>"/confirmar-cuenta"';
         if (name === 'esCategoriaDeFicha') value = '(c)=>typeof c==="string"&&c.length>0';
         if (name === 'CATEGORIES') value = '[]';
+        if (name === 'cargarPendientes') value = 'async()=>[]';
         if (name === 'parseRadiusCookie') value = '()=>25000';
         // El resolutor de sesion de los cargadores de /api/session (lib/session-auth.ts):
         // aqui se reproduce su contrato real —usuario del cliente sintetico, o
@@ -96,7 +105,7 @@ export async function load(file: string, client: object, overrides: Record<strin
   const module = { exports: {} as { default: (props: object) => Promise<unknown>; updateSession: (request: unknown) => Promise<{ status: number; headers: Headers; cookies: { get: (name: string) => unknown } }> } };
   const context = vm.createContext({ module, exports: module.exports, require, process: { env: { NEXT_PUBLIC_SUPABASE_URL: 'https://synthetic.invalid', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'synthetic' } },
     __testClient: client, __testShared: require('@vicino/shared'), __testFetch: async () => { throw new Error('unexpected transport'); }, fetch, Headers, URL, Response, crypto, console });
-  new vm.Script(result.outputFiles[0].text, { filename: file }).runInContext(context);
+  new vm.Script(result.outputFiles[0]!.text, { filename: file }).runInContext(context);
   return module.exports;
 }
 

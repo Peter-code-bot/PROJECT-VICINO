@@ -27,7 +27,7 @@ const RUTA = "/deportes/bicicleta-de-montana";
 const FOTO = "/fotos/bicicleta.jpg";
 const VISTA = "https://vicino.test/_next/image?url=bicicleta&w=640&q=75";
 const TARJETA: TarjetaTocada = {
-  ruta: RUTA, titulo: "Bicicleta de montaña", precio: 1500, modoPrecio: "precio", imagen: FOTO, fotoVista: VISTA,
+  ruta: RUTA, titulo: "Bicicleta de montaña", precio: 1500, modoPrecio: "precio", unidadPrecio: "dia", imagen: FOTO, fotoVista: VISTA,
 };
 const OTRA = "/fotos/otra.jpg";
 const OTRA_TARJETA: TarjetaTocada = { ...TARJETA, ruta: "/deportes/otra-bicicleta", titulo: "Otra bicicleta", imagen: OTRA };
@@ -59,7 +59,7 @@ test("al tocar una tarjeta se ven su foto, su título y su precio mientras llega
   recordarTarjetaTocada(TARJETA);
   const html = pintar(createElement(CargandoFicha));
   assert.match(html, />Bicicleta de montaña</);
-  assert.match(html, />\$1,500</);
+  assert.match(html, />\$1,500<span[^>]*> por día</);
   assert.equal(conLaVista(html).length, 1, "la foto que la tarjeta ya tenía");
 });
 
@@ -81,9 +81,9 @@ test("el título adelantado parte las líneas donde las partirá el de la ficha"
   // El h1 de la ficha toma de la regla global su interlineado y su espacio entre letras.
   const titulo = (html: string) => html.match(/<h1\b[^>]*>Bicicleta de montaña<\/h1>/)?.[0];
   assert.ok(titulo(conSesion(false)), "no es un h1");
-  // Con sesión, en computadora el botón de reportar le quita ancho al título.
-  assert.match(titulo(conSesion(true)) ?? "", /\bmd:mr-\[38px\]/);
-  assert.doesNotMatch(titulo(conSesion(false)) ?? "", /\bmd:mr-/);
+  // En computadora, el botón de compartir le quita ancho al título; con sesión, también el de reportar.
+  assert.match(titulo(conSesion(true)) ?? "", /\bmd:mr-\[82px\]/);
+  assert.match(titulo(conSesion(false)) ?? "", /\bmd:mr-\[52px\]/);
 });
 
 test("en computadora, el pie de la página no sube a media pantalla mientras llega la ficha", () => {
@@ -195,7 +195,7 @@ test("la tarjeta recuerda lo que enseña al abrir su ficha", async () => {
     aislarEntrada: { reales: ["@/lib/utils", "@/lib/video-thumbnail"] },
   });
   const pantalla = pintor.montar(ProductCard, {
-    id: "p1", titulo: TARJETA.titulo, precio: 1500, modoPrecio: "precio", imagen: FOTO, categoria: "otra", slug: "bicicleta-de-montana",
+    id: "p1", titulo: TARJETA.titulo, precio: 1500, modoPrecio: "precio", unidadPrecio: "dia", imagen: FOTO, categoria: "otra", slug: "bicicleta-de-montana",
     vendedor: { nombre: "Ana", trust_level: "nuevo" }, rating: 0, reviewsCount: 0,
     categories: [{ slug: "deportes", nombre: "Deportes", is_primary: true }],
   });

@@ -301,6 +301,33 @@ test("el secreto de un pago, que Stripe deja en la direccion al volver del banco
   assert.doesNotMatch(JSON.stringify(evento), /pi_1/);
 });
 
+test("las llaves de una cuenta y los pases de un solo uso no salen en ninguna URL", () => {
+  const SECRETO = "SECRETO_SINTETICO";
+  const claves = [
+    // Entrar a VICINO: con Google o Apple, y desde un correo.
+    ...["code", "state", "access_token", "refresh_token", "id_token", "token_hash", "provider_token", "provider_refresh_token"],
+    // Conectar una cuenta de Meta y dar de alta sus avisos.
+    ...["client_secret", "input_token", "fb_exchange_token", "appsecret_proof", "appsecret_time", "signed_request", "hub.verify_token"],
+    // Los pases de VICINO para conectar una red.
+    ...["boleto", "conexion"],
+  ];
+  for (const clave of claves) {
+    const casos: Array<[string, string]> = [
+      [`https://vicinomarket.com/x?a=1&${clave}=${SECRETO}&b=2`, "https://vicinomarket.com/x?a=1&b=2"],
+      [`/x?${clave.toUpperCase()}=${SECRETO}`, "/x"],
+      [`/x#${clave}=${SECRETO}&expires_in=3600`, "/x#expires_in=3600"],
+      [`vicino://auth/callback?${clave}=${SECRETO}`, "vicino://auth/callback"],
+      [`fetch GET https://graph.example.invalid/x?${clave}=${SECRETO}&b=2`, "fetch GET https://graph.example.invalid/x?b=2"],
+      [`/login?next=${encodeURIComponent(`/x?${clave}=${SECRETO}`)}`, `/login?next=${encodeURIComponent("/x")}`],
+    ];
+    for (const [entrada, esperada] of casos) assert.equal(sanearUrl(entrada), esperada, entrada);
+    assert.equal(sanearParametros(`?${clave}=${SECRETO}&next=%2F`), "?next=%2F");
+  }
+  // Solo la clave exacta: el motivo de un fallo al entrar se sigue viendo.
+  const fallo = "/login?error=access_denied&error_code=otp_expired&estado=1";
+  assert.equal(sanearUrl(fallo), fallo);
+});
+
 test("una direccion escrita dentro de un texto de la consola pierde lo mismo que suelta", () => {
   const CUENTA = "00000000-0000-4000-8000-00000000000a";
   const enConfirmar = (url: string) => `https://vicinomarket.com/confirmar-cuenta?next=${encodeURIComponent(url)}`;
@@ -531,6 +558,42 @@ test("el token de invitacion se oculta en toda forma de URL", () => {
   const inicio = Date.now();
   ocultarTokenDeInvitacion(`/comunidades/unirse/${"a".repeat(200_000)}`);
   ocultarTokenDeInvitacion(`/comunidades/unirse/${"%25".repeat(50_000)}`);
+  assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
+});
+
+test("el codigo de una solicitud de borrado sale como [redactado] en toda forma de URL y en cada visita", () => {
+  const C = "0a".repeat(16);
+  const casos: Array<[string, string]> = [
+    [`/borrado-de-datos/${C}`, `/borrado-de-datos/${REDACTADO}`],
+    [`https://vicinomarket.com/borrado-de-datos/${C}`, `https://vicinomarket.com/borrado-de-datos/${REDACTADO}`],
+    [`GET /borrado-de-datos/${C}`, `GET /borrado-de-datos/${REDACTADO}`],
+    [`/borrado-de-datos/${C}/?x=1#ancla`, `/borrado-de-datos/${REDACTADO}/?x=1#ancla`],
+    [`//borrado-de-datos//${C.toUpperCase()}`, `//borrado-de-datos//${REDACTADO}`],
+    [`/login?next=${encodeURIComponent(`/borrado-de-datos/${C}`)}`, `/login?next=${encodeURIComponent(`/borrado-de-datos/${REDACTADO}`)}`],
+  ];
+  for (const [entrada, esperada] of casos) {
+    assert.equal(sanearUrl(entrada), esperada, entrada);
+    assert.equal(sanearUrl(esperada), esperada, `segunda pasada de ${entrada}`);
+  }
+  // La plantilla de la ruta y lo que solo se parece se quedan igual.
+  for (const texto of ["GET /borrado-de-datos/[codigo]", "/borrado-de-datos", "/borrado-de-datos/", `/x-borrado-de-datos/${C}`, `/borrado-de-datosx/${C}`]) {
+    assert.equal(sanearUrl(texto), texto);
+  }
+
+  const ruta = `/borrado-de-datos/${C}`;
+  const visita = sanearEvento({
+    transaction: `GET ${ruta}`,
+    request: { url: `https://vicinomarket.com${ruta}?nxtPcodigo=${C}`, query_string: `nxtPcodigo=${C}`, headers: { referer: `https://vicinomarket.com${ruta}`, "x-now-route-matches": `nxtPcodigo=${C}` } },
+    contexts: { trace: { data: { "http.target": ruta, "url.path": ruta, "http.route": "/borrado-de-datos/[codigo]" } }, nextjs: { request_path: ruta } },
+    breadcrumbs: [{ category: "navigation", data: { from: ruta, to: "/" } }],
+    spans: [{ description: `GET ${ruta}`, data: { "url.full": `https://vicinomarket.com${ruta}` } }],
+    sdkProcessingMetadata: { dynamicSamplingContext: { transaction: `GET ${ruta}` } },
+  } as never);
+  assert.ok(!JSON.stringify(visita).includes(C), JSON.stringify(visita));
+
+  const inicio = Date.now();
+  sanearUrl(`/borrado-de-datos${"/".repeat(200_000)}`);
+  sanearUrl("/borrado-de-datos".repeat(20_000));
   assert.ok(Date.now() - inicio < 2_000, "el saneo tardo demasiado");
 });
 

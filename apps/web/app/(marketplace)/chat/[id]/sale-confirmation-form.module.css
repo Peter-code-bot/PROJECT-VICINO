@@ -32,10 +32,9 @@
 .productName[open] summary svg { transform: rotate(180deg); }
 .label { display: block; margin-bottom: .25rem; color: var(--fg-muted); font-size: .75rem; line-height: 1rem; overflow-wrap: anywhere; }
 .input, .quantity { width: 100%; min-width: 0; min-height: 3rem; border: 1px solid var(--fg-muted); border-radius: var(--r-md); padding: .5rem; background: var(--bg); color: var(--fg); font-size: 1rem; line-height: 1.25rem; }
-.price { display: block; margin-top: .25rem; color: var(--brand); overflow-wrap: anywhere; font-family: var(--font-outfit), system-ui, sans-serif; font-size: 1rem; line-height: 1.5rem; font-weight: 600; }
+.price { display: block; margin-top: .25rem; color: var(--brand-texto); overflow-wrap: anywhere; font-family: var(--font-outfit), system-ui, sans-serif; font-size: 1rem; line-height: 1.5rem; font-weight: 600; }
 .price strong { font-weight: 600; }
 .price span { color: var(--fg-muted); font-family: var(--font-inter), system-ui, sans-serif; font-size: .75rem; font-weight: 400; }
-:global(.dark) .price { color: var(--fg); }
 .quantity { padding-inline: .25rem; text-align: center; }
 .quantity { appearance: textfield; -moz-appearance: textfield; }
 .quantity::-webkit-inner-spin-button, .quantity::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

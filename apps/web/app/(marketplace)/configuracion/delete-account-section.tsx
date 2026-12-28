@@ -1,13 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { ConfirmarIdentidad } from "@/components/auth/confirmar-identidad";
 import type { Credencial, MetodosDeIdentidad } from "@/lib/auth/identidad-reciente";
 import { cn } from "@/lib/utils";
 import { quitarCuenta } from "@/lib/cuentas/boveda";
+import { recordarQueSalioAqui } from "@/lib/auth/aviso-de-cierre";
 import { limpiarAlSalir } from "@/lib/auth/limpiar-al-salir";
+import { borrarPistasDeCuenta } from "@/lib/chat/pista-de-cuenta";
 
 const CONFIRM_WORD = "ELIMINAR";
 
@@ -51,6 +54,8 @@ export function DeleteAccountSection({
   // asking, and signs the session out on success. Devuelve el error, o null si
   // la cuenta se borro o si falta confirmar quien es (y entonces se pide).
   async function borrar(credencial: Credencial | null): Promise<string | null> {
+    // La ruta cierra la sesión: para /login no se la cerró nadie más.
+    recordarQueSalioAqui();
     try {
       const res = await fetch("/api/account/delete", {
         method: "POST",
@@ -69,6 +74,7 @@ export function DeleteAccountSection({
 
       // La cuenta ya no existe: su refresh token guardado no vale para nada.
       quitarCuenta(userId);
+      borrarPistasDeCuenta(userId);
       limpiarAlSalir();
       router.push("/cuenta-eliminada");
       router.refresh();
@@ -125,7 +131,8 @@ export function DeleteAccountSection({
         </p>
         <p className="mb-4 text-xs text-[color:var(--fg-muted)]">
           Esta acción es irreversible. Se borrarán tu perfil, publicaciones,
-          chats, reseñas y todos tus datos.
+          chats y reseñas. Algunos datos se conservan sin tu nombre:{" "}
+          <Link href="/eliminar-cuenta" className="underline underline-offset-2">ver cuáles</Link>.
         </p>
         {correo && (
           <p className="mb-4 text-xs text-[color:var(--fg-muted)]">

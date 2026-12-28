@@ -9,7 +9,7 @@ export function BotonActualizar({ mensaje }: { mensaje: string }) {
     <button
       type="button"
       onClick={() => window.location.reload()}
-      className="min-h-12 w-full rounded-xl border border-primary px-4 py-3 text-sm font-semibold text-primary"
+      className="min-h-12 w-full rounded-xl border border-primary px-4 py-3 text-sm font-semibold text-brand-texto"
     >
       Actualizar
     </button>

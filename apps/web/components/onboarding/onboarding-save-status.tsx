@@ -20,6 +20,11 @@ export function OnboardingSaveStatus({ session, busy, onRetry, error: localError
     return () => cancelAnimationFrame(frame);
   }, [error]);
   if (!session.pending && !error && !session.finalPending) return null;
+  // Va y viene mientras la persona ya contesta la siguiente pregunta: cabe en el hueco que
+  // OnboardingShell deja encima (mt-6), para no mover lo que está por tocar.
+  if (!error && !session.finalPending) return <div data-onboarding-save-status className="relative h-0">
+    <p role="status" className="absolute bottom-1 text-xs leading-4 text-fg-muted">Guardando tu avance…</p>
+  </div>;
   return <div ref={container} data-onboarding-save-status className="mb-5 space-y-3">
     {session.pending > 0 && <p role="status" className="text-sm text-fg-muted">
       {session.error ? "Hay pasos pendientes de guardar." : "Guardando tu avance…"}

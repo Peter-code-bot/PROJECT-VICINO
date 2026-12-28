@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database.types";
 import { withCommunityPhotos } from "@/lib/comunidades/group-photo";
 import { normalizarTokenInvitacion } from "@/lib/comunidades/invitaciones";
-import { copyDeEstado, type EstadoPaginaInvitacion } from "@/lib/comunidades/copy-invitacion";
+import { copyDeEstado, YA_ERES_PARTE, type EstadoPaginaInvitacion } from "@/lib/comunidades/copy-invitacion";
 import { traducirErrorComunidad } from "@/lib/comunidades/errores";
 import type { EstadoVista } from "@/lib/comunidades/tipos";
 import { formatoFechaHoraPuebla } from "@/lib/comunidades/eventos/hora-puebla";
@@ -23,14 +23,16 @@ import {
  * /comunidades/unirse/[token]: la pagina de un enlace de invitacion, tambien
  * sin sesion (lib/auth/acceso-invitado.ts la deja publica).
  *
- * Solo LEE: vista_invitacion_comunidad es solo de service_role y no escribe
- * nada. Canjear es una escritura y corre unicamente con el toque de "Unirme"
- * (BotonUnirme), nunca al abrir la pagina: un abridor de vistas previas
- * (WhatsApp, un antivirus de correo) no debe gastar un uso del enlace.
+ * Solo LEE: vista_invitacion_comunidad e invitacion_pide_aprobacion son solo de
+ * service_role y no escriben nada. Canjear es una escritura y corre unicamente
+ * con el toque de "Unirme" (BotonUnirme), nunca al abrir la pagina: un abridor
+ * de vistas previas (WhatsApp, un antivirus de correo) no debe gastar un uso
+ * del enlace.
  *
  * El cliente de service_role vive solo aqui (archivo de servidor, con
  * server-only en lib/supabase/admin.ts). Al navegador cruzan el token, que ya
- * esta en su barra de direcciones, y la foto firmada.
+ * esta en su barra de direcciones, la foto firmada y, solo a quien ya es
+ * parte, el id de su comunidad.
  */
 export const dynamic = "force-dynamic";
 
@@ -50,6 +52,8 @@ interface Props {
   params: Promise<{ token: string }>;
 }
 
+type ClienteDelServidor = ReturnType<typeof createAdminClient>;
+type ClienteDeLaSesion = Awaited<ReturnType<typeof createClient>>;
 type FilaVista = Database["public"]["Functions"]["vista_invitacion_comunidad"]["Returns"][number];
 /** Con un estado que no es vigente la RPC manda NULL en el resto, aunque el tipo generado no lo diga. */
 type FilaLeida = { [K in keyof FilaVista]: FilaVista[K] | null };
@@ -63,7 +67,13 @@ const ESTADOS: ReadonlySet<string> = new Set<EstadoVista>([
 ]);
 
 const TAGS = { action: "vista_invitacion_comunidad", area: "comunidades" } as const;
+const TAGS_APROBACION = { action: "invitacion_pide_aprobacion", area: "comunidades" } as const;
+const TAGS_YA_ES_PARTE = { action: "invitacion_ya_es_parte", area: "comunidades" } as const;
 const SIN_ACCESO: AccesoInvitacion = { tipo: "ninguno" };
+/** No hay a donde entrar: el enlace no existe, o la comunidad esta cerrada u oculta. */
+const SIN_COMUNIDAD: ReadonlySet<EstadoPaginaInvitacion> = new Set(["no_existe", "no_disponible"]);
+/** Con cuantos de sus 64 caracteres se busca un enlace. Con ellos no se abre nada. */
+const INICIO_DEL_TOKEN = 8;
 
 export default async function UnirseComunidadPage({ params }: Props) {
   const token = normalizarTokenInvitacion((await params).token);
@@ -96,15 +106,57 @@ export default async function UnirseComunidadPage({ params }: Props) {
     Sentry.captureException(new Error("vista_invitacion_comunidad devolvio un estado desconocido"), { tags: TAGS });
   }
   const estado: EstadoPaginaInvitacion = fila && esEstadoVista(fila.estado) ? fila.estado : "no_existe";
-  const comunidad = fila && estado === "vigente" ? await comunidadInvitada(admin, fila) : null;
+  const conSesion = sesion.data.user !== null;
+  const vigente = estado === "vigente" ? fila : undefined;
+  const [comunidad, conAprobacion, suComunidad] = await Promise.all([
+    vigente ? comunidadInvitada(admin, vigente) : null,
+    vigente?.es_privada ? pideAprobacion(admin, token) : false,
+    conSesion && !SIN_COMUNIDAD.has(estado) ? comunidadSiYaEsParte(admin, supabase, token) : null,
+  ]);
 
   return (
     <VistaInvitacion
-      aviso={copyDeEstado(estado)}
+      aviso={suComunidad ? YA_ERES_PARTE : copyDeEstado(estado, conAprobacion)}
       comunidad={comunidad}
-      acceso={accesoPara(estado, token, sesion.data.user !== null)}
+      acceso={suComunidad ? { tipo: "entrar", communityId: suComunidad } : accesoPara(estado, token, conSesion, conAprobacion)}
     />
   );
+}
+
+/**
+ * La comunidad del enlace, si quien mira ya es parte de ella. Si no lo es, o no se pudo leer, null: la pagina se ve
+ * como para cualquiera y al tocar decide la base.
+ *
+ * La vista previa no lo dice, asi que son dos lecturas: de que comunidad es el enlace, y si quien mira es miembro, que
+ * se pregunta con su propia sesion. Un filtro viaja en la direccion de la peticion, y ahi no va el token entero: se
+ * busca por como empieza y aqui se compara completo.
+ */
+async function comunidadSiYaEsParte(
+  admin: ClienteDelServidor,
+  supabase: ClienteDeLaSesion,
+  token: string,
+): Promise<string | null> {
+  const enlaces = await admin
+    .from("community_invites")
+    .select("community_id, token")
+    .like("token", `${token.slice(0, INICIO_DEL_TOKEN)}%`);
+  if (enlaces.error) Sentry.captureException(enlaces.error, { tags: TAGS_YA_ES_PARTE });
+  const communityId = enlaces.data?.find((enlace) => enlace.token === token)?.community_id;
+  if (!communityId) return null;
+  const { data, error } = await supabase.rpc("es_miembro_de_comunidad", { p_community_id: communityId });
+  if (error) Sentry.captureException(error, { tags: TAGS_YA_ES_PARTE });
+  return data === true ? communityId : null;
+}
+
+/**
+ * Si el enlace manda una solicitud en vez de dar la entrada. Solo se pregunta de una privada: a una publica se entra
+ * directo. Sin respuesta (PGRST202: la base todavia no tiene la funcion) la pagina dice lo de siempre, y al tocar
+ * decide la base.
+ */
+async function pideAprobacion(admin: ClienteDelServidor, token: string): Promise<boolean> {
+  const { data, error } = await admin.rpc("invitacion_pide_aprobacion", { p_token: token });
+  if (error && error.code !== "PGRST202") Sentry.captureException(error, { tags: TAGS_APROBACION });
+  return data === true;
 }
 
 function esEstadoVista(valor: string | null): valor is EstadoVista {
@@ -112,17 +164,23 @@ function esEstadoVista(valor: string | null): valor is EstadoVista {
 }
 
 /**
- * Con sesion, el boton sale en todo estado que tenga comunidad detras (tambien
- * caducada, revocada y agotada): canjear es quien decide, y deja pasar a quien
- * ya era miembro o ya habia canjeado ese enlace.
+ * Para quien no es parte, o no se supo. Con sesion, el boton sale en todo
+ * estado que tenga comunidad detras (tambien caducada, revocada y agotada):
+ * canjear es quien decide, y deja pasar a quien ya era miembro o ya habia
+ * canjeado ese enlace.
  *
  * Sin sesion, "Crear cuenta" solo con el enlace vigente: con uno cerrado, una
  * cuenta recien creada no podria pasar. "Ya tengo cuenta" si, por si quien lo
  * abre ya estaba dentro.
  */
-function accesoPara(estado: EstadoPaginaInvitacion, token: string, conSesion: boolean): AccesoInvitacion {
-  if (estado === "no_existe" || estado === "no_disponible") return SIN_ACCESO;
-  if (conSesion) return { tipo: "unirme", token };
+function accesoPara(
+  estado: EstadoPaginaInvitacion,
+  token: string,
+  conSesion: boolean,
+  pideAprobacion: boolean,
+): AccesoInvitacion {
+  if (SIN_COMUNIDAD.has(estado)) return SIN_ACCESO;
+  if (conSesion) return { tipo: "unirme", token, pideAprobacion };
   const ruta = `/comunidades/unirse/${token}`;
   return {
     tipo: "cuenta",
@@ -131,10 +189,7 @@ function accesoPara(estado: EstadoPaginaInvitacion, token: string, conSesion: bo
   };
 }
 
-async function comunidadInvitada(
-  admin: ReturnType<typeof createAdminClient>,
-  fila: FilaLeida,
-): Promise<ComunidadInvitada> {
+async function comunidadInvitada(admin: ClienteDelServidor, fila: FilaLeida): Promise<ComunidadInvitada> {
   // La vista no devuelve el id de la comunidad. La ruta de la foto empieza por
   // el (<comunidad>/<usuario>/<archivo>.webp) y withCommunityPhotos la valida
   // entera antes de firmar. Firma service_role: la foto de una privada tambien

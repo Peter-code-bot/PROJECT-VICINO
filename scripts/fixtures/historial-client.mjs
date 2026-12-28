@@ -36,7 +36,7 @@ export function createFixtureClient({ total = 5, failure = '', hidden = false, n
         if (failure === 'throw') return Promise.reject(new Error('synthetic network failure')).then(resolve, reject);
         if (shouldFail) return Promise.resolve({ data: null, count: null, error: { message: 'synthetic query failure' } }).then(resolve, reject);
         if (insert) {
-          if (storage) storage.setItem('synthetic-reviews', JSON.stringify([...JSON.parse(storage.getItem('synthetic-reviews') || '[]'), insert]));
+          if (storage) storage.setItem('synthetic-reviews', JSON.stringify([...JSON.parse(storage.getItem('synthetic-reviews') || '[]'), { visible: true, ...insert }]));
           return Promise.resolve({ data: null, error: null }).then(resolve, reject);
         }
         let rows = table === 'reviews' ? reviews : table === 'profiles' ? [{ id: 'synthetic-buyer', nombre: 'Comprador sintético' },{ id: 'synthetic-seller', nombre: 'Vendedor sintético' }] : sales;

@@ -51,9 +51,12 @@ const apagados = (pantalla: ComponentePintado) =>
 const ofrece = (pantalla: ComponentePintado) => pantalla.botones().filter((boton) => boton.startsWith("Continuar como "));
 
 let pasos: string[];
+/** La pantalla que se anota como la primera al entrar. */
+let llegadas: unknown[];
 let ventana: WindowFalso;
 beforeEach(() => {
   pasos = [];
+  llegadas = [];
   ventana = instalarWindowFalso();
   Object.assign(ventana, { location: { replace: (ruta: string) => pasos.push(`carga completa ${ruta}`) } });
   guardarCuenta({ userId: TIENDA, email: "tienda@example.invalid", nombre: "Tienda Lupe", username: "tiendalupe", foto: null, accessToken: "acceso-b", refreshToken: "refresco-b" }, 50);
@@ -88,6 +91,7 @@ async function abrir({ destino = null, falla, sinAccion = false, truena = false,
   const ConfirmacionCuenta = () => null;
   const { ContinuarComo } = await cargarReal<{ ContinuarComo: (props: PropsContinuar) => unknown }>("components/cuentas/continuar-como.tsx", {
     globales: {
+      localStorage: ventana.localStorage,
       document: { getElementById: (id: string) => ({ focus: () => pasos.push(`foco a ${id}`) }) },
       // Sin `unref`, los 10 s de espera retienen el proceso de pruebas.
       setTimeout: (tarea: () => void, ms: number) => setTimeout(tarea, ms).unref(),
@@ -120,6 +124,7 @@ async function abrir({ destino = null, falla, sinAccion = false, truena = false,
         }),
       },
       "@/components/ui/user-avatar": { UserAvatar: () => null },
+      "@/lib/auth/llegada": { anotarLlegada: (ruta: unknown) => llegadas.push(ruta) },
     },
   });
   // La cuenta que entra la guarda /login, para no enviar el formulario mientras tanto.
@@ -182,8 +187,11 @@ test("sin destino, o con uno de otro sitio, va al inicio", async () => {
 test("si le falta el código de su segundo factor, va a escribirlo y de ahí a donde iba", async () => {
   for (const [aal, fin] of [["aal1", "navega /segundo-factor?next=%2Fchat%2F123"], ["aal2", "navega /chat/123"]] as const) {
     pasos = [];
+    llegadas = [];
     await (await abrir({ destino: "/chat/123", aal })).tocar("Continuar como Lupe");
     assert.equal(pasos.at(-1), fin, aal);
+    // La primera pantalla es la de destino, no la del código: su «Volver» no regresa al camino de entrar.
+    assert.deepEqual(llegadas, ["/chat/123"], aal);
   }
 });
 
@@ -212,6 +220,9 @@ test("sin conexión lo dice, conserva la cuenta y se puede repetir", async () =>
 });
 
 test("una cuenta se quita sin entrar en ella, y solo tras confirmarlo", async () => {
+  // Lo que cada una dejó a medias en Publicar y al fundar una comunidad.
+  const aMedias = [LUPE, TIENDA].flatMap((cuenta) => [`vicino:publicar:${cuenta}`, `vicino:fundar:${cuenta}`]);
+  for (const clave of aMedias) ventana.localStorage.setItem(clave, "{}");
   const { pantalla, pedirQuitar, confirmacion } = await abrir();
   pedirQuitar("Lupe");
   assert.equal(confirmacion()?.open, true);
@@ -223,6 +234,7 @@ test("una cuenta se quita sin entrar en ella, y solo tras confirmarlo", async ()
   await new Promise(setImmediate);
   assert.deepEqual(pasos, ["cierra refresco-a", "aviso: Lupe ya no está en este dispositivo"]);
   assert.deepEqual(ofrece(pantalla), ["Continuar como Tienda Lupe"]);
+  assert.deepEqual(aMedias.map((clave) => ventana.localStorage.getItem(clave)), [null, null, "{}", "{}"]);
   assert.equal(confirmacion()?.open, false);
 });
 

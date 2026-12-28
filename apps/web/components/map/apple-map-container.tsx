@@ -256,7 +256,7 @@ export default function AppleMapContainer({
         className={`flex items-center justify-center bg-[color:var(--card-2)] rounded-2xl ${className}`}
         style={{ height }}
       >
-        <Loader2 className="h-5 w-5 animate-spin text-[color:var(--brand)]" />
+        <Loader2 className="h-5 w-5 animate-spin text-brand-texto" />
       </div>
     );
   }

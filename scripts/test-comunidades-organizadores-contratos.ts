@@ -100,6 +100,32 @@ test("editarEventoSchema lleva eventId en lugar de communityId", () => {
   assert.ok(!ok(crearEventoSchema.safeParse({ ...base, eventId: id(2) })));
 });
 
+test("editarEventoSchema admite como estaba el evento al abrirlo, y lo deja tal cual", () => {
+  const { communityId: _omitido, ...base } = evento({ eventId: id(2) });
+  const abierto = {
+    titulo: " Posada ",
+    descripcion: "",
+    inicia_at: "2026-12-24T19:30:00.123456+00:00",
+    termina_at: null,
+    lugar_nombre: "Parque central",
+    lugar_direccion: null,
+    lugar_lat: 19.04,
+    lugar_lng: -98.2,
+    foto_path: null,
+    cupo: null,
+  };
+  // De la fila se queda solo lo que edita el formulario, sin recortar ni rehacer fechas.
+  const fila = { id: id(2), ...abierto, asistentes_count: 4, cancelado_at: null };
+  assert.deepEqual(editarEventoSchema.parse({ ...base, abierto: fila }).abierto, abierto);
+  assert.equal(editarEventoSchema.parse(base).abierto, undefined);
+
+  const { cupo: _cupo, ...incompleto } = abierto;
+  for (const mal of [incompleto, { ...abierto, inicia_at: "ayer" }, { ...abierto, titulo: null }, "x", null]) {
+    const r = editarEventoSchema.safeParse({ ...base, abierto: mal });
+    assert.equal(r.error?.issues[0]?.message, "Evento inválido", JSON.stringify(mal));
+  }
+});
+
 test("el evento se normaliza", () => {
   const r = crearEventoSchema.parse(evento({ titulo: "  Posada  ", lugarDireccion: "   ", descripcion: undefined }));
   assert.equal(r.titulo, "Posada");
@@ -159,6 +185,10 @@ test("los demas esquemas piden uuid y booleano", () => {
 
 /** Cada mensaje nuevo de la migracion: texto de la base (ASCII) y su copia acentuada. */
 const NUEVOS: ReadonlyArray<readonly [string, string]> = [
+  [
+    "Alguien mas cambio este evento mientras lo editabas.",
+    "Alguien más cambió este evento mientras lo editabas.",
+  ],
   ["Caducidad invalida: elige 7, 30, 90 o 365 dias.", "Caducidad inválida: elige 7, 30, 90 o 365 días."],
   ["El evento no puede ser dentro de mas de un ano.", "El evento no puede ser dentro de más de un año."],
   [
@@ -184,6 +214,7 @@ const NUEVOS: ReadonlyArray<readonly [string, string]> = [
     "Este enlace ya se usó todas las veces permitidas. Pide uno nuevo a quien te lo compartió.",
   ],
   ["Foto invalida.", "Foto inválida."],
+  ["Ese envio ya se publico con otro contenido.", "Ese envío ya se publicó con otro contenido."],
   ["La descripcion no puede pasar de 2000 caracteres.", "La descripción no puede pasar de 2000 caracteres."],
   ["La direccion no puede pasar de 200 caracteres.", "La dirección no puede pasar de 200 caracteres."],
   ["Unete a la comunidad para asistir.", "Únete a la comunidad para asistir."],
@@ -223,28 +254,38 @@ const SIN_ACENTO: readonly string[] = [
   "Un moderador solo puede sacar a miembros.",
   "Esa persona no es miembro de la comunidad.",
   "No puedes unirte a esa comunidad.",
+  "Falta la comunidad.",
+  "El texto no puede pasar de 1500 caracteres.",
+  "Escribe algo o adjunta una imagen.",
+  "No se puede responder a un comentario.",
 ];
 
 /** Mensajes internos de las migraciones (comprobaciones y guardas): nadie los lee en la app. */
-const INTERNOS = ["PREFLIGHT", "FRENO", "VERIFY", "SOBRECARGAS", "Unauthorized", "limite desconocido"];
+const INTERNOS = ["PREFLIGHT", "FRENO", "VERIFY", "SOBRECARGAS", "Unauthorized", "limite desconocido", "eventos: "];
 
 /** Las migraciones de organizadores, en el orden en que se aplican: la ultima definicion de cada funcion gana. */
 const MIGRACIONES: readonly string[] = [
   "supabase/migrations/20261214120000_comunidades_organizadores.sql",
   "supabase/migrations/20261221234500_comunidades_indices_y_cursores.sql",
+  "supabase/migrations/20261227001100_comunidades_eventos_dos_organizadores.sql",
 ];
-const leerMigraciones = (): string =>
-  MIGRACIONES.map((ruta) => readFileSync(resolve(process.cwd(), ruta), "utf8")).join("\n");
+/** Vuelve a crear publicar_en_comunidad, que no es de organizadores: aqui solo se miran sus mensajes. */
+const PUBLICAR_UNA_VEZ = "supabase/migrations/20261223180000_comunidades_publicar_una_vez.sql";
+const leerMigraciones = (rutas: readonly string[] = MIGRACIONES): string =>
+  rutas.map((ruta) => readFileSync(resolve(process.cwd(), ruta), "utf8")).join("\n");
 
 test("traducirErrorComunidad acentua cada mensaje nuevo", () => {
   for (const [crudo, esperado] of NUEVOS) {
     assert.equal(acentuar(crudo), esperado, `acentuar: ${crudo}`);
     assert.notEqual(crudo, esperado);
-    for (const code of ["22023", "42501", "P0002", "23514"]) {
+    for (const code of ["22023", "42501", "P0002", "23514", "PT409"]) {
       assert.equal(traducirErrorComunidad({ code, message: crudo }), esperado, `${code}: ${crudo}`);
     }
   }
-  for (const frase of SIN_ACENTO) assert.equal(acentuar(frase), frase);
+  for (const frase of SIN_ACENTO) {
+    assert.equal(acentuar(frase), frase);
+    assert.equal(traducirErrorComunidad({ code: "22023", message: frase }), frase, "le llega a la persona, no se cambia por el generico");
+  }
 });
 
 const TIPO_TS: Record<string, string> = {
@@ -255,6 +296,7 @@ const TIPO_TS: Record<string, string> = {
   "double precision": "number",
   boolean: "boolean",
   "uuid[]": "string[]",
+  jsonb: "Json",
 };
 
 interface ArgSql {
@@ -300,13 +342,13 @@ function argsDeTipos(tipos: string, nombre: string): Array<{ nombre: string; tip
     });
 }
 
-test("database.types.ts lleva los argumentos de las 22 RPC como su ultima definicion", () => {
+test("database.types.ts lleva los argumentos de las 23 RPC como su ultima definicion", () => {
   const sql = leerMigraciones();
   const tipos = readFileSync(resolve(process.cwd(), "apps/web/types/database.types.ts"), "utf8");
-  const rpc = [...sql.matchAll(/grant execute on function public\.([a-z_]+)\(/gi)]
+  const rpc = [...sql.matchAll(/grant execute on function public\.([a-z_0-9]+)\(/gi)]
     .map((m) => m[1]!)
     .filter((n) => n !== "comunidades_limite" && n !== "delete_user_data");
-  assert.equal(new Set(rpc).size, 22);
+  assert.equal(new Set(rpc).size, 23);
   for (const nombre of rpc) {
     const esperado = argumentosSql(sql, nombre)
       .map((a) => ({ nombre: a.nombre, opcional: a.opcional, tipo: TIPO_TS[a.tipo] ?? `?${a.tipo}` }))
@@ -318,7 +360,7 @@ test("database.types.ts lleva los argumentos de las 22 RPC como su ultima defini
 });
 
 test("ningun mensaje de las migraciones se queda sin su version acentuada", () => {
-  const sql = leerMigraciones();
+  const sql = leerMigraciones([...MIGRACIONES, PUBLICAR_UNA_VEZ]);
   const literales = [...sql.matchAll(/raise\s+exception\s+'((?:[^']|'')*)'/gi)].map((m) =>
     // '' es la comilla escapada y % el hueco del numero.
     m[1]!.replace(/''/g, "'").replace(/%/g, "5"),

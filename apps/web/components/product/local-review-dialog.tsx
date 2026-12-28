@@ -76,7 +76,7 @@ function LocalReviewSession({ onClose, sellerId, sellerName, sellerAvatar, ownRe
         onEscapeKeyDown={(event) => { if (saving.current) event.preventDefault(); }}
         onInteractOutside={(event) => { if (saving.current) event.preventDefault(); }}>
         <div className="flex items-center gap-2 pr-12">
-          <Store className="h-5 w-5 text-brand" aria-hidden="true" />
+          <Store className="h-5 w-5 text-brand-texto" aria-hidden="true" />
           <DialogTitle className="text-base">Reseña del local</DialogTitle>
         </div>
         <DialogDescription>
@@ -96,7 +96,7 @@ function LocalReviewSession({ onClose, sellerId, sellerName, sellerAvatar, ownRe
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading}>
             <div className="flex items-center gap-3 rounded-xl bg-card-2 p-3">
-              <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-card text-brand">
+              <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-card text-brand-texto">
                 {sellerAvatar ? <Image src={sellerAvatar} alt="" fill className="object-cover" unoptimized /> : inicialDeNombre(sellerName)}
               </div>
               <p className="truncate text-sm font-semibold">{sellerName}</p>

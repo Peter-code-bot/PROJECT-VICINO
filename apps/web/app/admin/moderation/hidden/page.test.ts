@@ -19,6 +19,8 @@ const TRES = "00000000-0000-4000-8000-00000000000d";
 const COMUNIDAD = "00000000-0000-4000-8000-00000000000c";
 const AUTOR = "00000000-0000-4000-8000-00000000000e";
 const RUTA = `${COMUNIDAD}/00000000-0000-4000-8000-000000000002/foto.webp`;
+process.env.NEXT_PUBLIC_SUPABASE_URL = "https://supabase-falso.invalid";
+const FOTO_DE_RESENA = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/review-media/u1/v1/1-0.jpg`;
 const FALLO: RespuestaFalsa = { status: 500, body: { code: "XX000", message: "fallo sintetico" } };
 const ANA = { nombre: "Ana Ruiz", user_id: "ana", es_vendedor: false, seller_type: null, nombre_negocio: null };
 
@@ -55,9 +57,9 @@ const CASOS: Record<ReportTargetType, Caso> = {
     tabla: "reviews",
     fila: {
       id: UNO, rating: 2, comentario: "Llego tarde", reviewer_id: AUTOR, reviewer: ANA,
-      reviewed: { ...ANA, nombre: "Beto Paz" },
+      reviewed: { ...ANA, nombre: "Beto Paz" }, fotos: [null, "https://otro.invalid/a.jpg", FOTO_DE_RESENA],
     },
-    dice: ["Llego tarde", "Ana Ruiz", "Beto Paz", "2 de 5"],
+    dice: ["Llego tarde", "Ana Ruiz", "Beto Paz", "2 de 5", FOTO_DE_RESENA],
   },
   community_post: {
     tabla: "community_posts",
@@ -90,6 +92,8 @@ interface Escena {
   reportes?: Fila[];
   /** Lo reportado por seguridad infantil. */
   infantiles?: string[];
+  /** Las publicaciones de comunidad que ya se eliminaron y se conservan. */
+  conservadas?: string[] | RespuestaFalsa;
   /** Las cuentas de demo, del equipo y de prueba. */
   internas?: string[];
   fallan?: string[];
@@ -101,13 +105,17 @@ interface Escena {
 }
 
 async function abrir({
-  rol = "admin", ocultos = {}, reportes = [reporte(UNO)], infantiles = [], internas = [], fallan = [],
+  rol = "admin", ocultos = {}, reportes = [reporte(UNO)], infantiles = [], conservadas = [], internas = [], fallan = [],
   fallanEnElServidor = [], sinFirmas = false, sinSaberSiHayAbiertos = false,
 }: Escena = {}) {
   const cliente = (usuario: { id: string } | null, tablas: Record<string, Fila[]>, rotas = fallan) => {
     const firmadas: string[] = [];
     const falso = crearSupabaseFalso({
       usuario, tablas, errores: Object.fromEntries(rotas.map((tabla) => [tabla, FALLO])),
+      alPedir: ({ url }) => {
+        if (new URL(url).searchParams.get("eliminada_at") !== "not.is.null") return undefined;
+        return Array.isArray(conservadas) ? { status: 200, body: conservadas.map((id) => ({ id })) } : conservadas;
+      },
     });
     const storage = {
       from: () => ({
@@ -148,6 +156,7 @@ async function abrir({
         reales: [
           "@vicino/shared",
           "@/lib/admin/contenido-oculto",
+          "@/lib/admin/publicaciones-conservadas",
           "@/lib/auth/require-admin-or-moderator-page",
         ],
       },
@@ -201,6 +210,12 @@ for (const tipo of TIPOS) {
     assert.ok(avisados.includes(`ocultos_${tipo}@moderation`), `Sentry recibio: ${avisados.join(", ")}`);
   });
 }
+
+test("de una resena oculta solo se cargan las fotos de nuestro almacen", async () => {
+  const { html } = await abrir({ ocultos: { reviews: [CASOS.review.fila] } });
+  assert.equal(html.match(/<img/g)?.length, 1);
+  assert.doesNotMatch(html, /otro\.invalid|Foto no disponible/);
+});
 
 test("sin poder leer los reportes no se sabe que esta cerrado: lo dice y no ofrece restaurar", async () => {
   const { html } = await abrir({ ocultos: { products_services: [CASOS.listing.fila] }, fallan: ["reports"] });
@@ -313,7 +328,7 @@ for (const tipo of TIPOS.filter((cada) => cada !== "user")) {
     assert.match(admin.html, /RESTAURAR/);
     assert.doesNotMatch(admin.html, /<details[^>]* open/);
     const comun = await abrir({ ...escena, infantiles: [] });
-    if (tipo !== "review") assert.match(comun.html, /<details[^>]* open/);
+    assert.match(comun.html, /<details[^>]* open/);
     if (soloAdmin) return;
     // Tampoco cuando no se puede saber cuales son.
     for (const cambio of [{}, { infantiles: [], fallanEnElServidor: ["reports"] }]) {
@@ -349,6 +364,27 @@ test("un moderador sigue viendo y restaurando lo demas, y se le dice cuantos no"
   assert.doesNotMatch(html, /Esto no|Ni esto/);
   assert.match(html, /Hay 2 que, por seguridad infantil, solo ve y decide un admin\./);
   assert.deepEqual(firmadas, { sesion: [], servidor: [RUTA] });
+});
+
+test("una publicacion que ya se elimino y se conserva sale marcada y sin nada que restaurar", async () => {
+  const publicacion = (id: string, cuerpo: string) => ({ ...CASOS.community_post.fila, id, cuerpo });
+  const escena = {
+    ocultos: { community_posts: [publicacion(UNO, "La que se conserva"), publicacion(DOS, "Solo oculta")] },
+    reportes: [reporte(UNO), reporte(DOS)],
+    infantiles: [UNO],
+  };
+  const { html, avisados } = await abrir({ ...escena, conservadas: [UNO] });
+  assert.match(html, /La que se conserva/);
+  assert.equal(html.split("Ya se eliminó de la comunidad").length, 2);
+  assert.ok(!html.includes(`RESTAURAR community_post ${UNO}`));
+  assert.ok(html.includes(`RESTAURAR community_post ${DOS}`));
+  assert.deepEqual(avisados, []);
+
+  // Sin poder saber cuales son, no se ofrece restaurar ninguna.
+  const aCiegas = await abrir({ ...escena, conservadas: FALLO });
+  assert.match(aCiegas.html, /No se pudo leer esta lista/);
+  assert.doesNotMatch(aCiegas.html, /RESTAURAR|Solo oculta/);
+  assert.deepEqual(aCiegas.avisados, ["ocultos_community_post@moderation"]);
 });
 
 for (const tipo of TIPOS) {

@@ -443,8 +443,15 @@ const SUBIDAS: readonly Subida[] = [
     archivo: "apps/web/components/profile/avatar-inline-upload.tsx",
     llamada: ".upload(path, uploadBlob,",
     bucket: "avatars",
-    plantilla: "`${user.id}/avatar-${Date.now()}.${ext}`",
+    plantilla: "`${user.id}/avatar-${Date.now()}.jpg`",
     ejemplo: `${U}/avatar-1712345678.jpg`,
+  },
+  {
+    archivo: "apps/web/lib/perfil/save-avatar.server.ts",
+    llamada: "storage.upload(path, bytes, {",
+    bucket: "avatars",
+    plantilla: "`${userId}/avatar-${randomUUID()}.jpg`",
+    ejemplo: `${U}/avatar-${CON_LETRAS}.jpg`,
   },
   {
     archivo: "apps/web/components/profile/avatar-with-upload.tsx",
@@ -478,7 +485,7 @@ const SUBIDAS: readonly Subida[] = [
     archivo: "apps/web/lib/comunidades/media.ts",
     llamada: ".upload(ruta, blob,",
     bucket: "community-media",
-    plantilla: "`${prefijoImagenesComunidad(communityId, userId)}${crypto.randomUUID()}.webp`",
+    plantilla: "`${prefijoImagenesComunidad(communityId, userId)}${nuevoUuid()}.webp`",
     ejemplo: `${COMUNIDAD}/${U}/${CON_LETRAS}.webp`,
   },
   {

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { getChatList, type ChatListContext } from "@/lib/chat-list-data";
+import { CHATS_POR_PAGINA } from "@/lib/chat/lista-core";
 import { ChatEntry } from "./chat-entry";
 import { ChatList } from "./chat-list";
 
@@ -33,7 +34,7 @@ export default async function ChatPage({ searchParams }: Props) {
   // GET, prefetch and server rendering remain read-only. Only the mounted,
   // visible entry invokes the authenticated mutation with the original key.
   if (params.seller) {
-    return <ChatEntry key={`${params.seller}:${params.product}:${params.intent}:${params.k}`} sellerId={params.seller}
+    return <ChatEntry key={`${params.seller}:${params.product}:${params.intent}:${params.k}`} sellerId={params.seller} userId={user.id}
       productId={params.product} intent={params.intent} purchaseKey={params.k} />;
   }
 
@@ -56,7 +57,7 @@ export default async function ChatPage({ searchParams }: Props) {
 // indice; una caida pasajera no tiene por que convertirse en un error de ruta.
 async function cargarSemilla(ctx: ChatListContext): Promise<Awaited<ReturnType<typeof getChatList>>> {
   try {
-    return await getChatList(ctx);
+    return await getChatList(ctx, CHATS_POR_PAGINA);
   } catch (error) {
     Sentry.captureException(error, { tags: { surface: "chat", query: "chat_list_seed" } });
     return null;

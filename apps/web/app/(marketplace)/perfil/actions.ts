@@ -6,11 +6,11 @@ import { createClient } from "@/lib/supabase/server";
 import { cookies } from "next/headers";
 import { COOKIE_DESTINO_ONBOARDING } from "@/lib/auth/acceso-invitado";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
-import { enforce, writeRateLimit } from "@/lib/rate-limit";
+import { enforce, profileEditWriteRateLimit, writeRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
 import {
   updateProfileSchema,
-  usernameSchema,
+  editUsernameSchema,
   cleanDisplayName,
   redesNegocioSchema,
   CAMPOS_TEXTO_ENLACES_NEGOCIO,
@@ -68,8 +68,12 @@ export async function updateProfile(formData: FormData) {
   const negocioIntacto = es_vendedor && alAbrir === "no" ? guardado?.data : undefined;
   const esNegocio = es_vendedor && !negocioIntacto && seller_type_input === "business";
 
+  // Antes de limpiarlo: `cleanDisplayName` convierte un nombre vacío en «Usuario».
+  const nombre = ((formData.get("nombre") as string) ?? "").trim();
+  if (!nombre) return { error: "Escribe tu nombre." };
+
   const raw = {
-    nombre: cleanDisplayName(((formData.get("nombre") as string) ?? "").trim()),
+    nombre: cleanDisplayName(nombre),
     bio: ((formData.get("bio") as string) ?? "").trim() || null,
     foto: ((formData.get("foto") as string) ?? "").trim() || null,
     ubicacion: ((formData.get("ubicacion") as string) ?? "").trim() || null,
@@ -95,12 +99,8 @@ export async function updateProfile(formData: FormData) {
   // antes del deploy, no conoce las redes nuevas y no debe borrarlas. En
   // guardar_enlaces_negocio una clave que no viene no se toca.
   //
-  // Con el modo vendedor APAGADO se QUITAN TODOS, tambien los que este
-  // formulario no trae, al reves que nombre_negocio (que se conserva). Son
-  // columnas publicas y legibles por cualquiera via PostgREST aunque la ficha ya
-  // no las pinte; un comercio que deja de vender tiene que poder retirarlas sin
-  // volver a activar nada, y apagar el modo vendedor es la unica puerta que le
-  // queda (los campos solo se ven con el modo encendido). El aviso lo dice.
+  // Al apagar Modo Vendedor, el mismo RPC que pausa las publicaciones quita
+  // todos los enlaces, incluso si el formulario no trae esos campos.
   const presentes = CAMPOS_TEXTO_ENLACES_NEGOCIO.filter((campo) => formData.has(campo));
   const conRedes = formData.get("enlaces_formulario") === FORMULARIO_ENLACES_CON_REDES;
   const traeEnlaces = !negocioIntacto && (presentes.length > 0 || conRedes);
@@ -116,19 +116,10 @@ export async function updateProfile(formData: FormData) {
     enlaces = Object.fromEntries(
       Object.keys(entrada).map((campo) => [campo, (normalizados[campo] as string | boolean | null | undefined) ?? null]),
     );
-  } else if (traeEnlaces) {
-    enlaces = {
-      ...Object.fromEntries(CAMPOS_TEXTO_ENLACES_NEGOCIO.map((campo) => [campo, null])),
-      facebook_messenger: false,
-    };
   }
 
-  // MP#07 Fase 2: profile update + product pause are atomic via RPC
-  // `update_profile_and_pause_products`. The Postgres function runs in a
-  // single transaction, so the divergent state (profile flipped but products
-  // still `disponible`) is no longer reachable. The RPC also enforces
-  // `auth.uid() = p_user_id` server-side via SECURITY DEFINER, so passing a
-  // wrong id returns 42501.
+  // El RPC valida la identidad y, al desactivar, actualiza el perfil, pausa
+  // publicaciones y quita los enlaces en la misma transacción.
   const negocio = negocioIntacto ?? parsed.data;
   const { error } = await supabase.rpc("update_profile_and_pause_products", {
     p_user_id: user.id,
@@ -150,11 +141,8 @@ export async function updateProfile(formData: FormData) {
 
   if (error) return noSeGuardo(error);
 
-  // Segundo RPC y no un parametro mas del primero: ampliar la firma de
-  // update_profile_and_pause_products crearia una SOBRECARGA (PostgREST 300,
-  // ver feedback de migraciones que cambian la aridad), y los enlaces tienen
-  // sus propias reglas y sus propios mensajes. Si este falla, el perfil ya
-  // quedo guardado y se dice asi, igual que hace el formulario con el @.
+  // Cuando sigue activo, los enlaces tienen sus propias reglas y mensajes.
+  // Si falla su guardado, el perfil ya quedó guardado.
   if (enlaces) {
     // guardar_enlaces_negocio (20261108230000): null quita ese enlace y una
     // clave que no viene no se toca.
@@ -200,10 +188,10 @@ export async function setUsername(formData: FormData) {
   } = await supabase.auth.getUser();
   if (!user) return { error: "No autenticado" };
 
-  const rate = await enforce(writeRateLimit, `write:${user.id}`);
+  const rate = await enforce(profileEditWriteRateLimit, `write:${user.id}`);
   if (!rate.ok) return { error: rate.error };
 
-  const parsed = usernameSchema.safeParse(formData.get("username") ?? "");
+  const parsed = editUsernameSchema.safeParse(formData.get("username") ?? "");
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Nombre de usuario invalido" };
   }
@@ -213,9 +201,7 @@ export async function setUsername(formData: FormData) {
   });
 
   if (error) {
-    // 22023 (formato o reservado) y 23505 (en uso) son del usuario, no fallos:
-    // no ensucian Sentry. Cualquier otro codigo si es un fallo de verdad.
-    if (error.code !== "22023" && error.code !== "23505") {
+    if (!["22023", "23505", "PT429"].includes(error.code)) {
       Sentry.captureException(error, { tags: { action: "setUsername" } });
     }
     return { error: traducirError(error, "No se pudo cambiar tu nombre de usuario. Intenta de nuevo.") };

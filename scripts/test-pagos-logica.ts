@@ -27,6 +27,7 @@ import {
   type PagoNormalizado,
 } from "../supabase/functions/_shared/pagos/tipos.ts";
 import {
+  normalizarContracargosStripe,
   normalizarContracargoStripe,
   normalizarCuentaStripe,
   normalizarPagoStripe,
@@ -316,6 +317,15 @@ async function main() {
     );
     assert.equal(normalizarContracargoStripe({ ...disputa, reason: "Texto Libre" }).motivo, "otro");
     assert.throws(() => normalizarContracargoStripe({ ...disputa, status: "inventado" }), conCodigo("proveedor_no_disponible"));
+    // La lista de un pago: completa y toda de ese pago, de la mas vieja a la mas nueva; si no, nada.
+    const lista = { object: "list", has_more: false, data: [{ ...disputa, id: "dp_2Falso", status: "won" }, disputa] };
+    assert.deepEqual(normalizarContracargosStripe(lista, "pi_1Falso").map((c) => [c.id, c.estado]),
+      [["dp_1Falso", "abierto"], ["dp_2Falso", "ganado"]]);
+    assert.deepEqual(normalizarContracargosStripe({ ...lista, data: [] }, "pi_1Falso"), []);
+    for (const mala of [null, [], {}, { ...lista, has_more: true }, { ...lista, has_more: undefined }, { ...lista, data: {} },
+      { ...lista, data: [disputa, null] }, { ...lista, data: [{ ...disputa, payment_intent: "pi_2Falso" }] }]) {
+      assert.throws(() => normalizarContracargosStripe(mala, "pi_1Falso"), conCodigo("proveedor_no_disponible"), JSON.stringify(mala));
+    }
 
     assert.deepEqual(normalizarCuentaStripe({ id: "acct_1Falso", charges_enabled: true, requirements: { disabled_reason: null } }),
       { estado: "activa", puedeCobrar: true });
@@ -323,6 +333,20 @@ async function main() {
       requirements: { disabled_reason: "requirements.past_due" } }), { estado: "restringida", puedeCobrar: false });
     assert.deepEqual(normalizarCuentaStripe({ id: "acct_1Falso", charges_enabled: false, requirements: { disabled_reason: null } }),
       { estado: "pendiente", puedeCobrar: false });
+
+    // Stripe pone el motivo desde que crea la cuenta, porque le faltan todos los datos: sin terminar el alta esta pendiente.
+    const estadoDe = (details_submitted: boolean, disabled_reason: string | null, charges_enabled = false) =>
+      normalizarCuentaStripe({ id: "acct_1Falso", charges_enabled, details_submitted, requirements: { disabled_reason } }).estado;
+    assert.equal(estadoDe(false, "requirements.past_due"), "pendiente");
+    assert.equal(estadoDe(false, null), "pendiente");
+    assert.equal(estadoDe(false, "under_review"), "pendiente");
+    // Con el alta terminada, el motivo la restringe.
+    assert.equal(estadoDe(true, "requirements.past_due"), "restringida");
+    assert.equal(estadoDe(true, "requirements.pending_verification"), "restringida");
+    // Un rechazo no se arregla terminando el alta.
+    assert.equal(estadoDe(false, "rejected.other"), "restringida");
+    // Poder cobrar manda sobre todo lo demas.
+    assert.equal(estadoDe(false, "requirements.past_due", true), "activa");
   });
 
   await test("errores de Stripe", () => {
@@ -600,6 +624,22 @@ async function main() {
     const cuenta1 = await proveedor.crearCuentaVendedor({ userId: "u", clave: "cuenta-fila-0" });
     const cuenta2 = await proveedor.crearCuentaVendedor({ userId: "u", clave: "cuenta-fila-0" });
     assert.equal(cuenta1.cuentaId, cuenta2.cuentaId);
+  });
+
+  await test("proveedor falso: las disputas de un pago, sin las de otro, y con fallo programable", async () => {
+    const proveedor = crearProveedorFalso();
+    const cc = { id: "dp_falso", monto: 15000, motivo: "fraudulent", estado: "abierto", fechaLimite: null } as const;
+    const deEse = { pagoId: "pi_falso", cuentaId: "acct_falso_B" };
+    assert.deepEqual(await proveedor.listarContracargos(deEse), []);
+    proveedor.fijarContracargo("dp_falso", cc, "pi_falso");
+    proveedor.fijarContracargo("dp_de_otro", { ...cc, id: "dp_de_otro" }, "pi_de_otro");
+    proveedor.fijarContracargo("dp_sin_pago", { ...cc, id: "dp_sin_pago" });
+    assert.deepEqual(await proveedor.listarContracargos(deEse), [cc]);
+    // Al cambiar de estado sigue siendo de su pago.
+    proveedor.fijarContracargo("dp_falso", { ...cc, estado: "ganado" });
+    assert.deepEqual((await proveedor.listarContracargos(deEse)).map((c) => c.estado), ["ganado"]);
+    proveedor.programar("listarContracargos", "desconocido");
+    await assert.rejects(proveedor.listarContracargos(deEse), conCodigo("proveedor_no_disponible"));
   });
 
   console.log(`${pruebas} pruebas`);

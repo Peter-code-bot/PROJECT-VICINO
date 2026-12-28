@@ -14,15 +14,20 @@ test.beforeAll(async () => {
       import {SkeletonLista} from './components/shared/loading-skeletons';
       import ErrorDePagina from './app/error';
       const root=createRoot(document.getElementById('root'));
-      window.loading=(delay)=>new Promise(resolve=>requestAnimationFrame((start)=>{
+      // La carga rapida trae su contenido a los 100 ms. La lenta, un rato despues de que el esqueleto se vio:
+      // con un plazo fijo, si el navegador se detiene, el contenido llegaria antes y no se probaria nada.
+      window.loading=(lenta)=>new Promise(resolve=>requestAnimationFrame((start)=>{
         flushSync(()=>root.render(React.createElement(SkeletonLista,{n:3})));
         const frames=[];
+        let llega;
+        const contenidoEn=(ms)=>{clearTimeout(llega);llega=setTimeout(()=>flushSync(()=>root.render(React.createElement('p',null,'Contenido sintetico'))),ms);};
         function frame(now){ const node=document.querySelector('.esqueleto-demorado');
           if(!node) {resolve(frames);return;}
-          const style=getComputedStyle(node);
-          frames.push({ms:now-start,visible:style.opacity==='1',duration:style.animationDuration});requestAnimationFrame(frame);}
+          const style=getComputedStyle(node), visible=style.opacity==='1';
+          if(lenta&&visible&&!frames.some(f=>f.visible)) contenidoEn(300);
+          frames.push({ms:now-start,visible,duration:style.animationDuration,tapa:node.getAnimations()[0]?.effect.getComputedTiming().endTime??null});requestAnimationFrame(frame);}
         requestAnimationFrame(frame);
-        setTimeout(()=>flushSync(()=>root.render(React.createElement('p',null,'Contenido sintetico'))),delay);
+        contenidoEn(lenta?5000:100);
       }));
       window.errorPage=()=>flushSync(()=>root.render(React.createElement(ErrorDePagina,{error:new Error('synthetic'),reset:()=>{},retry:()=>{window.retried=true}})));
       window.skeleton=()=>flushSync(()=>root.render(React.createElement(SkeletonLista,{n:3})));`, resolveDir: web, loader: "tsx" },
@@ -48,24 +53,20 @@ for (const theme of ["light", "dark"]) test(`esqueleto: 20 montajes rapidos/lent
   await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), theme === "dark");
   const timings: number[] = [];
   for (let n = 0; n < 20; n++) {
-    const delay = n % 2 === 0 ? 100 : 800;
-    const frames = await page.evaluate((ms) => (window as unknown as { loading: (ms: number) => Promise<Array<{ms: number; visible: boolean; duration: string}>> }).loading(ms), delay);
+    const lenta = n % 2 === 1;
+    const frames = await page.evaluate((si) => (window as unknown as { loading: (lenta: boolean) => Promise<Array<{ms: number; visible: boolean; duration: string; tapa: number | null}>> }).loading(si), lenta);
+    // Cuadro por cuadro y no con un reloj aparte: con el navegador cargado, el contenido de la rapida puede
+    // tardar mas de 180 ms, y entonces el esqueleto si se ve. Lo que no cambia: nunca antes de 180 ms, y se
+    // ve en cuanto deja de correr la animacion que lo tapa, que dura eso y empieza sin espera.
+    for (const { ms, visible, tapa } of frames) {
+      if (ms < 180) expect(visible, `a los ${ms} ms`).toBe(false);
+      expect(tapa, `a los ${ms} ms, ${visible ? "visible" : "tapado"}`).toBe(visible ? null : 180);
+    }
     const first = frames.find((frame) => frame.visible);
-    if (delay === 100) expect(first).toBeUndefined();
-    else {
+    if (lenta) {
       expect(first).toBeDefined();
       expect(first!.duration).toBe("0.18s");
       timings.push(first!.ms);
-      expect(first!.ms).toBeGreaterThanOrEqual(180);
-      if (first!.ms > 230) {
-        // Chromium puede pausar rAF bajo carga. Si el umbral cae dentro de ese
-        // hueco, el CSS sigue fijado a 200 ms y no hubo un frame tardio falso.
-        const index = frames.indexOf(first!);
-        const previous = frames[index - 1];
-        expect(previous?.visible).toBe(false);
-        expect(previous?.ms).toBeLessThanOrEqual(230);
-        expect(first!.ms - previous!.ms).toBeGreaterThan(100);
-      }
     }
   }
   await info.attach("timings", { body: JSON.stringify(timings), contentType: "application/json" });

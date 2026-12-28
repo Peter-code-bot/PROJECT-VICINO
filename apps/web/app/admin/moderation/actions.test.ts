@@ -38,6 +38,10 @@ async function cargarAcciones(options: {
   sinCupo?: string;
   /** Las filas que devuelve critical_reports al guardar el aviso. */
   avisos?: Array<{ id: string }>;
+  /** La denuncia ya la habian registrado. */
+  yaRegistrado?: boolean;
+  /** El reporte que se lee antes de ocultar; con null, la lectura falla. */
+  reportes?: Array<{ target_type: string }> | null;
 }) {
   const rpcCalls: Array<{ name: string; cuerpo: unknown }> = [];
   const escrituras: Array<{ metodo: string; recurso: string; id: string | null; cuerpo: unknown }> = [];
@@ -97,7 +101,24 @@ async function cargarAcciones(options: {
         return new Response(null, { status: 204 });
       }
     }
-    const filas = recurso === "critical_reports" ? (options.avisos ?? []) : [];
+    if (recurso === "reports") {
+      // Hay reportes de otras cosas: quien no pida el suyo por id recibe el de un producto.
+      const { reportes = [{ target_type: "listing" }] } = url.searchParams.get("id") ? options : { reportes: undefined };
+      return new Response(JSON.stringify(reportes ?? { code: "57014", message: "se agoto el tiempo" }), {
+        status: reportes ? 200 : 500,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (recurso === "critical_reports" && options.yaRegistrado) {
+      const responder = (status: number, body: unknown) =>
+        new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+      if (metodo === "GET") return responder(200, [{ authority_notified_at: "2026-12-20T10:00:00+00:00" }]);
+      // La base no deja cambiar la fecha: solo sirve pedir las que no la tienen.
+      return url.searchParams.get("authority_notified_at") === "is.null"
+        ? responder(200, [])
+        : responder(400, { code: "P0001", message: "authority_notified_at is immutable once recorded" });
+    }
+    const filas = recurso === "critical_reports" && metodo !== "GET" ? (options.avisos ?? []) : [];
     return new Response(JSON.stringify(filas), { status: 200, headers: { "Content-Type": "application/json" } });
   };
 
@@ -188,6 +209,14 @@ test("el aviso a la autoridad guarda folio, nota y fecha; su fila de la bitacora
     assert.deepEqual(await ninguno.mod.markAuthorityNotified(id, "FOLIO-DE-PRUEBA", undefined, clave), {
       error: "El elemento no existe o ya fue procesado.",
     });
+
+    // Otra persona del equipo la registro primero, o la respuesta de antes se perdio.
+    const segunda = await cargarAcciones({ roles: [{ role: "admin" }], yaRegistrado: true });
+    assert.deepEqual(await segunda.mod.markAuthorityNotified(id, "OTRO-FOLIO", undefined, clave), {
+      error: "Esta denuncia ya estaba registrada. No se cambió nada.",
+      yaResuelto: true,
+    });
+    assert.equal(segunda.sentry.captureException.llamadas.length, 0, "no es un fallo");
   });
 });
 
@@ -205,7 +234,37 @@ test("resolveReport usa RPC atomica, valida UUID con Zod y no filtra mensajes cr
   const errResp = await mod.resolveReport(reportId, { hideTarget: true, notes: "Spam" });
   assert.equal(errResp.error, "No se pudo resolver el reporte.");
   assert.ok(!errResp.error.includes("detalle interno sensible sql"));
-  assert.equal(rpcCalls[0]?.name, "moderate_resolve_report_atomic");
+  assert.deepEqual(rpcCalls, [
+    {
+      name: "moderate_resolve_report_atomic",
+      cuerpo: { p_report_id: reportId, p_status: "resolved", p_hide_target: true, p_notes: "Spam" },
+    },
+  ]);
+});
+
+test("resolver el reporte de una cuenta no la suspende: eso se hace aparte y pide la clave", async () => {
+  const reportId = "00000000-0000-4000-8000-000000000077";
+  const { mod, rpcCalls } = await cargarAcciones({ roles: [{ role: "admin" }], reportes: [{ target_type: "user" }] });
+  assert.deepEqual(await mod.resolveReport(reportId, { hideTarget: true }), {
+    error: "Una cuenta se suspende con «Suspender autor», que pide la clave de seguridad.",
+  });
+  assert.equal(rpcCalls.length, 0);
+
+  assert.deepEqual(await mod.resolveReport(reportId), { success: true }, "cerrarlo sin tocar la cuenta sigue igual");
+  assert.equal((rpcCalls[0]?.cuerpo as { p_hide_target?: boolean }).p_hide_target, false);
+});
+
+test("si no se sabe qué se reportó, no se oculta nada", async () => {
+  const reportId = "00000000-0000-4000-8000-000000000077";
+  for (const [reportes, error, avisa] of [
+    [[], "El elemento no existe o ya fue procesado.", 0],
+    [null, "No se pudo resolver el reporte.", 1],
+  ] as const) {
+    const { mod, rpcCalls, sentry } = await cargarAcciones({ roles: [{ role: "admin" }], reportes: reportes && [...reportes] });
+    assert.deepEqual(await mod.resolveReport(reportId, { hideTarget: true }), { error });
+    assert.equal(rpcCalls.length, 0);
+    assert.equal(sentry.captureException.llamadas.length, avisa);
+  }
 });
 
 test("quien modera oculta o restaura cada contenido por su tipo y su id", async () => {
@@ -254,10 +313,65 @@ test("restaurar o cerrar lo reportado por seguridad infantil sin ser admin se ex
     await mod.unhideListing(id),
     await mod.resolveReport(id),
     await mod.dismissReport(id),
+    await mod.restoreReport(id, true),
     await mod.dismissReportsForTarget("listing", id),
   ]) {
     assert.deepEqual(respuesta, { error: "Se reportó por seguridad infantil: lo decide un admin." });
   }
+  assert.equal(sentry.captureException.llamadas.length, 0);
+});
+
+test("si otra persona del equipo ya lo resolvio, se dice y no cuenta como fallo", async () => {
+  const id = "00000000-0000-4000-8000-000000000088";
+  const { mod, sentry } = await cargarAcciones({
+    roles: [{ role: "moderator" }],
+    rpcHandler: () => ({ status: 409, body: { code: "PT409", message: "reporte ya decidido" } }),
+  });
+  for (const respuesta of [
+    await mod.resolveReport(id, { hideTarget: true }),
+    await mod.resolveReport(id),
+    await mod.dismissReport(id),
+    await mod.restoreReport(id, false),
+    await mod.restoreReport(id, true),
+  ]) {
+    assert.deepEqual(respuesta, { error: "Este reporte ya estaba cerrado.", yaResuelto: true });
+  }
+  assert.equal(sentry.captureException.llamadas.length, 0);
+});
+
+test("restaurar desde un reporte manda el reporte, no el contenido, y si ademas se desestima", async () => {
+  const id = "00000000-0000-4000-8000-000000000077";
+  for (const desestimar of [false, true]) {
+    const { mod, rpcCalls } = await cargarAcciones({ roles: [{ role: "moderator" }] });
+    assert.deepEqual(await mod.restoreReport(id, desestimar), { success: true });
+    assert.deepEqual(rpcCalls, [{ name: "moderate_restore_report_atomic", cuerpo: { p_report_id: id, p_dismiss: desestimar } }]);
+    assert.ok((await mod.restoreReport("no-es-uuid", desestimar)).error);
+    assert.equal(rpcCalls.length, 1);
+  }
+  const sinRol = await cargarAcciones({ roles: [] });
+  assert.deepEqual(await sinRol.mod.restoreReport(id, true), { error: "No autorizado" });
+  const sinCupo = await cargarAcciones({ roles: [{ role: "admin" }], sinCupo: "Demasiados cambios" });
+  assert.deepEqual(await sinCupo.mod.restoreReport(id, true), { error: "Demasiados cambios" });
+  assert.equal(sinRol.rpcCalls.length + sinCupo.rpcCalls.length, 0);
+});
+
+test("restaurar una publicacion que ya eliminaron se explica y no cuenta como fallo", async () => {
+  const { mod, sentry } = await cargarAcciones({
+    roles: [{ role: "admin" }],
+    rpcHandler: () => ({
+      status: 400,
+      body: {
+        code: "23514",
+        message:
+          'new row for relation "community_posts" violates check constraint "community_posts_eliminada_oculta"',
+        details: "Failing row contains (texto de la publicacion).",
+      },
+    }),
+  });
+  assert.deepEqual(await mod.unhideCommunityPost("00000000-0000-4000-8000-000000000088"), {
+    error:
+      "Esta publicación ya se eliminó: se conserva oculta mientras se revisa el reporte y no se puede restaurar. Si lo desestimas, se borra del todo.",
+  });
   assert.equal(sentry.captureException.llamadas.length, 0);
 });
 
@@ -293,7 +407,6 @@ test("moderar lo propio se explica con su motivo y no cuenta como fallo del sist
 
 const ID = "00000000-0000-4000-8000-000000000055";
 const PIDE_SEGUNDO_FACTOR = /^Esta acción pide tu segundo factor\./;
-const reporteDe = (tipo: string) => ({ reports: { status: 200, body: [{ target_type: tipo }] } });
 
 /** Corre `fn` con una clave del panel nueva y sin ruido en la consola. */
 async function conClave(t: test.TestContext, fn: (clave: string) => Promise<void>) {
@@ -302,20 +415,18 @@ async function conClave(t: test.TestContext, fn: (clave: string) => Promise<void
   await conEntorno({ ADMIN_SECURITY_PASSWORD: clave, VERCEL_ENV: "preview" }, () => fn(clave));
 }
 
-test("sin segundo factor, un admin no suspende, restaura, registra denuncias ni oculta a una persona al resolver", async (t) => {
+test("sin segundo factor, un admin no suspende, restaura ni registra denuncias", async (t) => {
   await conClave(t, async (clave) => {
     const peticiones: string[] = [];
     const { mod, rpcCalls } = await cargarAcciones({
       roles: [{ role: "admin" }],
       aal: "aal1",
-      tablas: reporteDe("user"),
       anotar: (p) => peticiones.push(p),
     });
     for (const intento of [
       mod.suspendUser(ID, clave),
       mod.unsuspendUser(ID, clave),
       mod.markAuthorityNotified(ID, "FGR-123", undefined, clave),
-      mod.resolveReport(ID, { hideTarget: true, claveDeSeguridad: clave }),
       // Tampoco se llega a probar la clave: la respuesta no dice si era buena.
       mod.suspendUser(ID, "incorrecta"),
     ]) {
@@ -332,77 +443,34 @@ test("con el interruptor apagado, un admin sin segundo factor hace lo mismo que 
       roles: [{ role: "admin" }],
       aal: "aal1",
       exige: false,
-      tablas: { ...reporteDe("user"), critical_reports: { status: 200, body: [{ id: ID }] } },
+      tablas: { critical_reports: { status: 200, body: [{ id: ID }] } },
     });
     for (const respuesta of [
       await mod.suspendUser(ID, clave),
       await mod.unsuspendUser(ID, clave),
       await mod.markAuthorityNotified(ID, "FGR-123", undefined, clave),
-      await mod.resolveReport(ID, { hideTarget: true, claveDeSeguridad: clave }),
     ]) {
       assert.deepEqual(respuesta, { success: true });
     }
-    assert.equal(rpcCalls.length, 3);
+    assert.equal(rpcCalls.length, 2);
     // La clave de seguridad se sigue pidiendo igual.
     assert.deepEqual(await mod.suspendUser(ID, "incorrecta"), { error: "Clave de seguridad incorrecta." });
-    assert.equal(rpcCalls.length, 3);
+    assert.equal(rpcCalls.length, 2);
   });
 });
 
-test("ocultar a una persona al resolver su reporte pide la misma clave que suspenderla", async (t) => {
-  await conClave(t, async (clave) => {
-    const peticiones: string[] = [];
-    const { mod, rpcCalls } = await cargarAcciones({
-      roles: [{ role: "admin" }],
-      tablas: reporteDe("user"),
-      anotar: (p) => peticiones.push(p),
-    });
-    assert.deepEqual(await mod.resolveReport(ID, { hideTarget: true }), {
-      error: "Escribe la clave de seguridad para confirmar.",
-    });
-    assert.deepEqual(await mod.resolveReport(ID, { hideTarget: true, claveDeSeguridad: "incorrecta" }), {
-      error: "Clave de seguridad incorrecta.",
-    });
-    assert.equal(rpcCalls.length, 0);
-    // De que es el reporte lo dice la base, por su id, no quien llama.
-    assert.ok(peticiones.some((p) => p.startsWith("GET reports?") && p.includes(`id=eq.${ID}`)));
-
-    assert.deepEqual(await mod.resolveReport(ID, { hideTarget: true, claveDeSeguridad: clave }), { success: true });
-    assert.deepEqual(rpcCalls, [
-      {
-        name: "moderate_resolve_report_atomic",
-        cuerpo: { p_report_id: ID, p_status: "resolved", p_hide_target: true, p_notes: "" },
-      },
-    ]);
-  });
-});
-
-test("un moderador no oculta personas al resolver; lo demas se resuelve como siempre, sin clave ni segundo factor", async () => {
-  const sobrePersona = await cargarAcciones({ roles: [{ role: "moderator" }], aal: "aal1", tablas: reporteDe("user") });
-  assert.deepEqual(await sobrePersona.mod.resolveReport(ID, { hideTarget: true }), {
-    error: "Solo admin puede suspender usuarios",
-  });
-  assert.equal(sobrePersona.rpcCalls.length, 0);
-  assert.deepEqual(await sobrePersona.mod.resolveReport(ID), { success: true });
-
+test("los reportes se atienden como siempre, sin clave ni segundo factor", async () => {
   for (const role of ["moderator", "admin"]) {
-    for (const tipo of ["listing", "review", "message", "community_post"]) {
-      const { mod, rpcCalls } = await cargarAcciones({ roles: [{ role }], aal: "aal1", tablas: reporteDe(tipo) });
-      assert.deepEqual(await mod.resolveReport(ID, { hideTarget: true }), { success: true }, `${role} ${tipo}`);
-      assert.equal(rpcCalls.length, 1);
+    for (const target_type of ["listing", "review", "message", "community_post", "community_event"]) {
+      const { mod, rpcCalls } = await cargarAcciones({ roles: [{ role }], aal: "aal1", reportes: [{ target_type }] });
+      assert.deepEqual(await mod.resolveReport(ID, { hideTarget: true }), { success: true }, `${role} ${target_type}`);
+      assert.deepEqual(await mod.restoreReport(ID, false), { success: true }, `${role} restaura ${target_type}`);
+      assert.equal(rpcCalls.length, 2);
     }
-    const { mod } = await cargarAcciones({ roles: [{ role }], aal: "aal1", tablas: reporteDe("user") });
+    const { mod } = await cargarAcciones({ roles: [{ role }], aal: "aal1", reportes: [{ target_type: "user" }] });
+    assert.deepEqual(await mod.resolveReport(ID), { success: true }, `${role} cierra el de una cuenta`);
     assert.deepEqual(await mod.dismissReport(ID), { success: true }, `${role} desestima`);
   }
-});
-
-test("si no se puede leer de que es el reporte, no se oculta nada", async () => {
-  const { mod, rpcCalls } = await cargarAcciones({
-    roles: [{ role: "admin" }],
-    tablas: { reports: { status: 400, body: { code: "XX000", message: "detalle interno" } } },
-  });
-  assert.deepEqual(await mod.resolveReport(ID, { hideTarget: true }), { error: "No se pudo resolver el reporte." });
-  assert.equal(rpcCalls.length, 0);
 });
 
 test("con segundo factor y clave, la denuncia se registra", async (t) => {
@@ -424,14 +492,13 @@ test("si es la base la que pide el segundo factor, se explica en vez de decir «
     const peticiones: string[] = [];
     const { mod } = await cargarAcciones({
       roles: [{ role: "admin" }],
-      tablas: { ...reporteDe("user"), critical_reports: { status: 403, body } },
+      tablas: { critical_reports: { status: 403, body } },
       anotar: (p) => peticiones.push(p),
       rpcHandler: () => ({ status: 403, body }),
     });
     for (const respuesta of [
       await mod.suspendUser(ID, clave),
       await mod.unsuspendUser(ID, clave),
-      await mod.resolveReport(ID, { hideTarget: true, claveDeSeguridad: clave }),
       await mod.markAuthorityNotified(ID, "FGR-123", undefined, clave),
     ]) {
       assert.match(respuesta.error ?? "", PIDE_SEGUNDO_FACTOR);

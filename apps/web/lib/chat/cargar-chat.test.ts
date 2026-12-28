@@ -19,9 +19,9 @@ const BORRADO = "2026-09-01T00:00:00Z";
 const COLUMNAS_CHAT =
   "id,comprador_id,vendedor_id,ultimo_producto_id,producto_revision," +
   "deleted_at_comprador,deleted_at_vendedor," +
-  "comprador:profiles!comprador_id(id,nombre,foto,trust_level,es_vendedor,seller_type,nombre_negocio)," +
-  "vendedor:profiles!vendedor_id(id,nombre,foto,trust_level,es_vendedor,seller_type,nombre_negocio)," +
-  "ultimo_producto:products_services!ultimo_producto_id(id,titulo,precio,modo_precio,precio_negociable,imagen_principal,creador_id,estatus,is_hidden)";
+  "comprador:profiles!comprador_id(id,nombre,foto,trust_level,is_verified,es_vendedor,seller_type,nombre_negocio)," +
+  "vendedor:profiles!vendedor_id(id,nombre,foto,trust_level,is_verified,es_vendedor,seller_type,nombre_negocio)," +
+  "ultimo_producto:products_services!ultimo_producto_id(id,titulo,precio,modo_precio,precio_negociable,imagen_principal,creador_id,estatus,is_hidden,slug,categoria)";
 const COLUMNAS_VENTAS =
   "id,product_id,buyer_id,seller_id,precio_acordado,cantidad," +
   "metodo_pago,tipo_entrega,status,initiated_by," +
@@ -41,6 +41,8 @@ const PRODUCTO = {
   creador_id: B,
   estatus: "disponible",
   is_hidden: false,
+  slug: "mesa",
+  categoria: "muebles",
 };
 
 const VENTA = {
@@ -90,7 +92,7 @@ function clienteFalso(
 }
 
 function perfil(id: string, nombre: string) {
-  return { id, nombre, foto: null, trust_level: "nuevo", es_vendedor: false, seller_type: null, nombre_negocio: null };
+  return { id, nombre, foto: null, trust_level: "nuevo", is_verified: false, es_vendedor: false, seller_type: null, nombre_negocio: null };
 }
 
 function chatEntre(compradorId: string, vendedorId: string, borrados: { comprador?: string; vendedor?: string } = {}) {

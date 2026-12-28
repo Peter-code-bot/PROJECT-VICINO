@@ -20,8 +20,21 @@ async function seAprietaA(ancho: number): Promise<string[]> {
   }));
   const clases = [...html.matchAll(/class="([^"]*)"/g)].flatMap(([, lista = ""]) => lista.split(" ")).filter((clase) => clase.startsWith("max-["));
   const css = (await compile("@theme { --text-xs: .75rem; --spacing: .25rem; } @tailwind utilities;")).build(clases);
-  return [...css.matchAll(/@media \(width < (\d+)px\) \{\s*([a-z-]+):/g)]
-    .filter(([, limite]) => ancho < Number(limite)).map(([, , propiedad = ""]) => propiedad).sort();
+  return propiedadesPorLimite(css).filter(({ limite }) => ancho < limite).map(({ propiedad }) => propiedad).sort();
+}
+
+/**
+ * Las propiedades que el CSS cambia bajo cada `@media (width < N px)`. Tailwind
+ * escribe lo mismo de dos formas segun la version: hasta la 4.2, el @media
+ * dentro de la regla (`.clase { @media (…) { propiedad } }`); desde la 4.3, la
+ * regla dentro del @media (`@media (…) { .clase { propiedad } }`). Se leen las dos.
+ */
+function propiedadesPorLimite(css: string): Array<{ limite: number; propiedad: string }> {
+  const salida: Array<{ limite: number; propiedad: string }> = [];
+  for (const [, limite = "", cuerpo = ""] of css.matchAll(/@media \(width < (\d+)px\) \{((?:[^{}]|\{[^{}]*\})*)\}/g)) {
+    for (const [, propiedad = ""] of cuerpo.matchAll(/(?:^|[{;])\s*([a-z-]+):/g)) salida.push({ limite: Number(limite), propiedad });
+  }
+  return salida;
 }
 
 test("a 360 y a 375 px se aprietan la separación y el margen, y la letra se queda igual", async () => {

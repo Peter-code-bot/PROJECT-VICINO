@@ -115,7 +115,7 @@ export const REPORT_REASONS_BY_TARGET: Record<ReportTargetType, readonly ReportR
 };
 
 export const REPORT_TARGET_LABELS: Record<ReportTargetType, string> = {
-  listing: "producto",
+  listing: "publicación",
   user: "usuario",
   message: "mensaje",
   review: "reseña",

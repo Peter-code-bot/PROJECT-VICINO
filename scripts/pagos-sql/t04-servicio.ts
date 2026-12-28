@@ -32,6 +32,8 @@ export const RPC_SERVICIO = [
   "vencer_ordenes()",
   "pagos_registrar_latido(jsonb)",
   "pagos_purgar_eventos()",
+  "pagos_tomar_comparaciones(integer)",
+  "pagos_anotar_comparacion(uuid,jsonb,jsonb)",
 ];
 export const FUNCIONES_T04 = ["aplicar_evento_pago", "registrar_resultado_operacion", "vencer_ordenes"];
 
@@ -69,19 +71,30 @@ const alertas = (tipo: string, orden?: string): Promise<number> => scalar(
 const cuentaB = (): Promise<any> => db.query(
   "SELECT estado, suspendida_motivo, puede_cobrar, cuenta_externa_id FROM pagos_cuentas_vendedor WHERE user_id=$1", [B])
   .then((r) => r.rows[0]);
-/** Una pasada de pagos-trabajador, el de verdad, contra esta base: cada RPC como service_role y el proveedor falso. */
-async function pasadaDelTrabajador(proveedor: ProveedorFalso): Promise<void> {
+/** Una pasada de pagos-trabajador, el de verdad, contra esta base: cada RPC como service_role y el proveedor falso.
+ * Devuelve lo que contesto y lo que mando a Sentry. */
+export async function pasadaDelTrabajador(proveedor: ProveedorFalso): Promise<{
+  datos: Record<string, number>; avisos: Array<[string, Record<string, string>]>;
+}> {
   const trabajadorSecreto = "secreto-de-prueba-del-trabajador-FALSO";
+  // Compara varias ordenes a la vez y aqui hay una sola conexion: sus RPC pasan de una en una.
+  let turno: Promise<unknown> = Promise.resolve();
   const servicio: ClienteRpc = {
     llamar: (funcion, args = {}) => {
       const nombres = Object.keys(args);
-      return servicioDentro(`SELECT ${funcion}(${nombres.map((n, i) => `${n} => $${i + 1}`).join(", ")})`,
-        nombres.map((n) => (args[n] !== null && typeof args[n] === "object" ? JSON.stringify(args[n]) : args[n])));
+      const respuesta = turno.then(() => servicioDentro(
+        `SELECT ${funcion}(${nombres.map((n, i) => `${n} => $${i + 1}`).join(", ")})`,
+        nombres.map((n) => (args[n] !== null && typeof args[n] === "object" ? JSON.stringify(args[n]) : args[n]))));
+      turno = respuesta.catch(() => undefined);
+      return respuesta;
     },
   };
-  const deps = { ...depsDePrueba({ config: { trabajadorSecreto }, proveedor }), servicio, ahora: () => 0, presupuestoMs: 20_000 };
+  const deps = { ...depsDePrueba({ config: { trabajadorSecreto }, proveedor }), servicio, ahora: () => 0, presupuestoMs: 20_000,
+    presupuestoCompararMs: 8_000 };
   const r = await crearManejadorTrabajador(deps)(peticion({}, { cabeceras: { authorization: `Bearer ${trabajadorSecreto}` } }));
-  assert.equal(r.status, 200, await r.text());
+  const cuerpo = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(cuerpo));
+  return { datos: cuerpo.datos, avisos: deps.avisos };
 }
 /** Operacion pendiente puesta como dueno, lista para el trabajador. */
 const opDe = (o: string, tipo: string, monto = 15000): Promise<string> => scalar(
@@ -138,7 +151,8 @@ export async function pruebasServicio(): Promise<void> {
     assert.equal(await scalar("SELECT has_function_privilege('service_role', 'public.pagos_reconciliar_pago(uuid,jsonb,text,uuid)', 'EXECUTE')"), false);
     // El rol service_role sin el claim de servicio no pasa.
     await sinRastro(async () => {
-      for (const f of ["vencer_ordenes()", "pagos_purgar_eventos()", "pagos_tomar_eventos(1)", "pagos_por_vencer(1)"])
+      for (const f of ["vencer_ordenes()", "pagos_purgar_eventos()", "pagos_tomar_eventos(1)", "pagos_por_vencer(1)",
+        "pagos_tomar_comparaciones(1)", "pagos_anotar_comparacion(NULL, NULL)"])
         await rejectsHint(() => rolDentro("service_role", {}, `SELECT ${f}`), "42501", "canal_de_servidor");
     });
     assert.equal(await asService("SELECT pagos_datos_cuenta($1)", [C]), null);
@@ -830,8 +844,9 @@ export async function pruebasServicio(): Promise<void> {
         { estado: "anulado", capturable: 0, porVencimiento: true })), "pago_cancelado A"],
       ["cobrada", async (o) => {
         const reclamo = await actorDentro(A, "SELECT abrir_reclamo_orden($1,'no_recibido','no llego el producto','{}')", [o]);
+        await actorDentro(B, "SELECT responder_reclamo_orden($1,'lo entregue en la mano')", [reclamo]);
         await servicioDentro("SELECT resolver_reclamo_orden($1,$2,'sin_efecto','nota de la prueba',NULL)", [D, reclamo]);
-      }, "pago_reclamo A, pago_resuelto B"],
+      }, "pago_reclamo A, pago_reclamo_respondido B, pago_resuelto B"],
       ["cobrada", async (o) => {
         await contra(o, "dp_aviso", "abierto");
         await contra(o, "dp_aviso", "ganado");

@@ -8,3 +8,9 @@ export type RequestCreationResult =
   | { status: "success"; id: string }
   | { status: "rejected"; message: string }
   | { status: "uncertain"; message: string };
+
+/** `not_open`: no había una propia abierta que cerrar, así que nada cambió. No es un error. */
+export type RequestClosingResult =
+  | { status: "closed" }
+  | { status: "not_open"; message: string }
+  | { error: string };

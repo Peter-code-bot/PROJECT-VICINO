@@ -71,7 +71,12 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   reportar(errorVentas, "sale_confirmations");
 
   // Aggregate by day
-  const salesByDay: Record<string, number> = {};
+  // Con alguna venta, los dias sin ventas van en cero: si faltan, la linea los salta.
+  const salesByDay: Record<string, number> = recentSales?.length
+    ? Object.fromEntries(
+        Array.from({ length: 30 }, (_, i) => [diaEnCdmx(new Date(ahora.getTime() - (29 - i) * DIA_MS)), 0]),
+      )
+    : {};
   // Por id y no por titulo: dos publicaciones pueden llamarse igual.
   const productSales = new Map<string, { id: string; name: string; ventas: number }>();
 

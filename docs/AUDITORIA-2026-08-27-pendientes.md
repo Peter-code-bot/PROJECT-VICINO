@@ -12,6 +12,9 @@ Cada hallazgo se reprodujo ejerciéndolo contra producción dentro de un
 
 ### La `service_role` filtrada sigue viva
 
+> **Cerrado el 22-nov-2026:** las claves legacy están apagadas y el secreto HS256,
+> revocado. Lo de abajo queda como registro.
+
 Ver [RUNBOOK-claves-filtradas.md](./RUNBOOK-claves-filtradas.md), que tiene los
 siete pasos en orden. Resumen: la clave está en `8416eee` en el historial de
 git, alcanzable desde cinco ramas, y sigue siendo válida porque el interruptor

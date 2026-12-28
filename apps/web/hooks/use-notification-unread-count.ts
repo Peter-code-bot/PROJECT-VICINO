@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { canalesGestionados, refrescoCoalescido } from "@/lib/realtime/canales-gestionados";
-import { getTotalUnreadNotifications } from "@/app/(marketplace)/notificaciones/actions";
+import { reintentoSolo } from "@/lib/net/reintento-solo";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
+
+const getTotalUnreadNotifications = enSegundoPlano("getTotalUnreadNotifications");
 
 export interface UseNotificationUnreadCountResult {
   count: number;
@@ -27,19 +30,27 @@ export function useNotificationUnreadCount(userId: string, initialCount: number)
     let revision = 0;
     const scopes = new Map<string, () => boolean>();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const dejarPendiente = () => setValue((v) => ({ userId, count: v.userId === userId ? v.count : initialCount, pending: true }));
     const pending = () => {
       revision++;
       clearTimeout(timer);
-      if (!disposed) setValue((v) => ({ userId, count: v.userId === userId ? v.count : initialCount, pending: true }));
+      if (!disposed) dejarPendiente();
     };
     const refresh = refrescoCoalescido(async () => {
+      reintento.parar();
       if (![...scopes.values()].some((vigente) => vigente())) return;
       const version = revision;
       const result = await getTotalUnreadNotifications();
+      reintento.exito();
       if (disposed || version !== revision) return;
       if (result.error || result.userId !== userId) { pending(); return; }
       setValue({ userId, count: result.count, pending: false });
-    }, pending);
+    }, () => {
+      // Se corto: se vuelve a pedir solo, sin pending(). Como en use-chat-unread-count.ts.
+      dejarPendiente();
+      reintento.fallo();
+    });
+    const reintento = reintentoSolo(() => refresh.solicitar());
     const debounce = () => {
       clearTimeout(timer);
       timer = setTimeout(() => refresh.solicitar(), 300);
@@ -64,6 +75,7 @@ export function useNotificationUnreadCount(userId: string, initialCount: number)
       revision++;
       clearTimeout(timer);
       refresh.cancelar();
+      reintento.parar();
       retryRef.current = () => {};
       unregister.forEach((remove) => remove());
     };

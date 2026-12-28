@@ -8,6 +8,7 @@ import { Loader2 } from "lucide-react";
 import {
   resolveReport,
   dismissReport,
+  restoreReport,
   suspendUser,
   unsuspendUser,
   unhideListing,
@@ -16,6 +17,7 @@ import {
   unhideCommunityPost,
   unhideCommunityEvent,
 } from "./actions";
+import { ConfirmarDialog } from "@/components/comunidades/confirmar-dialog";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import type { ReportTargetType } from "@vicino/shared";
 
@@ -27,12 +29,14 @@ interface ReportRowActionsProps {
   targetHidden?: boolean;
   /** Solo se muestra cuando targetType === 'user' y el actor es admin */
   isAdmin?: boolean;
-  /** Ese contenido tiene un reporte de seguridad infantil: oculto, solo lo restaura un admin */
+  /** Ese contenido tiene un reporte de seguridad infantil: lo decide un admin */
   seguridadInfantil?: boolean;
+  /** Ya se eliminó y se conserva por ese reporte: no se restaura, y desestimarlo lo borra */
+  conservada?: boolean;
 }
 
 type AccionSeguridad = "suspend" | "unsuspend" | null;
-type ResultadoAccion = { error?: string; success?: boolean };
+type ResultadoAccion = { error?: string; success?: boolean; yaResuelto?: true };
 
 interface Restaurable {
   boton: string;
@@ -41,9 +45,10 @@ interface Restaurable {
 }
 
 /**
- * Como se devuelve cada contenido que un reporte puede ocultar. Las cuentas no
- * estan: restaurarlas es de admin y pide la clave («Restaurar autor»). Un tipo
- * nuevo sin su linea no compila.
+ * Como se devuelve cada contenido que un reporte puede ocultar, cuando ya no le
+ * queda ninguno abierto. Desde la fila de un reporte se usa restoreReport, que
+ * antes comprueba que siga abierto. Las cuentas no estan: restaurarlas es de admin
+ * y pide la clave («Restaurar autor»). Un tipo nuevo sin su linea no compila.
  */
 export const RESTAURAR: Record<Exclude<ReportTargetType, "user">, Restaurable> = {
   listing: { boton: "Restaurar producto", aviso: "Producto restaurado", restaurar: unhideListing },
@@ -64,16 +69,16 @@ export function ReportRowActions({
   targetHidden = false,
   isAdmin = false,
   seguridadInfantil = false,
+  conservada = false,
 }: ReportRowActionsProps) {
   const [pending, startTransition] = useTransition();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
   const [modalAccion, setModalAccion] = useState<AccionSeguridad>(null);
   const [clave, setClave] = useState("");
   const [claveError, setClaveError] = useState<string | null>(null);
   const [claveLoading, setClaveLoading] = useState(false);
-  /** El diálogo viene de «Resolver y ocultar»: además de suspender, cierra el reporte. */
-  const [cierraReporte, setCierraReporte] = useState(false);
   const claveRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -90,7 +95,6 @@ export function ReportRowActions({
     setModalAccion(null);
     setClave("");
     setClaveError(null);
-    setCierraReporte(false);
   }
 
   function handle(fn: () => Promise<ResultadoAccion>, successMsg: string) {
@@ -99,11 +103,13 @@ export function ReportRowActions({
     startTransition(async () => {
       const res = await sinLanzar(fn());
       setBusy(false);
-      if (res.error) toast.error(res.error);
-      else {
-        toast.success(successMsg);
-        router.refresh();
+      if (res.error) {
+        toast.error(res.error);
+        if ("yaResuelto" in res) router.refresh();
+        return;
       }
+      toast.success(successMsg);
+      router.refresh();
     });
   }
 
@@ -112,80 +118,67 @@ export function ReportRowActions({
     setClaveLoading(true);
     setClaveError(null);
     const accion = modalAccion;
-    const guardar = (): Promise<ResultadoAccion> => {
-      if (accion === "unsuspend") return unsuspendUser(targetId, clave);
-      if (cierraReporte) return resolveReport(reportId, { hideTarget: true, claveDeSeguridad: clave });
-      return suspendUser(targetId, clave);
-    };
-    const res = await sinLanzar(guardar());
+    const res = await sinLanzar(
+      accion === "unsuspend" ? unsuspendUser(targetId, clave) : suspendUser(targetId, clave),
+    );
     setClaveLoading(false);
     if (res.error) {
       setClaveError(res.error);
       return;
     }
     cerrarModal();
-    if (accion === "unsuspend") toast.success("Usuario restaurado");
-    else toast.success(cierraReporte ? "Resuelto y ocultado" : "Usuario suspendido");
+    toast.success(accion === "unsuspend" ? "Usuario restaurado" : "Usuario suspendido");
     router.refresh();
   }
 
-  // Para targetType === 'user', suspender perfiles exige admin (D-SEC-ADM-02);
-  // un moderador puede marcar el reporte como resuelto sin intentar ocultar el perfil.
-  // Y lo que ya está oculto no se oculta otra vez: solo queda cerrar el reporte.
-  const puedeOcultarAlResolver = !targetHidden && !(targetType === "user" && !isAdmin);
+  // Una cuenta no se oculta al resolver: suspenderla es de admin (D-SEC-ADM-02) y
+  // pide la clave («Suspender autor»). Y lo que ya está oculto no se oculta otra
+  // vez: solo queda cerrar el reporte.
+  const puedeOcultarAlResolver = !targetHidden && targetType !== "user";
+  // Cerrado el reporte, su fila se va, y con ella «Suspender autor»: el boton lo dice antes.
+  const cuentaActiva = targetType === "user" && !targetHidden;
+  const [resolver, resuelto] = puedeOcultarAlResolver
+    ? ["Resolver y ocultar", "Resuelto y ocultado"]
+    : cuentaActiva
+      ? ["Resolver sin suspender", "Reporte resuelto sin suspender la cuenta."]
+      : ["Marcar resuelto", "Reporte marcado como resuelto"];
 
   const oculto = targetType !== "user" && targetHidden ? RESTAURAR[targetType] : null;
-  // Un moderador no lo restaura: la base no se lo permite. Tampoco lo cierra,
-  // ni resuelto ni desestimado: quedaria oculto algo que ya nadie va a revisar.
-  const loDecideUnAdmin = oculto !== null && seguridadInfantil && !isAdmin;
+  // Lo de seguridad infantil lo decide un admin. Quien no lo es solo puede ocultar
+  // lo que sigue a la vista: oculto, ni lo restaura ni lo cierra, porque quedaria
+  // oculto algo que ya nadie va a revisar.
+  const loDecideUnAdmin = targetType !== "user" && seguridadInfantil && !isAdmin;
 
-  // Primero el contenido: si no se pudo restaurar, el reporte sigue abierto y
-  // no se queda oculto algo que ya nadie va a revisar.
-  async function desestimarYRestaurar({ aviso, restaurar }: Restaurable): Promise<ResultadoAccion> {
-    const restaurado = await restaurar(targetId);
-    if (restaurado.error) return restaurado;
-    const cerrado = await dismissReport(reportId);
-    if (!cerrado.error) return cerrado;
-    router.refresh();
-    return { error: `${aviso}, pero el reporte sigue abierto. ${cerrado.error}` };
-  }
+  const desestimar = () => handle(() => dismissReport(reportId), "Reporte desestimado");
 
   return (
     <div className="flex flex-wrap gap-2 text-xs">
       <button
-        onClick={() => {
-          // Ocultar a una persona es suspenderla: pide lo mismo que «Suspender autor».
-          if (targetType === "user" && puedeOcultarAlResolver) {
-            setCierraReporte(true);
-            setModalAccion("suspend");
-            return;
-          }
+        onClick={() =>
           handle(
             () => resolveReport(reportId, { hideTarget: puedeOcultarAlResolver }),
-            puedeOcultarAlResolver ? "Resuelto y ocultado" : "Reporte marcado como resuelto",
-          );
-        }}
-        disabled={busy || pending || loDecideUnAdmin}
+            resuelto,
+          )
+        }
+        disabled={busy || pending || (loDecideUnAdmin && targetHidden)}
         className="px-2 py-1 rounded-md text-red-600 hover:bg-red-500/10 disabled:opacity-50"
       >
-        {puedeOcultarAlResolver ? "Resolver y ocultar" : "Marcar resuelto"}
+        {resolver}
       </button>
 
       {/* Los reportes ocultan contenido solos (a los 3, o al primero de
           seguridad infantil); sin estos botones no se podria deshacer. */}
-      {oculto && !loDecideUnAdmin && (
+      {oculto && !loDecideUnAdmin && !conservada && (
         <>
           <button
-            onClick={() => handle(() => oculto.restaurar(targetId), oculto.aviso)}
+            onClick={() => handle(() => restoreReport(reportId, false), oculto.aviso)}
             disabled={busy || pending}
             className="px-2 py-1 rounded-md text-green-600 hover:bg-green-500/10 disabled:opacity-50"
           >
             {oculto.boton}
           </button>
           <button
-            onClick={() =>
-              handle(() => desestimarYRestaurar(oculto), `Reporte desestimado. ${oculto.aviso}`)
-            }
+            onClick={() => handle(() => restoreReport(reportId, true), `Reporte desestimado. ${oculto.aviso}`)}
             disabled={busy || pending}
             className="px-2 py-1 rounded-md text-green-600 hover:bg-green-500/10 disabled:opacity-50"
           >
@@ -196,16 +189,37 @@ export function ReportRowActions({
 
       {loDecideUnAdmin ? (
         <span className="px-2 py-1 text-muted-foreground">
-          Reportado por seguridad infantil: lo decide un admin.
+          {targetHidden
+            ? "Reportado por seguridad infantil: lo decide un admin."
+            : "Reportado por seguridad infantil: puedes ocultarlo; lo demás lo decide un admin."}
         </span>
       ) : (
         <button
-          onClick={() => handle(() => dismissReport(reportId), "Reporte desestimado")}
+          onClick={() => (conservada ? setConfirmando(true) : desestimar())}
           disabled={busy || pending}
           className="px-2 py-1 rounded-md text-muted-foreground hover:bg-muted disabled:opacity-50"
         >
           Desestimar
         </button>
+      )}
+
+      {conservada && (
+        <ConfirmarDialog
+          open={confirmando}
+          onOpenChange={setConfirmando}
+          titulo="Desestimar el reporte"
+          cuerpo="Esto ya se eliminó de la comunidad y se conserva por el reporte. Si no le queda otro de seguridad infantil, se borra del todo y no se puede recuperar."
+          confirmar="Desestimar"
+          peligroso
+          onConfirmar={() => {
+            setConfirmando(false);
+            desestimar();
+          }}
+        />
+      )}
+
+      {cuentaActiva && !isAdmin && (
+        <span className="px-2 py-1 text-muted-foreground">Suspender la cuenta lo hace un admin.</span>
       )}
 
       {targetType === "user" && isAdmin && (
@@ -252,9 +266,7 @@ export function ReportRowActions({
               <p className="mt-1 text-sm text-muted-foreground">
                 {modalAccion === "unsuspend"
                   ? "Restaurar cuenta de usuario."
-                  : cierraReporte
-                    ? "Resolver el reporte y suspender la cuenta."
-                    : "Suspender cuenta de usuario."}{" "}
+                  : "Suspender cuenta de usuario."}{" "}
                 Escribe la clave de seguridad del panel para continuar.
               </p>
               <form

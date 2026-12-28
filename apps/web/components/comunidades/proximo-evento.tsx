@@ -24,7 +24,7 @@ export function ProximoEvento({ evento, communityId }: ProximoEventoProps) {
     <Link
       href={`/comunidades/${encodeURIComponent(communityId)}/eventos`}
       // h-9 con el after: llega a los 44 px de area tactil sin agrandar la pastilla.
-      className="relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[color:var(--card-2)] px-3 text-[13px] font-semibold text-[color:var(--brand-hi)] shadow-[inset_0_0_0_1px_var(--border)] transition-colors after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] hover:bg-[color:var(--border)]/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--fg)]"
+      className="relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[color:var(--card-2)] px-3 text-[13px] font-semibold text-brand-texto shadow-[inset_0_0_0_1px_var(--border)] transition-colors after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] hover:bg-[color:var(--border)]/20 hover:text-[color:var(--fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--fg)]"
     >
       <CalendarDays className="h-4 w-4" aria-hidden="true" />
       Eventos

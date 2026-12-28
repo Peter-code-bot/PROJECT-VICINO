@@ -65,12 +65,12 @@ function montaje() {
     startTransition: (accion: () => void) => accion(),
   };
   /** Pinta, corre los efectos y repite mientras alguno haya cambiado el estado. */
-  const pintar = (componente: () => unknown) => {
+  const pintar = (componente: (props: Record<string, never>) => unknown) => {
     let arbol: unknown;
     do {
       cambio = false;
       turno = 0;
-      arbol = componente();
+      arbol = componente({});
       const porCorrer = efectos;
       efectos = [];
       porCorrer.forEach((correr) => correr());
@@ -148,6 +148,8 @@ async function abrirRankings(galletasAlAbrir = "") {
     refrescos,
     navegaciones,
     guardar,
+    /** Las clases de la caja de la tarjeta. */
+    caja: () => String(buscarElementos(arbol, "section")[0]?.props?.className).split(" "),
     /** Lo que la tarjeta explica encima del boton. */
     explicacion: () => textoDe(buscarElementos(arbol, "p")[0]),
     /** Lo que quedo guardado en el navegador: las cookies y el espejo de la zona en localStorage. */
@@ -241,4 +243,9 @@ test("lo que la tarjeta promete sobre la ubicacion coincide con lo que queda gua
   const guardaElPuntoDelGps = punto.lat !== Number(punto.lat.toFixed(3)) || punto.lng !== Number(punto.lng.toFixed(3)) || punto.accuracy !== undefined;
   const prometeSoloLaZona = /aproximad|ubicación exacta/i.test(explicacion);
   assert.ok(!(guardaElPuntoDelGps && prometeSoloLaZona), `promete solo una zona aproximada y el navegador guarda ${espejo}`);
+});
+
+test("la tarjeta no trae margenes: en Solicitudes, que ya pone los suyos, quedaban dobles", async () => {
+  const pagina = await abrirRankings();
+  assert.deepEqual(pagina.caja().filter((clase) => /(?:^|:)-?m[xytrblse]?-/.test(clase)), []);
 });

@@ -23,6 +23,8 @@ import {
   Users,
   Shield,
   CalendarDays,
+  CreditCard,
+  ShieldAlert,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getNotificationHref } from "@/lib/notificaciones/destino";
@@ -76,6 +78,15 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     tagColor: "text-[color:var(--fg)]",
     accent: true,
   },
+  recordatorio_cliente: {
+    icon: BellRing,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: "Recordatorio",
+    tagBg: "bg-[color:var(--bg)]",
+    tagColor: "text-[color:var(--fg)]",
+    accent: true,
+  },
   message: {
     icon: MessageCircle,
     iconBg: "bg-[color:var(--fg)]",
@@ -84,6 +95,14 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     accent: false,
   },
   sale_confirmation: {
+    icon: Handshake,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: null,
+    accent: false,
+  },
+  // La otra persona cancelo o rechazo la venta (lib/chat/avisar-venta-cerrada.ts).
+  venta_cancelada: {
     icon: Handshake,
     iconBg: "bg-[color:var(--fg)]",
     iconColor: "text-[color:var(--bg)]",
@@ -118,7 +137,7 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     tag: null,
     accent: false,
   },
-  // Oferta recibida en una solicitud propia (20261222190000).
+  // Oferta recibida en una solicitud propia (20261222190000), o que se cerró una en la que ofertaste (20261231000100).
   solicitud_oferta: {
     icon: Handshake,
     iconBg: "bg-[color:var(--fg)]",
@@ -126,15 +145,34 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     tag: null,
     accent: false,
   },
-  // Comunidades (20260912200000 y 20260912230000). Sin push en v1: basta el
-  // badge de la campana (decision 11). Cada una abre el hilo o la comunidad.
+  // Un pago con tarjeta que cambió (20261231000300).
+  aviso_de_pago: {
+    icon: CreditCard,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: null,
+    accent: false,
+  },
+  // Una alerta de los pagos, solo para administración (20261231000500). La etiqueta la separa de sus propias ventas.
+  alerta_de_pago: {
+    icon: ShieldAlert,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: "Administración",
+    tagBg: "bg-[color:var(--brand-tint)]",
+    tagColor: "text-brand-texto",
+    accent: false,
+  },
+  // Comunidades (20260912200000 y 20260912230000). Basta el badge de la campana
+  // (decision 11), y al telefono solo llegan los recordatorios de los eventos
+  // (20261229000200). Cada una abre el hilo, la comunidad o el evento.
   comunidad_comentario: {
     icon: MessageSquareText,
     iconBg: "bg-[color:var(--fg)]",
     iconColor: "text-[color:var(--bg)]",
     tag: "Comunidad",
     tagBg: "bg-[color:var(--brand-tint)]",
-    tagColor: "text-[color:var(--brand-hi)]",
+    tagColor: "text-brand-texto",
     accent: false,
   },
   comunidad_solicitud: {
@@ -143,7 +181,7 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     iconColor: "text-[color:var(--bg)]",
     tag: "Solicitud",
     tagBg: "bg-[color:var(--brand-tint)]",
-    tagColor: "text-[color:var(--brand-hi)]",
+    tagColor: "text-brand-texto",
     accent: true,
   },
   comunidad_solicitud_resuelta: {
@@ -152,7 +190,7 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     iconColor: "text-[color:var(--bg)]",
     tag: "Comunidad",
     tagBg: "bg-[color:var(--brand-tint)]",
-    tagColor: "text-[color:var(--brand-hi)]",
+    tagColor: "text-brand-texto",
     accent: false,
   },
   comunidad_moderador: {
@@ -161,7 +199,7 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     iconColor: "text-[color:var(--bg)]",
     tag: "Comunidad",
     tagBg: "bg-[color:var(--brand-tint)]",
-    tagColor: "text-[color:var(--brand-hi)]",
+    tagColor: "text-brand-texto",
     accent: false,
   },
   comunidad_evento: {
@@ -170,7 +208,16 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     iconColor: "text-[color:var(--bg)]",
     tag: "Evento",
     tagBg: "bg-[color:var(--brand-tint)]",
-    tagColor: "text-[color:var(--brand-hi)]",
+    tagColor: "text-brand-texto",
+    accent: false,
+  },
+  comunidad_evento_recordatorio: {
+    icon: CalendarDays,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: "Evento",
+    tagBg: "bg-[color:var(--brand-tint)]",
+    tagColor: "text-brand-texto",
     accent: false,
   },
 };
@@ -317,7 +364,7 @@ export function NotificationList({ notifications, esVendedor }: NotificationList
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap mb-0.5">
-                <p className={cn("text-sm", !n.leida && "font-semibold")}>{n.titulo}</p>
+                <p className={cn("min-w-0 break-words text-sm", !n.leida && "font-semibold")}>{n.titulo}</p>
                 {config.tag && (
                   <span
                     className={cn(
@@ -333,9 +380,9 @@ export function NotificationList({ notifications, esVendedor }: NotificationList
                   <span className="w-2 h-2 rounded-full bg-[color:var(--fg)] shrink-0" aria-label="No leída" />
                 )}
               </div>
-              <p className="text-xs text-muted-foreground mt-0.5">{n.mensaje}</p>
+              <p className="text-xs text-muted-foreground mt-0.5 break-words">{n.mensaje}</p>
               {n.created_at && (
-                <p suppressHydrationWarning className="text-[10px] text-muted-foreground/60 mt-1">
+                <p suppressHydrationWarning className="text-[10px] text-muted-foreground mt-1">
                   {formatRelativeTime(n.created_at)}
                 </p>
               )}

@@ -119,6 +119,8 @@ export interface ProveedorPagos {
   reembolsar(i: { pagoId: string; cuentaId: string; monto: number; clave: string }): Promise<ResultadoOperacion>;
   consultarPago(i: { pagoId: string; cuentaId: string }): Promise<PagoNormalizado>;
   consultarContracargo(i: { contracargoId: string; cuentaId: string }): Promise<ContracargoNormalizado>;
+  /** Todos los de un pago, del mas viejo al mas nuevo. Lanza si no se pueden leer completos. */
+  listarContracargos(i: { pagoId: string; cuentaId: string }): Promise<ContracargoNormalizado[]>;
   /** Devuelve el evento crudo verificado; lanza ErrorPagos firma_invalida. */
   verificarWebhook(cuerpo: string, firma: string | null): Promise<unknown>;
 }
@@ -168,6 +170,8 @@ export interface DepsBase {
   config: ConfigPagos;
   /** Cliente con la llave de servicio: solo para RPC de servicio. */
   servicio: ClienteRpc;
+  /** Si a quien vende la detuvo la pausa general, y no algo de su cuenta. */
+  enPausaGeneral: (vendedorId: string) => Promise<boolean>;
   proveedor: ProveedorPagos;
   usuario: (req: Request) => Promise<UsuarioPeticion | null>;
   avisar: Avisar;

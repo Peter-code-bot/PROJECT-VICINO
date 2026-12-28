@@ -11,8 +11,8 @@ import { DiscoveryFilters, type DiscoveryFilterValues } from "@/components/share
 import { useSessionUI } from "@/components/layout/session-data-provider";
 import { usePublicationCoverage } from "@/hooks/use-publication-coverage";
 import { useCoverageListings } from "@/hooks/use-coverage-listings";
-import { boundsAround, intersectMapBounds, queryFromMapParams } from "@/lib/geo/publication-map";
-import { cellUnits, clusterMapLayer, publicDistance, publicZoneBounds } from "@/lib/geo/map-coverage";
+import { intersectMapBounds, queryFromMapParams, vistaDelMapa } from "@/lib/geo/publication-map";
+import { cellUnits, centroDeCapa, clusterMapLayer, publicZoneBounds } from "@/lib/geo/map-coverage";
 
 type Center = { lat: number; lng: number };
 interface SelectedGroup { feature: MapFeature; query: MapQuery; center: Center | null; revision: string }
@@ -32,7 +32,7 @@ function searchHref(query: MapQuery) {
 
 export function MapExplorer({ initialQuery, initialCenter, initialSavedCenter = null, initialHasSavedLocation = false, viewerScope }: { initialQuery: MapQuery; initialCenter: Center | null; initialSavedCenter?: Center | null; initialHasSavedLocation?: boolean; viewerScope: string }) {
   const [ui, setUI] = useSessionUI<MapUI>("publication-map:v2:" + viewerScope + ":" + JSON.stringify(initialQuery), {
-    query: initialQuery, viewport: initialQuery.bounds, center: initialCenter, locationCenter: initialCenter, storedCenter: initialSavedCenter, selected: null, hasSavedLocation: initialHasSavedLocation,
+    query: initialQuery, viewport: initialQuery.bounds, center: initialCenter ?? centroDeCapa(initialQuery.bounds, null), locationCenter: initialCenter, storedCenter: initialSavedCenter, selected: null, hasSavedLocation: initialHasSavedLocation,
   });
   const [focus, setFocus] = useState<{ bounds: MapBounds; revision: number } | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
@@ -84,8 +84,8 @@ export function MapExplorer({ initialQuery, initialCenter, initialSavedCenter = 
       const previous = latest.current;
       const center = location && Number.isFinite(location.lat) && Number.isFinite(location.lng) ? { lat: location.lat, lng: location.lng } : null;
       const radius = location?.radius ?? previous.query.radius_meters;
-      const bounds = center ? intersectMapBounds(boundsAround(center, radius)) ?? MAP_AREA : MAP_AREA;
-      const next: MapUI = { ...previous, center, locationCenter: center, storedCenter: center, hasSavedLocation: center !== null, viewport: bounds, selected: null,
+      const bounds = vistaDelMapa(center, radius);
+      const next: MapUI = { ...previous, center: center ?? centroDeCapa(bounds, null), locationCenter: center, storedCenter: center, hasSavedLocation: center !== null, viewport: bounds, selected: null,
         query: { ...previous.query, center: center && previous.query.mode === "nearby" ? center : null, mode: center ? previous.query.mode : "zone", radius_meters: radius, cell_id: null, cursor: null } };
       latest.current = next; setUI(next); setFocus({ bounds, revision: Date.now() }); publishQuery(next.query);
     };
@@ -96,7 +96,7 @@ export function MapExplorer({ initialQuery, initialCenter, initialSavedCenter = 
       const position = query.mode === "nearby" ? query.center : previous.storedCenter;
       const positionChanged = JSON.stringify(position) !== JSON.stringify(previous.locationCenter);
       const next: MapUI = { ...previous, query, selected: null, locationCenter: position,
-        center: positionChanged ? position : previous.center, viewport: positionChanged ? query.bounds : previous.viewport };
+        center: positionChanged ? position ?? centroDeCapa(query.bounds, null) : previous.center, viewport: positionChanged ? query.bounds : previous.viewport };
       latest.current = next; setUI(next);
       if (positionChanged) setFocus({ bounds: query.bounds, revision: Date.now() });
     };
@@ -110,21 +110,7 @@ export function MapExplorer({ initialQuery, initialCenter, initialSavedCenter = 
     const previous = latest.current;
     if (JSON.stringify(viewport) === JSON.stringify(previous.viewport)) return;
     const clipped = intersectMapBounds(viewport);
-    let center = previous.center;
-    if (clipped) {
-      const camera = { lat: (clipped.north + clipped.south) / 2, lng: (clipped.east + clipped.west) / 2 };
-      const diagonal = publicDistance({ lat: clipped.south, lng: clipped.west }, { lat: clipped.north, lng: clipped.east });
-      const loadedCenter = center;
-      const covered = loadedCenter && [[clipped.south, clipped.west], [clipped.south, clipped.east], [clipped.north, clipped.west], [clipped.north, clipped.east]]
-        .every(([lat, lng]) => publicDistance(loadedCenter, { lat: lat!, lng: lng! }) <= 50_000);
-      // A broad viewport needs the complete overview, rather than holes outside
-      // the local circle. A local viewport only recenters after leaving it.
-      if (diagonal > 85_000) center = null;
-      // Once broad, refine below a separate threshold to avoid toggling at 85km.
-      else if (!center && diagonal > 70_000) center = null;
-      else if (!center || !covered) center = camera;
-    }
-    const next = { ...previous, viewport, center };
+    const next = { ...previous, viewport, center: clipped ? centroDeCapa(clipped, previous.center) : previous.center };
     latest.current = next; setUI(next);
   }
   function select(feature: MapFeature) {

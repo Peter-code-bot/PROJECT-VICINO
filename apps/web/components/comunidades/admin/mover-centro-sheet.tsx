@@ -17,7 +17,7 @@ const CentroMap = dynamic(() => import("./centro-map"), {
   ssr: false,
   loading: () => (
     <div className="flex h-[240px] items-center justify-center rounded-2xl bg-[color:var(--card-2)]">
-      <Loader2 className="h-5 w-5 animate-spin text-[color:var(--brand-hi)]" />
+      <Loader2 className="h-5 w-5 animate-spin text-brand-texto" />
     </div>
   ),
 });
@@ -190,9 +190,9 @@ export function MoverCentroSheet({ open, onClose, communityId, centro, onMovido 
               >
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)]">
                   {buscandoGps ? (
-                    <Loader2 size={18} className="animate-spin text-[color:var(--brand-hi)]" />
+                    <Loader2 size={18} className="animate-spin text-brand-texto" />
                   ) : (
-                    <LocateFixed size={18} className="text-[color:var(--brand-hi)]" />
+                    <LocateFixed size={18} className="text-brand-texto" />
                   )}
                 </span>
                 <span className="font-heading text-sm font-semibold text-[color:var(--fg)]">Usar mi ubicación actual</span>

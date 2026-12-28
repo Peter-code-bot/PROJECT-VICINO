@@ -14,12 +14,17 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { guardarCorreoAuth } from "@/lib/auth/contexto-temporal";
 import { ArrowLeft, Check, Loader2 } from "lucide-react";
+import { AvisoNavegadorDeOtraApp } from "@/components/auth/aviso-navegador-de-otra-app";
+import { BotonesDeProveedor } from "@/components/auth/botones-de-proveedor";
 import { CodigoInput } from "@/components/auth/codigo-input";
+import { useEntrarConProveedor, type ProveedorDeEntrada } from "@/hooks/use-entrar-con-proveedor";
 import { LARGO_CODIGO } from "@/lib/auth/otp-formato";
 import { conTope, esTope } from "@/lib/auth/con-tope";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
+import { anotarLlegada } from "@/lib/auth/llegada";
 import { guardarPendiente, leerPendienteDesde } from "@/lib/auth/verificacion-pendiente";
 import { hapticLight } from "@/lib/haptics";
+import { traerALaVista } from "@/lib/traer-a-la-vista";
 import { reenviarCodigo, verificarCodigo } from "../actions";
 
 // Misma cifra que smtp_max_frequency en la config de Auth: pedir otro código
@@ -73,6 +78,10 @@ export function VerificarCodigo({
   const [exito, setExito] = useState(false);
   // Inicializador perezoso: el store se lee una sola vez, al montar.
   const [segundos, setSegundos] = useState(esperaRestante);
+  // El código no llegó o no se pudo comprobar: desde ahí se ofrecen Google y
+  // Apple, y ya no se quitan aunque la espera vuelva a empezar.
+  const [atorado, setAtorado] = useState(false);
+  const proveedor = useEntrarConProveedor(destino, setError);
   const router = useRouter();
 
   const safeDestino = destinoAutenticadoSeguro(destino);
@@ -117,6 +126,7 @@ export function VerificarCodigo({
 
         if (!res.ok) {
           setError(res.mensaje);
+          if (res.motivo === "limite" || res.motivo === "desconocido") setAtorado(true);
           // Se vacían las casillas para que la siguiente pulsación escriba un
           // código nuevo y no acabe empujando dígitos sobre el que falló.
           setCodigo("");
@@ -130,7 +140,7 @@ export function VerificarCodigo({
         // borrarPendiente() notifica al store, y el suscriptor es el
         // useSyncExternalStore de RegisterForm: React commitea ese re-render de
         // forma síncrona, `pendiente` pasa a null y esta pantalla se desmonta
-        // EN EL ACTO. Mientras tanto router.push() es una transición que
+        // EN EL ACTO. Mientras tanto router.replace() es una transición que
         // necesita ida y vuelta al servidor, y el destino encadena además el
         // layout del marketplace y un redirect a /bienvenida. O sea que entre
         // acertar el código y llegar a alguna parte, la persona veía otra vez
@@ -142,7 +152,8 @@ export function VerificarCodigo({
         onVerificado();
 
         router.refresh();
-        router.push(`/confirmar-cuenta?next=${encodeURIComponent(safeDestino)}`);
+        anotarLlegada(safeDestino);
+        router.replace(`/confirmar-cuenta?next=${encodeURIComponent(safeDestino)}`);
       } catch (err) {
         if (esTope(err)) {
           // El tope no cancela nada: la petición puede cuajar en el servidor
@@ -169,6 +180,7 @@ export function VerificarCodigo({
     if (reenvioEnVueloRef.current || segundos > 0) return;
     reenvioEnVueloRef.current = true;
     setReenviando(true);
+    setAtorado(true);
     setError("");
     setAviso("");
 
@@ -204,6 +216,11 @@ export function VerificarCodigo({
     }
   }
 
+  function entrarCon(cual: ProveedorDeEntrada) {
+    setError("");
+    return proveedor.entrar(cual);
+  }
+
   // Acuse de salida: se queda puesto mientras la navegación viaja. Antes, en
   // este hueco, se veía el formulario de registro en blanco.
   if (exito) {
@@ -213,7 +230,7 @@ export function VerificarCodigo({
           <Check className="h-6 w-6 text-[#34C759]" aria-hidden="true" />
         </div>
         <div role="status">
-          <p className="font-heading text-xl font-bold">¡Cuenta verificada!</p>
+          <p className="font-heading text-xl font-bold">¡Correo confirmado!</p>
           <p className="mt-1 text-sm text-muted-foreground">Entrando a VICINO...</p>
         </div>
         <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />
@@ -237,6 +254,7 @@ export function VerificarCodigo({
 
       {error && (
         <div
+          ref={traerALaVista}
           role="alert"
           className="rounded-xl bg-[rgba(255,59,48,0.08)] p-3 text-sm text-[color:var(--danger)] shadow-[inset_0_0_0_1px_rgba(255,59,48,0.25)]"
         >
@@ -285,13 +303,21 @@ export function VerificarCodigo({
               type="button"
               onClick={alReenviar}
               disabled={reenviando || verificando}
-              className="font-semibold text-primary transition-colors hover:text-primary/80 disabled:opacity-50"
+              className="font-semibold text-brand-texto transition-colors hover:underline disabled:opacity-50"
             >
               {reenviando ? "Enviando..." : "Enviar otro código"}
             </button>
-            <p className="text-xs text-muted-foreground/80">
+            <p className="text-xs text-muted-foreground">
               Revisa también tu carpeta de spam o no deseados.
             </p>
+          </div>
+        )}
+
+        {(atorado || segundos <= 0) && (
+          <div className="space-y-3">
+            <p className="text-muted-foreground">También puedes entrar con Google o con Apple.</p>
+            <AvisoNavegadorDeOtraApp />
+            <BotonesDeProveedor alElegir={entrarCon} desactivados={proveedor.ocupado || verificando || reenviando} />
           </div>
         )}
 
@@ -300,11 +326,11 @@ export function VerificarCodigo({
             ¿Ya tienes cuenta o prefieres otra opción?
           </p>
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs">
-            <Link href={hrefLogin} onClick={() => guardarCorreoAuth(email)} className="font-medium text-primary hover:underline">
+            <Link href={hrefLogin} onClick={() => guardarCorreoAuth(email)} className="font-medium text-brand-texto hover:underline">
               Iniciar sesión
             </Link>
             <span className="text-muted-foreground/40" aria-hidden="true">•</span>
-            <Link href={hrefForgot} onClick={() => guardarCorreoAuth(email)} className="font-medium text-primary hover:underline">
+            <Link href={hrefForgot} onClick={() => guardarCorreoAuth(email)} className="font-medium text-brand-texto hover:underline">
               Recuperar contraseña
             </Link>
             <span className="text-muted-foreground/40" aria-hidden="true">•</span>

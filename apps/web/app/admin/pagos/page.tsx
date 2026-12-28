@@ -3,6 +3,7 @@ import { requireAdminPage } from "@/lib/auth/require-admin-page";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CHAT_BUCKET } from "@/lib/chat/attachments";
 import { etiquetaDeEstado } from "@/lib/pagos/acciones";
+import { datosDeAlerta, textoDeAlerta, textoDeDetencion } from "@/lib/pagos/alertas";
 import { formatearCentavos } from "@/lib/pagos/montos";
 import { estadoOrdenSchema } from "@/lib/pagos/tipos";
 import {
@@ -14,11 +15,15 @@ import {
   FormResolverDisputa,
   FormResolverReclamo,
 } from "./panel-pagos";
+import { PausaGeneral } from "./pausa-general";
 
 export const metadata = { title: "Admin — Pagos" };
 
 /** Las fotos de un reclamo se firman por poco tiempo: la pagina se lee y se decide. */
 const FIRMA_EVIDENCIA_SEGUNDOS = 10 * 60;
+
+/** Cuantas alertas se ensenan. Si hay mas, la pagina lo dice. */
+const TOPE_ALERTAS = 100;
 
 // Un solo literal (no concatenado) para que el cliente tipado lea las columnas.
 const COLUMNAS_ORDEN =
@@ -77,6 +82,21 @@ function ErrorDeLectura({ que }: { que: string }) {
   return <p role="alert" className="text-sm text-danger">No se pudo leer {que}. Recarga la página.</p>;
 }
 
+/** Va en lugar del formulario: mientras el banco no decide, la base rechaza lo que se resuelva aqui (contracargo_abierto). */
+function DisputaDelBanco({ limite, despues }: { limite: string | null | undefined; despues: string }) {
+  return (
+    <>
+      <p>
+        El banco del comprador revisa este cobro y todavía no decide. Las pruebas de la entrega las manda el vendedor desde su panel de Stripe, no VICINO.
+      </p>
+      <p>
+        <strong>Fecha límite para mandarlas:</strong> {limite ? fecha(limite) : "sale en el panel de Stripe del vendedor"}
+      </p>
+      <p className="text-muted-foreground">{despues}</p>
+    </>
+  );
+}
+
 export default async function AdminPagosPage() {
   // Crea el cliente de servicio: comprueba el rol ella misma (el layout no
   // corre en una navegacion RSC parcial). Sin bandera la pagina sigue abierta a
@@ -84,7 +104,7 @@ export default async function AdminPagosPage() {
   await requireAdminPage();
   const admin = createAdminClient();
 
-  const [cuentas, alertas, reclamos, fallidas, recientes, disputas] = await Promise.all([
+  const [cuentas, alertas, reclamos, fallidas, recientes, disputas, delBanco] = await Promise.all([
     admin
       .from("pagos_cuentas_vendedor")
       .select("id, user_id, habilitado_piloto, estado, puede_cobrar, suspendida_motivo, cuenta_externa_id, ventas_protegidas_ok, vinculaciones, actualizada_at")
@@ -92,10 +112,10 @@ export default async function AdminPagosPage() {
       .limit(200),
     admin
       .from("pagos_alertas")
-      .select("id, tipo, orden_id, cuenta_id, creada_at")
+      .select("id, tipo, orden_id, cuenta_id, detalle, creada_at", { count: "exact" })
       .is("atendida_at", null)
       .order("creada_at", { ascending: true })
-      .limit(100),
+      .limit(TOPE_ALERTAS),
     admin
       .from("ordenes_reclamos")
       .select("id, orden_id, motivo, descripcion, evidencia, codigo_en_chat, respuesta, responder_hasta, abierto_at")
@@ -105,9 +125,13 @@ export default async function AdminPagosPage() {
     admin.from("ordenes_pago").select(COLUMNAS_ORDEN).eq("estado", "captura_fallida").order("creada_at", { ascending: true }).limit(100),
     admin.from("ordenes_pago").select(COLUMNAS_ORDEN).order("creada_at", { ascending: false }).limit(50),
     admin.from("ordenes_pago").select(COLUMNAS_ORDEN).eq("estado", "en_disputa").order("creada_at", { ascending: true }).limit(100),
+    admin.from("pagos_contracargos").select("orden_id, fecha_limite").eq("estado", "abierto").order("fecha_limite", { ascending: true }).limit(100),
   ]);
-  // En disputa sin reclamo abierto: pago o reembolso fuera de banda. Las de
-  // reclamo abierto se resuelven en su reclamo.
+  // Las que un banco revisa ahora, con su fecha limite. Al reves: si una orden tiene dos, se queda la mas proxima.
+  const limiteDelBanco = new Map([...(delBanco.data ?? [])].reverse().map((c) => [c.orden_id, c.fecha_limite]));
+  // En disputa sin reclamo abierto: la revisa un banco, se movio fuera de banda
+  // o tiene un reembolso sin terminar. Las de reclamo abierto se resuelven en su
+  // reclamo.
   const ordenesConReclamo = new Set((reclamos.data ?? []).map((r) => r.orden_id));
   const disputasSinReclamo = ((disputas.data ?? []) as FilaOrden[]).filter((o) => !ordenesConReclamo.has(o.id));
 
@@ -170,25 +194,51 @@ export default async function AdminPagosPage() {
         <p className="text-sm text-muted-foreground">
           Pago al recibir: vendedores del piloto, alertas, reclamos y cobros fallidos. Cada movimiento pide una nota y la clave de seguridad.
         </p>
+        {delBanco.error && <ErrorDeLectura que="qué pagos revisa un banco" />}
       </div>
+
+      <PausaGeneral />
 
       <Seccion titulo="Alertas abiertas" vacio={!alertas.error && (alertas.data ?? []).length === 0}>
         {alertas.error ? (
           <ErrorDeLectura que="las alertas" />
         ) : (
-          <ul className="space-y-3">
-            {(alertas.data ?? []).map((a) => (
-              <li key={a.id} className="space-y-2 rounded-lg border p-4 text-sm">
-                <p>
-                  <strong>{a.tipo}</strong> · {fecha(a.creada_at)}
-                </p>
-                <p className="font-mono text-xs text-muted-foreground">
-                  {a.orden_id && `Orden ${a.orden_id}`} {a.cuenta_id && `Cuenta ${a.cuenta_id}`}
-                </p>
-                <FormAtenderAlerta alertaId={a.id} />
-              </li>
-            ))}
-          </ul>
+          <>
+            {(alertas.count ?? 0) > TOPE_ALERTAS && (
+              <p role="status" className="text-sm font-semibold">
+                {`Hay ${alertas.count} alertas abiertas. Aquí ves las ${TOPE_ALERTAS} más antiguas. Atiende estas para ver las demás.`}
+              </p>
+            )}
+            <ul className="space-y-3">
+              {(alertas.data ?? []).map((a) => {
+                const texto = textoDeAlerta(a.tipo, a.detalle);
+                const limite = a.tipo === "contracargo" && a.orden_id ? limiteDelBanco.get(a.orden_id) : null;
+                const datos = [...datosDeAlerta(a.detalle), ...(limite ? [`Fecha límite: ${fecha(limite)}`] : [])];
+                return (
+                  <li key={a.id} className="space-y-2 rounded-lg border p-4 text-sm break-words">
+                    <p>
+                      <strong>{texto.titulo}</strong> · {fecha(a.creada_at)}
+                    </p>
+                    <p>{texto.paso}</p>
+                    <p>
+                      <strong>Qué hacer:</strong> {texto.hacer}
+                    </p>
+                    {datos.length > 0 && (
+                      <ul className="text-muted-foreground">
+                        {datos.map((dato) => (
+                          <li key={dato}>{dato}</li>
+                        ))}
+                      </ul>
+                    )}
+                    <p className="font-mono text-xs text-muted-foreground">
+                      {a.orden_id && `Orden ${a.orden_id}`} {a.cuenta_id && `Cuenta ${a.cuenta_id}`}
+                    </p>
+                    <FormAtenderAlerta alertaId={a.id} />
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )}
       </Seccion>
 
@@ -211,7 +261,7 @@ export default async function AdminPagosPage() {
                     <p className="flex flex-wrap gap-3">
                       {(r.evidencia ?? []).map((ruta, i) =>
                         firmas.get(ruta) ? (
-                          <a key={ruta} href={firmas.get(ruta)} target="_blank" rel="noopener noreferrer" className="text-brand-hi underline">
+                          <a key={ruta} href={firmas.get(ruta)} target="_blank" rel="noopener noreferrer" className="text-brand-texto underline">
                             Foto {i + 1}
                           </a>
                         ) : (
@@ -223,7 +273,11 @@ export default async function AdminPagosPage() {
                   <p className="whitespace-pre-wrap">
                     <strong>Respuesta del vendedor:</strong> {r.respuesta ?? `sin respuesta (plazo ${fecha(r.responder_hasta)})`}
                   </p>
-                  <FormResolverReclamo reclamoId={r.id} />
+                  {orden?.estado === "en_disputa" && limiteDelBanco.has(orden.id) ? (
+                    <DisputaDelBanco limite={limiteDelBanco.get(orden.id)} despues="Podrás resolver el reclamo cuando el banco decida." />
+                  ) : (
+                    <FormResolverReclamo reclamoId={r.id} />
+                  )}
                 </li>
               );
             })}
@@ -239,10 +293,16 @@ export default async function AdminPagosPage() {
             {disputasSinReclamo.map((o) => (
               <li key={o.id} className="space-y-2 rounded-lg border p-4 text-sm">
                 {filaOrden(o)}
-                <p className="text-muted-foreground">
-                  El procesador movió este pago por fuera de VICINO. Revisa el pago en el procesador antes de decidir.
-                </p>
-                <FormResolverDisputa ordenId={o.id} />
+                {limiteDelBanco.has(o.id) ? (
+                  <DisputaDelBanco limite={limiteDelBanco.get(o.id)} despues="La orden se actualiza sola cuando el banco decide." />
+                ) : (
+                  <>
+                    <p className="text-muted-foreground">
+                      Esta orden sigue en revisión sin un reclamo abierto: el pago se movió por fuera de VICINO o tiene un reembolso sin terminar. Míralo en el procesador antes de decidir.
+                    </p>
+                    <FormResolverDisputa ordenId={o.id} />
+                  </>
+                )}
               </li>
             ))}
           </ul>
@@ -279,9 +339,10 @@ export default async function AdminPagosPage() {
                 <p className="text-muted-foreground">
                   Cuenta del procesador {c.cuenta_externa_id ? "vinculada" : "sin vincular"} · ventas con tarjeta {c.ventas_protegidas_ok} ·
                   vinculaciones {c.vinculaciones}
-                  {c.suspendida_motivo && ` · motivo: ${c.suspendida_motivo}`}
+                  {c.suspendida_motivo && ` · motivo: ${textoDeDetencion(c.suspendida_motivo)}`}
                 </p>
                 {c.user_id && <p className="font-mono text-xs text-muted-foreground">Usuario {c.user_id}</p>}
+                <p className="font-mono text-xs text-muted-foreground">Cuenta {c.id}</p>
                 {c.user_id && c.estado === "suspendida" && <FormReactivarCuenta userId={c.user_id} />}
                 {c.user_id && c.cuenta_externa_id && <FormDesvincularCuenta userId={c.user_id} />}
               </li>

@@ -14,6 +14,10 @@ export function boundsAround(center: { lat: number; lng: number }, meters = 1000
   const lng = lat / Math.max(0.2, Math.cos(center.lat * Math.PI / 180));
   return { west: center.lng - lng, east: center.lng + lng, south: center.lat - lat, north: center.lat + lat };
 }
+/** Lo que enseña el mapa al abrir: alrededor de la zona o, sin ella, Puebla y sus alrededores. */
+export function vistaDelMapa(zona: { lat: number; lng: number } | null, metros: number): MapBounds {
+  return intersectMapBounds(zona ? boundsAround(zona, metros) : boundsAround(DEFAULT_MAP_CENTER)) ?? MAP_AREA;
+}
 export function queryFromMapParams(params: Record<string, string | string[] | undefined>, center: { lat: number; lng: number } | null, radius: number): MapQuery {
   const single = (key: string) => typeof params[key] === "string" ? params[key] as string : undefined;
   const lat = Number(single("lat")), lng = Number(single("lng"));
@@ -21,7 +25,7 @@ export function queryFromMapParams(params: Record<string, string | string[] | un
   const position = linked ?? center;
   const linkedRadius = Number(single("radio"));
   const selectedRadius = linked && Number.isInteger(linkedRadius) && linkedRadius >= 1000 && linkedRadius <= 50000 ? linkedRadius : radius;
-  const base = mapQuerySchema.parse({ bounds: position ? intersectMapBounds(boundsAround(position, selectedRadius)) ?? MAP_AREA : MAP_AREA, center: position, mode: linked ? "nearby" : "zone", radius_meters: selectedRadius });
+  const base = mapQuerySchema.parse({ bounds: vistaDelMapa(position, selectedRadius), center: position, mode: linked ? "nearby" : "zone", radius_meters: selectedRadius });
   const optional = mapQuerySchema.safeParse({ ...base, q: single("q") ?? "", categories: single("category")?.split(",") ?? [],
     tipo: single("tipo") || null, price_min: single("price_min") ? Number(single("price_min")) : null, price_max: single("price_max") ? Number(single("price_max")) : null });
   return optional.success ? optional.data : base;

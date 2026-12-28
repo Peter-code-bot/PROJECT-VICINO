@@ -10,6 +10,7 @@ export interface TarjetaTocada {
   titulo: string;
   precio: number | string | null;
   modoPrecio: string | null;
+  unidadPrecio?: string | null;
   /** La foto o el video tal como está guardado. */
   imagen: string | null;
   /** La versión de esa foto que el teléfono ya bajó; null si aún no bajaba. */

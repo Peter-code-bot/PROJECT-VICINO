@@ -1,9 +1,10 @@
 "use client";
 
-import { publicProfileName, publicProfileSearchFilter, searchPattern } from "@vicino/shared";
+import { publicProfileName, searchPattern } from "@vicino/shared";
 
 import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { filtroDePersonas } from "@/lib/perfil/filtro-de-personas";
 
 export function useSearchSuggestions(query: string) {
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -32,11 +33,11 @@ export function useSearchSuggestions(query: string) {
         .regexIMatch("titulo", searchPattern(trimmed))
         .limit(4);
 
-      // Search the visible identity: stores by their store name, people by their name.
+      // Search the visible identity: stores by their store name, people by their name or user ID.
       const usersPromise = supabase
         .from("profiles")
         .select("nombre, es_vendedor, seller_type, nombre_negocio")
-        .or(publicProfileSearchFilter(trimmed))
+        .or(filtroDePersonas(trimmed))
         .limit(2);
 
       const [productsRes, usersRes] = await Promise.all([productsPromise, usersPromise]);

@@ -8,8 +8,9 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
+import { hayCookieDeSesion } from "../lib/auth/cookie-de-sesion";
 import { buscarCuenta, guardarCuenta, leerCuentas, quitarCuenta } from "../lib/cuentas/boveda";
-import { instalarWindowFalso } from "../lib/cuentas/pruebas-entorno";
+import { crearCookiesFalsas, instalarWindowFalso } from "../lib/cuentas/pruebas-entorno";
 import { cargarReal, espia, sentryEspia } from "../lib/pruebas/cargar-real";
 
 const LUPE = "00000000-0000-4000-8000-00000000000a";
@@ -99,14 +100,14 @@ test("con la cookie y un error al cerrar, la persona sigue dentro y se le dice",
 /**
  * «Salir de todas», y Auth rechaza la renovación de la que está abierta mientras se cierra la
  * otra. Con el proveedor de sesión de verdad: es quien recarga en /login si la sesión se va
- * sin que nadie la esté cerrando.
+ * sin que nadie la esté cerrando. Sin `otra`, se pierde así: nadie tocó salir.
  */
-async function salirDeTodasPerdiendoLaSesion(tictac: (ms: number) => void, otra: object) {
+async function salirDeTodasPerdiendoLaSesion(tictac: (ms: number) => void, otra: object | null) {
   const recargas: string[] = [];
   const rutas: string[] = [];
   const avisos = espia<[string]>();
   const cerradas: string[] = [];
-  const documento = { cookie: SESION, visibilityState: "visible", addEventListener() {} };
+  const documento = Object.assign(crearCookiesFalsas(SESION), { visibilityState: "visible", addEventListener() {} });
   let avisar: (evento: string, sesion: null) => void = () => undefined;
   let alPedirla: () => void = () => undefined;
   let contestar: (resultado: object) => void = () => undefined;
@@ -132,7 +133,7 @@ async function salirDeTodasPerdiendoLaSesion(tictac: (ms: number) => void, otra:
       "@/lib/supabase/client": {
         createClient: () => ({
           auth: {
-            getSession: async () => ({ data: { session: documento.cookie === SESION ? { user: { id: LUPE } } : null }, error: null }),
+            getSession: async () => ({ data: { session: hayCookieDeSesion(documento.cookie) ? { user: { id: LUPE } } : null }, error: null }),
             onAuthStateChange: (oyente: typeof avisar) => { avisar = oyente; return { data: { subscription: {} } }; },
             signOut: async () => ({ error: null }),
           },
@@ -153,14 +154,14 @@ async function salirDeTodasPerdiendoLaSesion(tictac: (ms: number) => void, otra:
     },
   };
   const { SessionDataProvider } = await cargarReal<{ SessionDataProvider: (props: object) => unknown }>("components/layout/session-data-provider.tsx", {
-    ...opciones, aislarEntrada: { reales: ["@/lib/cuentas/cambio-en-curso"] },
+    ...opciones, aislarEntrada: { reales: ["@/lib/auth/acceso-invitado", "@/lib/auth/aviso-de-cierre", "@/lib/cuentas/cambio-en-curso"] },
   });
   const modulo = await cargarReal<{ useLogout: (cuenta: string) => (opciones: object) => Promise<object> }>("hooks/use-logout.ts", opciones);
   SessionDataProvider({ userId: LUPE, revision: "" });
 
-  const saliendo = modulo.useLogout(LUPE)({ todas: true });
-  await pedida;
-  documento.cookie = SIN_SESION;
+  const saliendo = otra && modulo.useLogout(LUPE)({ todas: true });
+  if (otra) await pedida;
+  documento.cookie = "sb-proyecto-auth-token.0=; Max-Age=0";
   avisar("SIGNED_OUT", null);
   // Lo que espera el proveedor antes de recargar, y lo que añade si otra pestaña está cambiando.
   for (let vez = 0; vez < 6; vez += 1) {
@@ -168,22 +169,30 @@ async function salirDeTodasPerdiendoLaSesion(tictac: (ms: number) => void, otra:
     await new Promise(setImmediate);
   }
   const recargasAntesDeAcabar = [...recargas];
-  contestar(otra);
+  if (otra) contestar(otra);
   const resultado = await saliendo;
-  return { recargasAntesDeAcabar, resultado, rutas, avisos: avisos.llamadas.flat(), cerradas, quedan: leerCuentas().map((c) => c.userId) };
+  // Lo que lee /login para decir, o no, que la sesión se cerró.
+  const cierre = /vicino_cierre=(\w+)/.exec(documento.cookie)?.[1];
+  return { recargasAntesDeAcabar, resultado, rutas, avisos: avisos.llamadas.flat(), cerradas, quedan: leerCuentas().map((c) => c.userId), cierre };
 }
 
 test("si la sesión se pierde mientras «Salir de todas» cierra las demás, no se recarga a medias y no queda ninguna", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   assert.deepEqual(await salirDeTodasPerdiendoLaSesion((ms) => t.mock.timers.tick(ms), { ok: true, yaInvalida: false }), {
-    recargasAntesDeAcabar: [], resultado: {}, rutas: ["/login"], avisos: [], cerradas: ["refresco-Lupe"], quedan: [],
+    recargasAntesDeAcabar: [], resultado: {}, rutas: ["/login"], avisos: [], cerradas: ["refresco-Lupe"], quedan: [], cierre: "aqui",
   });
+});
+
+test("si la sesión se cierra sola, /login lo dice y al entrar se regresa a la misma pantalla", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { recargasAntesDeAcabar, cierre } = await salirDeTodasPerdiendoLaSesion((ms) => t.mock.timers.tick(ms), null);
+  assert.deepEqual([recargasAntesDeAcabar, cierre], [["/login?next=%2Fconfiguracion"], "fuera"]);
 });
 
 test("y si alguna no se pudo cerrar, sale a /login diciendo cuál: es la única que se queda en la lista", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   assert.deepEqual(await salirDeTodasPerdiendoLaSesion((ms) => t.mock.timers.tick(ms), { ok: false, clase: "red", error: new AuthRetryableFetchError("x", 0) }), {
     recargasAntesDeAcabar: [], resultado: {}, rutas: ["/login"], avisos: ["No se pudo salir de Tienda. Revisa tu conexión y toca «Quitar» en la lista."],
-    cerradas: ["refresco-Lupe"], quedan: [TIENDA],
+    cerradas: ["refresco-Lupe"], quedan: [TIENDA], cierre: "aqui",
   });
 });

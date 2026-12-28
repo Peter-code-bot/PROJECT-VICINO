@@ -1,0 +1,46 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 28f5d34cfd831154aa8a64b3ddf135be3072475d..2901b42dfd72029f6839be8eed6abc2cb0646997 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -1033,6 +1033,8 @@ function rimMap({ width, height, radius }, shine, density, edge = [
+ 		const x = (column + .5) / columns * width - halfWidth;
+ 		const y = (row + .5) / rows * height - halfHeight;
+ 		const depth = -distance(x, y, halfWidth, halfHeight, corner);
++		// VICINO (apps/web/lib/vidrio/borde-sin-centro.test.ts): el centro va vacio; de ahi se salta al otro lado.
++		if (x < 0 && depth > 2 * RIM_WIDTH) column = columns - 1 - column;
+ 		if (depth < -half || depth > 2 * RIM_WIDTH) continue;
+ 		const qx = Math.abs(x) - halfWidth + corner;
+ 		const qy = Math.abs(y) - halfHeight + corner;
+@@ -1180,7 +1182,8 @@ function refitting(element, fit, properties) {
+ 	};
+ }
+ /** Only Chromium applies SVG filters to the live backdrop. */
+-const refractsBackdrop = () => /Chrom(?:e|ium)\//.test(navigator.userAgent);
++// VICINO (apps/web/lib/vidrio/lente-en-telefono-modesto.test.ts): con 4 GB o menos, dibujar el lente deja la pagina sin responder.
++const refractsBackdrop = () => /Chrom(?:e|ium)\//.test(navigator.userAgent) && (navigator.deviceMemory ?? 8) > 4;
+ const MARK = "data-glisse-backdrop";
+ function visibleBox(element) {
+ 	let { left, top, right, bottom } = element.getBoundingClientRect();
+diff --git a/dist/index.js b/dist/index.js
+index 02d488ace3671da61835b1d629c1714cc92fb52c..a28bf7a93baa649700e6d0e79f33f6fb262ae9f1 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -1032,6 +1032,8 @@ function rimMap({ width, height, radius }, shine, density, edge = [
+ 		const x = (column + .5) / columns * width - halfWidth;
+ 		const y = (row + .5) / rows * height - halfHeight;
+ 		const depth = -distance(x, y, halfWidth, halfHeight, corner);
++		// VICINO (apps/web/lib/vidrio/borde-sin-centro.test.ts): el centro va vacio; de ahi se salta al otro lado.
++		if (x < 0 && depth > 2 * RIM_WIDTH) column = columns - 1 - column;
+ 		if (depth < -half || depth > 2 * RIM_WIDTH) continue;
+ 		const qx = Math.abs(x) - halfWidth + corner;
+ 		const qy = Math.abs(y) - halfHeight + corner;
+@@ -1179,7 +1181,8 @@ function refitting(element, fit, properties) {
+ 	};
+ }
+ /** Only Chromium applies SVG filters to the live backdrop. */
+-const refractsBackdrop = () => /Chrom(?:e|ium)\//.test(navigator.userAgent);
++// VICINO (apps/web/lib/vidrio/lente-en-telefono-modesto.test.ts): con 4 GB o menos, dibujar el lente deja la pagina sin responder.
++const refractsBackdrop = () => /Chrom(?:e|ium)\//.test(navigator.userAgent) && (navigator.deviceMemory ?? 8) > 4;
+ const MARK = "data-glisse-backdrop";
+ function visibleBox(element) {
+ 	let { left, top, right, bottom } = element.getBoundingClientRect();

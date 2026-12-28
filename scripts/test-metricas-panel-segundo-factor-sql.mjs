@@ -1,19 +1,21 @@
 // PostgreSQL en WASM (PGlite); sin red, cuentas ni claves reales.
 //
-// Comprueba 20261223110000_metricas_panel_rol_y_segundo_factor: los agregados
+// Comprueba 20270104000000_metricas_panel_rol_y_segundo_factor: los agregados
 // del panel piden solo el rol de admin, como hasta ahora, con una funcion que lo
 // dice en su nombre (es_admin_panel), y es_admin_aal2 vuelve a pedir una sesion
 // aal2. Nadie gana ni pierde acceso a ninguna metrica.
 //
-// Se aplica sobre la cadena del panel hasta 20261222150000, la ultima que reescribe
-// esos agregados: la lista de oposicion que puso ahi tiene que seguir en su sitio.
+// Se aplica sobre la cadena del panel hasta 20261229002000, la ultima que reescribe
+// uno de esos agregados: la lista de oposicion que puso 20261222150000 tiene que
+// seguir en su sitio. Si otra vuelve a escribir uno, esta prueba lo dice.
 //
 //   node scripts/test-metricas-panel-segundo-factor-sql.mjs
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
+import { sinCargar } from "./lib/migraciones.mjs";
 
-const NOMBRE = "20261223110000_metricas_panel_rol_y_segundo_factor";
+const NOMBRE = "20270104000000_metricas_panel_rol_y_segundo_factor";
 const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const admin = 90;
 const denegado = (error) => error.code === "42501";
@@ -34,6 +36,30 @@ const AGREGADOS = [
 ];
 /** La unica que ensena la actividad de una cuenta concreta: pide aal2 por su cuenta. */
 const INDIVIDUAL = "obtener_sesiones_cuenta_panel";
+/** Las anteriores del panel, en el orden en que corren en una base nueva. */
+const CADENA = [
+  "20261102120300_actividad_diaria",
+  "20261102120400_metricas_externas",
+  "20261202120000_metricas_comportamiento_privadas",
+  "20261214004000_metricas_revocar_publicaciones_con_where",
+  "20261214190000_actividad_panel_admin",
+  "20261214220000_acceso_metricas_panel_admin",
+  "20261215120000_activacion_panel_admin",
+  "20261215130000_recorrido_compra_panel",
+  "20261215160000_presencia_viva_panel",
+  "20261215170000_interacciones_sesion_panel",
+  "20261216090000_interacciones_por_seccion",
+  "20261216140000_estadisticas_ventas_chat",
+  "20261216160000_estadisticas_categorias",
+  "20261217003000_estadisticas_fase2_respuesta_y_resultados",
+  "20261221200000_metricas_respetar_oposicion",
+  "20261221210000_activacion_certificar_dias",
+  "20261221220000_estadisticas_consulta_respuesta_venta",
+  "20261222150000_oposicion_en_estadisticas",
+  "20261229002000_estadisticas_fase3_enlaces_y_categorias",
+];
+/** Las de numero mayor que vuelvan a escribir un agregado o una comprobacion: corren al final. */
+const POSTERIORES = [];
 
 const db = new PGlite();
 let checks = 0;
@@ -150,26 +176,7 @@ try {
     CREATE TABLE appointments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), buyer_id uuid, seller_id uuid,
       appointment_date date, appointment_start time, created_at timestamptz);
   `);
-  for (const archivo of [
-    "20261102120300_actividad_diaria",
-    "20261102120400_metricas_externas",
-    "20261202120000_metricas_comportamiento_privadas",
-    "20261214004000_metricas_revocar_publicaciones_con_where",
-    "20261214190000_actividad_panel_admin",
-    "20261214220000_acceso_metricas_panel_admin",
-    "20261215120000_activacion_panel_admin",
-    "20261215130000_recorrido_compra_panel",
-    "20261215160000_presencia_viva_panel",
-    "20261215170000_interacciones_sesion_panel",
-    "20261216090000_interacciones_por_seccion",
-    "20261216140000_estadisticas_ventas_chat",
-    "20261216160000_estadisticas_categorias",
-    "20261217003000_estadisticas_fase2_respuesta_y_resultados",
-    "20261221200000_metricas_respetar_oposicion",
-    "20261221210000_activacion_certificar_dias",
-    "20261221220000_estadisticas_consulta_respuesta_venta",
-    "20261222150000_oposicion_en_estadisticas",
-  ]) await db.exec(await leer(`supabase/migrations/${archivo}.sql`));
+  for (const archivo of CADENA) await db.exec(await leer(`supabase/migrations/${archivo}.sql`));
   for (const n of [1, admin]) {
     await db.query("INSERT INTO auth.users (id, email_confirmed_at) VALUES ($1, now())", [uid(n)]);
     await db.query("INSERT INTO profiles (id, username) VALUES ($1, $2)", [uid(n), `cuenta_${n}`]);
@@ -190,6 +197,14 @@ try {
   const sesionesDe = (sesion) => como(sesion, `SELECT public.${INDIVIDUAL}($1) AS valor`, ["cuenta_1"]);
 
   const antes = { respuestas: await respuestas("aal1"), atributos: await atributos(), cuerpos: await cuerpos() };
+
+  await check("en una base nueva corre despues de todas las que escriben un agregado, y la prueba las carga todas", async () => {
+    assert.deepEqual(CADENA.filter((archivo) => archivo > NOMBRE), [], "su numero tiene que ser mayor: la que corre al final manda");
+    const vigiladas = [...nombres, INDIVIDUAL].map((f) => `public.${f}`)
+      .concat(["es_admin_aal2", "es_admin_panel"].map((f) => `actividad_panel_privada.${f}`));
+    assert.deepEqual(sinCargar([...CADENA, NOMBRE, ...POSTERIORES], (funcion) => vigiladas.includes(funcion)), [],
+      "van en CADENA si su numero es menor que el de esta migracion, y si es mayor, en POSTERIORES");
+  });
 
   await check("la comprobacion la usan diez agregados y una consulta por cuenta", async () => {
     assert.deepEqual(await usan("es_admin_aal2"), [...nombres, INDIVIDUAL].sort());
@@ -331,6 +346,12 @@ try {
       assert.deepEqual(await cuerpos(), cambiada, "no dejo nada a medias");
       await db.exec(vigente);
     }
+  });
+
+  await check("con las posteriores puestas, solo la consulta por cuenta pide el segundo factor", async () => {
+    for (const archivo of POSTERIORES) await db.exec(await leer(`supabase/migrations/${archivo}.sql`));
+    assert.deepEqual(await usan("es_admin_aal2"), [INDIVIDUAL], "a un agregado le toca es_admin_panel");
+    assert.deepEqual(await usan("es_admin_panel"), nombres);
   });
 } finally {
   await db.close();

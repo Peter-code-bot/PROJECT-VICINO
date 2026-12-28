@@ -11,7 +11,7 @@ const sessionSchema = z.object({ habilitada: z.boolean(), sesion_id: z.string().
 const storedSessionSchema = z.object({ sesion_id: z.string().uuid(), vence_en: z.string().datetime({ offset: true }) }).strict();
 const acknowledgementSchema = z.object({ capturado: z.boolean(), motivo: z.string().max(60), exposicion_id: z.string().uuid().nullable().optional() }).strict();
 type RegistrarEventoArgs = Database["public"]["Functions"]["registrar_evento_comportamiento"]["Args"];
-let pendingSession: Promise<string | null> | undefined;
+let pendingActor: Promise<boolean> | undefined;
 let actor: string | null | undefined;
 let generation = 0;
 let observedAuth = false;
@@ -26,7 +26,7 @@ let navigation: ExploreNavigation | undefined;
 function removeStorage(key: string) { try { sessionStorage.removeItem(key); } catch { /* optional storage */ } }
 function reset() {
   generation++;
-  pendingSession = undefined;
+  pendingActor = undefined;
   exposures.clear();
   pendingExposures.clear();
   removeStorage(SESSION_KEY);
@@ -52,32 +52,40 @@ export function observeBehaviorAccount(listener: () => void) {
   return () => { accountListeners.delete(listener); };
 }
 
-async function sessionId(): Promise<string | null> {
-  if (!behaviorCaptureEnabled()) return null;
-  const client = createClient();
-  observeAuth(client);
-  if (pendingSession) return pendingSession;
+/** Cards that ask at the same time share one account check. */
+function signedIn(client: ReturnType<typeof createClient>): Promise<boolean> {
+  if (pendingActor) return pendingActor;
   const currentGeneration = generation;
-  pendingSession = (async () => {
+  const request = (async () => {
     const { data: auth, error } = await client.auth.getUser();
     // Verification/external-account policy belongs to the database and covers
     // phone-verified accounts as well as email-verified accounts.
-    if (error || !auth.user) return null;
-    if (currentGeneration !== generation) return null;
+    if (error || !auth.user || currentGeneration !== generation) return false;
     updateActor(auth.user.id);
-    if (currentGeneration !== generation) return null;
-    let previous: string | undefined;
-    try {
-      const saved = storedSessionSchema.safeParse(JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? "null"));
-      if (saved.success && Date.parse(saved.data.vence_en) > Date.now()) previous = saved.data.sesion_id;
-    } catch { /* start a new verified session */ }
-    const result = await client.rpc("iniciar_sesion_metricas", { p_sesion_id: previous });
-    const parsed = sessionSchema.safeParse(result.data);
-    if (result.error || !parsed.success || !parsed.data.habilitada || !parsed.data.sesion_id || !parsed.data.vence_en || currentGeneration !== generation) return null;
-    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ sesion_id: parsed.data.sesion_id, vence_en: parsed.data.vence_en })); } catch { /* server still deduplicates */ }
-    return parsed.data.sesion_id;
-  })().catch(() => null).finally(() => { if (currentGeneration === generation) pendingSession = undefined; });
-  return pendingSession;
+    return true;
+  })().catch(() => false).finally(() => { if (pendingActor === request) pendingActor = undefined; });
+  pendingActor = request;
+  return request;
+}
+
+async function sessionId(publication: string): Promise<string | null> {
+  if (!behaviorCaptureEnabled()) return null;
+  const client = createClient();
+  observeAuth(client);
+  const currentGeneration = generation;
+  if (!(await signedIn(client)) || currentGeneration !== generation) return null;
+  let previous: string | undefined;
+  try {
+    const saved = storedSessionSchema.safeParse(JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? "null"));
+    if (saved.success && Date.parse(saved.data.vence_en) > Date.now()) previous = saved.data.sesion_id;
+  } catch { /* start a new verified session */ }
+  // Each listing asks for itself: a denial says nothing about the others, and
+  // the database gives the same session to all that ask at the same time.
+  const result = await client.rpc("iniciar_sesion_metricas", { p_publicacion_id: publication, p_sesion_id: previous });
+  const parsed = sessionSchema.safeParse(result.data);
+  if (result.error || !parsed.success || !parsed.data.habilitada || !parsed.data.sesion_id || !parsed.data.vence_en || currentGeneration !== generation) return null;
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ sesion_id: parsed.data.sesion_id, vence_en: parsed.data.vence_en })); } catch { /* server still deduplicates */ }
+  return parsed.data.sesion_id;
 }
 
 /** At most twenty transient requests, no durable queue or raw browsing data. */
@@ -88,7 +96,7 @@ async function captureBehavior(event: "explore_impression" | "listing_open", pub
   try {
     const exposure = origin ? await origin : null;
     if (currentGeneration !== generation || document.visibilityState !== "visible") return null;
-    const session = await sessionId();
+    const session = await sessionId(publication);
     if (!session || currentGeneration !== generation || document.visibilityState !== "visible") return null;
     const exposureId = exposure?.session === session ? exposure.id : null;
     if (event === "listing_open" && !exposureId) surface = "detalle";

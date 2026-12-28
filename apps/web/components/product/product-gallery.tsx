@@ -1,16 +1,17 @@
 "use client";
 
+import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { VisibleVideo } from "@/components/product/visible-video";
 
 import { useRef, useState } from "react";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Play, Pencil, Save, X, ChevronLeft, ChevronRight } from "lucide-react";
+import { ImageOff, Play, Pencil, Save, X, ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { conTope, esTope } from "@/lib/auth/con-tope";
+import { fotoYaVista } from "@/lib/navigation/tarjeta-tocada";
 import { createClient } from "@/lib/supabase/client";
 import { derivedThumbnailUrl, isVideoUrl as isVideo } from "@/lib/video-thumbnail";
 import { ANCHO_FOTO_FICHA, FotoYaVista } from "./foto-ya-vista";
@@ -47,6 +48,31 @@ function VideoGridThumbnail({ url }: { url: string }) {
         <Play className="w-8 h-8 text-white drop-shadow-lg fill-white/90" />
       </div>
     </>
+  );
+}
+
+/** Lo que se ve si la foto no carga. Si la pequeña de la tarjeta ya se ve debajo, no se pone y se queda esa. */
+const HUECO = (
+  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-card px-2 text-center text-muted-foreground dark:bg-neutral-900">
+    <ImageOff className="h-8 w-8 opacity-60" aria-hidden />
+    <span className="text-sm">Foto no disponible</span>
+  </div>
+);
+
+/** La foto a pantalla completa. Va con <img>, a su tamaño, y no con FotoPublicacion, que usa next/image. */
+function FotoAmpliada({ src, alt }: { src: string; alt: string }) {
+  const [rota, setRota] = useState<string | null>(null);
+  if (src === rota) {
+    return (
+      <div className="flex flex-col items-center gap-2 text-white">
+        <ImageOff className="h-10 w-10 opacity-60" aria-hidden />
+        <span className="text-base">Foto no disponible</span>
+      </div>
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- se amplía el archivo original, no una copia del tamaño de la pantalla.
+    <img src={src} alt={alt} draggable={false} onError={() => setRota(src)} className="foto-sin-menu max-w-full max-h-[90vh] object-contain" onClick={(e) => e.stopPropagation()} />
   );
 }
 
@@ -136,7 +162,7 @@ export function ProductGallery({
         ) : (
           <>
             <FotoYaVista src={url} />
-            <Image src={url} alt={title} fill className="object-cover" sizes={ANCHO_FOTO_FICHA} priority />
+            <FotoPublicacion src={url} alt={title} fill className="object-cover" sizes={ANCHO_FOTO_FICHA} priority hueco={fotoYaVista(url) ? null : HUECO} />
           </>
         )}
       </div>
@@ -195,7 +221,7 @@ export function ProductGallery({
               ) : (
                 <>
                   <FotoYaVista src={url} />
-                  <Image src={url} alt={title} fill className="object-cover" sizes={i === 0 ? ANCHO_FOTO_FICHA : "(max-width:768px) 100vw, 50vw"} />
+                  <FotoPublicacion src={url} alt={title} fill className="object-cover" sizes={i === 0 ? ANCHO_FOTO_FICHA : "(max-width:768px) 100vw, 50vw"} hueco={fotoYaVista(url) ? null : HUECO} />
                 </>
               )}
               {editMode && (
@@ -287,7 +313,7 @@ export function ProductGallery({
               onClick={(e) => e.stopPropagation()}
             />
           ) : (
-            <img src={images[lightbox]} alt={title} draggable={false} className="foto-sin-menu max-w-full max-h-[90vh] object-contain" onClick={(e) => e.stopPropagation()} />
+            <FotoAmpliada src={images[lightbox]!} alt={title} />
           )}
         </div>
       )}

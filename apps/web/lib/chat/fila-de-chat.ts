@@ -9,11 +9,20 @@ export interface FilaDeChat {
   otherUser: { id: string; nombre: string; foto: string | null } | null;
   unread: number;
   productoTitulo: string | null;
+  /** El ultimo mensaje, ya en texto. Las de WhatsApp no lo traen: el suyo va en `vistaPrevia`. */
+  ultimoMensaje?: string | null;
+}
+
+/** El id de quien compra, si en ese chat vende `userId`; si no, null. */
+export function clienteDelChat(chat: Pick<ChatDeLista, "comprador" | "vendedor">, userId: string): string | null {
+  const vendedor = Array.isArray(chat.vendedor) ? chat.vendedor[0] : chat.vendedor;
+  const comprador = Array.isArray(chat.comprador) ? chat.comprador[0] : chat.comprador;
+  return vendedor?.id === userId ? comprador?.id ?? null : null;
 }
 
 /**
  * La fila de un chat vista por `userId`: quien es el otro lado, cuantos no
- * leidos hay para este usuario y el titulo del ultimo producto. Es lo que
+ * leidos hay para este usuario, el titulo del ultimo producto y el ultimo mensaje. Es lo que
  * armaba chat-list.tsx a mano; ahora lo comparten la lista de una cuenta y la
  * bandeja de varias.
  */
@@ -35,5 +44,6 @@ export function filaDeChat(chat: ChatDeLista, userId: string): FilaDeChat {
       : null,
     unread: unread ?? 0,
     productoTitulo: producto?.titulo ?? null,
+    ultimoMensaje: chat.ultimo_mensaje,
   };
 }

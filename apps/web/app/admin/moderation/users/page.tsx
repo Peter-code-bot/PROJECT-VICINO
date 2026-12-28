@@ -7,6 +7,7 @@ import { faltaSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { formatDate, REPORT_REASON_LABELS, type ReportReason } from "@vicino/shared";
 import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
+import { InsigniasDeConfianza } from "@/components/shared/insignias-de-confianza";
 import { ReportRowActions } from "../report-row-actions";
 import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
 
@@ -34,7 +35,7 @@ export default async function UsersModerationPage() {
   const { data: profiles, error: errorProfiles } = targetIds.length > 0
     ? await supabase
         .from("profiles")
-        .select("id, nombre, user_id, username, foto, es_vendedor, nombre_negocio, is_hidden, trust_level, created_at, seller_type")
+        .select("id, nombre, user_id, username, foto, es_vendedor, nombre_negocio, is_hidden, trust_level, trust_points, is_verified, created_at, seller_type")
         .in("id", targetIds)
     : { data: [], error: null };
   if (errorProfiles) {
@@ -75,7 +76,7 @@ export default async function UsersModerationPage() {
                   <span className="text-xs text-muted-foreground">
                     Reportado por {nombreDeReportero(reporterById, rep.reporter_id)} · {formatDate(rep.created_at)}
                   </span>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600">
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-warning/10 text-foreground">
                     {REPORT_REASON_LABELS[rep.reason as ReportReason] ?? rep.reason}
                   </span>
                 </div>
@@ -97,7 +98,7 @@ export default async function UsersModerationPage() {
                         <span className="text-xs text-muted-foreground">@{profile.username}</span>
                       )}
                       {profile.user_id && profile.user_id !== profile.username && (
-                        <span className="text-[10px] font-mono text-muted-foreground/70">
+                        <span className="text-[10px] font-mono text-muted-foreground">
                           {profile.user_id}
                         </span>
                       )}
@@ -111,7 +112,7 @@ export default async function UsersModerationPage() {
                       </Link>
                     </div>
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <span>Trust: {profile.trust_level ?? "nuevo"}</span>
+                      <InsigniasDeConfianza cuenta={profile} />
                       {/* created_at no es NOT NULL en la base (solo tiene
                           DEFAULT). Sin fecha no hay antiguedad que ensenar, asi
                           que se cae el dato entero con su separador en vez de
@@ -126,7 +127,7 @@ export default async function UsersModerationPage() {
                     <span
                       className={`inline-block text-xs px-2 py-0.5 rounded-full ${profile.is_hidden ? "bg-red-50 text-red-500" : "bg-green-50 text-green-600"}`}
                     >
-                      {profile.is_hidden ? "Suspendido" : "Activo"}
+                      {profile.is_hidden ? "Cuenta suspendida" : "Cuenta activa"}
                     </span>
                   </div>
                 ) : (

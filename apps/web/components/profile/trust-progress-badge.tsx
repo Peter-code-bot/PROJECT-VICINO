@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Shield, Check, Star, Crown } from "lucide-react";
+import { Shield, Check, Star, Crown, Zap } from "lucide-react";
 import { TRUST_LEVELS, type TrustLevel } from "@vicino/shared";
-import { TrustLevelsModal, VerifiedBadgeIcon } from "@/components/profile/trust-levels-modal";
+import { TrustLevelsModal } from "@/components/profile/trust-levels-modal";
+import { leerConfianza } from "@/lib/perfil/confianza";
 import { cn } from "@/lib/utils";
 
 interface TrustProgressBadgeProps {
@@ -17,10 +18,10 @@ interface TrustProgressBadgeProps {
   className?: string;
 }
 
-function renderBadgeCenterIcon(level: string) {
+function renderBadgeCenterIcon(level: TrustLevel) {
   switch (level) {
     case "verificado":
-      return <VerifiedBadgeIcon className="w-5 h-5" />;
+      return <Zap className="w-4 h-4 text-[#B4530A] dark:text-[#F0A35E] fill-current" />;
     case "confiable":
       return <Check className="w-4 h-4 text-[#2E8773] stroke-[3]" />;
     case "estrella":
@@ -51,8 +52,7 @@ export function TrustProgressBadge({
     ? Math.min(100, Math.max(0, ((points - currentMin) / (nextMin - currentMin)) * 100))
     : 100;
 
-  // Active level calculation
-  const currentLevelKey = (profile?.trust_level as TrustLevel) ?? (current?.[0] as TrustLevel) ?? "nuevo";
+  const confianza = leerConfianza(profile);
 
   // SVG circular geometry
   const size = 44;
@@ -104,14 +104,14 @@ export function TrustProgressBadge({
 
         {/* Center Dynamic Icon based on User Level */}
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          {renderBadgeCenterIcon(currentLevelKey)}
+          {renderBadgeCenterIcon(confianza.nivel)}
         </div>
       </button>
 
       <TrustLevelsModal
         open={isOpen}
         onOpenChange={setIsOpen}
-        trustLevel={profile?.trust_level}
+        confianza={confianza}
         trustPoints={profile?.trust_points}
         displayName={displayName}
         createdAt={createdAt}

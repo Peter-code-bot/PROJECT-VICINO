@@ -17,15 +17,22 @@ import {
   COMMUNITY_DESCRIPCION_MAX,
   COMMUNITY_CATEGORIES,
 } from "@vicino/shared";
-import { fundarComunidad, estadoCuotaFundacion, editarIdentidad } from "@/app/(marketplace)/comunidades/actions";
+import { fundarComunidad, editarIdentidad } from "@/app/(marketplace)/comunidades/actions";
 import { createClient } from "@/lib/supabase/client";
 import { uploadCommunityPhoto, removeCommunityPhoto, cleanupUnreferencedCommunityPhoto } from "@/lib/comunidades/group-photo";
 import { CommunityPhotoInput } from "./community-photo-input";
 import { creacionYaGuardada, tiempoQueFalta } from "@/lib/comunidades/errores";
+import { borrarFundacion, guardarFundacion, leerFundacion } from "@/lib/comunidades/fundacion-en-duda";
+import { esAccionDeOtraVersion } from "@/lib/accion-de-otra-version";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { avisoDeCorte } from "@/lib/sin-lanzar";
 import type { EstadoCuotaFundacion } from "@/lib/comunidades/tipos";
 
+const estadoCuotaFundacion = enSegundoPlano("estadoCuotaFundacion");
+
 interface FundarDrawerProps {
+  /** La cuenta que funda: un envío sin respuesta solo se le recupera a ella. */
+  userId: string;
   onClose: () => void;
   /** Ubicacion que el servidor ya tenia (cookie vicino_location). */
   lat: number | null;
@@ -42,6 +49,10 @@ function avisoDeFaltantes(partes: string[]): string {
 /** Repetir los mismos datos no crea otra comunidad: la base devuelve la que ya guardo. */
 const NO_SE_SABE_SI_SE_CREO =
   "No sabemos si tu comunidad se creó. Vuelve a intentarlo sin cambiar nada: no saldrá dos veces.";
+
+/** Al volver a abrir. La foto no se puede guardar; no cuenta como cambio, se sube después de crearla. */
+const SE_CORTO_LA_VEZ_PASADA =
+  "Tu último intento se cortó y no sabemos si la comunidad se creó. Vuelve a intentarlo sin cambiar los datos: no saldrá dos veces. Si llevaba foto, elígela de nuevo.";
 
 /**
  * La comunidad ya existe con los datos de otro envio: dice como quedo y donde
@@ -64,27 +75,31 @@ function avisoDeYaCreada(quedoPrivada: boolean | undefined, conFoto: boolean): s
  * Decision 10: cuando estado_cuota_fundacion() dice que no, el boton se
  * deshabilita y muestra el tiempo que falta. No hay toast tras el fallo.
  */
-export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerProps) {
+export function FundarDrawer({ userId, onClose, lat, lng, cuotaInicial }: FundarDrawerProps) {
   const router = useRouter();
+  const [previa] = useState(() => leerFundacion(userId));
+  // Hay un envío que no se sabe si quedó. Mientras dure, todo va con su id.
+  const [enDuda, setEnDuda] = useState(previa !== null);
   // La ubicacion del servidor manda; si no la hay, la que la app ya conoce
   // (cookie o espejo local, lib/geo/location-storage.ts). Sin este segundo
   // paso, quien ya compartio su zona en el feed tenia que volver a buscarla o
   // pedir un fix de GPS nuevo solo para fundar.
   const [posicion, setPosicion] = useState<LocationSelection | null>(() => {
+    if (previa) return { lat: previa.lat, lng: previa.lng, address: "Zona inicial" };
     if (lat !== null && lng !== null) return { lat, lng, address: "Zona inicial" };
     const conocida = readLocation();
     return conocida ? { lat: conocida.lat, lng: conocida.lng, address: conocida.fullName ?? conocida.name ?? "Zona inicial" } : null;
   });
   const [mounted, setMounted] = useState(false);
-  const [nombre, setNombre] = useState("");
-  const [categoria, setCategoria] = useState("");
+  const [nombre, setNombre] = useState(previa?.nombre ?? "");
+  const [categoria, setCategoria] = useState(previa?.categoria ?? "");
   const [foto, setFoto] = useState<File | null>(null);
-  const [creationId] = useState(() => crypto.randomUUID());
-  const [descripcion, setDescripcion] = useState("");
-  const [privada, setPrivada] = useState(false);
+  const [creationId] = useState(() => previa?.id ?? crypto.randomUUID());
+  const [descripcion, setDescripcion] = useState(previa?.descripcion ?? "");
+  const [privada, setPrivada] = useState(previa?.privada ?? false);
   const idPrivada = useId();
   const [enviando, setEnviando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(previa ? SE_CORTO_LA_VEZ_PASADA : null);
   const [cuota, setCuota] = useState<EstadoCuotaFundacion>(cuotaInicial);
   const [ahora, setAhora] = useState(() => Date.now());
 
@@ -130,7 +145,8 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
 
   const falta = tiempoQueFalta(cuota.siguiente_en, ahora);
   // Si la espera ya venció y el estado no se refrescó, no bloquear: la base decide.
-  const bloqueadoPorCuota = !cuota.puede_fundar && (cuota.siguiente_en === null || falta !== null);
+  // Con la duda tampoco: la que llenó el cupo puede ser esa misma, y repetirla no gasta otro.
+  const bloqueadoPorCuota = !enDuda && !cuota.puede_fundar && (cuota.siguiente_en === null || falta !== null);
   // Como char_length en la base: un emoji cuenta una vez, no dos.
   const largo = [...nombre.trim()].length;
   const nombreValido = largo >= COMMUNITY_NOMBRE_MIN && largo <= COMMUNITY_NOMBRE_MAX;
@@ -144,6 +160,11 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
   ];
   const puedeEnviar = !enviando && !bloqueadoPorCuota && faltantes.length === 0;
 
+  /** Este no quedó. Si uno anterior se quedó sin respuesta, la duda sigue. */
+  function olvidarEsteEnvio() {
+    if (!enDuda) borrarFundacion(userId);
+  }
+
   async function handleSubmit() {
     setError(null);
     if (!posicion) {
@@ -151,6 +172,8 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
       return;
     }
     setEnviando(true);
+    // Antes de mandar: la app puede cerrarse sin haber recibido la respuesta.
+    guardarFundacion(userId, { id: creationId, nombre, categoria, descripcion, privada, lat: posicion.lat, lng: posicion.lng });
     try {
       const r = await fundarComunidad({
         nombre,
@@ -168,14 +191,17 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
         // repetir". La comunidad existe: en vez de dejarla trabada se le dice
         // como quedo y se le lleva a donde se cambia.
         if (creacionYaGuardada(r.error)) {
+          borrarFundacion(userId);
           toast.warning(avisoDeYaCreada(r.quedoPrivada, foto !== null), { duration: 15_000 });
           onClose();
           router.push(`/comunidades/${creationId}/administrar`);
           return;
         }
+        olvidarEsteEnvio();
         setError(r.error);
         return;
       }
+      borrarFundacion(userId);
       toast.success(`Fundaste ${r.data.nombre}`);
       // Creation already committed. Photo failures always navigate to the new
       // community; retrying the whole form must never create another group.
@@ -198,6 +224,9 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
       onClose();
       router.push(`/comunidades/${r.data.id}`);
     } catch (corte) {
+      // De otra versión, la acción no llegó a correr.
+      if (esAccionDeOtraVersion(corte)) olvidarEsteEnvio();
+      else setEnDuda(true);
       setError(avisoDeCorte(corte, NO_SE_SABE_SI_SE_CREO));
     } finally {
       setEnviando(false);
@@ -238,7 +267,7 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
               <label htmlFor="fundar-nombre" className="text-sm font-medium text-foreground/80">
                 Nombre
               </label>
-              <span className="text-xs text-muted-foreground/70">
+              <span className="text-xs text-muted-foreground">
                 {largo}/{COMMUNITY_NOMBRE_MAX}
               </span>
             </div>
@@ -252,7 +281,7 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
               autoComplete="off"
               className="w-full rounded-xl border border-input bg-background px-4 py-3 text-sm text-foreground outline-none transition-all placeholder:text-muted-foreground/50 focus:ring-2 focus:ring-primary/20"
             />
-            <p className="text-xs text-muted-foreground/70">
+            <p className="text-xs text-muted-foreground">
               Entre {COMMUNITY_NOMBRE_MIN} y {COMMUNITY_NOMBRE_MAX} caracteres. El nombre no se puede cambiar después.
             </p>
           </div>
@@ -270,9 +299,9 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
           <div className="space-y-1.5">
             <div className="flex items-baseline justify-between">
               <label htmlFor="fundar-descripcion" className="text-sm font-medium text-foreground/80">
-                Descripción <span className="font-normal text-muted-foreground/70">(opcional)</span>
+                Descripción <span className="font-normal text-muted-foreground">(opcional)</span>
               </label>
-              <span className="text-xs text-muted-foreground/70">
+              <span className="text-xs text-muted-foreground">
                 {descripcion.length}/{COMMUNITY_DESCRIPCION_MAX}
               </span>
             </div>
@@ -292,7 +321,7 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
               sostenerlo o arrastrarlo (spec Liquid Glass, elemento 8). */}
           <div className="flex w-full items-center gap-3 rounded-2xl bg-[color:var(--card-2)] px-4 py-3 shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand-hi)]">
             <label htmlFor={idPrivada} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-brand-texto">
                 {privada ? <Lock className="h-4 w-4" aria-hidden="true" /> : <Globe className="h-4 w-4" aria-hidden="true" />}
               </span>
               <span className="flex min-w-0 flex-1 flex-col">
@@ -300,7 +329,7 @@ export function FundarDrawer({ onClose, lat, lng, cuotaInicial }: FundarDrawerPr
                 <span id={`${idPrivada}-ayuda`} className="text-xs text-[color:var(--fg-muted)]">
                   {privada
                     ? "Solo entra quien tú o tus moderadores aprueben."
-                    : "Cualquiera cerca puede ver el muro y unirse."}
+                    : "Cualquiera puede encontrarla por su nombre, ver el muro y unirse."}
                 </span>
               </span>
             </label>

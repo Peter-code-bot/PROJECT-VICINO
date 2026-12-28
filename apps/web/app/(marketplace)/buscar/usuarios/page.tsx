@@ -1,4 +1,4 @@
-import { publicProfileName, publicProfileSearchFilter } from "@vicino/shared";
+import { publicProfileName } from "@vicino/shared";
 import * as Sentry from "@sentry/nextjs";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
 import { UserAvatar } from "@/components/ui/user-avatar";
@@ -6,8 +6,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
+import { filtroDePersonas } from "@/lib/perfil/filtro-de-personas";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
-import { ChevronLeft, ChevronRight, Star, ShieldCheck } from "lucide-react";
+import { SelloVerificado } from "@/components/shared/sello-verificado";
+import { ChevronLeft, ChevronRight, Star } from "lucide-react";
 import { SearchFilters } from "../search-filters";
 
 const PAGE_SIZE = 20;
@@ -31,10 +33,10 @@ export default async function UserSearchPage({ searchParams }: Props) {
 
   let query = supabase
     .from("profiles")
-    .select("id, nombre, avatar_url:foto, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio", { count: "exact" });
+    .select("id, nombre, avatar_url:foto, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio", { count: "exact" });
 
   if (params.q) {
-    query = query.or(publicProfileSearchFilter(params.q));
+    query = query.or(filtroDePersonas(params.q));
   }
 
   // Casi todas las cuentas empatan en calificacion (las nuevas tienen 0), y
@@ -74,7 +76,7 @@ export default async function UserSearchPage({ searchParams }: Props) {
   const totalPages = Math.ceil((totalCount ?? 0) / PAGE_SIZE);
 
   return (
-    <div className="w-full max-w-3xl mx-auto px-4 py-6 space-y-6">
+    <div className="w-full max-w-3xl mx-auto break-words px-4 py-6 space-y-6">
       <SearchFilters initialQuery={params.q} />
 
       <div className="flex items-center gap-3">
@@ -85,8 +87,8 @@ export default async function UserSearchPage({ searchParams }: Props) {
       </div>
 
       {usersFailure && <CatalogQueryState failure={usersFailure} section="los usuarios" />}
-      {!usersFailure && <div className="flex items-center justify-between">
-        <p className="text-sm text-[color:var(--fg-muted)]">
+      {!usersFailure && <div className="flex items-center justify-between gap-3">
+        <p className="min-w-0 text-sm text-[color:var(--fg-muted)]">
           <span className="font-semibold text-[color:var(--fg)]">
             {totalCount ?? 0}
           </span>{" "}
@@ -94,14 +96,14 @@ export default async function UserSearchPage({ searchParams }: Props) {
           {params.q && (
             <>
               {" "}para{" "}
-              <span className="text-[color:var(--brand-hi)]">
+              <span className="text-brand-texto">
                 &ldquo;{params.q}&rdquo;
               </span>
             </>
           )}
         </p>
         {totalPages > 1 && (
-          <p className="text-xs text-[color:var(--fg-dim)]">
+          <p className="shrink-0 text-xs text-[color:var(--fg-dim)]">
             Página {currentPage} de {totalPages}
           </p>
         )}
@@ -122,16 +124,14 @@ export default async function UserSearchPage({ searchParams }: Props) {
               <UserAvatar src={user.avatar_url} name={publicProfileName(user, "Usuario")} size="lg" />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
-                  <h2 className="font-semibold text-base text-[color:var(--fg)] group-hover:text-[color:var(--brand-hi)] transition-colors truncate">
+                  <h2 className="font-semibold text-base text-[color:var(--fg)] group-hover:text-brand-texto transition-colors truncate">
                     {publicProfileName(user)}
                   </h2>
-                  {user.trust_level === "verificado" && (
-                    <ShieldCheck className="w-4 h-4 text-[color:var(--brand)] flex-shrink-0" />
-                  )}
+                  {user.is_verified && <SelloVerificado />}
                 </div>
                 <div className="flex items-center gap-3 mt-1">
                   <div className="flex items-center gap-1 text-sm font-medium text-[color:var(--fg)]">
-                    <Star className="w-3.5 h-3.5 fill-[color:var(--brand)] text-[color:var(--brand)]" />
+                    <Star className="w-3.5 h-3.5 fill-brand-texto text-brand-texto" />
                     <span>{Number(user.average_rating || 0).toFixed(1)}</span>
                     <span className="text-[color:var(--fg-muted)] font-normal">
                       ({user.reviews_count || 0})
@@ -146,7 +146,7 @@ export default async function UserSearchPage({ searchParams }: Props) {
       ) : (
         <div className="space-y-2 py-16 text-center bg-[color:var(--card-2)] rounded-2xl border border-[color:var(--border)]">
           <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-[color:var(--brand-tint)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
-            <UsersIcon className="w-8 h-8 text-[color:var(--brand-hi)]" />
+            <UsersIcon className="w-8 h-8 text-brand-texto" />
           </div>
           <p className="font-heading text-base font-semibold text-[color:var(--fg)]">
             No se encontraron usuarios

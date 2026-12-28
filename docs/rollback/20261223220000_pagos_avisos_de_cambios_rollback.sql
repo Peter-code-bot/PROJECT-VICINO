@@ -11,6 +11,19 @@
 
 SET LOCAL lock_timeout = '5s';
 
+-- FRENO. El cuerpo de pagos_aviso_chat que repone solo conoce dos avisos y con otro lanza un error. Mientras
+-- responder_reclamo_orden pida el de 20261227000900, ese error frenaria la respuesta del vendedor: primero va la
+-- reversa de esa migracion.
+DO $freno$
+BEGIN
+  IF (SELECT md5(replace(p.prosrc, chr(13), '')) FROM pg_catalog.pg_proc p
+       WHERE p.oid = to_regprocedure('public.responder_reclamo_orden(uuid, text)'))
+     IS DISTINCT FROM '15ba3982c5a4f384db639aa9799bfa76' THEN
+    RAISE EXCEPTION 'pagos: primero la reversa de 20261227000900. No se deshace nada.';
+  END IF;
+END
+$freno$;
+
 CREATE OR REPLACE FUNCTION public.pagos_cambiar_estado(p_orden_id uuid, p_de text, p_a text, p_evento text,
   p_actor uuid DEFAULT NULL, p_datos jsonb DEFAULT '{}'::jsonb)
 RETURNS public.ordenes_pago

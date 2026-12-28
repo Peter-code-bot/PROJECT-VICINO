@@ -8,7 +8,9 @@
  * condiciones y un paréntesis las cierra, así que el término va entre comillas.
  *
  * Corre las páginas y el gancho reales con supabase-js de verdad. Aquí se lee el
- * filtro que sale como lo lee PostgREST y se aplica como lo aplica Postgres.
+ * filtro que sale como lo lee PostgREST y se aplica como lo aplica Postgres. Las
+ * publicaciones las compara la base: la página le manda lo escrito tal cual, y qué
+ * encuentra con eso lo prueba scripts/test-buscar-por-paginas-sql.ts.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -18,21 +20,8 @@ import { crearSupabaseFalso, type Peticion } from "../../../lib/pruebas/supabase
 type Pagina = { default: (props: { searchParams: Promise<{ q: string }> }) => Promise<unknown> };
 type Condicion = { columna: string; operador: string; patron: string };
 
-const REALES = ["@vicino/shared", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/catalogo/estado-consulta", "@/lib/university"];
+const REALES = ["@vicino/shared", "@/lib/catalogo/buscar-publicaciones", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/catalogo/estado-consulta", "@/lib/precio/leer-unidades", "@/lib/university", "@/lib/perfil/filtro-de-personas"];
 const sinComillas = (valor: string) => (valor.startsWith('"') ? valor.slice(1, -1).replace(/\\(.)/g, "$1") : valor);
-
-/** Las condiciones de un .or() sin grupos. Donde algo no encaja, PostgREST rechaza el filtro o deja de leerlo. */
-function condicionesDe(or: string): Condicion[] {
-  const condicion = /([a-z_]+)\.(ilike|imatch)\.("(?:[^"\\]|\\.)*"|[^,)]*)(?:,|$)/y;
-  const texto = or.slice(1, -1);
-  const leidas: Condicion[] = [];
-  while (condicion.lastIndex < texto.length) {
-    const partes = condicion.exec(texto);
-    assert.ok(partes, `PostgREST no lee entero ${or}`);
-    leidas.push({ columna: partes[1] ?? "", operador: partes[2] ?? "", patron: sinComillas(partes[3] ?? "") });
-  }
-  return leidas;
-}
 
 /** ILIKE con sus comodines, o una expresión regular sin distinguir mayúsculas. */
 function encuentra({ operador, patron }: Condicion, texto: string): boolean {
@@ -55,7 +44,10 @@ const nombresDe = (or: string): Condicion[] =>
     .map(([, columna = "", operador = "", patron = ""]) => ({ columna, operador, patron: sinComillas(patron) }));
 
 async function abrir(pagina: string, texto: string): Promise<readonly Peticion[]> {
-  const { cliente, peticiones } = crearSupabaseFalso({ usuario: null });
+  const { cliente, peticiones } = crearSupabaseFalso({
+    usuario: null,
+    rpc: { buscar_publicaciones: () => ({ status: 200, body: [{ total: 0, ids: [] }] }) },
+  });
   const { default: Buscar } = await cargarReal<Pagina>(pagina, {
     stubs: {
       "@sentry/nextjs": sentryEspia(),
@@ -81,6 +73,9 @@ const BUSQUEDAS: readonly (readonly [texto: string, sale: string, noSale: string
   ["jia", "Jiā 360", "Joyería"],
   ["sao", "São Paulo", "Sal de grano"],
   ["mesa, silla", "Mesa, silla y banco", "Mesa sin silla"],
+  ["maria perez", "María José Pérez", "Mariana Peralta"],
+  // El teclado del teléfono deja un espacio al final.
+  ["zafiro ", "Joyería Zafiro", "Zafir"],
   ["sillón (usado)", "Sillon (usado)", "Sillón usado"],
   ['monitor 24"', 'Monitor 24" LG', "Monitor 24 LG"],
   ["100% algodón", "Playera 100% algodon", "100 piezas de algodón"],
@@ -93,11 +88,11 @@ const BUSQUEDAS: readonly (readonly [texto: string, sale: string, noSale: string
 for (const [texto, sale, noSale] of BUSQUEDAS) {
   test(`«${texto}» encuentra «${sale}» y no «${noSale}»`, async () => {
     const peticiones = await abrir("app/(marketplace)/buscar/page.tsx", texto);
-    const productos = condicionesDe(filtroDe(peticiones, "products_services", "or"));
+    const pedido = peticiones.find(({ recurso }) => recurso === "rpc/buscar_publicaciones")?.cuerpo as { p_texto?: string } | undefined;
+    assert.equal(pedido?.p_texto, texto, "las publicaciones se buscan con lo escrito tal cual");
     const vendedores = nombresDe(filtroDe(peticiones, "profiles", "or"));
-    assert.deepEqual(productos.map(({ columna }) => columna), ["titulo", "descripcion"]);
     assert.deepEqual(vendedores.map(({ columna }) => columna), ["nombre_negocio", "nombre"]);
-    for (const condicion of [...productos, ...vendedores]) {
+    for (const condicion of vendedores) {
       assert.equal(encuentra(condicion, sale), true, `${condicion.columna} encuentra «${sale}»`);
       assert.equal(encuentra(condicion, noSale), false, `${condicion.columna} no trae «${noSale}»`);
     }
@@ -116,10 +111,11 @@ test("las sugerencias al escribir solo traen lo que lo dice", async () => {
       react: { useState: (inicial: unknown) => [inicial, () => {}], useEffect: (efecto: () => void) => { efecto(); } },
       "@/lib/supabase/client": { createClient: () => cliente },
     },
-    aislarEntrada: { reales: ["@vicino/shared"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/perfil/filtro-de-personas"] },
   });
   useSearchSuggestions("auto");
   await new Promise((listo) => setTimeout(listo, 400));
+  assert.match(filtroDe(peticiones, "profiles", "or"), /username\.imatch\."\^auto"/, "y a quien tiene ese ID");
   const [, operador = "", patron = ""] = /^(ilike|imatch)\.([\s\S]*)$/.exec(filtroDe(peticiones, "products_services", "titulo")) ?? [];
   for (const condicion of [{ columna: "titulo", operador, patron }, ...nombresDe(filtroDe(peticiones, "profiles", "or"))]) {
     assert.equal(encuentra(condicion, "Lavado de Autos"), true);

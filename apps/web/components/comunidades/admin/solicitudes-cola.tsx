@@ -21,6 +21,8 @@ interface Props {
   iniciales: SolicitudEnCola[];
   cursor: CursorComunidad | null;
   error?: string;
+  /** Entro alguien, o pudo entrar: los numeros se vuelven a leer. */
+  onCambio?: () => void;
 }
 
 /**
@@ -31,7 +33,7 @@ interface Props {
  * que ya no estaba pendiente (P0002: otra persona del mando la resolvio
  * antes, o quien pedia la cancelo), la fila NO vuelve: ya no existe.
  */
-export function SolicitudesCola({ communityId, iniciales, cursor, error: errorInicial }: Props) {
+export function SolicitudesCola({ communityId, iniciales, cursor, error: errorInicial, onCambio }: Props) {
   const [enCurso, setEnCurso] = useState<string | null>(null);
   const { items, isLoading, hasMore, error, loadMore, removeItem, setItems } = useInfiniteCursor<
     SolicitudEnCola,
@@ -68,8 +70,12 @@ export function SolicitudesCola({ communityId, iniciales, cursor, error: errorIn
         return copia;
       });
       avisarError(r.error);
+      // El error tambien puede ser un corte, y la persona ya haber entrado.
+      if (aceptar) onCambio?.();
       return;
     }
+    // Rechazar no cambia ningun conteo, pero la otra persona pudo aceptarla.
+    if (aceptar || r.data.resueltaPorOtro) onCambio?.();
     if (r.data.resueltaPorOtro) {
       toast.info(`La solicitud de ${s.user_nombre} ya la resolvió otra persona.`);
       return;

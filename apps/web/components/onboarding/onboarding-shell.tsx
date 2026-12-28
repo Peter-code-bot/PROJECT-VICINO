@@ -152,7 +152,10 @@ export function OnboardingShell({
         )}
       </header>
 
-      <div data-onboarding-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 pt-3">
+      {/* `relative`: las opciones llevan su botón escondido con `sr-only`, que es absoluto. Sin esto
+          se cuelga de la página: al tocar una de abajo, el teléfono baja la página entera hasta
+          ahí y la pantalla queda en blanco. */}
+      <div data-onboarding-scroll className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 pt-3">
         <h1 id={titleId} className="font-heading text-[32px] font-bold leading-[1.12] tracking-[-0.025em]">
           {title}
         </h1>

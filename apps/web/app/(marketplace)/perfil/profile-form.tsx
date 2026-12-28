@@ -1,642 +1,540 @@
 "use client";
 
 import { publicProfileName, unificarSaltosDeLinea } from "@vicino/shared";
-
-import { useState, useRef, useEffect } from "react";
-import { BotonRegresar } from "@/components/ui/boton-regresar";
-import { useRouter } from "next/navigation";
+import { Switch } from "glisse";
+import { ChevronRight, Link2, ShieldAlert, ShieldCheck, Store, User, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { updateProfile, setUsername } from "./actions";
-import { invalidateSessionData } from "@/lib/session-events";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
-import { ChevronRight, Loader2, ShieldAlert, User, Store } from "lucide-react";
-import { MetodosPagoSelector } from "@/components/profile/metodos-pago-selector";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { irAEntrar, seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
+import { SIN_SESION, SIN_SESION_Y_LO_ESCRITO } from "@/lib/perfil/sin-sesion";
 import { AvatarInlineUpload } from "@/components/profile/avatar-inline-upload";
-import { CampoWhatsApp } from "@/components/profile/campo-whatsapp";
-import { FieldRow } from "./field-row";
-import { CamposRedesNegocio } from "./campos-redes-negocio";
+import { MetodosPagoSelector } from "@/components/profile/metodos-pago-selector";
+import { ConfirmacionCuenta } from "@/components/cuentas/confirmacion-cuenta";
+import { BotonRegresar } from "@/components/ui/boton-regresar";
+import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { useSalirSinGuardar } from "@/hooks/use-salir-sin-guardar";
+import { AL_REGRESAR } from "@/lib/navigation/al-regresar";
+import { invalidateSessionData } from "@/lib/session-events";
+import { saveProfileEdits } from "./editar/actions";
+import { fieldInfo, fieldLabels, sectionKeys, sections, type EditSection, type TextEditField } from "./editar/profile-edit-fields";
+import { ProfileFieldEditor } from "./editar/profile-field-editor";
+import { contactFields, sellerFields, type EditErrors, type EditField, type EditValues } from "./editar/profile-edits";
 
-interface ProfileFormProps {
-  profile: {
-    nombre: string;
-    email: string;
-    foto: string | null;
-    bio: string | null;
-    ubicacion: string | null;
-    es_vendedor: boolean;
-    seller_type: string | null;
-    nombre_negocio: string | null;
-    descripcion_negocio: string | null;
-    metodos_pago_aceptados: string | null;
-    trust_level: string;
-    user_id: string | null;
-    username?: string | null;
-    instagram_usuario?: string | null;
-    whatsapp_numero?: string | null;
-    google_maps_url?: string | null;
-    google_resenas_url?: string | null;
-    facebook_ruta?: string | null;
-    facebook_messenger?: boolean | null;
-    tiktok_usuario?: string | null;
-    youtube_ruta?: string | null;
-    x_usuario?: string | null;
-    linkedin_ruta?: string | null;
-    threads_usuario?: string | null;
-    pinterest_usuario?: string | null;
-    telegram_usuario?: string | null;
-  } | null;
-  /**
-   * Phase 9: number of products with `estatus='disponible'` for this user. Used
-   * to warn before turning seller mode off — those products will be auto-paused
-   * by the server action.
-   */
-  activeProductCount: number;
+export type ProfileForEdit = EditValues & {
+  nombre: string;
+  email: string;
+  es_vendedor: boolean;
+  is_verified?: boolean | null;
+};
+
+const sinSuscripcion = () => () => {};
+const editorPath = "/perfil/editar";
+const sectionIcons = { "datos-personales": User, negocio: Store, contacto: Link2 };
+const primaryButton = "min-h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50";
+const card = "divide-y divide-[color:var(--editar-perfil-separador)] overflow-hidden rounded-2xl border border-[color:var(--editar-perfil-separador)] bg-card";
+
+function textValue(values: EditValues, field: EditField) {
+  const value = values[field];
+  return typeof value === "string" ? value : "";
 }
 
-export function ProfileForm({
-  profile,
-  activeProductCount,
-}: ProfileFormProps) {
-  // Cómo se abrió: no cambia aunque la página se repinte con el perfil de ahora, solo
-  // con lo que guarda este formulario.
-  const [initialEsVendedor, setInitialEsVendedor] = useState(profile?.es_vendedor ?? false);
-  const [error, setError] = useState("");
-  // Aparte: elegir otra foto quita su aviso, y el de que no se guardó se tiene que quedar.
-  const [errorFoto, setErrorFoto] = useState("");
-  const [usernameError, setUsernameError] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const saving = useRef(false);
-  const [esVendedor, setEsVendedor] = useState(initialEsVendedor);
-  // Phase 9: true while the user confirms turning off seller mode. Mirror of the
-  // cancel-appointment-button.tsx pattern (state-based inline confirmation, no
-  // modal lib).
-  const [pendingDeactivation, setPendingDeactivation] = useState(false);
-  const [sellerType, setSellerType] = useState(profile?.seller_type ?? "casual");
-  const [avatarUrl, setAvatarUrl] = useState(profile?.foto ?? "");
-  const [username, setUsernameLocal] = useState(profile?.username ?? "");
-  const [usernameGuardado, setUsernameGuardado] = useState(profile?.username ?? "");
-  const [metodosSeleccionados, setMetodosSeleccionados] = useState<string[]>(() => {
-    const raw = profile?.metodos_pago_aceptados ?? "";
-    return raw ? raw.split(",").map(m => m.trim()).filter(Boolean) : [];
-  });
+function sectionOf(field: EditField): EditSection {
+  if ((sellerFields as readonly EditField[]).includes(field)) return "negocio";
+  if ((contactFields as readonly EditField[]).includes(field)) return "contacto";
+  return "datos-personales";
+}
 
+function getPath(section?: EditSection, field?: TextEditField) {
+  if (!section) return editorPath;
+  const query = new URLSearchParams({ seccion: section });
+  if (field) query.set("campo", field);
+  return `${editorPath}?${query}`;
+}
+
+function SettingRow({ label, value, onClick, error, icon: Icon }: {
+  label: string;
+  value?: string;
+  onClick: () => void;
+  error?: string;
+  icon?: LucideIcon;
+}) {
+  return (
+    <button type="button" onClick={onClick}
+      className="flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-sm text-foreground hover:bg-muted focus-visible:outline-offset-[-2px]">
+      {Icon && <Icon className="size-4 shrink-0" aria-hidden="true" />}
+      <span className="min-w-0 flex-1">
+        <span className="block">{label}</span>
+        {error && <span className="mt-1 block text-sm text-[color:var(--editar-perfil-error)]">{error}</span>}
+      </span>
+      {value && <span className="max-w-[46%] truncate text-sm text-muted-foreground">{value}</span>}
+      <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+    </button>
+  );
+}
+
+function SettingSwitch({ label, help, checked, onChange }: {
+  label: string;
+  help: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-3">
+      <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
+        <span className="block font-medium">{label}</span>
+        <span id={`${id}-help`} className="mt-1 block text-sm text-muted-foreground">{help}</span>
+      </label>
+      <Switch id={id} checked={checked} onCheckedChange={onChange} aria-label={label} aria-describedby={`${id}-help`} className="shrink-0" />
+    </div>
+  );
+}
+
+export function ProfileForm({ profile, activeProductCount, vieneAVender = false, tieneConfirmacionVisibilidad }: {
+  profile: ProfileForEdit | null;
+  activeProductCount: number;
+  vieneAVender?: boolean;
+  tieneConfirmacionVisibilidad: boolean;
+}) {
+  const mounted = useSyncExternalStore(sinSuscripcion, () => true, () => false);
   const router = useRouter();
+  const params = useSearchParams();
+  const [saved, setSaved] = useState<EditValues>(() => ({
+    ...profile,
+    bio: profile?.bio == null ? null : unificarSaltosDeLinea(String(profile.bio)),
+    descripcion_negocio: profile?.descripcion_negocio == null ? null : unificarSaltosDeLinea(String(profile.descripcion_negocio)),
+    seller_type: profile?.seller_type ?? "casual",
+  }));
+  const [draft, setDraft] = useState<EditValues>(() => vieneAVender && tieneConfirmacionVisibilidad && profile && !profile.es_vendedor ? { es_vendedor: true } : {});
+  const [errors, setErrors] = useState<EditErrors>({});
+  const [clientErrors, setClientErrors] = useState<EditErrors>({});
+  const [status, setStatus] = useState("");
+  const [generalError, setGeneralError] = useState("");
+  const [avatarError, setAvatarError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const pendingAvatar = useRef<{ blob: Blob; preview: string } | null>(null);
+  const [pendingDeactivation, setPendingDeactivation] = useState<EditField[] | null>(null);
+  const [confirmarSalida, setConfirmarSalida] = useState(false);
+  const saving = useRef(false);
+  const confirmation = useRef<HTMLButtonElement>(null);
+  const focoAlVolver = useRef<Element | null>(null);
 
-  const formRef = useRef<HTMLFormElement>(null);
-  const bioRef = useRef<HTMLTextAreaElement>(null);
-  const negocioRef = useRef<HTMLTextAreaElement>(null);
-  const avisoRef = useRef<HTMLDivElement>(null);
-  const errorRef = useRef<HTMLDivElement>(null);
+  const section = sectionKeys.find((key) => params.get("seccion") === key)
+    ?? (params.get("prompt") === "seller-mode" ? "negocio" : undefined);
+  const contactsVisible = saved.es_vendedor === true;
+  const seller = typeof draft.es_vendedor === "boolean" ? draft.es_vendedor : contactsVisible;
+  const requiereAlta = !contactsVisible && !tieneConfirmacionVisibilidad;
+  const sellerType = draft.seller_type ?? saved.seller_type;
+  const fields: readonly TextEditField[] = section ? sections[section].fields : [];
+  const canEditBusiness = contactsVisible && seller;
+  const canOpenField = section === "contacto" ? contactsVisible : section !== "negocio" || (canEditBusiness && sellerType === "business");
+  const field = canOpenField ? fields.find((candidate) => candidate === params.get("campo")) : undefined;
+  const dirty = Object.keys(draft) as EditField[];
+  const saveable = dirty.filter((key) => {
+    if (sectionOf(key) === "contacto") return contactsVisible;
+    if (sectionOf(key) === "negocio" && key !== "es_vendedor") return canEditBusiness;
+    return true;
+  });
+  const sectionDirty = saveable.filter((key) => !section || sectionOf(key) === section);
+  const value = (key: EditField) => Object.hasOwn(draft, key) ? draft[key] : saved[key];
+  const text = (key: EditField) => String(value(key) ?? "");
 
-  // Lo que se toca antes de que cargue la página se queda en el campo sin pasar por
-  // `onChange`, y al volver a pintar React pondría lo de antes.
+  useCerrarConEscape(Boolean(pendingDeactivation), () => setPendingDeactivation(null));
+
+  // Al estar dentro de una subsección o campo, «atrás» de Android debe subir
+  // de nivel dentro del editor sin disparar la confirmación de salida.
   useEffect(() => {
-    if (!formRef.current) return;
-    const escrito = new FormData(formRef.current);
-    setUsernameLocal(String(escrito.get("username") ?? ""));
-    setEsVendedor(escrito.has("es_vendedor"));
+    const alRegresar = (evento: Event) => {
+      if (typeof window.history.state?.perfilParent === "string") {
+        evento.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener(AL_REGRESAR, alRegresar);
+    return () => window.removeEventListener(AL_REGRESAR, alRegresar);
   }, []);
 
+  const preguntaAlSalir = useSalirSinGuardar(
+    () => !saving.current && dirty.length > 0,
+    "Lo que cambiaste en tu perfil se va a perder.",
+  );
+
   useEffect(() => {
-    if (pendingDeactivation) avisoRef.current?.scrollIntoView({ block: "center" });
+    if (pendingDeactivation) confirmation.current?.focus();
   }, [pendingDeactivation]);
 
-  useEffect(() => {
-    if (error) errorRef.current?.scrollIntoView({ block: "center" });
-  }, [error]);
-
-  useEffect(() => {
-    if (errorFoto) errorRef.current?.scrollIntoView({ block: "center" });
-  }, [errorFoto]);
-
-  function autoGrow(el: HTMLTextAreaElement) {
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }
-
-  useEffect(() => {
-    if (bioRef.current) {
-      autoGrow(bioRef.current);
-    }
+  useEffect(() => () => {
+    if (pendingAvatar.current) URL.revokeObjectURL(pendingAvatar.current.preview);
   }, []);
 
-  useEffect(() => {
-    if (sellerType === "business" && negocioRef.current) {
-      autoGrow(negocioRef.current);
+  function navigate(nextSection?: EditSection, nextField?: TextEditField, back = false) {
+    const path = getPath(nextSection, nextField);
+    const current = window.location.pathname + window.location.search;
+    if (path === current) return;
+    if (back && window.history.state?.perfilParent === path) {
+      window.history.back();
+    } else if (back) {
+      window.history.replaceState(null, "", path);
+    } else {
+      window.history.pushState({ perfilParent: current }, "", path);
     }
-  }, [sellerType]);
-
-  async function runUpdate(formData: FormData) {
-    if (saving.current) return;
-    saving.current = true;
-    setLoading(true);
-    setUsernameError(false);
-    let navigating = false;
-    let usernameUpdated = false;
-    const requestedUsername = String(formData.get("username") ?? username).trim();
-    const describeFailure = (message: string) => usernameUpdated
-      ? `Tu nombre de usuario se guardó, pero faltan los demás cambios. ${message}`
-      : message;
-    try {
-      if (requestedUsername !== usernameGuardado) {
-        const usernameData = new FormData();
-        usernameData.set("username", requestedUsername);
-        const result = await setUsername(usernameData);
-        if (result.error) {
-          setError(result.error);
-          setUsernameError(true);
-          return;
-        }
-        if (result.username) {
-          setUsernameLocal(result.username);
-          setUsernameGuardado(result.username);
-          usernameUpdated = true;
-        }
-      }
-      const result = await updateProfile(formData);
-      if (result?.error) {
-        if ("perfilGuardado" in result) setInitialEsVendedor(formData.get("es_vendedor") === "on");
-        setError(describeFailure(result.error));
-        return;
-      }
-      invalidateSessionData();
-      router.replace("/perfil");
-      router.refresh();
-      navigating = true;
-    } catch {
-      setError(describeFailure("No pudimos confirmar el guardado. Revisa tu conexión e inténtalo de nuevo."));
-    } finally {
-      // Keep duplicate submission blocked until navigation after success;
-      // every error restores the form and preserves the user's draft.
-      if (!navigating) {
-        saving.current = false;
-        setLoading(false);
-      }
-    }
+    window.scrollTo({ top: 0, behavior: "instant" });
   }
 
-  async function handleSubmit(formData: FormData) {
-    if (saving.current) return;
-    setError("");
-    setErrorFoto("");
-    // Al cargar la página, React devuelve los <textarea> a lo guardado: si esto se envió
-    // antes, vuelve a su campo. Si ahí ya hay otra cosa, se siguió escribiendo y se queda.
-    for (const campo of [bioRef.current, negocioRef.current]) {
-      if (!campo || !formData.has(campo.name) || campo.value !== unificarSaltosDeLinea(campo.defaultValue)) continue;
-      campo.value = String(formData.get(campo.name));
-      autoGrow(campo);
+  function returnToProfile() {
+    if (!dirty.length) {
+      router.push("/perfil");
+      return;
     }
+    focoAlVolver.current = document.activeElement;
+    setConfirmarSalida(true);
+  }
 
-    // Phase 9: intercept ON→OFF transitions. Nothing is saved until the user
-    // confirms; the server action does the actual products UPDATE atomically
-    // with the profile UPDATE.
-    const submittingEsVendedor = formData.get("es_vendedor") === "on";
-    const turningSellerOff = initialEsVendedor && !submittingEsVendedor;
-    // Sale SIEMPRE que se desactive, no solo con publicaciones activas.
-    //
-    // Antes la condicion era `turningSellerOff && activeProductCount > 0`, asi
-    // que un vendedor con cero publicaciones desmarcaba la casilla, guardaba, y
-    // no veia ningun aviso — pese a que desactivar tambien devuelve el tipo a
-    // "casual" y le quita el permiso de publicar. Un cambio de estado que la
-    // persona no puede deshacer sin volver a pasar por aqui merece que se le
-    // pregunte, tenga cero publicaciones o veinte.
-    if (turningSellerOff) {
-      setPendingDeactivation(true);
+  function change(key: EditField, next: string | boolean, validationError = "") {
+    setDraft((previous) => {
+      const changed = { ...previous };
+      if (next === (saved[key] ?? "")) delete changed[key];
+      else changed[key] = next;
+      return changed;
+    });
+    setErrors((previous) => ({ ...previous, [key]: undefined }));
+    setClientErrors((previous) => ({ ...previous, [key]: validationError || undefined }));
+    setStatus("");
+    if (key !== "foto") setGeneralError("");
+  }
+
+  function prepareAvatar(blob: Blob) {
+    if (pendingAvatar.current) URL.revokeObjectURL(pendingAvatar.current.preview);
+    const preview = URL.createObjectURL(blob);
+    pendingAvatar.current = { blob, preview };
+    change("foto", preview);
+  }
+
+  async function save(requested: EditField[], confirmed = false) {
+    if (saving.current || !requested.length || (avatarBusy && requested.includes("foto"))) return;
+    const disabling = requested.includes("es_vendedor") && draft.es_vendedor === false;
+    if (disabling && !confirmed) {
+      setPendingDeactivation(requested);
       return;
     }
 
-    await runUpdate(formData);
+    const selected = disabling ? requested.filter((key) => key === "es_vendedor" || sectionOf(key) === "datos-personales") : requested;
+    const form = new FormData();
+    const attempted: EditField[] = [];
+    const validation: EditErrors = {};
+    for (const key of selected) {
+      const problem = clientErrors[key];
+      const current = draft[key];
+      if (problem) validation[key] = problem;
+      else if (current !== undefined && current !== null) {
+        if (key === "foto") {
+          const avatar = pendingAvatar.current;
+          if (!avatar || avatar.preview !== current) {
+            validation.foto = "Elige la foto de nuevo para guardarla.";
+            continue;
+          }
+          form.set(key, avatar.blob, "avatar.jpg");
+        } else {
+          form.set(key, String(current));
+        }
+        attempted.push(key);
+      }
+    }
+
+    saving.current = true;
+    setLoading(true);
+    setStatus("");
+    setGeneralError("");
+    const locationAtSubmit = window.location.search;
+    try {
+      const result = attempted.length ? await saveProfileEdits(form) : { saved: {}, fieldErrors: {} };
+      const fieldErrors = { ...validation, ...result.fieldErrors };
+      const success = attempted.filter((key) => Object.hasOwn(result.saved, key));
+      const failed = Object.keys(fieldErrors) as EditField[];
+      const savedKeys = Object.keys(result.saved) as EditField[];
+      setErrors((previous) => {
+        const next = { ...previous };
+        for (const key of selected) delete next[key];
+        const merged = { ...next, ...fieldErrors };
+        if (result.saved.es_vendedor === false) {
+          for (const key of contactFields) delete merged[key];
+        }
+        return merged;
+      });
+      if ("error" in result && result.error) {
+        setGeneralError(/sesión|No autenticado/i.test(result.error) ? SIN_SESION_Y_LO_ESCRITO : result.error);
+      }
+      if (savedKeys.length) {
+        const avatar = pendingAvatar.current;
+        if (success.includes("foto") && avatar && avatar.preview === draft.foto) {
+          URL.revokeObjectURL(avatar.preview);
+          pendingAvatar.current = null;
+        }
+        setSaved((previous) => ({ ...previous, ...result.saved }));
+        setDraft((previous) => {
+          const next = { ...previous };
+          for (const key of success) {
+            if (!fieldErrors[key] && previous[key] === draft[key]) delete next[key];
+          }
+          if (result.saved.es_vendedor === false) {
+            for (const key of contactFields) delete next[key];
+          }
+          return next;
+        });
+        if (result.saved.es_vendedor === false) setClientErrors((previous) => {
+          const next = { ...previous };
+          for (const key of contactFields) delete next[key];
+          return next;
+        });
+        invalidateSessionData();
+      }
+      if (success.length) {
+        setStatus(`Cambios guardados en ${success.map((key) => fieldLabels[key]).join(", ")}.${failed.length ? " Corrige los campos señalados para terminar." : ""}`);
+      }
+      if (window.location.search !== locationAtSubmit) return;
+      if (field && success.includes(field) && !failed.length) navigate(section, undefined, true);
+      else if (!field && failed.length) {
+        const first = failed[0]!;
+        const target = sectionOf(first);
+        const targetFields: readonly TextEditField[] = sections[target].fields;
+        if (target !== "negocio" || (canEditBusiness && sellerType === "business")) {
+          const focused = targetFields.find((key) => key === first);
+          if (focused) navigate(target, focused);
+        }
+      }
+    } catch {
+      setGeneralError(
+        await seCerroLaSesion()
+          ? SIN_SESION_Y_LO_ESCRITO
+          : "No pudimos confirmar el guardado. Conservamos tus cambios para que reintentes.",
+      );
+    } finally {
+      saving.current = false;
+      setLoading(false);
+    }
   }
 
-  function cancelDeactivation() {
-    setPendingDeactivation(false);
+  function fieldRow(key: TextEditField) {
+    let display = text(key);
+    if (key === "username" && display) display = `@${display}`;
+    if (key === "facebook_ruta" && /^profile\.php\?id=\d+$/.test(display)) display = `facebook.com/${display}`;
+    return <SettingRow key={key} label={fieldInfo[key].label} value={display || "Sin agregar"}
+      error={errors[key] ?? clientErrors[key]} onClick={() => navigate(section, key)} />;
   }
 
-  function confirmDeactivation() {
-    // Con el aviso abierto se puede seguir corrigiendo: se revisa y se lee otra vez.
-    if (!formRef.current?.reportValidity()) return;
-    setPendingDeactivation(false);
-    void runUpdate(new FormData(formRef.current));
-  }
+  const heading = field ? fieldInfo[field].label : section ? sections[section].label : "Editar perfil";
+  const onBack = field ? () => navigate(section, undefined, true) : section ? () => navigate(undefined, undefined, true) : returnToProfile;
 
   return (
-    <form
-      ref={formRef}
-      // `action` recoge lo que se envíe antes de que cargue la página, pero al terminar
-      // React vacía los campos aunque haya error: `onReset` lo impide. Ya cargada se envía
-      // a mano, como en vender/product-form.tsx.
-      action={handleSubmit}
-      onReset={(event) => event.preventDefault()}
-      onSubmit={(event) => {
-        event.preventDefault();
-        void handleSubmit(new FormData(event.currentTarget));
-      }}
-      className="relative space-y-6"
-    >
-      <h1 className="pointer-events-none absolute inset-x-14 top-0 flex h-11 items-center text-xl font-heading font-bold">
-        Editar perfil
-      </h1>
-      <div className="pointer-events-none sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] z-30 flex h-11 items-center justify-between md:top-0">
-        <BotonRegresar href="/perfil" aria-label="Volver al perfil" variante="solido" className="pointer-events-auto" />
-        <button
-          type="submit"
-          disabled={loading || pendingDeactivation}
-          className="pointer-events-auto min-h-11 shrink-0 rounded-full bg-[color:var(--bg)] px-3 text-[15px] font-semibold text-primary shadow-sm transition-opacity disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-primary/40 dark:text-accent"
-        >
-          {loading ? (
-            <span className="inline-flex items-center gap-1.5">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              Guardando…
-            </span>
-          ) : (
-            "Listo"
-          )}
-        </button>
-      </div>
+    <div className="editar-perfil space-y-5">
+      <header className="sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] z-20 flex min-h-12 items-center gap-3 bg-background py-1 md:top-0">
+        <BotonRegresar variante="flotante" aria-label={field ? "Volver a la sección" : section ? "Volver a Editar perfil" : "Volver al perfil"}
+          onClick={onBack} disabled={!mounted || loading || Boolean(pendingDeactivation)} />
+        <h1 className="min-w-0 flex-1 font-heading text-xl font-bold leading-tight text-foreground">{heading}</h1>
+        {field && (
+          <button type="submit" form="perfil-campo-form" aria-label={`Guardar ${heading.toLowerCase()}`}
+            aria-busy={!mounted || loading} disabled={!mounted || loading || !Object.hasOwn(draft, field)}
+            className="min-h-11 shrink-0 rounded-lg px-2 text-sm font-semibold text-[color:var(--editar-perfil-acento)] hover:bg-muted disabled:bg-transparent disabled:text-muted-foreground">
+            {loading ? "Guardando…" : "Listo"}
+          </button>
+        )}
+      </header>
 
-      {(error || errorFoto) && (
-        <div ref={errorRef} role="alert" className="flex items-start gap-3 rounded-xl border border-red-200/50 bg-red-50/50 dark:bg-red-950/20 p-4 text-sm text-red-600 dark:text-red-400 animate-fade-in">
-          <ShieldAlert className="w-5 h-5 shrink-0" />
-          <div className="space-y-1">
-            {error && <p>{error}</p>}
-            {errorFoto && <p>{errorFoto}</p>}
-          </div>
+      {!mounted && <p role="status" className="text-sm text-muted-foreground">Cargando editor…</p>}
+      {status && <p role="status" className="text-sm text-muted-foreground">{status}</p>}
+      {generalError && (
+        <div role="alert" className="space-y-1 text-sm text-[color:var(--editar-perfil-error)]">
+          <p>{generalError}</p>
+          {generalError === SIN_SESION_Y_LO_ESCRITO && (
+            <button type="button" onClick={irAEntrar} className="min-h-11 pr-4 font-semibold underline underline-offset-4">
+              Entrar
+            </button>
+          )}
         </div>
       )}
+      {!profile && <p role="alert" className="text-muted-foreground">No pudimos cargar tu perfil. Vuelve a abrir Editar perfil para reintentar.</p>}
 
-      {/* Avatar upload */}
-      {/* El recorte llega tambien aqui, y no solo al onboarding: el componente
-          de subida es compartido, asi que encuadrar deja de depender del CSS
-          en las tres superficies que suben avatar. Antes la foto se subia tal
-          cual y el contenedor la recortaba con object-cover — con una foto
-          apaisada, eso es una cara cortada. */}
-      <AvatarInlineUpload
-        conRecorte
-        initial={inicialDeNombre(publicProfileName(profile))}
-        avatarUrl={avatarUrl}
-        onUploadSuccess={(url) => setAvatarUrl(url)}
-        onError={setErrorFoto}
-      />
-      <input type="hidden" name="foto" value={avatarUrl} />
-      {/* updateProfile lo compara con la casilla: quien no la tocó aquí no cambia el modo vendedor. */}
-      <input type="hidden" name="es_vendedor_al_abrir" value={initialEsVendedor ? "si" : "no"} />
+      {profile && field && (
+        <ProfileFieldEditor key={field} field={field} value={text(field)} saved={textValue(saved, field)}
+          pending={!mounted || loading} error={errors[field] ?? clientErrors[field]}
+          onChange={(next, error) => change(field, next, error)} onSubmit={() => void save([field])} />
+      )}
 
-      {/* Seller Section */}
-      <div className="p-5 rounded-3xl bg-card shadow-sm transition-all duration-300 stagger">
-        {/* Quien no vende empieza en /empezar-a-vender: ahí confirma la
-            visibilidad de su perfil, y sin eso la base rechaza la casilla. */}
-        {initialEsVendedor ? (
-        <label className="flex items-center justify-between cursor-pointer group mb-1">
-          <div>
-            <h3 className="font-heading font-semibold text-[15px] group-hover:text-primary transition-colors">
-              Modo Vendedor
-            </h3>
-            <p className="text-[13px] text-muted-foreground mt-0.5">
-              Publica productos y servicios
-            </p>
-          </div>
-          <div className="relative flex items-center shrink-0">
-            <input
-              type="checkbox"
-              name="es_vendedor"
-              checked={esVendedor}
-              onChange={(e) => {
-                setEsVendedor(e.target.checked);
-                // Close the confirmation block if the user reconsiders.
-                setPendingDeactivation(false);
-              }}
-              className="peer sr-only"
-            />
-            <div className={`relative w-11 h-[26px] rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 ${
-              esVendedor ? "bg-primary" : "bg-muted-foreground/30"
-            }`}>
-              <div className={`absolute top-[2px] h-[22px] w-[22px] rounded-full bg-white shadow-sm transition-all duration-200 ${
-                esVendedor ? "left-[20px]" : "left-[2px]"
-              }`} />
-            </div>
-          </div>
-        </label>
-        ) : (
-          <Link href="/empezar-a-vender" className="flex min-h-11 items-center justify-between gap-3 group">
-            <span>
-              <span className="block font-heading font-semibold text-[15px] group-hover:text-primary transition-colors">
-                Empieza a vender
-              </span>
-              <span className="block text-[13px] text-muted-foreground mt-0.5">
-                Publica productos y servicios
-              </span>
-            </span>
-            <ChevronRight className="w-5 h-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          </Link>
-        )}
+      {profile && !field && (
+        <fieldset disabled={!mounted || loading || Boolean(pendingDeactivation)} className="min-w-0 space-y-5">
+          {!section && (
+            <nav aria-label="Secciones de Editar perfil" className={card}>
+              {sectionKeys.filter((key) => key !== "contacto" || contactsVisible).map((key) => (
+                <SettingRow key={key} label={sections[key].label} icon={sectionIcons[key]} onClick={() => navigate(key)} />
+              ))}
+            </nav>
+          )}
 
-        <div className={`grid transition-all duration-300 ${
-          esVendedor ? "grid-rows-[1fr] opacity-100 mt-5 pt-5 border-t border-border/10" : "grid-rows-[0fr] opacity-0"
-        }`}>
-          <div className="overflow-hidden space-y-4">
-            {/* Seller type */}
-            <input type="hidden" name="seller_type" value={sellerType} />
-            <div className="space-y-3">
-              <span className="block text-[13px] text-muted-foreground">Tipo de vendedor</span>
-              <div className="grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => setSellerType("casual")}
-                  className={`p-3 rounded-xl border text-left transition-all ${sellerType === "casual" ? "border-primary bg-primary/10" : "border-border/15"}`}>
-                  <User className="w-5 h-5 mb-1 text-muted-foreground" />
-                  <p className="font-semibold text-sm">Casual</p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">Vende artículos personales</p>
-                </button>
-                <button type="button" onClick={() => setSellerType("business")}
-                  className={`p-3 rounded-xl border text-left transition-all ${sellerType === "business" ? "border-primary bg-primary/10" : "border-border/15"}`}>
-                  <Store className="w-5 h-5 mb-1 text-muted-foreground" />
-                  <p className="font-semibold text-sm">Negocio</p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">Registra tu tienda</p>
-                </button>
-              </div>
-            </div>
-
-            <hr className="border-border/10" />
-
-            {/* Business fields — only if type is business */}
-            {sellerType === "business" && (
-              <>
-                <div>
-                  <FieldRow label="Tienda" htmlFor="nombre_negocio">
-                    <input
-                      id="nombre_negocio"
-                      name="nombre_negocio"
-                      type="text"
-                      maxLength={100}
-                      defaultValue={profile?.nombre_negocio ?? ""}
-                      placeholder="Mi Tienda Local"
-                      className="w-full bg-transparent border-0 p-0 text-base text-foreground outline-none focus:outline-none focus:ring-0 placeholder:text-muted-foreground"
-                    />
-                  </FieldRow>
-
-                  <FieldRow label="Descripción" htmlFor="descripcion_negocio" hint="Opcional" last>
-                    <textarea
-                      id="descripcion_negocio"
-                      name="descripcion_negocio"
-                      ref={negocioRef}
-                      rows={2}
-                      maxLength={1000}
-                      defaultValue={profile?.descripcion_negocio ?? ""}
-                      onInput={(e) => autoGrow(e.currentTarget)}
-                      placeholder="¿Qué tipo de productos ofreces?"
-                      className="w-full bg-transparent border-0 p-0 text-base text-foreground outline-none focus:outline-none focus:ring-0 placeholder:text-muted-foreground resize-none overflow-hidden"
-                    />
-                  </FieldRow>
-                </div>
-                <hr className="border-border/10" />
-              </>
-            )}
-
-            <div className="space-y-3">
-              <span className="block text-[13px] text-muted-foreground">
-                Métodos de pago
-              </span>
-              <input type="hidden" name="metodos_pago_aceptados" value={metodosSeleccionados.join(", ")} />
-
-              {/* Botón desplegable y panel */}
-              <MetodosPagoSelector
-                metodosSeleccionados={metodosSeleccionados}
-                onChange={setMetodosSeleccionados}
-              />
-            </div>
-
-            <hr className="border-border/10" />
-
-            {/* Enlaces externos del negocio. Son campos de texto libre y no
-                type="url" a proposito: la gente pega "maps.app.goo.gl/x" sin
-                https o "@mitienda", y el navegador los rechazaria antes de que
-                el servidor pudiera limpiarlos (redesNegocioSchema). Vacio
-                significa "quitar". Las redes sociales (Instagram incluido)
-                viven en CamposRedesNegocio, plegadas. */}
-            <div>
-              <span className="block text-[13px] text-muted-foreground">
-                Contacto y redes del negocio
-              </span>
-              <p className="mt-0.5 mb-1 text-[11px] text-muted-foreground">
-                Opcional. Aparecen como botones en tu perfil público. Pon solo lo que ya sea público.
-              </p>
-
-              <FieldRow label="WhatsApp" htmlFor="whatsapp_nacional" hint="Selecciona el país y escribe tu número local.">
-                <CampoWhatsApp inicial={profile?.whatsapp_numero ?? ""} activo={esVendedor} />
-              </FieldRow>
-
-              <FieldRow label="Google Maps" htmlFor="google_maps_url" hint="Enlace de tu ficha o del punto que quieras compartir (Compartir → Copiar enlace)">
-                <input
-                  id="google_maps_url"
-                  name="google_maps_url"
-                  type="text"
-                  inputMode="url"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  maxLength={500}
-                  defaultValue={profile?.google_maps_url ?? ""}
-                  placeholder="https://maps.app.goo.gl/…"
-                  className="w-full bg-transparent border-0 p-0 text-base text-foreground outline-none focus:outline-none focus:ring-0 placeholder:text-muted-foreground"
-                />
-              </FieldRow>
-
-              <FieldRow
-                label="Reseñas Google"
-                htmlFor="google_resenas_url"
-                hint="El enlace que te da Google en tu Perfil de Negocio (Pedir reseñas). Solo se ofrece a quien ya te compró; nunca a cambio de un premio."
-                last
-              >
-                <input
-                  id="google_resenas_url"
-                  name="google_resenas_url"
-                  type="text"
-                  inputMode="url"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  maxLength={300}
-                  defaultValue={profile?.google_resenas_url ?? ""}
-                  placeholder="https://g.page/r/…/review"
-                  className="w-full bg-transparent border-0 p-0 text-base text-foreground outline-none focus:outline-none focus:ring-0 placeholder:text-muted-foreground"
-                />
-              </FieldRow>
-
-              <CamposRedesNegocio perfil={profile} />
-            </div>
-
-            <div className="pt-2">
-              <Link
-                href="/seller/verificacion"
-                className="flex items-center gap-3 bg-primary/[0.06] rounded-xl px-3 py-2.5 group"
-              >
-                <div className="w-5 h-5 rounded-full bg-primary/10 flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform">
-                  <ShieldAlert className="w-3 h-3 text-primary" />
-                </div>
-                <span className="text-[12px] font-medium text-primary flex-1">
-                  Verifica tu identidad para más confianza →
-                </span>
-              </Link>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Basic Info Section */}
-      <div className="p-5 rounded-3xl bg-card shadow-sm animate-scale-in">
-        <div className="pb-4">
-          <h2 className="font-heading font-semibold text-[15px]">Información personal</h2>
-        </div>
-
-        <FieldRow label="Nombre" htmlFor="nombre">
-          <input
-            id="nombre"
-            name="nombre"
-            type="text"
-            required
-            maxLength={100}
-            defaultValue={profile?.nombre ?? ""}
-            className="w-full bg-transparent border-0 p-0 text-base text-foreground outline-none focus:outline-none focus:ring-0 placeholder:text-muted-foreground"
-          />
-        </FieldRow>
-
-        <FieldRow 
-          label="Nombre de usuario"
-          htmlFor="username"
-          hint={
+          {section === "datos-personales" && (
             <>
-              Visible en tu perfil
-              {usernameError && (
-                <span className="block text-destructive mt-1" role="alert">
-                  3 a 30 caracteres · letras, números y guion bajo
-                </span>
+              <AvatarInlineUpload conRecorte avatarUrl={text("foto")}
+                initial={inicialDeNombre(publicProfileName(saved))}
+                onAvatarPrepared={prepareAvatar} onBusyChange={setAvatarBusy}
+                onError={(aviso) => setAvatarError(aviso === SIN_SESION ? SIN_SESION_Y_LO_ESCRITO : aviso)} />
+              {avatarError && (
+                <div role="alert" className="space-y-1 text-sm text-[color:var(--editar-perfil-error)]">
+                  <p>{avatarError}</p>
+                  {avatarError === SIN_SESION_Y_LO_ESCRITO && generalError !== SIN_SESION_Y_LO_ESCRITO && (
+                    <button type="button" onClick={irAEntrar} className="min-h-11 pr-4 font-semibold underline underline-offset-4">
+                      Entrar
+                    </button>
+                  )}
+                </div>
               )}
+              {errors.foto && <p role="alert" className="text-sm text-[color:var(--editar-perfil-error)]">{errors.foto}</p>}
+              <div className={card}>
+                {fields.map(fieldRow)}
+                <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-3">
+                  <span className="text-sm font-medium">Correo</span>
+                  <span className="min-w-0 break-all text-right text-sm text-muted-foreground">{profile.email}</span>
+                </div>
+              </div>
             </>
-          }
-        >
-          <div className="flex items-center">
-            <span className="text-base text-muted-foreground mr-0.5">@</span>
-            <input
-              id="username"
-              name="username"
-              disabled={loading}
-              type="text"
-              value={username}
-              onChange={(e) => setUsernameLocal(e.target.value)}
-              maxLength={30}
-              className="w-full bg-transparent border-0 p-0 text-base text-foreground outline-none focus:outline-none focus:ring-0 placeholder:text-muted-foreground"
-            />
-          </div>
-        </FieldRow>
+          )}
 
-        <FieldRow 
-          label="Correo"
-          htmlFor="email"
-          hint="No se puede cambiar"
-        >
-          <input
-            id="email"
-            type="email"
-            disabled
-            value={profile?.email ?? ""}
-            className="w-full bg-transparent border-0 p-0 text-base text-muted-foreground outline-none focus:outline-none focus:ring-0 cursor-not-allowed opacity-80"
-          />
-        </FieldRow>
+          {section === "negocio" && (
+            <>
+              {params.get("prompt") === "seller-mode" && !contactsVisible && !requiereAlta && (
+                <p role="status" className="rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm">
+                  Ya casi eres vendedor. Guarda para activar Modo Vendedor y poder publicar.
+                </p>
+              )}
+              <div className={card}>
+                {requiereAlta ? (
+                  <div className="space-y-3 p-4">
+                    <p className="text-sm text-muted-foreground">Confirma qué datos se mostrarán en tu perfil público para empezar a vender.</p>
+                    {mounted ? (
+                      <Link href="/empezar-a-vender" className={`${primaryButton} inline-flex items-center`}
+                        onNavigate={(event) => { if (loading || pendingDeactivation) event.preventDefault(); }}>
+                        Activar Modo Vendedor
+                      </Link>
+                    ) : <span role="link" aria-disabled="true" className={`${primaryButton} inline-flex items-center opacity-50`}>Activar Modo Vendedor</span>}
+                  </div>
+                ) : (
+                  <SettingSwitch label="Modo Vendedor" help="Publica productos y servicios." checked={seller}
+                    onChange={(checked) => change("es_vendedor", checked)} />
+                )}
+                {canEditBusiness && (
+                  <div className="space-y-3 p-4">
+                    <p className="font-medium" id="seller-type-title">Tipo de vendedor</p>
+                    <div className="grid grid-cols-2 gap-2" role="group" aria-labelledby="seller-type-title">
+                      {(["casual", "business"] as const).map((type) => (
+                        <button key={type} type="button" aria-pressed={sellerType === type}
+                          onClick={() => change("seller_type", type)}
+                          className="min-h-12 rounded-xl border border-[color:var(--editar-perfil-borde-campo)] p-3 text-left text-sm font-medium hover:bg-muted aria-pressed:border-[color:var(--ring)] aria-pressed:bg-primary/10">
+                          {type === "casual" ? "Casual" : "Negocio"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {canEditBusiness && sellerType === "business" && fields.map(fieldRow)}
+              </div>
+              {canEditBusiness && (
+                <>
+                  <div className="space-y-2">
+                    <p className="font-medium">Métodos de pago</p>
+                    <MetodosPagoSelector metodosSeleccionados={text("metodos_pago_aceptados").split(",").map((method) => method.trim()).filter(Boolean)}
+                      onChange={(methods) => change("metodos_pago_aceptados", methods.join(", "))} />
+                  </div>
+                  {mounted ? (
+                    <Link href="/seller/verificacion" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-brand-texto hover:bg-muted"
+                      onNavigate={(event) => { if (loading || pendingDeactivation) event.preventDefault(); }}>
+                      {profile.is_verified ? <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" /> : <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                      <span>{profile.is_verified ? "Identidad verificada" : "Verifica tu identidad"}</span>
+                    </Link>
+                  ) : (
+                    <span role="link" aria-disabled="true" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm text-muted-foreground">
+                      {profile.is_verified ? <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" /> : <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                      <span>{profile.is_verified ? "Identidad verificada" : "Verifica tu identidad"}</span>
+                    </span>
+                  )}
+                </>
+              )}
+              {sellerFields.filter((key) => key !== "nombre_negocio" && key !== "descripcion_negocio")
+                .map((key) => errors[key] && <p key={key} role="alert" className="text-sm text-[color:var(--editar-perfil-error)]">{errors[key]}</p>)}
+            </>
+          )}
 
-        <FieldRow label="Bio" htmlFor="bio" hint="Opcional">
-          <textarea
-            id="bio"
-            name="bio"
-            ref={bioRef}
-            rows={2}
-            maxLength={500}
-            defaultValue={profile?.bio ?? ""}
-            onInput={(e) => autoGrow(e.currentTarget)}
-            placeholder="Cuéntanos sobre ti..."
-            className="w-full bg-transparent border-0 p-0 text-base text-foreground outline-none focus:outline-none focus:ring-0 placeholder:text-muted-foreground resize-none overflow-hidden"
-          />
-        </FieldRow>
+          {section === "contacto" && contactsVisible && (
+            <>
+              <p className="text-sm text-muted-foreground">Los enlaces que agregues se muestran en tu perfil público.</p>
+              <div className={card}>
+                {fields.map(fieldRow)}
+                <SettingSwitch label="Recibir mensajes por Messenger" help="Requiere el usuario de tu página de Facebook."
+                  checked={value("facebook_messenger") === true} onChange={(checked) => change("facebook_messenger", checked)} />
+              </div>
+              {errors.facebook_messenger && <p role="alert" className="text-sm text-[color:var(--editar-perfil-error)]">{errors.facebook_messenger}</p>}
+            </>
+          )}
+          {section === "contacto" && !contactsVisible && (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">Activa Modo Vendedor para agregar enlaces a tu perfil.</p>
+              <button type="button" className={primaryButton} onClick={() => navigate("negocio")}>Ir a Modo Vendedor</button>
+            </div>
+          )}
 
-        <FieldRow 
-          label="Zona"
-          htmlFor="ubicacion"
-          hint="Opcional · Se muestra junto a tu nombre. Dónde apareces en las búsquedas lo decide la ubicación de cada publicación."
-          last
-        >
-          <input
-            id="ubicacion"
-            name="ubicacion"
-            type="text"
-            maxLength={200}
-            defaultValue={profile?.ubicacion ?? ""}
-            placeholder="Ej: Col. Roma, CDMX"
-            className="w-full bg-transparent border-0 p-0 text-base text-foreground outline-none focus:outline-none focus:ring-0 placeholder:text-muted-foreground"
-          />
-        </FieldRow>
-      </div>
+          {sectionDirty.length > 0 && (
+            <button type="button" className={`${primaryButton} w-full`} disabled={avatarBusy && sectionDirty.includes("foto")}
+              onClick={() => void save(sectionDirty)}>
+              {loading ? "Guardando…" : "Guardar cambios"}
+            </button>
+          )}
+        </fieldset>
+      )}
 
       {pendingDeactivation && (
-        <div ref={avisoRef} className="space-y-3 rounded-xl border border-amber-300/60 bg-amber-50 dark:bg-amber-950/30 p-4 text-sm">
-          <p className="font-semibold text-amber-900 dark:text-amber-200">
-            Desactivar Modo Vendedor
-          </p>
-          <div className="space-y-2 text-amber-800/90 dark:text-amber-200/80">
-            {/* Texto de Alejandro (8-nov-2026). Antes la lista cerraba con
-                "Vuelves a ser vendedor «Casual»", que se leia como si la cuenta
-                siguiera vendiendo con otro tipo. Es un detalle de la base
-                (update_profile_and_pause_products guarda seller_type = 'casual'
-                al desactivar) que no le toca a quien lee: lo que pasa es que
-                Modo Vendedor queda apagado. */}
-            <p>
-              Al desactivar Modo Vendedor, tus publicaciones se pausarán y se quitarán los
-              enlaces de contacto de tu negocio.
-            </p>
-            <ul className="space-y-1 pl-4">
-              {activeProductCount > 0 && (
-                <li className="list-disc">
-                  {activeProductCount === 1
-                    ? "Tu publicación activa deja de aparecer en las búsquedas. No se borra."
-                    : `Tus ${activeProductCount} publicaciones activas dejan de aparecer en las búsquedas. No se borran.`}
-                </li>
-              )}
-              {/* "ni volver a mostrarlas": toggleProductStatus y la policy de
-                  UPDATE (20261108190000) lo exigen desde el 8-nov-2026. */}
-              <li className="list-disc">
-                No podrás publicar ni volver a mostrar tus publicaciones hasta que lo actives otra vez.
-              </li>
-              <li className="list-disc">Tu perfil deja de mostrar tu categoría y el nombre de tu negocio.</li>
-              <li className="list-disc">
-                Tus enlaces de contacto y redes sociales son públicos: se quitan para que nadie los
-                vea mientras no vendas, y tendrás que volver a ponerlos.
-              </li>
-            </ul>
-            {/* Cierto desde la migracion 20260826340000: desactivar ya no pone a
-                NULL el nombre del negocio, su descripcion ni los metodos de
-                pago. Los enlaces son la excepcion deliberada (20261108120000):
-                se quitan porque son columnas publicas. */}
-            <p className="pt-1">
-              El nombre de tu negocio, su descripción y tus métodos de pago se guardan para cuando
-              lo actives otra vez.
-            </p>
+        <div role="alertdialog" data-modal-open="true" aria-labelledby="disable-seller-title" aria-describedby="disable-seller-description"
+          className="space-y-3 rounded-2xl border border-destructive/45 bg-card p-4 text-sm">
+          <h2 id="disable-seller-title" className="font-semibold">¿Desactivar Modo Vendedor?</h2>
+          <div id="disable-seller-description" className="space-y-2 text-muted-foreground">
+            <p>Se pausarán tus publicaciones activas y se quitarán tus enlaces de contacto y redes del perfil público.</p>
+            {activeProductCount > 0 && <p>{activeProductCount === 1 ? "Tu publicación activa se conservará." : `Se conservarán tus ${activeProductCount} publicaciones activas.`}</p>}
+            <p>Para volver a publicar o mostrar tus publicaciones tendrás que reactivar el modo. Conservaremos los datos de tu negocio y tus métodos de pago.</p>
           </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={cancelDeactivation}
-              disabled={loading}
-              className="flex-1 rounded-lg border border-amber-300 bg-white dark:bg-transparent dark:border-amber-700 px-4 py-2.5 text-sm font-medium text-amber-900 dark:text-amber-100 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors disabled:opacity-50"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={confirmDeactivation}
-              disabled={loading}
-              className="flex-1 rounded-lg bg-red-600 hover:bg-red-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors disabled:opacity-50"
-            >
-              {loading ? <Loader2 className="h-5 w-5 animate-spin mx-auto" /> : "Desactivar Modo Vendedor"}
-            </button>
+          <div className="flex flex-wrap gap-2">
+            <button ref={confirmation} type="button" className="min-h-11 rounded-lg border border-border px-4 font-medium hover:bg-muted"
+              onClick={() => setPendingDeactivation(null)}>Cancelar</button>
+            <button type="button" className="min-h-11 rounded-lg px-4 font-semibold text-[color:var(--editar-perfil-error)] hover:bg-destructive/10"
+              onClick={() => {
+                // La petición se reevalúa con los cambios que siguen vigentes.
+                if (draft.es_vendedor !== false) {
+                  setPendingDeactivation(null);
+                  return;
+                }
+                const requested = sectionDirty.filter((key) => pendingDeactivation.includes(key));
+                if (!requested.includes("es_vendedor")) return;
+                setPendingDeactivation(null);
+                void save(requested, true);
+              }}>Desactivar Modo Vendedor</button>
           </div>
         </div>
       )}
-    </form>
+      {preguntaAlSalir}
+      <ConfirmacionCuenta
+        open={confirmarSalida}
+        onClose={() => setConfirmarSalida(false)}
+        titulo="¿Salir sin guardar?"
+        descripcion="Lo que cambiaste en tu perfil se va a perder."
+        cancelar="Seguir editando"
+        confirmar="Salir sin guardar"
+        botones="lg"
+        pendiente={false}
+        onConfirmar={() => {
+          setConfirmarSalida(false);
+          router.push("/perfil");
+        }}
+        restaurarFoco={() => {
+          if (focoAlVolver.current instanceof HTMLElement) focoAlVolver.current.focus();
+        }}
+      />
+    </div>
   );
 }

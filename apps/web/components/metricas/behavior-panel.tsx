@@ -17,6 +17,26 @@ function Metric({ label, cell }: { label: string; cell?: MetricCell }) {
   return <div className="superficie-estadisticas rounded-2xl bg-card p-4 shadow-sm"><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-2 text-lg font-semibold"><Cell cell={cell} /></dd></div>;
 }
 
+/** Cada vista cuenta una vez por visita y por seccion: son vistas, no personas. */
+function fraseDeAperturas(vio: string, aperturas: number, vistas: number): string {
+  if (aperturas === 0) return `De las ${format.format(vistas)} veces que alguien vio ${vio} en Explorar, no la abrió ninguna.`;
+  // Con menos de 100 vistas, «de cada 100» seria inventar.
+  if (vistas < 100) return `De las ${vistas} veces que alguien vio ${vio} en Explorar, la abrió ${aperturas}.`;
+  const deCada100 = Math.round(100 * aperturas / vistas);
+  const veces = deCada100 === 0 ? "menos de 1 vez"
+    : deCada100 === 100 && aperturas < vistas ? "más de 99 veces"
+    : `${deCada100} ${deCada100 === 1 ? "vez" : "veces"}`;
+  return `De cada 100 veces que alguien vio ${vio} en Explorar, la abrió ${veces}.`;
+}
+
+function DeExplorarALaFicha({ vio, cell }: { vio: string; cell: MetricCell }) {
+  const label = "De Explorar a la ficha";
+  if (cell.estado !== "completo" || cell.numerador === undefined || !cell.denominador) {
+    return <Metric label={label} cell={cell.estado === "completo" ? undefined : cell} />;
+  }
+  return <div className="superficie-estadisticas rounded-2xl bg-card p-4 shadow-sm"><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-2"><p className="font-semibold">{fraseDeAperturas(vio, cell.numerador, cell.denominador)}</p><p className="mt-1 text-sm text-muted-foreground"><Cell cell={cell} /></p></dd></div>;
+}
+
 function Funnel({ report }: { report: BehaviorReport }) {
   return <section aria-label="Recorrido desde Explorar" className="space-y-3">
     <h3 className="font-semibold">Recorrido desde Explorar</h3>
@@ -56,8 +76,8 @@ function Report({ report, scope }: { report: BehaviorReport; scope: "vendedor" |
       <Metric label="Nuevos guardados" cell={report.resumen.favoritos_nuevos} />
       <Metric label="Impresiones en Explorar" cell={report.resumen.impresiones} />
     </dl>
-    <dl className="grid gap-3 sm:grid-cols-2"><Metric label="CTR de Explorar" cell={report.resumen.ctr_explorar} /><Metric label="De ficha a contacto, todos los orígenes" cell={report.resumen.conversion_ficha_contacto} /></dl>
-    <p className="text-xs text-muted-foreground">CTR: exposiciones con apertura enlazada / exposiciones elegibles. De ficha a contacto: parejas con contacto vinculado / parejas que abrieron ficha, dentro de 168 horas; incluye enlaces directos. Cada tasa muestra su numerador y denominador.</p>
+    <dl className="grid gap-3 sm:grid-cols-2"><DeExplorarALaFicha vio={scope === "vendedor" ? "una de tus publicaciones" : "una publicación"} cell={report.resumen.ctr_explorar} /><Metric label="De ficha a contacto, todos los orígenes" cell={report.resumen.conversion_ficha_contacto} /></dl>
+    <p className="text-xs text-muted-foreground">De Explorar a la ficha cuenta vistas, no personas: quien la ve en dos visitas cuenta dos veces. De ficha a contacto: parejas con contacto vinculado / parejas que abrieron ficha, dentro de 168 horas; incluye enlaces directos. Cada tasa muestra su numerador y denominador.</p>
     {report.periodo_operativo ? (
       <p className="text-xs text-muted-foreground">
         Ventas y unidades: {date.format(new Date(report.periodo_operativo.inicio))} al {date.format(new Date(Date.parse(report.periodo_operativo.fin) - 1))}.
@@ -66,7 +86,7 @@ function Report({ report, scope }: { report: BehaviorReport; scope: "vendedor" |
       </p>
     ) : null}
     <Funnel report={report} />
-    {scope === "vendedor" ? <section className="space-y-3"><h3 className="font-semibold">Por publicación</h3><p className="text-xs text-muted-foreground">Los visitantes de distintas publicaciones pueden coincidir: no se suman para obtener los únicos de tu tienda.</p>{report.publicaciones.length === 0 ? <p>Sin publicaciones medibles para esta semana.</p> : report.publicaciones.map(publication => <details key={publication.id} className="rounded-2xl bg-card p-4"><summary className="min-h-11 cursor-pointer font-medium">{publication.titulo} · {publication.tipo === "servicio" ? "Servicio" : "Producto"}</summary><dl className="mt-3 grid gap-3 sm:grid-cols-2"><Metric label="Aperturas" cell={publication.aperturas} /><Metric label="Visitantes identificados" cell={publication.visitantes} /><Metric label="Contactos" cell={publication.contactos} /><Metric label="Respuestas" cell={publication.respuestas} /><Metric label="Ventas confirmadas" cell={publication.ventas} /><Metric label="Unidades" cell={publication.unidades} /><Metric label="Nuevos guardados" cell={publication.favoritos_nuevos} /><Metric label="Impresiones" cell={publication.impresiones} /><Metric label="CTR de Explorar" cell={publication.ctr_explorar} /><Metric label="De ficha a contacto, todos los orígenes" cell={publication.conversion_ficha_contacto} /></dl></details>)}</section> : <>
+    {scope === "vendedor" ? <section className="space-y-3"><h3 className="font-semibold">Por publicación</h3><p className="text-xs text-muted-foreground">Los visitantes de distintas publicaciones pueden coincidir: no se suman para obtener los únicos de tu tienda.</p>{report.publicaciones.length === 0 ? <p>Sin publicaciones medibles para esta semana.</p> : report.publicaciones.map(publication => <details key={publication.id} className="rounded-2xl bg-card p-4"><summary className="min-h-11 cursor-pointer font-medium">{publication.titulo} · {publication.tipo === "servicio" ? "Servicio" : "Producto"}</summary><dl className="mt-3 grid gap-3 sm:grid-cols-2"><Metric label="Aperturas" cell={publication.aperturas} /><Metric label="Visitantes identificados" cell={publication.visitantes} /><Metric label="Contactos" cell={publication.contactos} /><Metric label="Respuestas" cell={publication.respuestas} /><Metric label="Ventas confirmadas" cell={publication.ventas} /><Metric label="Unidades" cell={publication.unidades} /><Metric label="Nuevos guardados" cell={publication.favoritos_nuevos} /><Metric label="Impresiones" cell={publication.impresiones} /><DeExplorarALaFicha vio="esta publicación" cell={publication.ctr_explorar} /><Metric label="De ficha a contacto, todos los orígenes" cell={publication.conversion_ficha_contacto} /></dl></details>)}</section> : <>
       <dl className="grid gap-3 sm:grid-cols-3"><Metric label="Activos por acciones" cell={report.activos_por_accion} /><Metric label="Con visita autenticada" cell={report.visitas_autenticadas} /><Metric label="Con rol vendedor" cell={report.vendedores_con_rol} /></dl>
       <section className="space-y-3"><h3 className="font-semibold">Retención exacta D7</h3><p className="text-xs text-muted-foreground">Altas elegibles que volvieron exactamente siete días después. Las cohortes inmaduras o sin cobertura completa aún no son medibles.</p>{report.retencion_d7?.cohortes.length ? <ul className="space-y-2">{report.retencion_d7.cohortes.map(cohort => <li key={cohort.dia}>{cohort.dia}: <Cell cell={cohort} /></li>)}</ul> : <p>Aún no medible.</p>}</section>
       <section className="space-y-3"><h3 className="font-semibold">Origen de los registros</h3><p className="text-xs text-muted-foreground">Canal y formato se conservan por separado. Sin evidencia verificable: origen desconocido.</p>{report.origen_registros?.canales.length ? <ul className="space-y-2">{report.origen_registros.canales.map(channel => <li key={`${channel.canal}:${channel.medio}`}>{channel.canal} · {channel.medio}: <Cell cell={channel} /></li>)}</ul> : <p>Sin medición de adquisición.</p>}</section>

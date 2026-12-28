@@ -14,8 +14,10 @@ function lookupFailure(status: number): string {
   return "La comprobación no está disponible. Conservamos tu ID para que reintentes.";
 }
 
-export function UsernameStep({ value, onChange, onFeedbackChange, refreshToken = 0 }: {
+export function UsernameStep({ value, actual, onChange, onFeedbackChange, refreshToken = 0 }: {
   value: string;
+  /** El ID que tiene hoy la cuenta: el que se queda si omite este paso. */
+  actual: string;
   onChange: (value: string) => void;
   onFeedbackChange: (feedback: UsernameFeedback) => void;
   refreshToken?: number;
@@ -31,8 +33,8 @@ export function UsernameStep({ value, onChange, onFeedbackChange, refreshToken =
   const formatError = format.success ? "" : format.error.issues[0]!.message;
   const validFormat = format.success;
 
-  // Accounts can arrive with an automatic uppercase ID. Ask only for options,
-  // without sending that invalid draft for an availability check.
+  // A new account arrives with an empty field, and an old one can bring an uppercase ID. Ask only for options,
+  // without sending that draft for an availability check.
   useEffect(() => {
     if (validFormat || suggestions.length > 0) {
       startTransition(() => { setSuggesting(false); setSuggestionsError(""); });
@@ -129,7 +131,7 @@ export function UsernameStep({ value, onChange, onFeedbackChange, refreshToken =
           {formatError ? <span>{formatError}</span>
             : checking ? <span className="inline-flex items-center gap-2 text-fg-muted"><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Comprobando disponibilidad…</span>
             : error ? <span>{error}</span>
-              : available ? <span className="inline-flex items-center gap-2 text-brand dark:text-fg"><Check className="h-4 w-4" aria-hidden="true" />{message}</span>
+              : available ? <span className="inline-flex items-center gap-2 text-brand-texto"><Check className="h-4 w-4" aria-hidden="true" />{message}</span>
                 : message}
         </div>
       </div>
@@ -143,14 +145,14 @@ export function UsernameStep({ value, onChange, onFeedbackChange, refreshToken =
             onChange(suggestion);
             if (value === suggestion) setRetry((count) => count + 1);
           }}
-            className="min-h-12 max-w-full break-all rounded-xl border border-brand-tint-strong bg-brand-tint px-3 py-2 text-left text-sm font-medium text-brand dark:border-brand-hi dark:text-fg">@{suggestion}</button>)}
+            className="min-h-12 max-w-full break-all rounded-xl border border-brand-tint-strong bg-brand-tint px-3 py-2 text-left text-sm font-medium text-brand-texto dark:border-brand-hi">@{suggestion}</button>)}
         </div>
         <button type="button" disabled={checking || suggesting} onClick={() => { invalidate(value); if (!validFormat) setSuggestions([]); setRetry((count) => count + 1); }}
-          className="inline-flex min-h-12 items-center gap-2 rounded-xl px-2 text-sm font-medium text-brand disabled:opacity-50 dark:text-fg">
+          className="inline-flex min-h-12 items-center gap-2 rounded-xl px-2 text-sm font-medium text-brand-texto disabled:opacity-50">
           <RefreshCw className="h-4 w-4" aria-hidden="true" />{error || suggestionsError ? "Reintentar" : "Ver otras opciones"}
         </button>
       </div>
-      <p className="text-sm text-fg-muted">Si omites este paso, conservarás tu ID actual. Podrás cambiarlo después en tu perfil.</p>
+      <p className="text-sm text-fg-muted">Si omites este paso, conservarás tu ID actual, @{actual}. Podrás cambiarlo después en tu perfil.</p>
     </div>
   );
 }

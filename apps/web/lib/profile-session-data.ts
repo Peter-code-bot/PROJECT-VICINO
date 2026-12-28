@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { usuarioOInvitado } from "@/lib/session-auth";
 import { PerfilInexistenteError } from "@/lib/sesion-sin-perfil";
 import { leerResenasDelPerfil } from "@/lib/perfil/resenas";
+import { conUnidadDePrecio, leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
 
 export type ProfileSessionPart = "core" | "products" | "reviews" | "counts";
 
@@ -28,7 +29,7 @@ async function cargarCore(supabase: Client, user: Usuario) {
     supabase
       .from("profiles")
       .select(
-        "id, nombre, foto, bio, user_id, username, ubicacion, es_vendedor, seller_type, nombre_negocio, categoria_negocio, metodos_pago_aceptados, trust_level, trust_points, total_sales, average_rating, reviews_count, is_verified, created_at, instagram_usuario, whatsapp_numero, google_maps_url, google_resenas_url, facebook_ruta, facebook_messenger, tiktok_usuario, youtube_ruta, x_usuario, linkedin_ruta, threads_usuario, pinterest_usuario, telegram_usuario"
+        "id, nombre, foto, bio, user_id, username, ubicacion, es_vendedor, seller_type, nombre_negocio, descripcion_negocio, categoria_negocio, metodos_pago_aceptados, trust_level, trust_points, total_sales, average_rating, reviews_count, is_verified, is_hidden, created_at, instagram_usuario, whatsapp_numero, google_maps_url, google_resenas_url, facebook_ruta, facebook_messenger, tiktok_usuario, youtube_ruta, x_usuario, linkedin_ruta, threads_usuario, pinterest_usuario, telegram_usuario"
       ).throwOnError()
       .eq("id", user.id)
       .maybeSingle(),
@@ -75,15 +76,20 @@ async function cargarCore(supabase: Client, user: Usuario) {
   };
 }
 
+async function cargarProducts(supabase: Client, user: Usuario) {
+  const products = await leerPublicaciones(supabase, user);
+  return conUnidadDePrecio(products, await leerUnidadesDePrecio(supabase, products.map(({ id }) => id)));
+}
+
 // MP#08 #5c-4: SELECT expandido con product_categories embed para que la
 // data fluya al tipo ProfileTabsProps.products. Render visual de badges en
 // SortableProductCard esta DIFERIDO a 5c-4-bis: ese componente es
 // image-only (overlay con precio hover + badge PAUSADO existente) y
 // requiere diseno de overlay propio para no colisionar.
-async function cargarProducts(supabase: Client, user: Usuario) {
+async function leerPublicaciones(supabase: Client, user: Usuario) {
   const result = await supabase
     .from("products_services")
-    .select("id, titulo, precio, modo_precio, imagen_principal, categoria, slug, estatus, ventas_count, sort_order, product_categories(is_primary, categories(slug, nombre))")
+    .select("id, titulo, precio, modo_precio, imagen_principal, categoria, slug, estatus, is_hidden, ventas_count, sort_order, product_categories(is_primary, categories(slug, nombre))")
     .eq("creador_id", user.id)
     .neq("estatus", "eliminado")
     .order("sort_order", { ascending: true })
@@ -94,7 +100,7 @@ async function cargarProducts(supabase: Client, user: Usuario) {
   // (20260825120000), para que la fila tenga la misma forma en los dos casos.
   if (result.error?.code === "42703") {
     const fallback = await supabase.from("products_services")
-      .select("id, titulo, precio, modo_precio, imagen_principal, categoria, slug, estatus, ventas_count, product_categories(is_primary, categories(slug, nombre))")
+      .select("id, titulo, precio, modo_precio, imagen_principal, categoria, slug, estatus, is_hidden, ventas_count, product_categories(is_primary, categories(slug, nombre))")
       .eq("creador_id", user.id).neq("estatus", "eliminado")
       .order("created_at", { ascending: false }).throwOnError();
     return (fallback.data ?? []).map(product => ({ ...product, sort_order: 0 }));

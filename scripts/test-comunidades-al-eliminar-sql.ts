@@ -2,7 +2,8 @@
  * Migracion "al eliminar" (20261222235000): que pasa cuando el owner elimina su comunidad (archivar_comunidad), con
  * las funciones REALES de comunidades cargadas en PGlite (scripts/lib/pglite-comunidades.ts):
  * - los eventos que faltan por terminar se cancelan y se avisa a quien marco "Asistire", con los filtros de
- *   cancelar_evento_comunidad y un solo aviso por persona (20261223190000);
+ *   cancelar_evento_comunidad y un solo aviso por persona (20261223190000), que nombra dos y cuenta los demas
+ *   (20261227000500);
  * - la solicitud pendiente de una comunidad que ya no se ve deja de salir en "Solicitudes pendientes";
  * - eliminar la comunidad y nombrar o quitar moderadores piden una cuenta activa, como las demas puertas del mando.
  * PGlite tiene una sola conexion: el orden de llaves y filas se fija en la definicion. El freno, el verify y la
@@ -101,16 +102,17 @@ const aviso = async (persona: string, comunidad: string, id: string, titulo = "L
   mensaje: `${titulo} (${await fechaDeAviso(id)}) fue cancelado: la comunidad ya no existe.`,
   data: { accion: "cancelado" },
 });
-/** El de quien iba a varios: uno solo, con todos en el orden en que iban a ser. */
+/** El de quien iba a varios: uno solo, con los dos primeros en el orden en que iban a ser y la cuenta de los demas. */
 async function avisoDeVarios(
   persona: string, comunidad: string, iba: readonly (readonly [string, string])[],
 ): Promise<Aviso> {
-  const cuales = await Promise.all(iba.map(async ([id, titulo]) => `${titulo} (${await fechaDeAviso(id)})`));
+  const cuales = await Promise.all(iba.slice(0, 2).map(async ([id, titulo]) => `${titulo} (${await fechaDeAviso(id)})`));
+  const demas = iba.length > 2 ? ` y ${iba.length - 2} más` : "";
   return {
     user_id: persona,
     tipo: "comunidad_evento",
     titulo: `Eventos cancelados en ${await nombreDe(comunidad)}`,
-    mensaje: `Se cancelaron ${iba.length} eventos a los que ibas: ${cuales.join(", ")}. La comunidad ya no existe.`,
+    mensaje: `Se cancelaron ${iba.length} eventos a los que ibas: ${cuales.join(", ")}${demas}. La comunidad ya no existe.`,
     data: { accion: "cancelado" },
   };
 }
@@ -181,6 +183,27 @@ test("cada quien recibe un solo aviso, con los eventos a los que iba", async () 
   assert.deepEqual(await avisosDe(luis), [await aviso(luis, comunidad, bazar, "Bazar")]);
   assert.deepEqual(await avisosDe(eva), []);
   for (const id of [bazar, feria, oculto]) assert.notEqual((await sello(id)).cancelado, null);
+});
+
+test("quien iba a muchos lee los dos primeros y cuantos mas, y cada quien recibe su propia cuenta", async () => {
+  const [owner, ana, bea, luis, eva] = await perfiles(5);
+  const comunidad = await nuevaComunidad(db, owner);
+  for (const m of [ana, bea, luis, eva]) await nuevoMiembro(db, comunidad, m);
+  const ids: string[] = [];
+  for (let dia = 1; dia <= 5; dia++) ids.push(await evento(comunidad, { titulo: `Taller ${dia}`, inicia: `${dia} days` }));
+  const iba = (cuales: readonly number[]) => cuales.map((i) => [ids[i]!, `Taller ${i + 1}`] as const);
+  // Los dos primeros son los mismos para Ana, Bea y Eva; a Eva no le sobra ninguno.
+  const planes: ReadonlyArray<readonly [string, readonly number[]]> =
+    [[ana, [0, 1, 2, 3, 4]], [bea, [0, 1, 3]], [luis, [1, 2, 3, 4]], [eva, [0, 1]]];
+  for (const [persona, cuales] of planes) for (const i of cuales) await vaA(persona, ids[i]!);
+
+  await archivar(owner, comunidad);
+
+  for (const [persona, cuales] of planes) {
+    assert.deepEqual(await avisosDe(persona), [await avisoDeVarios(persona, comunidad, iba(cuales))]);
+  }
+  const [{ mensaje }] = await avisosDe(ana) as [Aviso];
+  assert.match(mensaje, /^Se cancelaron 5 eventos a los que ibas: Taller 1 \([^)]+\), Taller 2 \([^)]+\) y 3 más\. La comunidad ya no existe\.$/);
 });
 
 test("los eventos a la misma hora salen por id, sin importar el orden en que la persona dijo que iba", async () => {

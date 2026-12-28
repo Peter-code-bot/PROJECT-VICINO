@@ -10,7 +10,7 @@ export const createReviewSchema = z.object({
 
 export const respondReviewSchema = z.object({
   review_id: z.string().uuid(),
-  respuesta: z.string().min(1, "Escribe una respuesta").max(1000),
+  respuesta: z.string().trim().min(1, "Escribe una respuesta").max(1000),
 });
 
 export const createLocalReviewSchema = z.object({

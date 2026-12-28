@@ -4,6 +4,10 @@ Todo lo que Claude no puede hacer por ti porque implica crear cuentas, pegar cre
 
 ## 1. Upstash: el freno de peticiones (antes que el SMTP)
 
+> **Cerrado el 4-oct-2026.** Las dos variables están en Vercel y producción frena desde el
+> PR #52: ese día la petición 21 a `/auth/callback-server` se rechazó. Desde `6eb060c` el
+> build de producción falla si faltan. Lo de abajo queda como registro.
+
 Hoy Vercel **no tiene** `UPSTASH_REDIS_REST_URL` ni `UPSTASH_REDIS_REST_TOKEN` en Production (comprobado con `vercel env ls production` el 12-sep). Sin ellas, todos los limitadores de `apps/web/lib/rate-limit.ts` son un no-op: login, escrituras, búsqueda, reportes, códigos de verificación. Medido el mismo día: 48 de 48 peticiones a `/auth/callback-server` pasaron sin freno (`node scripts/verificar-rate-limit.mjs`).
 
 1. En [console.upstash.com](https://console.upstash.com) crea una base **Redis**, región **us-west-1** (la base y las funciones ya viven en us-west; el Redis se consulta antes de responder). Tipo regional, sin TLS extra: el cliente usa la API REST.
@@ -64,6 +68,10 @@ Lo que queda es tuyo, en [Play Console](https://play.google.com/console) → `co
 
 ## 4. Decisión: el secreto JWT del proyecto salió en una transcripción
 
+> **Cerrado el 22-nov-2026.** Las claves legacy están apagadas y el secreto HS256,
+> revocado: ni ese secreto ni la clave de `8416eee` abren ya nada. Lo de abajo queda
+> como registro.
+
 Al leer la configuración de PostgREST por la Management API (`GET /v1/projects/<ref>/postgrest`) la respuesta incluye `jwt_secret` y se imprimió en la sesión de Claude del 12-sep. No se usó para nada. Con ese secreto se pueden firmar JWT válidos para cualquier usuario mientras esté vigente.
 
 > **CORREGIDO EL 13-SEP: este apartado decía algo falso y caro.**
@@ -107,6 +115,7 @@ Lo que sigue siendo tuyo o de Alejandro:
 
 - **Liquid Glass**: los 15 puntos candidatos con ruta y componente están en `openspec/changes/2026-09-05-comunidades/LIQUID-GLASS-PUNTOS.md`; nada se implementó a la espera de tu plan.
 - **Contrato de chat** (`feat/chat-intencion-idempotente`, sin desplegar): `docs/CONTRATO-iniciar-conversacion.md`. Cuando Alejandro lo apruebe: `node scripts/apply-migration.mjs 20260912300000_iniciar_conversacion_idempotente.sql`, luego `20260912310000_get_or_create_chat_on_conflict.sql`, y `node scripts/gen-types.mjs`.
+  - *Nota del 27-dic-2026.* Ya está: las dos migraciones están aplicadas y la app usa el contrato (`ab744d1`, `apps/web/lib/chat/iniciar-conversacion.ts`).
 - **Panel de moderación**: las seis páginas (`listings`, `messages`, `reviews`, `users`, `critical`, `community-posts`) tenían el mismo embed roto `reporter:profiles!reporter_id` (la FK apunta a `auth.users`, no a `profiles`) y devolvían «sin reportes» con reportes pendientes; ya van con una segunda consulta (`apps/web/lib/admin/reporteros.ts`). Conviene que alguien abra el panel en producción con tu cuenta admin y confirme que lista lo que hay.
 - **Sugerencias no bloqueantes que quedaron anotadas** (memoria de la sesión): oráculo débil de bloqueo con el mando vía el directorio, TOCTOU en la rama ENTRAR, interbloqueo teórico entre la cascada de `auth.users` y `alternar_membresia_comunidad`, «Volver» con `router.back()` desde una notificación en pestaña nueva, hilo localizado por cursor con empate exacto de `created_at`, y lecturas paginadas sin freno propio.
 

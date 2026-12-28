@@ -6,11 +6,12 @@ import { groupRequestRows } from "@/lib/solicitudes/request-rows";
 import { useEffect, useState } from "react";
 import { useSessionUI } from "@/components/layout/session-data-provider";
 
-export function RequestCarousel<T extends RequestCardPreviewData>({ requests, category, onNavigate, scope }: {
+export function RequestCarousel<T extends RequestCardPreviewData>({ requests, category, onNavigate, scope, accion }: {
   requests: T[];
   category?: { slug: string; nombre: string };
   onNavigate?: () => void;
   scope?: string;
+  accion?: string;
 }) {
   const [index, saveIndex] = useSessionUI(`request-carousel:${scope ?? requests.map(request => request.id).join(",")}:${category?.slug ?? "all"}`, 0);
   const [initialIndex] = useState(index);
@@ -22,7 +23,7 @@ export function RequestCarousel<T extends RequestCardPreviewData>({ requests, ca
     return () => { embla.off("select", save); };
   }, [embla, saveIndex]);
   return <div ref={ref} className="-mx-4 overflow-hidden px-4" data-no-page-swipe>
-    <div className="flex gap-3">{requests.map(request => <div key={request.id} className="w-40 shrink-0 sm:w-48"><RequestCard data={request} category={category} onNavigate={onNavigate} /></div>)}</div>
+    <div className="flex gap-3">{requests.map(request => <div key={request.id} className="w-40 shrink-0 sm:w-48"><RequestCard data={request} category={category} accion={accion} onNavigate={onNavigate} /></div>)}</div>
   </div>;
 }
 

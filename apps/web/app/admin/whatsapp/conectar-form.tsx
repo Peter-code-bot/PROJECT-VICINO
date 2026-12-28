@@ -1,18 +1,20 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { useFormularioQueConserva } from "@/hooks/use-formulario-que-conserva";
 import { sinLanzar } from "@/lib/sin-lanzar";
-import { cambiarEstadoCanalWhatsApp, conectarCanalWhatsApp, eliminarCanalWhatsApp, type EstadoConexion } from "./actions";
+import { cambiarEstadoCanalWhatsApp, conectarCanalWhatsApp, eliminarCanalWhatsApp } from "./actions";
+import type { EstadoConexion } from "./apoyo";
 
-const INICIAL: EstadoConexion = { ok: false, mensaje: null };
+export const INICIAL: EstadoConexion = { ok: false, mensaje: null };
 
-const CAMPO = "w-full rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500";
+export const CAMPO = "w-full rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500";
 
 /** Si la llamada se corta, contesta con la misma forma que las acciones de esta pagina. */
-async function sinCorte(accion: Promise<EstadoConexion>): Promise<EstadoConexion> {
+export async function sinCorte(accion: Promise<EstadoConexion>): Promise<EstadoConexion> {
   const resultado = await sinLanzar(accion);
   return "error" in resultado ? { ok: false, mensaje: resultado.error } : resultado;
 }
@@ -60,9 +62,35 @@ export function ConectarCanalForm() {
   );
 }
 
-export function AccionesCanal({ canalId, activo, etiqueta }: { canalId: string; activo: boolean; etiqueta: string }) {
+interface AccionesCanalProps {
+  canalId: string;
+  activo: boolean;
+  etiqueta: string;
+  /** Lo que se borra al desconectar, ademas de sus conversaciones. */
+  que?: string;
+  /** Su tienda ya lo desconecto: no le llega nada que pausar, y solo queda quitarlo. */
+  yaDesconectado?: boolean;
+  cambiarEstado?: (canalId: string, activo: boolean) => Promise<EstadoConexion>;
+  /** Null cuando no se desconecta desde aqui: la conecto su tienda, y solo se puede pausar. */
+  eliminar?: ((canalId: string) => Promise<EstadoConexion>) | null;
+}
+
+/** Sin acciones propias son las de un numero de WhatsApp; /admin/redes pasa las suyas. */
+export function AccionesCanal({
+  canalId,
+  activo,
+  etiqueta,
+  que = "el número",
+  yaDesconectado = false,
+  cambiarEstado = cambiarEstadoCanalWhatsApp,
+  eliminar = eliminarCanalWhatsApp,
+}: AccionesCanalProps) {
   const [pendiente, start] = useTransition();
   const [resultado, setResultado] = useState<EstadoConexion | null>(null);
+  const seBorran = `se borran ${que}, sus conversaciones y sus mensajes`;
+  const [quitar, pregunta] = yaDesconectado
+    ? ["Quitar", `Quitar ${etiqueta}: ${seBorran}, que su tienda todavía ve. Hazlo solo si ella lo pidió. No se puede deshacer. ¿Continuar?`]
+    : ["Desconectar", `Desconectar ${etiqueta}: ${seBorran}. No se puede deshacer. ¿Continuar?`];
 
   const ejecutar = (fn: () => Promise<EstadoConexion>) =>
     start(async () => {
@@ -72,35 +100,48 @@ export function AccionesCanal({ canalId, activo, etiqueta }: { canalId: string; 
   return (
     <div className="flex flex-col items-end gap-1">
       <div className="flex gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant={activo ? "secondary" : "primary"}
-          loading={pendiente}
-          onClick={() => {
-            if (
-              activo &&
-              !window.confirm(`Pausar ${etiqueta}: el negocio no podrá responder hasta que lo reactives; lo que le llegue se sigue guardando. ¿Continuar?`)
-            ) {
-              return;
-            }
-            ejecutar(() => cambiarEstadoCanalWhatsApp(canalId, !activo));
-          }}
-        >
-          {activo ? "Pausar" : "Reactivar"}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="danger"
-          loading={pendiente}
-          onClick={() => {
-            if (!window.confirm(`Desconectar ${etiqueta}: se borran el número, sus conversaciones y sus mensajes. No se puede deshacer. ¿Continuar?`)) return;
-            ejecutar(() => eliminarCanalWhatsApp(canalId));
-          }}
-        >
-          Desconectar
-        </Button>
+        {yaDesconectado ? null : (
+          <Button
+            type="button"
+            size="sm"
+            variant={activo ? "secondary" : "primary"}
+            className="min-h-11"
+            loading={pendiente}
+            onClick={() => {
+              if (
+                activo &&
+                !window.confirm(`Pausar ${etiqueta}: el negocio no podrá responder hasta que lo reactives; lo que le llegue se sigue guardando. ¿Continuar?`)
+              ) {
+                return;
+              }
+              ejecutar(() => cambiarEstado(canalId, !activo));
+            }}
+          >
+            {activo ? "Pausar" : "Reactivar"}
+          </Button>
+        )}
+        {eliminar ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="danger"
+            className="min-h-11"
+            // Hay uno por cuenta, y este borra: quien no ve la fila tiene que oír de cuál es.
+            aria-label={`${quitar} ${etiqueta}`}
+            loading={pendiente}
+            onClick={() => {
+              if (!window.confirm(pregunta)) return;
+              start(async () => {
+                const r = await sinCorte(eliminar(canalId));
+                // Al desconectar, esta fila desaparece con todo lo que diga.
+                if (r.ok) toast.success(r.mensaje);
+                else setResultado(r);
+              });
+            }}
+          >
+            {quitar}
+          </Button>
+        ) : null}
       </div>
       {resultado?.mensaje ? (
         <p className={resultado.ok ? "text-xs text-emerald-700 dark:text-emerald-300" : "text-xs text-[color:var(--danger)]"} aria-live="polite">

@@ -8,9 +8,17 @@ export interface OnboardingDraft {
   nombreNegocio: string; descripcionNegocio: string; pagos: string[]; intereses: string[];
 }
 
+/** El ID que pone la base al crear la cuenta, «U» y siete números: todavía nadie lo eligió. */
+const ID_AUTOMATICO = /^U\d{7}$/;
+
+/** El ID que la persona eligió. Vacío si aún tiene el automático: se le pregunta sin marcarle como error algo que no escribió. */
+export function idElegido(username: string): string {
+  return ID_AUTOMATICO.test(username) ? "" : username;
+}
+
 export function initialOnboardingDraft(profile: OnboardingProfile): OnboardingDraft {
   return {
-    username: profile.username, nombre: profile.nombre ?? "", foto: profile.foto ?? "", bio: profile.bio ?? "",
+    username: idElegido(profile.username), nombre: profile.nombre ?? "", foto: profile.foto ?? "", bio: profile.bio ?? "",
     categoria: profile.categoria_negocio, tipo: profile.seller_type === "business" ? "business" : "casual",
     nombreNegocio: profile.nombre_negocio ?? "", descripcionNegocio: profile.descripcion_negocio ?? "",
     pagos: profile.metodos_pago_aceptados?.split(",").map((value) => value.trim()).filter(Boolean) ?? [],
@@ -38,6 +46,7 @@ export function restoreOnboardingDraft(profile: OnboardingProfile, raw: string |
     for (const key of ["username", "nombre", "foto", "bio", "nombreNegocio", "descripcionNegocio"] as const) {
       if (typeof values[key] === "string") clean[key] = values[key];
     }
+    clean.username = idElegido(clean.username);
     if (typeof values.categoria === "string" || values.categoria === null) clean.categoria = values.categoria;
     if (values.tipo === "business" || values.tipo === "casual") clean.tipo = values.tipo;
     for (const key of ["pagos", "intereses"] as const) {

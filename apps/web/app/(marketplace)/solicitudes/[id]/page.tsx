@@ -1,12 +1,15 @@
-import { publicProfileName } from "@vicino/shared";
+import { formatPrice, publicProfileName } from "@vicino/shared";
 import { notFound } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/server";
-import { Clock, MessageSquare } from "lucide-react";
+import { Clock, ImageOff, MessageSquare } from "lucide-react";
 import { formatRelativeTime } from "@vicino/shared";
+import { FotoPublicacion } from "@/components/product/foto-publicacion";
+import { CerrarSolicitud } from "@/components/solicitudes/cerrar-solicitud";
 import { OffersList } from "@/components/solicitudes/offers-list";
+import { VolverAPedir } from "@/components/solicitudes/volver-a-pedir";
 import { safeRequestReturn } from "@/lib/solicitudes/request-navigation";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
@@ -125,11 +128,13 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
     )
     .eq("request_id", id);
 
-  // Fetch responses/offers
-  const { data: allResponses, error: responsesError } = await supabase
-    .from("request_responses")
-    .select(
-      `
+  // Las ofertas y cuántas son. La base le entrega todas a quien publicó la solicitud, y a
+  // los demás solo la suya: ellos ven el número.
+  const [{ data: allResponses, error: responsesError }, conteo] = await Promise.all([
+    supabase
+      .from("request_responses")
+      .select(
+        `
       id,
       seller_id,
       message_offer,
@@ -142,9 +147,11 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
         average_rating,
         reviews_count, es_vendedor, seller_type, nombre_negocio)
     `
-    )
-    .eq("request_id", id)
-    .order("created_at", { ascending: true });
+      )
+      .eq("request_id", id)
+      .order("created_at", { ascending: true }),
+    supabase.rpc("contar_ofertas", { p_solicitud: id }),
+  ]);
 
   // Si las ofertas no cargan, la solicitud se sigue viendo; lo que no se hace es
   // contar el fallo como «Ofertas (0)».
@@ -152,16 +159,21 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
     Sentry.captureException(responsesError, { tags: { surface: "solicitud", query: "ofertas" } });
   }
   const responsesFailure = responsesError ? catalogFailure(responsesError) : null;
+  if (conteo.error) {
+    Sentry.captureException(conteo.error, { tags: { surface: "solicitud", query: "cuantas_ofertas" } });
+  }
 
+  const isOwner = user?.id === request.buyer_id;
   // La oferta de una cuenta que ya no se puede ver llega con el perfil vacío, aunque el
   // tipo diga que no. No se enseña, igual que lo suyo en el inicio y en la búsqueda.
-  const responses = allResponses?.filter((r) => r.profiles);
+  const responses = allResponses?.filter((r) => r.profiles && (isOwner || r.seller_id === user?.id));
 
   // Check if current user already has an offer
   const userHasOffer =
     user && responses?.some((r) => r.seller_id === user.id);
 
-  const isOwner = user?.id === request.buyer_id;
+  // Nulo si no se pudo contar: el título se queda sin número y no se dice que no hay.
+  const total = isOwner ? (responses?.length ?? 0) : conteo.data;
   const isOpen = request.status === "open" && new Date(request.expires_at) > new Date();
 
   const buyerProfile = request.profiles as unknown as {
@@ -249,12 +261,18 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
         {request.image_url ? (
           <div className="relative mb-6">
             <div className="relative w-full aspect-video rounded-2xl overflow-hidden">
-              <Image
+              <FotoPublicacion
                 src={request.image_url}
                 alt={request.title}
                 fill
                 className="object-cover"
                 sizes="(max-width: 768px) 100vw, 672px"
+                hueco={
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted text-muted-foreground">
+                    <ImageOff className="h-8 w-8 opacity-60" aria-hidden />
+                    <span className="text-sm">Foto no disponible</span>
+                  </div>
+                }
               />
             </div>
             {catList.length > 0 && (
@@ -284,7 +302,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
             <p className="mb-6 font-heading text-base font-semibold text-foreground">
               Presupuesto:{" "}
               <span className="font-bold">
-                ${request.budget_estimated.toLocaleString("es-MX")} MXN
+                {formatPrice(request.budget_estimated)} MXN
               </span>
             </p>
           )}
@@ -296,14 +314,26 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
         <div className="mb-4 flex items-center justify-between">
           <h3 className="font-heading text-lg font-bold text-foreground inline-flex items-center gap-2">
             <MessageSquare className="h-5 w-5" />
-            {responsesFailure ? "Ofertas" : `Ofertas (${responses?.length ?? 0})`}
+            {responsesFailure || total === null ? "Ofertas" : `Ofertas (${total})`}
           </h3>
+          {isOwner && (isOpen
+            ? <CerrarSolicitud requestId={request.id} />
+            : <VolverAPedir userId={request.buyer_id} solicitud={{ id: request.id, title: request.title, description: request.description, budget_estimated: request.budget_estimated, categories: catList }} />)}
         </div>
+
+        {/* Ya cerrada o vencida la sigue abriendo quien ofertó en ella. */}
+        {!isOwner && !isOpen && (
+          <p className="mb-4 text-sm text-foreground">
+            {request.status === "closed" ? "Esta solicitud ya se cerró." : "Esta solicitud ya venció."}
+            {userHasOffer && " Ya no puedes cambiar tu oferta."}
+          </p>
+        )}
 
         {responsesFailure ? (
           <CatalogQueryState failure={responsesFailure} section="las ofertas" />
         ) : <OffersList
           requestId={id}
+          requestTitle={request.title}
           responses={
             (responses ?? []).map((r) => ({
               ...r,
@@ -315,10 +345,12 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
               },
             }))
           }
+          total={total}
           isOwner={isOwner}
           isOpen={isOpen}
           userHasOffer={!!userHasOffer}
           userId={user?.id ?? null}
+          volverA={returnTo}
         />}
       </div>
     </div>

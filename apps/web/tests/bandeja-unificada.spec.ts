@@ -22,7 +22,7 @@ import { test, expect, type Browser, type BrowserContext, type BrowserContextOpt
  * escribir en la base a la que apunte .env.local). Los casos de lectura nunca
  * tocan una fila de la bandeja.
  *
- * Los inicios de sesion estan limitados (5 cada 15 min por IP): un solo
+ * Los inicios de sesion estan limitados (5 cada 15 min por IP y correo): un solo
  * contexto por corrida, que todos los casos comparten (serial). Entradas por
  * corrida: interruptor apagado 2 (seed de A + B); interruptor encendido sin
  * escritura 2; con escritura y tercera cuenta 3 (seed + B + C). Dos corridas
@@ -423,7 +423,7 @@ test.describe("bandeja unificada (movil, A y B en la boveda)", () => {
       await gestion.getByRole("button", { name: `Quitar ${nombreB} de este dispositivo`, exact: true }).click();
       await otra
         .getByRole("dialog", { name: `¿Quitar ${nombreB}?`, exact: true })
-        .getByRole("button", { name: `Confirmar quitar ${nombreB}`, exact: true })
+        .getByRole("button", { name: "Quitar", exact: true })
         .click();
       await expect(gestion.getByRole("button", { name: `Quitar ${nombreB} de este dispositivo`, exact: true })).toHaveCount(0, { timeout: 30_000 });
       await otra.close();

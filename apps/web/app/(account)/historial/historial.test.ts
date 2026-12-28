@@ -74,9 +74,15 @@ test("al reseñar una compra sin titulo guardado, no la llama «Producto»", asy
   assert.match(html, /por <strong>una publicación que ya no está visible<\/strong>/);
 });
 
-test("si sigue publicada, manda el titulo de hoy", async () => {
-  const { html } = await misCompras(compra({ terms_snapshot: { title: "Pan de ayer" } }));
-  assert.equal(titulo(html), "Pan de hoy");
+test("si después le cambian el nombre, la compra conserva el que tenía, y su reseña también", async () => {
+  const comprada = compra({ terms_snapshot: { title: "Pan de ayer" } });
+  assert.equal(titulo((await misCompras(comprada)).html), "Pan de ayer");
+  const { html } = await abrir("app/(account)/historial/review/page.tsx", comprada, { sale: "v1", type: "buyer_to_seller" });
+  assert.match(html, /<strong>Pan de ayer<\/strong>/);
+});
+
+test("una compra de antes de guardar ese nombre enseña el de hoy", async () => {
+  assert.equal(titulo((await misCompras(compra())).html), "Pan de hoy");
 });
 
 for (const [caso, terms_snapshot] of [["sin titulo guardado", null], ["con el titulo en blanco", { title: " " }], ["con otra forma", ["Pan"]]] as const) {
@@ -91,4 +97,27 @@ test("una compra de varias piezas dice que es el total", async () => {
   assert.match(html, /\$300 total · 2 unidades/);
   assert.doesNotMatch(html, /x2/);
   assert.match((await misCompras(compra())).html, />\$300<\/span>/);
+});
+
+const sinEtiquetas = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+const conInsignias = async (seller: Fila) => misCompras(compra({ seller: { nombre: "Tienda de prueba", ...seller } }));
+
+test("quien tiene la identidad aprobada lleva el sello, y de sus ventas no se afirma nada", async () => {
+  const { html, columnas } = await conInsignias({ is_verified: true, trust_level: "verificado" });
+  assert.match(html, /aria-label="Verificado"/);
+  assert.doesNotMatch(sinEtiquetas(html), /Activo|verificado/i);
+  assert.equal(columnas.filter((columna) => columna === "is_verified").length, 2, "la consulta pide la identidad de quien compra y de quien vende");
+});
+
+test("el nivel ganado con ventas se llama «Activo» y no lleva el sello", async () => {
+  const { html } = await conInsignias({ is_verified: false, trust_level: "verificado" });
+  assert.match(sinEtiquetas(html), /Activo/);
+  assert.doesNotMatch(html, /verificado/i);
+});
+
+test("con sello y nivel se enseñan los dos; el nivel «Nuevo» no se anuncia", async () => {
+  const { html } = await conInsignias({ is_verified: true, trust_level: "confiable" });
+  assert.match(html, /aria-label="Verificado"/);
+  assert.match(sinEtiquetas(html), /Confiable/);
+  assert.doesNotMatch(sinEtiquetas((await conInsignias({ is_verified: false, trust_level: "nuevo" })).html), /Nuevo/);
 });

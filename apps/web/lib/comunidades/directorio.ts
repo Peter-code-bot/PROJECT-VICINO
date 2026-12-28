@@ -14,7 +14,7 @@ type Funciones = Database["public"]["Functions"];
 export type ComercioLeido = Funciones["comercios_de_comunidad"]["Returns"][number];
 
 /** Una fila de productos_de_comercios. */
-export type ProductoLeido = Funciones["productos_de_comercios"]["Returns"][number];
+export type ProductoLeido = Funciones["productos_de_comercios"]["Returns"][number] & { unidad_precio?: string | null };
 
 /** La fila de estado_directorio_comunidad. */
 export type EstadoDirectorio = Funciones["estado_directorio_comunidad"]["Returns"][number];
@@ -25,6 +25,7 @@ export interface ProductoVistaPrevia {
   titulo: string;
   precio: number | null;
   modoPrecio: string | null;
+  unidadPrecio?: string | null;
   imagen: string | null;
   /** null sin slug: la tarjeta se pinta sin enlace en vez de ir a /categoria/null. */
   href: string | null;
@@ -80,6 +81,7 @@ function aVistaPrevia(p: ProductoLeido): ProductoVistaPrevia {
     titulo: p.titulo,
     precio: precio !== null && Number.isFinite(precio) ? precio : null,
     modoPrecio: p.modo_precio ?? null,
+    unidadPrecio: p.unidad_precio ?? null,
     imagen: p.imagen_principal ?? null,
     href: hrefProducto(p),
   };

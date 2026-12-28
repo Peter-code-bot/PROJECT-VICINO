@@ -16,7 +16,7 @@ import test from "node:test";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { buscarCuenta, guardarCuenta, quitarCuenta } from "../cuentas/boveda";
-import { instalarWindowFalso } from "../cuentas/pruebas-entorno";
+import { crearCookiesFalsas, instalarWindowFalso } from "../cuentas/pruebas-entorno";
 import { buscarElementos, cargarReal, sentryEspia } from "../pruebas/cargar-real";
 import { pintorDeCliente } from "../pruebas/pintar-cliente";
 import { requiereSesion } from "./acceso-invitado";
@@ -129,21 +129,24 @@ test("al entrar con contraseña, la acción avisa solo si falta el código, y si
   assert.deepEqual([con.llamadas, sin.llamadas], [["signInWithPassword"], ["signInWithPassword"]]);
 });
 
-/** Envía el formulario de entrada y dice a dónde navega. */
-async function navegaTrasEntrar(respuesta: object, consulta: string): Promise<string[]> {
+/** Envía el formulario de entrada y dice a dónde navega y qué pantalla anota como la primera. */
+async function trasEntrar(respuesta: object, consulta: string): Promise<{ rutas: string[]; llegadas: unknown[] }> {
   const rutas: string[] = [];
+  const llegadas: unknown[] = [];
   const pintor = pintorDeCliente();
   const { LoginForm } = await cargarReal<{ LoginForm: () => unknown }>("app/(auth)/login/login-form.tsx", {
     stubs: {
       react: pintor.react,
       "next/navigation": {
-        useRouter: () => ({ push: (ruta: string) => rutas.push(ruta), refresh: () => {} }),
+        // Solo `replace`: con `push`, «atrás» regresaría a la pantalla de entrar.
+        useRouter: () => ({ replace: (ruta: string) => rutas.push(ruta), refresh: () => {} }),
         useSearchParams: () => new URLSearchParams(consulta),
       },
       "../actions": { signInWithPassword: async () => respuesta },
       "@/hooks/use-entrar-con-proveedor": { useEntrarConProveedor: () => ({ ocupado: false, entrar: () => {} }) },
       "@/lib/auth/contexto-temporal": { useCorreoAuth: () => ["ana@example.invalid", () => {}], limpiarCorreoAuth: () => {}, hrefAuth: (ruta: string) => ruta },
       "@/lib/auth/verificacion-pendiente": { borrarPendiente: () => {} },
+      "@/lib/auth/llegada": { anotarLlegada: (destino: unknown) => llegadas.push(destino) },
     },
     aislarEntrada: {
       reales: ["@/lib/auth/con-tope", "@/lib/auth/destino-seguro", "@/lib/auth/mensaje-error-login", "@/lib/auth/segundo-factor-al-entrar", "@/lib/cuentas/agregando-cuenta"],
@@ -152,13 +155,15 @@ async function navegaTrasEntrar(respuesta: object, consulta: string): Promise<st
   const pantalla = pintor.montar(LoginForm, {});
   const [formulario] = buscarElementos(pantalla.arbol(), "form");
   await (formulario?.props?.onSubmit as (evento: object) => Promise<void>)({ preventDefault: () => {} });
-  return rutas;
+  return { rutas, llegadas };
 }
 
 test("el formulario lleva al código y conserva el destino; sin segundo factor, directo como siempre", async () => {
   const consulta = `next=${encodeURIComponent("/buscar?q=mesa")}`;
-  assert.deepEqual(await navegaTrasEntrar({ success: true, faltaCodigo: true }, consulta), [rutaDelCodigo("/buscar?q=mesa")]);
-  assert.deepEqual(await navegaTrasEntrar({ success: true }, consulta), ["/buscar?q=mesa"]);
+  // La primera pantalla es la de destino, no la del código: su «Volver» no regresa al camino de entrar.
+  const llegadas = ["/buscar?q=mesa"];
+  assert.deepEqual(await trasEntrar({ success: true, faltaCodigo: true }, consulta), { rutas: [rutaDelCodigo("/buscar?q=mesa")], llegadas });
+  assert.deepEqual(await trasEntrar({ success: true }, consulta), { rutas: ["/buscar?q=mesa"], llegadas });
 });
 
 // ---------------------------------------------- Google, Apple y los correos
@@ -340,7 +345,7 @@ async function pasarALaTienda(paso: (typeof PASOS_A_OTRA)[number], session: Retu
   };
   const pintor = pintorDeCliente();
   const cargado = await cargarReal<Record<string, (props: object) => unknown>>(paso.archivo, {
-    globales: { document: { cookie: "sb-prueba-auth-token=x" } },
+    globales: { document: crearCookiesFalsas("sb-prueba-auth-token=x") },
     stubs: {
       react: {
         ...pintor.react,

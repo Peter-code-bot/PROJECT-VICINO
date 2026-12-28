@@ -12,12 +12,17 @@ export const chatOperationSchema = z.object({
   completedAt: z.string().nullable(), cancelledAt: z.string().nullable(), cancelReason: z.string().nullable(),
   product: z.object({ id: z.string().uuid(), titulo: z.string(), slug: z.string().nullable(), categoria: z.string() }).nullable(),
   canRespond: z.boolean(), canConfirm: z.boolean(), canReject: z.boolean(),
+  /** Hasta cuando hay para confirmarla. Lo pone getChatOperations, no la base. */
+  confirmBy: z.string().optional(),
 });
 export const chatOperationsPageSchema = z.object({ items: z.array(chatOperationSchema), nextCursor: operationCursorSchema.nullable() });
 export type ChatOperation = z.infer<typeof chatOperationSchema>;
 export type OperationCursor = z.infer<typeof operationCursorSchema>;
 export type OperationProposal = { price: number; quantity: number; notes?: string };
 export type OperationAction = "accept" | "confirm" | "reject";
+
+/** Ya no se puede leer ese chat (un bloqueo, una cuenta oculta). Es lo mismo que se lee al querer escribir en él. */
+export const CHAT_CERRADO = "Esta conversación ya no está disponible.";
 
 /** Ya no hay nada que responder en ella. */
 export function operacionCerrada(status: ChatOperation["status"]): boolean {

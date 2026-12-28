@@ -584,6 +584,24 @@ async function main() {
     assert.equal(own.own_local_review.rating,3); assert.equal(own.own_local_review.visible,false); assert.equal(own.summary.count,1);
     const stranger=await asActor(A,"SELECT leer_resenas_local($1)",[B]); assert.equal(stranger.own_local_review,null);
   });
+  await test("las fotos llegan con la reseña y la reversión deja la función como estaba",async()=>{
+    const cuerpo=()=>scalar("SELECT md5(replace(prosrc,chr(13),'')) FROM pg_proc WHERE proname='leer_resenas_local'");
+    const leer=()=>asActor(C,"SELECT leer_resenas_local($1)",[B]);
+    const nueva=`BEGIN;${await migration("20261229001400_fotos_en_las_resenas.sql")}COMMIT;`;
+    const vuelta=await readFile(path.join(root,"docs/rollback/20261229001400_fotos_en_las_resenas_rollback.sql"),"utf8");
+    const foto="https://ejemplo.supabase.co/storage/v1/object/public/review-media/a/1.jpg";
+    await db.query("UPDATE reviews SET fotos=ARRAY[$2,NULL]::text[] WHERE sale_confirmation_id=$1",[saleId,foto]);
+    const antes=await leer(), cuerpoAntes=await cuerpo();
+    assert.equal(antes.reviews.length,1); assert.equal("fotos" in antes.reviews[0],false);
+    await db.exec(nueva); await db.exec(nueva);
+    const despues=await leer();
+    assert.deepEqual(despues.reviews[0].fotos,[foto,null]);
+    assert.deepEqual({...despues,reviews:despues.reviews.map(({fotos:_,...resto}:any)=>resto)},antes);
+    assert.equal(await scalar("SELECT has_function_privilege('anon','leer_resenas_local(uuid,integer,integer)','EXECUTE')"),true);
+    await db.exec(vuelta); await db.exec(vuelta);
+    assert.equal(await cuerpo(),cuerpoAntes); assert.deepEqual(await leer(),antes);
+    await db.exec(nueva);
+  });
   await test("DELETE recalculates combined and separated averages using OLD",async()=>{
     await db.query("DELETE FROM reviews WHERE sale_confirmation_id=$1",[saleId]);
     assert.equal(await scalar("SELECT reviews_count FROM profiles WHERE id=$1",[B]),0);

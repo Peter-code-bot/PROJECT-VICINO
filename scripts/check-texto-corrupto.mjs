@@ -24,6 +24,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { dejarHuellas, huella } from './lib/avisos.mjs';
+
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PROJECT_REF = 'oxxdkwywprkfghhbnoto';
 const ENDPOINT = `https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`;
@@ -95,6 +97,9 @@ if (conProblema.length === 0) {
   process.stdout.write('OK: ninguna columna vigilada tiene texto corrupto (U+FFFD).\n');
   process.exit(0);
 }
+
+// Con el recuento: una fila corrupta mas es otra falla.
+dejarHuellas(conProblema.map((fila) => huella(fila.donde, Number(fila.filas))));
 
 process.stderr.write('TEXTO CORRUPTO EN LA BASE (caracter de reemplazo U+FFFD):\n');
 for (const fila of conProblema) {

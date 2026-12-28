@@ -34,7 +34,7 @@ const HUELLAS_DEL_MOTOR = [
   /function .* is not unique/i,
 ];
 
-export function pareceDelMotor(mensaje: string): boolean {
+function pareceDelMotor(mensaje: string): boolean {
   return HUELLAS_DEL_MOTOR.some((re) => re.test(mensaje));
 }
 
@@ -72,13 +72,13 @@ const algunaDe = (palabras: string) =>
 
 const EN_ESPANOL = algunaDe(
   "el|la|los|las|un|una|de|del|al|tu|tus|te|se|que|ya|no|es|en|con|sin|por|para|est[aá]|est[ae]|es[aeo]|sesi[oó]n|" +
-    "entre|c[oó]mo|elige|m[aá]ximo|inv[aá]lid[oa]s?|demasiad[oa]s?",
+    "entre|c[oó]mo|elige|m[aá]ximo|inv[aá]lid[oa]s?|demasiad[oa]s?|faltan?|puedes?",
 );
 const EN_INGLES = algunaDe(
   "the|an|is|are|was|be|been|to|of|in|on|for|from|with|and|or|not|must|cannot|failed|returned|found|invalid|query|rows?",
 );
 
-function esTextoNuestro(mensaje: string): boolean {
+export function esTextoNuestro(mensaje: string): boolean {
   return (
     mensaje !== "" &&
     !pareceDelMotor(mensaje) &&

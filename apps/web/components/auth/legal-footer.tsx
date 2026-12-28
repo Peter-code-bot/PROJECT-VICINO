@@ -8,7 +8,7 @@ export function LegalFooter() {
         href="/terminos"
         target="_blank"
         rel="noopener noreferrer"
-        className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="rounded-sm font-medium text-brand-texto underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         Términos y Condiciones
       </Link>{" "}
@@ -17,7 +17,7 @@ export function LegalFooter() {
         href="/privacidad"
         target="_blank"
         rel="noopener noreferrer"
-        className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="rounded-sm font-medium text-brand-texto underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         Aviso de Privacidad
       </Link>{" "}

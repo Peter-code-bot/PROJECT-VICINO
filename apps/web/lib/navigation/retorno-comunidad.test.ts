@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { cargarReal } from "../pruebas/cargar-real";
 import { communityReturn, nextCommunityNavigation, type CommunityNavigation } from "./retorno-comunidad";
 
 const C = "11111111-1111-4111-8111-111111111111";
@@ -62,4 +63,21 @@ test("ir atras con la flecha del muro cuando la pagina anterior es el origen", (
   const regreso = communityReturn(estado, muro, C, false);
   assert.equal(regreso.href, "/");
   assert.equal(regreso.back, true);
+});
+
+test("en el historial se apunta la direccion entera, menos el comprobante de una conexion", async () => {
+  for (const [hash, apuntada] of [["#conexion=comprobante-de-prueba", "/vender/redes?desde=meta"], ["#fotos", "/vender/redes?desde=meta#fotos"]] as const) {
+    let estado: Record<string, unknown> = { deNext: true };
+    const { createCommunityNavigationObserver } = await cargarReal<typeof import("./retorno-comunidad")>("lib/navigation/retorno-comunidad.ts", {
+      globales: {
+        location: { pathname: "/vender/redes", search: "?desde=meta", hash },
+        history: { get state() { return estado; }, replaceState: (nuevo: Record<string, unknown>) => { estado = nuevo; } },
+        window: { addEventListener: () => {}, removeEventListener: () => {} },
+      },
+    });
+    createCommunityNavigationObserver().observe();
+    assert.equal((estado.vicinoCommunityNavigation as CommunityNavigation).path, apuntada);
+    assert.equal(estado.deNext, true);
+    assert.doesNotMatch(JSON.stringify(estado), /comprobante-de-prueba/);
+  }
 });

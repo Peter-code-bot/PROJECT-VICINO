@@ -72,6 +72,27 @@ The hook SHALL guard against state updates after unmount via a
 The hook SHALL NOT use `useTransition`, AbortController-based
 cancellation, or any external data-fetching library.
 
+WHEN the call-site loads without a tap (sentinel, effect, timer), it
+SHALL pass `enSegundoPlano("<action>")` (`lib/net/segundo-plano.ts`)
+instead of the Server Action itself. Next sends Server Actions one at
+a time and cannot abort them, so a stalled page would hold back what
+the user does next, such as sending a message.
+
+A list requested that way no longer waits for what the user has just
+done. IF the same screens can change which items the list shows, or how
+the user stands with them (joined, saved, banned), the list SHALL be
+requested through `alDia` and that change SHALL go through `cambiando`
+(`lib/comunidades/al-dia.ts`). A like goes through it only on a saved
+post: of those lists, only «Publicaciones guardadas» shows likes, and
+any other like would hold back every list for nothing.
+
+Every Server Actions file imported by an `app/api` route SHALL be
+listed in `lib/net/acciones-en-todas.ts`, which registers it on every
+page. A queued action leaves for the page the user is on by then; IF
+that page lacks it, Next forwards it to the first entry that has it,
+and a route never runs it. `scripts/test-acciones-en-todas.mjs` checks
+the compiled app.
+
 ### Scenario: New surface adopts the hook
 
 - GIVEN a developer needs to add load-more to a new list surface
@@ -120,14 +141,20 @@ The mechanism SHALL be:
 1. A `getMessagesBefore(chatId, cursor, limit)` Server Action that
    returns messages with `created_at < cursor`, ordered ASC for
    prepend, with `nextCursor` = the oldest returned `created_at` (or
-   `null` if fewer than `limit` items returned).
+   `null` if fewer than `limit` items returned), requested through
+   `/api/segundo-plano` (see R1).
 2. A top sentinel `<div>` inside the scrollable message container.
-3. An `IntersectionObserver` with `threshold: 0.1` that, when the
-   sentinel becomes visible AND `hasMore && !isLoading`, snapshots
-   the scroll container's `{ scrollHeight, scrollTop }` to a ref
-   BEFORE calling `loadMore`.
-4. A `useLayoutEffect` keyed on `messages.length` that, when a
-   snapshot is pending, reads the new `scrollHeight` and sets
+3. An `IntersectionObserver` with `threshold: 0.1` that calls
+   `loadMore` when the sentinel becomes visible AND
+   `hasMore && !isLoading`. It is only set up again when the list
+   changes: a new observer fires at once if the sentinel is still
+   visible, and a page that failed would be requested over and over.
+4. A snapshot of the scroll container's `{ scrollHeight, scrollTop }`,
+   taken when the older page arrives, right before it is prepended.
+   Not when it is requested: meanwhile a message may arrive or the
+   user may scroll.
+5. A `useLayoutEffect` keyed on `messages` that, when a snapshot is
+   pending, reads the new `scrollHeight` and sets
    `scrollTop = prevScrollTop + (newScrollHeight - prevScrollHeight)`,
    then clears the snapshot.
 
@@ -165,8 +192,16 @@ the same pixel offset after the prepend (no visible jump).
 ### Scenario: load-older error preserves cursor for retry
 
 - GIVEN a `loadMore` rejects due to network failure
-- WHEN the user scrolls down then back up
-- THEN the sentinel re-fires and the same cursor is retried
+- THEN the chat says so and does not ask again while nothing changes
+- WHEN the user taps «Reintentar», or scrolls down then back up
+- THEN the same cursor is retried
+
+### Scenario: a slow load-older does not move what is being read
+
+- GIVEN a `loadMore` is in flight
+- WHEN a new message arrives, or the user scrolls down to read
+- THEN the visible messages stay where they are
+- AND they still do when the older page is prepended
 
 ---
 

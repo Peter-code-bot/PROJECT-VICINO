@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import dotenv from "dotenv";
+import { nuncaEnProduccion } from "./scripts/candado-de-escritura";
 dotenv.config({ path: ".env.local" });
 
 // SEGURO, anadido el 27-ago-2026 durante la auditoria.
@@ -12,9 +13,11 @@ dotenv.config({ path: ".env.local" });
 //
 // Vivia en la raiz de apps/web, trackeado, a un `tsx clean-and-seed-real.ts` de
 // distancia. Un autocompletado desafortunado se llevaba datos de produccion sin
-// preguntar. Ahora hay que decirlo a proposito:
+// preguntar. En produccion ya no corre, y en cualquier otra base hay que decirlo
+// a proposito:
 //
 //   VICINO_CONFIRMO_BORRADO=si npx tsx clean-and-seed-real.ts
+nuncaEnProduccion("clean-and-seed-real.ts");
 if (process.env.VICINO_CONFIRMO_BORRADO !== "si") {
   console.error("Este script BORRA filas de products_services y profiles en la base");
   console.error("que apunte NEXT_PUBLIC_SUPABASE_URL, con service_role y sin RLS.");

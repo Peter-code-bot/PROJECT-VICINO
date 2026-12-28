@@ -1,14 +1,14 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { ImagePlus, Loader2 } from "lucide-react";
 import { MessagePhotos } from "@/app/(marketplace)/chat/[id]/message-photos";
 import { useFirmasAdjuntos } from "@/hooks/use-firmas-adjuntos";
 import { conTope, esTope } from "@/lib/auth/con-tope";
 import { createClient } from "@/lib/supabase/client";
 import { CHAT_BUCKET, subirAdjuntos } from "@/lib/chat/attachments";
 import { crearClientePagos } from "@/lib/pagos/cliente";
-import { mensajePagos, SIN_RESPUESTA } from "@/lib/pagos/errores";
+import { mensajePagos, pudoHacerse, SIN_CONEXION } from "@/lib/pagos/errores";
 import { fechaAlFinal } from "@/lib/pagos/fechas";
 import { formatearCentavos } from "@/lib/pagos/montos";
 import { MOTIVOS_RECLAMO, type MotivoReclamo, type ReclamoVista } from "@/lib/pagos/tipos";
@@ -43,28 +43,48 @@ const RESULTADOS: Readonly<Record<string, string>> = {
   sin_efecto: "Decisión: el pago queda como estaba.",
 };
 
+const SE_ESTA_COBRANDO = "Se está cobrando el pago. Podrás enviar tu reclamo en cuanto termine.";
+/** Se mando justo cuando empezaba el cobro. Al terminar se puede mandar otra vez, asi que no dice que ya no se pueda. */
+const ESTABA_CAMBIANDO = "Tu reclamo no se envió: el pago estaba cambiando.";
+
 function largoValido(texto: string): boolean {
   const largo = texto.trim().length;
   return largo >= 10 && largo <= 1000;
 }
 
-/** El reclamo de una orden: lo que se reclamo, la respuesta y, si aplica, el formulario. */
+/**
+ * Las fotos suben antes que el reclamo: si fallan, no se mando nada. Solo se les echa la culpa si una no se pudo abrir,
+ * que llega sin causa, o si pesa de mas (413, suelto o dentro de un 400). Storage llama StorageUnknownError a un corte.
+ */
+function porQueNoSubieron(error: unknown): string {
+  if (esTope(error)) return "error_interno";
+  const causa = error instanceof Error ? (error.cause as { name?: string; status?: number; statusCode?: string } | undefined) : undefined;
+  if (!causa || causa.status === 413 || causa.statusCode === "413") return "evidencia_invalida";
+  return causa.name === "StorageUnknownError" ? SIN_CONEXION : "error_interno";
+}
+
+/**
+ * El reclamo de una orden: lo que se reclamo, la respuesta y, si aplica, el formulario. `enPausa` es mientras se cobra:
+ * no se puede empezar otro, y el que ya se estaba escribiendo espera con todo lo que lleva.
+ */
 export function ReclamoOrden(i: {
   ordenId: string;
   reclamo: ReclamoVista | null;
   chatId: string;
   userId: string;
   puedeAbrir: boolean;
+  enPausa: boolean;
   puedeResponder: boolean;
-  onCambio: () => void;
+  onCambio: (rechazo?: string) => void;
 }) {
   const { reclamo } = i;
+  // Sin caja propia: en pausa y sin nada escrito no pinta nada, y una caja vacia abriria un hueco en la tarjeta.
   return (
-    <div className="space-y-2">
+    <>
       {reclamo && <DetalleReclamo reclamo={reclamo} />}
-      {i.puedeAbrir && <AbrirReclamo ordenId={i.ordenId} chatId={i.chatId} userId={i.userId} onCambio={i.onCambio} />}
+      {(i.puedeAbrir || i.enPausa) && <AbrirReclamo ordenId={i.ordenId} chatId={i.chatId} userId={i.userId} enPausa={i.enPausa} onCambio={i.onCambio} />}
       {i.puedeResponder && reclamo && <ResponderReclamo reclamoId={reclamo.id} onCambio={i.onCambio} />}
-    </div>
+    </>
   );
 }
 
@@ -99,7 +119,13 @@ function FotosDelReclamo({ rutas }: { rutas: string[] }) {
   return <MessagePhotos adjuntos={rutas.map((path) => ({ path, tipo: "image" as const }))} firmas={firmas} esPropio={false} />;
 }
 
-function AbrirReclamo({ ordenId, chatId, userId, onCambio }: { ordenId: string; chatId: string; userId: string; onCambio: () => void }) {
+function AbrirReclamo({ ordenId, chatId, userId, enPausa, onCambio }: {
+  ordenId: string;
+  chatId: string;
+  userId: string;
+  enPausa: boolean;
+  onCambio: (rechazo?: string) => void;
+}) {
   const supabase = useMemo(() => createClient(), []);
   const cliente = useMemo(() => crearClientePagos(supabase), [supabase]);
   const [abierto, setAbierto] = useState(false);
@@ -127,7 +153,7 @@ function AbrirReclamo({ ordenId, chatId, userId, onCambio }: { ordenId: string; 
 
   async function enviar(evento: React.FormEvent) {
     evento.preventDefault();
-    if (enCurso.current) return;
+    if (enCurso.current || enPausa) return;
     if (motivo === "") return setError(mensajePagos("motivo_invalido"));
     if (!largoValido(descripcion)) return setError(mensajePagos("descripcion_invalida"));
     if (fotos.length > MAX_FOTOS) return setError(mensajePagos("evidencia_invalida"));
@@ -142,24 +168,25 @@ function AbrirReclamo({ ordenId, chatId, userId, onCambio }: { ordenId: string; 
     } catch (error: unknown) {
       enCurso.current = false;
       setEnviando(false);
-      setError(mensajePagos(esTope(error) ? "error_interno" : "evidencia_invalida"));
+      setError(mensajePagos(porQueNoSubieron(error)));
       // Vencido el plazo la subida sigue; al terminar se borra.
       if (esTope(error)) void subida.then(borrarFotos, () => {});
       return;
     }
     const resultado = await cliente.abrirReclamo({ ordenId, motivo, descripcion: descripcion.trim(), evidencia: rutas });
-    // Con error_interno o sin respuesta no se sabe si el reclamo se guardo (la
-    // respuesta pudo perderse despues del COMMIT): borrar ahi podria dejar un
-    // reclamo sin su evidencia, asi que las fotos se dejan.
-    const noSeGuardo = !resultado.ok && resultado.error !== "error_interno" && resultado.error !== SIN_RESPUESTA;
+    // Con error_interno, sin respuesta o con un corte no se sabe si el reclamo
+    // se guardo (la respuesta pudo perderse despues del COMMIT): borrar ahi
+    // podria dejar un reclamo sin su evidencia, asi que las fotos se dejan.
+    const noSeGuardo = !resultado.ok && resultado.error !== "error_interno" && !pudoHacerse(resultado.error);
     if (noSeGuardo && rutas.length > 0) borrarFotos(rutas);
     enCurso.current = false;
     setEnviando(false);
-    onCambio();
     if (!resultado.ok) {
-      setError(mensajePagos(resultado.error));
+      onCambio(resultado.error);
+      setError(resultado.error === "estado_no_permite" ? ESTABA_CAMBIANDO : mensajePagos(resultado.error));
       return;
     }
+    onCambio();
     setAbierto(false);
     setMotivo("");
     setDescripcion("");
@@ -167,6 +194,7 @@ function AbrirReclamo({ ordenId, chatId, userId, onCambio }: { ordenId: string; 
   }
 
   if (!abierto) {
+    if (enPausa) return null;
     return (
       <button type="button" onClick={() => setAbierto(true)} className={cn(control, "w-full border border-border bg-card-2")}>
         Reportar un problema
@@ -174,8 +202,12 @@ function AbrirReclamo({ ordenId, chatId, userId, onCambio }: { ordenId: string; 
     );
   }
 
+  // Uno que ya va en camino no espera: la base contesta si lo recibio.
+  const espera = enPausa && !enviando;
+  const idEspera = `reclamo-espera-${ordenId}`;
+
   return (
-    <form onSubmit={enviar} className="space-y-2 rounded-xl bg-card-2 p-3">
+    <form onSubmit={enviar} className="relative space-y-2 rounded-xl bg-card-2 p-3">
       <fieldset className="space-y-1">
         <legend className="text-sm font-semibold">¿Qué pasó?</legend>
         {MOTIVOS_RECLAMO.map((valor) => (
@@ -197,25 +229,34 @@ function AbrirReclamo({ ordenId, chatId, userId, onCambio }: { ordenId: string; 
         />
         <span className="block text-right text-xs text-fg-muted">{descripcion.trim().length}/1000</span>
       </label>
-      <div className="space-y-1 text-sm">
-        <label className="block">
-          Fotos (opcional, hasta {MAX_FOTOS})
-          <input
-            ref={inputFotos}
-            type="file"
-            accept="image/*"
-            multiple
-            disabled={enviando || fotos.length >= MAX_FOTOS}
-            onChange={(e) => elegirFotos(e.target.files)}
-            className="mt-1 block w-full text-sm"
-          />
-        </label>
+      <div className="relative space-y-1 text-sm">
+        <p>Fotos (opcional)</p>
+        <button
+          type="button"
+          disabled={enviando || fotos.length >= MAX_FOTOS}
+          onClick={() => inputFotos.current?.click()}
+          className={cn(control, "w-full border border-border bg-card")}
+        >
+          <ImagePlus size={16} aria-hidden />
+          Elegir fotos ({fotos.length} de {MAX_FOTOS})
+        </button>
+        {/* El control es el boton de arriba; este campo solo abre las fotos del telefono. */}
+        <input
+          ref={inputFotos}
+          type="file"
+          accept="image/*"
+          multiple
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={(e) => elegirFotos(e.target.files)}
+          className="sr-only"
+        />
         {fotos.length > 0 && (
           <ul className="space-y-1">
             {fotos.map((foto, indice) => (
               <li key={`${foto.name}-${indice}`} className="flex items-center justify-between gap-2">
                 <span className="min-w-0 truncate">{foto.name}</span>
-                <button type="button" disabled={enviando} onClick={() => setFotos((actuales) => actuales.filter((_, j) => j !== indice))} className={cn(control, "text-brand-hi")}>
+                <button type="button" disabled={enviando} onClick={() => setFotos((actuales) => actuales.filter((_, j) => j !== indice))} className={cn(control, "text-brand-texto")}>
                   Quitar
                 </button>
               </li>
@@ -224,8 +265,10 @@ function AbrirReclamo({ ordenId, chatId, userId, onCambio }: { ordenId: string; 
         )}
       </div>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      {/* Puesta desde antes: un lector de pantalla solo dice lo que cambia en una zona que ya estaba. */}
+      <p id={idEspera} role="status" className={espera ? "text-sm text-fg-muted" : "sr-only"}>{espera && SE_ESTA_COBRANDO}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={enviando} className={cn(control, "flex-1 bg-brand text-white")}>
+        <button type="submit" disabled={enviando || espera} aria-describedby={espera ? idEspera : undefined} className={cn(control, "flex-1 bg-brand text-white")}>
           {enviando && <Loader2 size={16} aria-hidden className="animate-spin" />}
           Enviar reclamo
         </button>

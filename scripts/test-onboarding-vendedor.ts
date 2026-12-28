@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import vm from "node:vm";
+import { abrir } from "./lib/navegador.mjs";
 
 const web = fileURLToPath(new URL("../apps/web", import.meta.url));
 const require = createRequire(new URL("../apps/web/package.json", import.meta.url));
@@ -83,6 +84,16 @@ test("existing business data is hydrated instead of replaced with empty defaults
   assert.equal(f.rpcCalls.length, 0);
 });
 
+test("volver a vender conserva el negocio: apagar el modo vendedor lo deja como «casual» en la base", async () => {
+  const tipo = async (perfil: Record<string, unknown>) => {
+    const page = await load(pageFile, fixture({ profile: { has_seen_onboarding: true, seller_type: "casual", nombre_negocio: null, ...perfil } }));
+    return (await page.default()).props.tipoInicial;
+  };
+  assert.equal(await tipo({ es_vendedor: false, nombre_negocio: "Tienda Ana" }), "business");
+  assert.equal(await tipo({ es_vendedor: false }), "casual");
+  assert.equal(await tipo({ es_vendedor: true, alta_vendedor_paso: "publicacion", nombre_negocio: "Tienda Ana" }), "casual");
+});
+
 test("profile read errors display recovery without restarting or mutating the account", async () => {
   const f = fixture({ readError: { code: "42501", message: "private internal details" } });
   const page = await load(pageFile, f);
@@ -118,7 +129,7 @@ test("omitted optional data sends undefined so the RPC preserves existing values
   const f = fixture();
   const action = await load(actionFile, f);
   assert.equal((await action.activarModoVendedor({ categoria: "comida", tipo: "casual", nombreNegocio: "", descripcionNegocio: "", metodosPago: "", foto: "" })).success, true);
-  const args = f.rpcCalls[0].args;
+  const args = f.rpcCalls[0]!.args;
   assert.equal(args.p_nombre_negocio, undefined);
   assert.equal(args.p_descripcion_negocio, undefined);
   assert.equal(args.p_metodos_pago_aceptados, undefined);
@@ -135,7 +146,7 @@ test("database internals never appear in the activation error", async () => {
 });
 
 test("seller UI: skip remains available with missing category and never activates", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await mountSeller(page, {});
@@ -156,7 +167,7 @@ test("seller UI: skip remains available with missing category and never activate
 });
 
 test("seller UI: one datum per page, skipped edits stay out of review and final activation runs once", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await mountSeller(page, { categoriaInicial: "comida", tipoInicial: "business", nombreNegocioInicial: "Tienda Ana", descripcionNegocioInicial: "Descripción guardada", metodosPagoIniciales: ["Efectivo"], fotoInicial: "https://fixture.invalid/avatar.jpg" }, { holdActivation: true });
@@ -203,13 +214,13 @@ test("seller UI: one datum per page, skipped edits stay out of review and final 
     assert.equal(calls[0].nombreNegocio, "Tienda nueva");
     assert.equal(calls[0].descripcionNegocio, "Descripción guardada");
     assert.equal(calls[0].metodosPago, "Efectivo");
-    assert.equal(calls[0].foto, "https://fixture.invalid/avatar.jpg");
+    assert.equal(calls[0].foto, "", "la del perfil no se manda: la base deja la que tenga ahora");
     assert.deepEqual(await page.evaluate(() => (window as any).fixture.routes), ["/vender"]);
   } finally { await browser.close(); }
 });
 
 test("seller UI: skipping an edited business name preserves the accepted name", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await mountSeller(page, { categoriaInicial: "comida", tipoInicial: "business", nombreNegocioInicial: "Tienda Ana" });
@@ -231,7 +242,7 @@ test("seller UI: skipping an edited business name preserves the accepted name", 
 });
 
 test("seller UI: missing business name can still finish exploring without activation", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await mountSeller(page, { categoriaInicial: "comida", tipoInicial: "business" });
@@ -248,7 +259,7 @@ test("seller UI: missing business name can still finish exploring without activa
 });
 
 test("seller UI: an active seller enters publishing or home without reactivation", async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   try {
     for (const [button, destination] of [["Crear publicación", "/vender"], ["Omitir", "/"]]) {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

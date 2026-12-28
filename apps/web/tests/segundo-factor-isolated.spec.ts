@@ -1,7 +1,7 @@
 /**
  * Pantalla del segundo factor, aislada: el componente real empaquetado con
  * esbuild, con `supabase.auth.mfa` simulado en el navegador y Sentry espiado.
- * También la de cualquier cuenta (escribir el código al entrar, o quitarlo), el aviso que lleva a ella y el diálogo de «Resolver y ocultar» en el
+ * También la de cualquier cuenta (escribir el código al entrar, o quitarlo), el aviso que lleva a ella y el diálogo de «Suspender autor» en el
  * reporte de una persona, con las acciones del servidor simuladas. Sin
  * servidor, sin Supabase y sin red. Corre en escritorio (1280x800) y a 375x812.
  *
@@ -495,7 +495,7 @@ for (const tema of ["claro", "oscuro"] as const) {
   });
 }
 
-test("resolver y ocultar a una persona: pide la clave, dice por que no y al aceptar cierra el reporte", async ({ page }, testInfo) => {
+test("suspender a una persona desde su reporte: pide la clave, dice por que no y al aceptar la suspende", async ({ page }, testInfo) => {
   const motivo = "Esta acción pide tu segundo factor. Recarga la página, pulsa «Verificar con segundo factor» y vuelve a intentarlo.";
   await abrir(page);
   await page.evaluate((error) => {
@@ -505,9 +505,9 @@ test("resolver y ocultar a una persona: pide la clave, dice por que no y al acep
     w.montarReporte({ reportId: "reporte", targetId: "persona", targetType: "user", isAdmin: true });
   }, motivo);
 
-  await page.getByRole("button", { name: "Resolver y ocultar" }).click();
+  await page.getByRole("button", { name: "Suspender autor" }).click();
   const dialogo = page.getByRole("dialog", { name: "Confirmar acción de seguridad" });
-  await expect(dialogo).toContainText("Resolver el reporte y suspender la cuenta.");
+  await expect(dialogo).toContainText("Suspender cuenta de usuario.");
   const clave = dialogo.getByLabel("Clave de seguridad del panel");
   await expect(clave).toBeFocused();
   await expect(dialogo.getByRole("button", { name: "Confirmar" })).toBeDisabled();
@@ -518,10 +518,10 @@ test("resolver y ocultar a una persona: pide la clave, dice por que no y al acep
   await expect(dialogo.getByRole("alert")).toHaveText(motivo);
   await expect(dialogo.getByRole("button", { name: "Confirmar" })).toBeInViewport({ ratio: 1 });
   expect(await sinScrollHorizontal(page)).toBe(true);
-  await page.screenshot({ path: testInfo.outputPath("resolver-y-ocultar.png") });
+  await page.screenshot({ path: testInfo.outputPath("suspender-autor.png") });
 
   await dialogo.getByRole("button", { name: "Confirmar" }).click();
   await expect(dialogo).toHaveCount(0);
-  const resolver = 'resolveReport["reporte",{"hideTarget":true,"claveDeSeguridad":"clave-de-prueba"}]';
-  expect(await llamadas(page)).toEqual([resolver, resolver, "aviso: Resuelto y ocultado", "refresh"]);
+  const suspender = 'suspendUser["persona","clave-de-prueba"]';
+  expect(await llamadas(page)).toEqual([suspender, suspender, "aviso: Usuario suspendido", "refresh"]);
 });

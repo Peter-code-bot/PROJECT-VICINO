@@ -33,17 +33,16 @@ const redis = hasUpstash ? Redis.fromEnv() : null;
 
 // Que la ausencia se oiga.
 //
-// La estrategia de arranque de arriba es correcta -- no romperle el entorno a
-// nadie por una dependencia ausente -- pero tenia un agujero: en produccion, sin
-// las credenciales, TODOS los limites de este archivo se vuelven un no-op y no
-// lo dice nadie. El login queda sin freno contra fuerza bruta, las escrituras
-// sin freno contra scripts, la busqueda sin freno contra scraping, y la unica
-// senal es que no pasa nada.
+// Sin las credenciales todos los limitadores de este archivo valen null. Con
+// eso enforce() y check() dejan pasar, para no romperle el entorno a nadie por
+// una dependencia ausente (menos la clave del panel, que en produccion cierra);
+// enforceStrict() y checkStrict(), los de crear la cuenta y darse de baja,
+// cierran siempre.
 //
-// Comprobado el 27-ago-2026 contra vicinomarket.com: 48 peticiones seguidas a
-// /auth/callback-server, cuyo limite declarado es 20/min por IP, devolvieron
-// las 48 un 200. O sea que hoy esto es exactamente lo que describe el parrafo
-// anterior.
+// En desarrollo es lo esperado. En produccion seria quedarse sin freno en el
+// login, las escrituras y la busqueda sin que nadie lo dijera: paso hasta el
+// 4-oct-2026, cuando entraron las credenciales. Ese dia /auth/callback-server,
+// que admite 20/min por IP, ya rechazo la peticion 21.
 //
 // Hoy la senal que cuenta es el guard de build (scripts/check-rate-limit-env.mjs):
 // desde 6eb060c ROMPE el despliegue de produccion si faltan las credenciales, y
@@ -102,9 +101,29 @@ function makeLimiter(
   });
 }
 
-// Auth pages (login, register, forgot-password) — slow credential stuffing.
-// Per IP. Tight ceiling on purpose; legitimate users rarely retry > 5 times.
+// Entrar, registrarse y la contraseña que pide la baja. Cinco en quince minutos:
+// quien se sabe su contraseña rara vez la falla mas veces. Nunca por IP sola,
+// porque por una IP salen a internet una escuela o un tianguis enteros. Entrar
+// cuenta por red MAS correo: por correo solo, cualquiera podria bloquear la
+// entrada de otra persona. Registrarse, por correo; la baja, por cuenta.
 export const authRateLimit = makeLimiter("15 m", 5, "rl:auth");
+
+// Las mismas puertas, por red: holgados, porque detras hay gente distinta.
+//
+// Entrar: 40 es un salon entero entrando a la vez, y sigue frenando a quien
+// prueba una contraseña contra muchos correos.
+export const entrarIpRateLimit = makeLimiter("15 m", 40, "rl:entrar-ip");
+// Registrarse: 30 es un grupo entero haciendo su cuenta a la vez. Menos que
+// entrar porque cada alta manda un correo. Si la respuesta es que ese correo ya
+// tiene cuenta, el intento gasta GASTO_DE_EXISTENTE mas: caben cinco.
+export const registroIpRateLimit = makeLimiter("15 m", 30, "rl:registro-ip");
+export const GASTO_DE_EXISTENTE = 5;
+// Recuperar la contraseña: 20, contando pedir el enlace y poner la nueva. La
+// olvida menos gente de la que entra.
+export const recuperarIpRateLimit = makeLimiter("15 m", 20, "rl:recuperar-ip");
+// Y por correo, que protege el buzon de un tercero: cualquiera puede escribir el
+// correo de otra persona. Cinco por hora, como el reenvio de codigos.
+export const recuperarRateLimit = makeLimiter("1 h", 5, "rl:recuperar");
 
 // OAuth callback — Supabase occasionally retries the callback in OAuth flows,
 // so this gets its own, more permissive tier to avoid breaking legitimate
@@ -115,6 +134,10 @@ export const oauthCallbackRateLimit = makeLimiter("1 m", 20, "rl:oauth-cb");
 // admin actions, etc.). Per user. 30/min is well above human pace but blocks
 // scripted abuse.
 export const writeRateLimit = makeLimiter("1 m", 30, "rl:write");
+
+// Los cambios de perfil y las consultas de ID no guardan eventos de analítica.
+export const profileEditWriteRateLimit = makeLimiter("1 m", 30, "rl:profile-edit", false);
+export const profileUsernameLookupRateLimit = makeLimiter("1 m", 60, "rl:profile-username", false);
 
 // Read receipts are background acknowledgements, not sends. Sharing the write
 // quota would let incoming messages exhaust the user's ability to reply.
@@ -134,6 +157,12 @@ export const readHeavyRateLimit = makeLimiter("1 m", 60, "rl:read");
 // guarda el contador de la ventana, con la IP en su clave, y caduca a los dos
 // minutos.
 export const unirseRateLimit = makeLimiter("1 m", 300, "rl:unirse", false);
+
+// Navegar: abrir una pagina (`pagina:`, en proxy.ts), los datos de la sesion que
+// pide al abrirse (`sesion:`) y bajar por el feed (`feed:`), cada cosa en su
+// cubeta. Por IP, y 300 por lo mismo que la invitacion: a unas diez por minuto y
+// persona, en 60 caben seis navegando a la vez y en 300, treinta.
+export const paginaRateLimit = makeLimiter("1 m", 300, "rl:pagina");
 
 // Contraseña de seguridad del panel de admin (cambios de rol). Por cuenta
 // admin. Sin un freno propio, el modal de confirmacion seria un oraculo:
@@ -173,6 +202,17 @@ export const webhookWhatsAppRateLimit = makeLimiter("1 m", 600, "rl:wa-webhook",
 // (30 por minuto), porque es ejecutable con la llave anon sin pasar por aqui.
 export const whatsappEnvioRateLimit = makeLimiter("1 m", 30, "rl:wa-envio", false);
 
+// Lo mismo para la bandeja de Instagram y Messenger, con cubetas propias: un pico
+// en una red no debe frenar los mensajes de otra.
+export const webhookMetaRateLimit = makeLimiter("1 m", 600, "rl:meta-webhook", false);
+export const metaEnvioRateLimit = makeLimiter("1 m", 30, "rl:meta-envio", false);
+
+// Los pasos de «Mis redes» en conectar.vicinomarket.com, que no tiene sesion: por
+// IP, en resumen y con fecha (lib/cubeta-ip.ts). Conectar una cuenta gasta dos o
+// tres; sesenta deja conectar a la vez a un mercado entero con la misma red. Un pase
+// no depende de esto: son 256 bits al azar.
+export const viajeDeRedRateLimit = makeLimiter("1 m", 60, "rl:viaje-redes", false);
+
 // Reportes de contenido, menos los de seguridad infantil.
 //
 // Por cuenta: tres reportes ocultan algo, y cada uno le da trabajo al equipo.
@@ -195,7 +235,7 @@ export const reportUrgenteRateLimit = makeLimiter("1 m", 30, "rl:report-urgente"
 // identidad una vez, y si sale mal reintenta un par de veces con otra foto.
 export const verificacionRateLimit = makeLimiter("1 h", 5, "rl:verificacion");
 
-// Codigo de verificacion por correo. Tres limitadores porque son tres abusos
+// Codigo de verificacion por correo. Cuatro limitadores porque son abusos
 // distintos y una sola cuota no los cubre.
 //
 // Por correo al COMPROBAR: es la defensa contra adivinar el codigo. Va por
@@ -205,16 +245,21 @@ export const verificacionRateLimit = makeLimiter("1 h", 5, "rl:verificacion");
 // gordos y sigue dejando el espacio de seis digitos fuera de alcance.
 //
 // Por IP al COMPROBAR: la cuota por correo no frena a quien prueba un codigo
-// contra mil correos distintos. Mas holgada porque una IP puede ser un barrio.
+// contra mil correos distintos. Mas holgada porque una IP puede ser un barrio:
+// noventa son las 30 altas que caben por red, a tres intentos cada una.
 //
 // Por correo al REENVIAR: esto no protege a VICINO, protege la bandeja de
 // entrada de un tercero. Sin freno, cualquiera escribe el correo de otra
 // persona y le llena el buzon. Supabase ya impone 60 s entre envios al mismo
 // correo (smtp_max_frequency); esto pone el techo de la hora.
+//
+// Por IP al REENVIAR: lo mismo contra muchos buzones. Cuarenta por hora, para que
+// de las 120 altas que caben por red en ese rato una de cada tres pueda pedir
+// otro codigo.
 export const otpVerifyRateLimit = makeLimiter("15 m", 10, "rl:otp-verify");
-export const otpVerifyIpRateLimit = makeLimiter("15 m", 30, "rl:otp-verify-ip");
+export const otpVerifyIpRateLimit = makeLimiter("15 m", 90, "rl:otp-verify-ip");
 export const otpResendRateLimit = makeLimiter("1 h", 5, "rl:otp-resend");
-export const otpResendIpRateLimit = makeLimiter("1 h", 15, "rl:otp-resend-ip");
+export const otpResendIpRateLimit = makeLimiter("1 h", 40, "rl:otp-resend-ip");
 
 // Emision de tokens de MapKit (/api/mapkit/token). Cada peticion firma un
 // ES256 y devuelve una credencial de 30 minutos contra la cuenta de Apple
@@ -267,7 +312,18 @@ export const walletEmitRateLimit = makeLimiter("1 m", 5, "rl:wallet-emitir");
 // registro de dispositivos.
 export const walletWebServiceRateLimit = makeLimiter("1 m", 60, "rl:wallet-apple");
 
-type EnforceResult = { ok: true } | { ok: false; error: string };
+/**
+ * `segundos`: cuanto falta para volver a intentarlo, si el contador lo dijo.
+ * `sinFreno`: enforceStrict cerro porque el contador no contesta, no por el tope.
+ */
+type EnforceResult = { ok: true } | { ok: false; error: string; segundos?: number; sinFreno?: true };
+
+/** Al tope. `reset` es cuando acaba la ventana, en milisegundos: a mas tardar entonces vuelve a caber uno. Si no viene, solo el texto. */
+function alTope(reset: number | undefined): EnforceResult {
+  const error = "Demasiadas solicitudes. Espera un momento e intenta de nuevo.";
+  const segundos = Math.ceil(((reset ?? 0) - Date.now()) / 1000);
+  return segundos > 0 ? { ok: false, error, segundos } : { ok: false, error };
+}
 
 /**
  * Por que fallo el freno, sin de quien era: el SDK pega a su error las ordenes
@@ -308,17 +364,14 @@ export async function enforce(
     return { ok: true };
   }
   try {
-    const { success, reason } = await limit.limit(identifier);
+    const { success, reason, reset } = await limit.limit(identifier);
     if (estrictoAdmin && reason === "timeout") {
       return {
         ok: false,
         error: "No pudimos validar el límite de seguridad del panel. Intenta de nuevo más tarde.",
       };
     }
-    if (!success) {
-      return { ok: false, error: "Demasiadas solicitudes. Espera un momento e intenta de nuevo." };
-    }
-    return { ok: true };
+    return success ? { ok: true } : alTope(reset);
   } catch (err) {
     if (estrictoAdmin) {
       console.error("[rate-limit] fail-closed admin-seguridad:", motivoDe(err));
@@ -333,14 +386,15 @@ export async function enforce(
 }
 
 /** Duplicate-email lookup must never run without a working throttle. */
-export async function enforceStrict(limit: Ratelimit | null, identifier: string): Promise<EnforceResult> {
-  if (!limit) return { ok: false, error: "No pudimos comprobar el correo. Intenta de nuevo más tarde." };
+export async function enforceStrict(limit: Ratelimit | null, identifier: string, gasto = 1): Promise<EnforceResult> {
+  const cerrado = { ok: false, error: "No pudimos comprobar el correo. Intenta de nuevo más tarde.", sinFreno: true } as const;
+  if (!limit) return cerrado;
   try {
-    const { success, reason } = await limit.limit(identifier);
-    if (reason === "timeout") return { ok: false, error: "No pudimos comprobar el correo. Intenta de nuevo más tarde." };
-    return success ? { ok: true } : { ok: false, error: "Demasiadas solicitudes. Espera un momento e intenta de nuevo." };
+    const { success, reason, reset } = await limit.limit(identifier, { rate: gasto });
+    if (reason === "timeout") return cerrado;
+    return success ? { ok: true } : alTope(reset);
   } catch {
-    return { ok: false, error: "No pudimos comprobar el correo. Intenta de nuevo más tarde." };
+    return cerrado;
   }
 }
 

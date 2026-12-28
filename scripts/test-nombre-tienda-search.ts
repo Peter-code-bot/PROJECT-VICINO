@@ -14,13 +14,13 @@ const { renderToStaticMarkup } = requireWeb("react-dom/server");
 const store = { nombre: "Marta Prueba", es_vendedor: true, seller_type: "business", nombre_negocio: "Zafiro", trust_level: "nuevo", average_rating: 0, reviews_count: 0 };
 type Profile = Omit<typeof store, "nombre_negocio"> & { nombre_negocio: string | null };
 type Params = { q?: string; category?: string; page?: string; tipo?: string; price_min?: string; price_max?: string; sort?: string; lat?: string; lng?: string; radio?: string };
-type Call = { table: string; rpc: boolean; input?: Record<string, unknown>; select: string; filters: [string, unknown][]; orders: [string, unknown][]; range?: [number, number]; executed: boolean };
+type Call = { table: string; input?: Record<string, unknown>; select: string; filters: [string, unknown][] };
 
-function fixture(profile: Profile, canonicalRpcName = "Zafiro") {
+function fixture(profile: Profile) {
   const calls: Call[] = [];
   const products = Array.from({ length: 21 }, (_, index) => ({ id: `synthetic-${index}`, titulo: "Playera lisa", precio: 350, imagen_principal: null, categoria: "ropa", slug: `playera-${index}`, precio_negociable: false, modo_precio: "fijo", created_at: "2026-10-03T12:00:00Z", ventas_count: 0, product_categories: [] }));
-  function query(table: string, rpc = false, input?: Record<string, unknown>) {
-    const call: Call = { table, rpc, input, select: "", filters: [], orders: [], executed: false };
+  function query(table: string, input?: Record<string, unknown>) {
+    const call: Call = { table, input, select: "", filters: [] };
     calls.push(call);
     const builder = {
       select(columns: string) { call.select = columns; return builder; },
@@ -29,35 +29,34 @@ function fixture(profile: Profile, canonicalRpcName = "Zafiro") {
       eq(column: string, value: unknown) { call.filters.push([column, value]); return builder; },
       in(column: string, value: unknown) { call.filters.push([column, value]); return builder; },
       or(value: string) { call.filters.push(["or", value]); return builder; },
-      gte(column: string, value: unknown) { call.filters.push([`gte:${column}`, value]); return builder; },
-      lte(column: string, value: unknown) { call.filters.push([`lte:${column}`, value]); return builder; },
-      order(column: string, options: unknown) { call.orders.push([column, options]); return builder; },
-      range(first: number, last: number) { call.range = [first, last]; return builder; },
-      maybeSingle() { call.executed = true; return Promise.resolve({ data: { id: "synthetic-category" }, error: null }); },
+      order() { return builder; },
+      maybeSingle() { return Promise.resolve({ data: { activo: true }, error: null }); },
+      // The database filters and orders; from all of them it cuts the page it is asked for.
+      single() {
+        assert.equal(table, "buscar_publicaciones");
+        const first = Number(input?.p_desde);
+        return Promise.resolve({ data: { total: products.length, ids: products.slice(first, first + Number(input?.p_cuantas)).map(product => product.id) }, error: null });
+      },
       then(resolve: (value: unknown) => unknown, reject?: (error: unknown) => unknown) {
-        call.executed = true;
-        if (table === "profiles") return Promise.resolve({ data: [], error: null }).then(resolve, reject);
-        if (table === "product_categories") {
-          const primary = call.filters.some(([column, value]) => column === "is_primary" && value === true);
-          return Promise.resolve({ data: primary ? products.map(product => ({ product_id: product.id })) : [], error: null }).then(resolve, reject);
-        }
+        if (table !== "products_services") return Promise.resolve({ data: [], error: null }).then(resolve, reject);
         // Model PostgREST: omitted profile columns never reach the renderer.
-        const columns = /profiles!inner\(([^)]+)\)/.exec(call.select)?.[1].split(",").map(column => column.trim()) ?? [];
+        const columns = /profiles!inner\(([^)]+)\)/.exec(call.select)?.[1]?.split(",").map(column => column.trim()) ?? [];
         const projected = Object.fromEntries(Object.entries(profile).filter(([column]) => columns.includes(column)));
-        const rows = products.map(product => ({ ...product, profiles: rpc ? { nombre: canonicalRpcName, trust_level: "nuevo", average_rating: 0, reviews_count: 0 } : projected }));
-        return Promise.resolve({ data: call.range ? rows.slice(call.range[0], call.range[1] + 1) : rows, count: rows.length, error: null }).then(resolve, reject);
+        const ids = call.filters.find(([column]) => column === "id")?.[1] as string[];
+        const rows = products.filter(product => ids.includes(product.id)).map(product => ({ ...product, profiles: projected }));
+        return Promise.resolve({ data: rows, error: null }).then(resolve, reject);
       },
     };
     return builder;
   }
-  return { calls, client: { from: (table: string) => query(table), rpc: (name: string, input: Record<string, unknown>) => query(name, true, input) } };
+  return { calls, client: { from: (table: string) => query(table), rpc: (name: string, input: Record<string, unknown>) => query(name, input) } };
 }
 
 const external = ["@/lib/supabase/server", "next/headers", "@/lib/session-auth", "@/lib/university-data", "./search-filters", "@sentry/nextjs", "@/hooks/use-favorite", "next/link", "next/image"];
 const bundled = esbuild.build({ entryPoints: [path.join(web, "app/(marketplace)/buscar/page.tsx")], bundle: true, write: false, platform: "node", format: "cjs", jsx: "automatic", tsconfig: path.join(web, "tsconfig.json"), packages: "external", external, logLevel: "silent" });
 
-async function renderSearch(profile: Profile, params: Params = {}, canonicalRpcName = "Zafiro") {
-  const f = fixture(profile, canonicalRpcName);
+async function renderSearch(profile: Profile, params: Params = {}) {
+  const f = fixture(profile);
   const anchor = ({ children, href, prefetch: _prefetch, ...props }: any) => React.createElement("a", { ...props, href }, children);
   const image = ({ fill: _fill, priority: _priority, ...props }: any) => React.createElement("img", props);
   const mocks: Record<string, unknown> = {
@@ -74,10 +73,20 @@ async function renderSearch(profile: Profile, params: Params = {}, canonicalRpcN
   const module = { exports: {} as { default: (props: { searchParams: Promise<Params> }) => Promise<unknown> } };
   new vm.Script((await bundled).outputFiles[0].text).runInNewContext({ module, exports: module.exports, require: (name: string) => Object.hasOwn(mocks, name) ? mocks[name] : requireWeb(name), console, process, setTimeout, clearTimeout, URL, URLSearchParams, crypto });
   const html = renderToStaticMarkup(await module.exports.default({ searchParams: Promise.resolve(params) }));
-  return { ...f, html };
+  const searches = f.calls.filter(call => call.table === "buscar_publicaciones");
+  const lookups = f.calls.filter(call => call.table === "products_services");
+  assert.deepEqual([searches.length, lookups.length], [1, 1], "One search and one read of what it found");
+  return {
+    html,
+    // As it travels: JSON leaves out what goes empty.
+    asked: JSON.parse(JSON.stringify(searches[0]!.input)) as Record<string, unknown>,
+    select: lookups[0]!.select,
+    ids: lookups[0]!.filters.find(([column]) => column === "id")?.[1] as string[],
+    category: f.calls.find(call => call.table === "categories"),
+  };
 }
 
-test("SearchPage without location projects store identity into the real product cards", async () => {
+test("SearchPage projects store identity into the real product cards", async () => {
   for (const [profile, expected] of [
     [store, "Zafiro"],
     [{ ...store, nombre_negocio: "Zafiro Nueva" }, "Zafiro Nueva"],
@@ -89,42 +98,25 @@ test("SearchPage without location projects store identity into the real product 
     const result = await renderSearch(profile);
     assert.ok(result.html.includes(expected), `Visible card must show ${expected}`);
     if (expected !== "Marta Prueba") assert.ok(!result.html.includes("Marta Prueba"));
-    const query = result.calls.find(call => call.executed && call.table === "products_services")!;
-    assert.ok(query && !query.rpc);
-    for (const column of ["es_vendedor", "seller_type", "nombre_negocio"]) assert.ok(query.select.includes(column));
-    assert.deepEqual(query.range, [0, 19]);
+    for (const column of ["es_vendedor", "seller_type", "nombre_negocio"]) assert.ok(result.select.includes(column));
+    assert.equal(result.ids.length, 20);
   }
 });
 
-test("fallback category/page/price/type filters remain intact after a store rename", async () => {
+test("category/page/price/type filters remain intact after a store rename", async () => {
   const result = await renderSearch({ ...store, nombre_negocio: "Zafiro Nueva" }, { q: "Playera", category: "ropa", page: "2", tipo: "producto", price_min: "100", price_max: "2000", sort: "price_asc" });
   assert.ok(result.html.includes("Zafiro Nueva"));
   assert.ok(!result.html.includes("Marta Prueba"));
-  const query = result.calls.find(call => call.executed && call.table === "products_services")!;
-  assert.equal(query.rpc, false);
-  assert.ok(query.filters.some(([column, value]) => column === "estatus" && value === "disponible"));
-  assert.ok(query.filters.some(([column, value]) => column === "tipo" && value === "producto"));
-  assert.ok(query.filters.some(([column, value]) => column === "gte:precio" && value === 100));
-  assert.ok(query.filters.some(([column, value]) => column === "lte:precio" && value === 2000));
-  assert.ok(query.filters.some(([column, value]) => column === "id" && Array.isArray(value) && value.length === 21));
-  assert.ok(query.filters.some(([column, value]) => column === "or" && String(value).includes("titulo.imatch.")));
-  const category = result.calls.find(call => call.executed && call.table === "categories")!;
-  assert.ok(category.filters.some(([column, value]) => column === "slug" && value === "ropa"));
+  assert.deepEqual(result.asked, { p_texto: "Playera", p_categoria: "ropa", p_tipo: "producto", p_precio_min: 100, p_precio_max: 2000, p_orden: "price_asc", p_desde: 20, p_cuantas: 20 });
+  assert.equal(result.ids.join(), "synthetic-20");
+  assert.ok(result.category?.filters.some(([column, value]) => column === "slug" && value === "ropa"));
   assert.match(result.html, /Página 2 de 2/);
 });
 
-test("nearby SearchPage preserves canonical RPC identity and its location/filter contract", async () => {
+test("nearby SearchPage preserves store identity and its location/filter contract", async () => {
   const result = await renderSearch(store, { q: "Playera", lat: "19.4326", lng: "-99.1332", radio: "5000", page: "2", tipo: "producto", price_min: "100", sort: "price_desc" });
   assert.ok(result.html.includes("Zafiro"));
   assert.ok(!result.html.includes("Marta Prueba"));
-  const query = result.calls.find(call => call.executed && call.rpc)!;
-  assert.equal(query.table, "search_nearby_products_v4");
-  assert.equal(query.input?.user_lat, 19.4326);
-  assert.equal(query.input?.user_lng, -99.1332);
-  assert.equal(query.input?.radius_meters, 5000);
-  assert.equal(query.input?.search_term, "Playera");
-  assert.equal(query.input?.sin_limite, true);
-  assert.deepEqual(query.range, [20, 39]);
-  assert.ok(query.orders.some(([column]) => column === "precio"));
-  assert.ok(!result.calls.some(call => call.executed && call.table === "products_services"));
+  assert.deepEqual(result.asked, { p_texto: "Playera", p_tipo: "producto", p_precio_min: 100, p_lat: 19.4326, p_lng: -99.1332, p_radio: 5000, p_orden: "price_desc", p_desde: 20, p_cuantas: 20 });
+  assert.equal(result.ids.join(), "synthetic-20");
 });

@@ -143,6 +143,7 @@ const MATRIZ = [
   ['/notificaciones', { V: '/login?next=/notificaciones', N: '/bienvenida?next=/notificaciones', O: '/notificaciones', S: '/notificaciones' }],
   ['/configuracion', { V: '/login?next=/configuracion', N: '/bienvenida?next=/configuracion', O: '/configuracion', S: '/configuracion' }],
   ['/configuracion/notificaciones', { V: '/login?next=/configuracion/notificaciones', N: '/bienvenida?next=/configuracion/notificaciones', O: '/configuracion/notificaciones', S: '/configuracion/notificaciones' }],
+  ['/configuracion/bloqueados', { V: '/login?next=/configuracion/bloqueados', N: '/bienvenida?next=/configuracion/bloqueados', O: '/configuracion/bloqueados', S: '/configuracion/bloqueados' }],
   ['/settings', { V: '/login?next=/settings', N: '/bienvenida?next=/settings', O: '/configuracion', S: '/configuracion' }],
   ['/historial', { V: '/login?next=/historial', N: '/bienvenida?next=/historial', O: '/historial', S: '/historial' }],
   ['/seller', { V: '/login?next=/seller', N: '/bienvenida?next=/seller', O: '/empezar-a-vender', S: '/seller' }],

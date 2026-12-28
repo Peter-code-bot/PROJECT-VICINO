@@ -1,0 +1,58 @@
+diff --git a/dist/cjs/index.js b/dist/cjs/index.js
+index bd811993c4cdd8e8ce07782f2d00872ccd4383ce..eb9bd38856a00129a2f60dc9d4e7fc2747bbde59 100644
+--- a/dist/cjs/index.js
++++ b/dist/cjs/index.js
+@@ -3106,9 +3106,10 @@ class MotionValue {
+      */
+     start(startAnimation) {
+         this.stop();
++        let animation;
+         return new Promise((resolve) => {
+             this.hasAnimated = true;
+-            this.animation = startAnimation(resolve);
++            this.animation = animation = startAnimation(resolve);
+             if (this.events.animationStart) {
+                 this.events.animationStart.notify();
+             }
+@@ -3116,7 +3117,11 @@ class MotionValue {
+             if (this.events.animationComplete) {
+                 this.events.animationComplete.notify();
+             }
+-            this.clearAnimation();
++            // VICINO (apps/web/lib/animacion-interrumpida.test.ts): el fin de la animacion
++            // anterior puede llegar cuando ya empezo otra; solo se olvida la que termino.
++            // Es el arreglo que trae motion-dom desde la 14.
++            if (this.animation === animation)
++                this.clearAnimation();
+         });
+     }
+     /**
+diff --git a/dist/es/value/index.mjs b/dist/es/value/index.mjs
+index 36993917f5300721cd2ea0372eedcbf6343c9513..92eb91d73440e87197ae5ce5ff8d919f21a83279 100644
+--- a/dist/es/value/index.mjs
++++ b/dist/es/value/index.mjs
+@@ -259,9 +259,10 @@ class MotionValue {
+      */
+     start(startAnimation) {
+         this.stop();
++        let animation;
+         return new Promise((resolve) => {
+             this.hasAnimated = true;
+-            this.animation = startAnimation(resolve);
++            this.animation = animation = startAnimation(resolve);
+             if (this.events.animationStart) {
+                 this.events.animationStart.notify();
+             }
+@@ -269,7 +270,11 @@ class MotionValue {
+             if (this.events.animationComplete) {
+                 this.events.animationComplete.notify();
+             }
+-            this.clearAnimation();
++            // VICINO (apps/web/lib/animacion-interrumpida.test.ts): el fin de la animacion
++            // anterior puede llegar cuando ya empezo otra; solo se olvida la que termino.
++            // Es el arreglo que trae motion-dom desde la 14.
++            if (this.animation === animation)
++                this.clearAnimation();
+         });
+     }
+     /**

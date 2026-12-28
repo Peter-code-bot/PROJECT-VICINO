@@ -1,6 +1,6 @@
 // @ts-nocheck  (plain JS inside a .ts file: tsx strips it, nothing type-checks it)
 /** The shell of a chat opened as another account, in Chrome: Task 16's scenarios
- * (E1-E10b) and Task 18b's (F1, F2, G0-G2). It supersedes the former t16-check.
+ * (E1-E10b), Task 18b's (F1, F2, G0-G2) and E11. It supersedes the former t16-check.
  *
  *   E1      B's chat: profile, sale, product, report and the notice open the sheet;
  *           nothing runs as A; touch targets, contrast and overflow, in four views.
@@ -13,8 +13,13 @@
  *   E8      With one account on the phone, A's chat renders the same DOM as master's
  *           chat-window.tsx (the chat every user sees, with the flag on or off), glisse
  *           ids and rim images normalized. The base is MASTER_FUSIONADO, the last commit
- *           of master merged here: move it with every merge that changes that file.
+ *           of master merged here, or the one of the branch that changes that markup on
+ *           purpose: move it with every merge that changes that file.
  *   E9-E10b «Comprobando la cuenta» and its 6 s fallbacks («Reintentar», «ya no está»).
+ *   E11     Quick replies: they are B's, the chosen one waits in the box with the focus,
+ *           and the arrows keep the marked one in sight.
+ *   E12     One-line messages in a row, in B's chat and in A's: each «Reportar mensaje» is
+ *           touched in 44 px of its own, covers no message and moves nothing.
  *   F1, F2  Item 8f. «Volver a Chats» in the shell's two notices (the chat could
  *           not open; «Esa cuenta ya no está en este dispositivo.»). The shell of
  *           commit 5383bcfd (before 8f) and the one on disk are painted with the
@@ -70,8 +75,9 @@
  *     (nombreVisible, cambiarACuenta), @/lib/chat/cargar-chat,
  *     @/lib/chat/acciones-de-otra-cuenta, @/lib/supabase/client (replaced by a double,
  *     or wrapped around the real one in G0-G2), @/lib/auth/con-tope (TOPE_ACCION_MS,
- *     MOTIVO_TOPE, esTope, conTope), ../actions, @/app/(marketplace)/chat/actions and
- *     sales-actions, @/lib/push/registro, sonner, @/hooks/use-visible-chat-read,
+ *     MOTIVO_TOPE, esTope, conTope), ../actions, @/lib/chat/responder-operacion,
+ *     @/lib/chat/leer-operaciones, @/lib/chat/proponer-venta, @/lib/chat/producto-del-chat,
+ *     @/lib/push/registro, sonner, @/hooks/use-visible-chat-read,
  *     @/hooks/use-firmas-adjuntos, @/lib/haptics, @/lib/realtime/canales-gestionados
  *     and recuperacion-conexion.
  *
@@ -85,6 +91,7 @@ import assert from "node:assert/strict";
 import { readFile, mkdir } from "node:fs/promises";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { faltaZona, zonasParaTocar } from "./lib/zona-para-tocar.mjs";
 
 const lanzarChrome = (chromium) => process.env.VICINO_BROWSER_EXECUTABLE
   ? chromium.launch({ executablePath: process.env.VICINO_BROWSER_EXECUTABLE, headless: true })
@@ -129,7 +136,7 @@ async function main() {
   // Task 18b.
   const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   const ANTES_DE_8F = "5383bcfd";
-  const MASTER_FUSIONADO = "e287fff7";
+  const MASTER_FUSIONADO = "8a22481a";
   const NO_CARGO = "No pudimos cargar esta página";
   const NO_CARGO_DETALLE = "Comprueba tu conexión e intenta de nuevo.";
   const VOLVER = "Volver a Chats";
@@ -139,7 +146,7 @@ async function main() {
   // the same one the pages are served from. Never the .env.local project.
   const SUPABASE_FALSO = { "process.env.NEXT_PUBLIC_SUPABASE_URL": '"https://t16.invalid"', "process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY": '"anon-sintetica-t18b"' };
 
-  const producto = (creador) => ({ id: P, titulo: "Mesa sintética de madera", precio: 120, modo_precio: "precio", precio_negociable: false, imagen_principal: null, creador_id: creador, estatus: "disponible", is_hidden: false });
+  const producto = (creador) => ({ id: P, titulo: "Mesa sintética de madera", precio: 120, modo_precio: "precio", precio_negociable: false, imagen_principal: null, creador_id: creador, estatus: "disponible", is_hidden: false, slug: "mesa-sintetica", categoria: "muebles" });
   const mensaje = (i, autor, texto, extra = {}) => ({ id: "m" + i, chat_id: CHAT, autor_id: autor, texto, attachments: [], created_at: new Date(Date.UTC(2026, 10, 1, 10, 0, i)).toISOString(), leido_por_comprador: true, leido_por_vendedor: true, message_type: "user_text", ...extra });
   const filas = (yo) => [
     mensaje(1, OTRO, "Hola, ¿sigue disponible la mesa?"),
@@ -165,7 +172,7 @@ async function main() {
         push:(u)=>{f().nav.push({t:performance.now(),op:'push',url:u});},prefetch:()=>{},back:()=>{f().nav.push({t:performance.now(),op:'back'});},forward:()=>{}};
       export const useRouter=()=>router;export const usePathname=()=>'/chat/'+f().chatId;export const useSearchParams=()=>new URLSearchParams();
       export const notFound=()=>{throw new Error('notFound en el cliente');};export const redirect=(u)=>{throw new Error('redirect '+u);};`,
-    "next/link": "import React from 'react';export default function Link(p){return React.createElement('a',p,p.children);}",
+    "next/link": "import React from 'react';export default function Link({onNavigate,...p}){return React.createElement('a',p,p.children);}",
     "next/image": "import React from 'react';export default function Image({src,alt,fill,priority,...p}){return React.createElement('img',{src:typeof src==='string'?src:'',alt,...p});}",
     "@/lib/cuentas/puertos": `const f=()=>window.t16;
       export function clienteDeCuenta(userId){const t=f();t.events.push('cliente:'+userId);let c=t.clientes.get(userId);if(!c){c=t.crearCliente(userId);t.clientes.set(userId,c);}return c;}
@@ -185,8 +192,11 @@ async function main() {
     // the real keychain module imports, reads TOPE_ACCION_MS from here too.
     "@/lib/auth/con-tope": "export const TOPE_ACCION_MS=20000;export const MOTIVO_TOPE='tope';export const esTope=(e)=>e instanceof Error&&e.message==='tope';export const conTope=(p)=>p;",
     "../actions": accionesServidor,
-    "@/app/(marketplace)/chat/actions": accionesServidor,
-    "@/app/(marketplace)/chat/sales-actions": "export const getChatOperations=async()=>{window.t16.acciones.push('getChatOperations');return {items:[],nextCursor:null};};",
+    "@/lib/chat/responder-operacion": "export const responderOperacion=async()=>{window.t16.acciones.push('responderOperacion');return {error:'fuera del arnes'};};",
+    "@/lib/chat/leer-operaciones": "export const leerOperaciones=async()=>{window.t16.acciones.push('leerOperaciones');return {items:[],nextCursor:null};};",
+    "@/lib/chat/proponer-venta": "export const proponerVenta=async()=>{window.t16.acciones.push('proponerVenta');return {error:'fuera del arnes'};};",
+    "@/lib/chat/producto-del-chat": `export const leerCatalogo=async()=>{window.t16.acciones.push('leerCatalogo');return {data:[],sellers:[],sellerId:'${OTRO}'};};
+      export const elegirProducto=async()=>{window.t16.acciones.push('elegirProducto');return {error:'fuera del arnes'};};`,
     "@/lib/push/registro": "export const pedirRegistroPush=()=>{window.t16.events.push('pedirRegistroPush');};",
     "sonner": `const push=(tipo)=>(m)=>{window.t16.toasts.push(tipo+':'+m);};
       export const toast=Object.assign(push('toast'),{error:push('error'),success:push('success'),info:push('info'),warning:push('warning'),message:push('message'),dismiss:()=>{}});
@@ -208,7 +218,10 @@ async function main() {
       const realtime={accessTokenValue:null,setAuth:async(...args)=>{f.events.push('setAuth:'+userId+(args.length?':con-argumento':''));realtime.accessTokenValue=cfg().realtimeToken??null;}};
       const q={select(){return q;},eq(){return q;},maybeSingle:async()=>{f.events.push('participa:'+userId);const p=cfg().participa??'no';
         if(p==='error')return {data:null,error:{message:'synthetic'},status:0};return {data:p==='participa'?{id:f.chatId}:null,error:null};}};
-      return {from(){return q;},realtime,marca:userId,channel(){const c={on(){return c;},subscribe(){return c;}};return c;},removeChannel:async()=>'ok',storage:{from:()=>({remove:async()=>({data:[],error:null})})}};};
+      // What the account wrote for itself: no client labels, and the quick replies of cfg.
+      const propias=(tabla)=>{const p={select(){return p;},eq(){return p;},maybeSingle:async()=>{f.events.push('etiquetas:'+userId);return {data:null,error:null};},
+        then:(ok,mal)=>{f.events.push(tabla+':'+userId);return Promise.resolve({data:tabla==='respuestas_rapidas'?cfg().rapidas??[]:[],error:null}).then(ok,mal);}};return p;};
+      return {from(tabla){return tabla==='chats'?q:propias(tabla);},realtime,marca:userId,channel(){const c={on(){return c;},subscribe(){return c;}};return c;},removeChannel:async()=>'ok',storage:{from:()=>({remove:async()=>({data:[],error:null})})}};};
     f.cargar=async(userId)=>{const cfg=f.cfg[userId]||{};const r=(cfg.cargar||[]).length?cfg.cargar.shift():cfg.cargarSiempre;
       if(r==='ok')return {estado:'ok',datos:f.datosDe(userId)};
       if(r==='error')return {estado:'error',motivo:'chat'};return {estado:'no_encontrado'};};
@@ -288,6 +301,8 @@ async function main() {
         "process.env.NODE_ENV": '"development"',
         "process.env.NEXT_PUBLIC_VICINO_BEHAVIOR_ATTRIBUTION_ENABLED": '"false"',
         "process.env.NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA": '"1"',
+        // The client labels are off by default; this script checks whose they are.
+        "process.env.NEXT_PUBLIC_VICINO_FICHAS_DE_CLIENTE": '"1"',
         ...extra,
       },
       logLevel: "error",
@@ -355,6 +370,8 @@ async function main() {
     // other tab there); `persistir` keeps events and router calls in
     // sessionStorage, so they outlive a hard navigation of this tab.
     const { antes = null, persistir = false, conProveedor = true } = opts;
+    // E12: what the other person writes after the usual four messages.
+    const { ademas = [] } = opts;
     if (SOLO && !SOLO.test(name)) return;
     const context = await browser.newContext({ viewport });
     const extra = antes ? await antes(context) : undefined;
@@ -393,7 +410,7 @@ async function main() {
       }
       const original = window.fetch.bind(window);
       window.fetch = (input, init) => { window.t16.fetches.push(typeof input === "string" ? input : input.url); return original(input, init); };
-    }, { vault, cfg, pista, session, theme, modo, hojaCuenta, A, CHAT, datos: { [A]: datosDe(A), [B]: datosDe(B) }, persistir, conProveedor });
+    }, { vault, cfg, pista, session, theme, modo, hojaCuenta, A, CHAT, datos: Object.fromEntries([A, B].map((yo) => [yo, { ...datosDe(yo), initialMessages: [...filas(yo), ...ademas.map((texto, i) => mensaje(5 + i, OTRO, texto))] }])), persistir, conProveedor });
     const bundleFor = await bundleDe(version);
     await page.addStyleTag({ content: globalCss + "\n" + bundleFor.css + "\n" + fonts.css });
     // Fonts first: the glass measures its box on mount, and a late font changes it.
@@ -526,6 +543,7 @@ async function main() {
       assert.deepEqual(s.nav, [], "no navigation");
       assert.deepEqual(s.fetches, [], "fetch spy: nothing, so no /api/reports");
       assert.equal(s.leerHook.conCuenta, true, "B's own read receipt");
+      assert.ok(s.events.includes("etiquetas:" + B), "the client's labels are B's own");
       assert.equal(s.createClientCalls, 0, "the cookie client is not used by the chat");
       assert.ok(!s.events.some((e) => e.endsWith(":" + A)), "the active account is never asked");
     });
@@ -617,9 +635,9 @@ async function main() {
     assert.equal(await page.getByText(AVISO_VENTAS).count(), 0);
     await expect(page.getByText("Consultando operación…")).toHaveCount(2);
     let s = await state();
-    assert.ok(s.acciones.includes("getChatOperations"), "operations are fetched as today");
+    assert.ok(s.acciones.includes("leerOperaciones"), "operations are fetched as today");
     await page.getByRole("button", { name: "Cambiar producto" }).click();
-    await expect.poll(async () => (await state()).acciones.includes("getChatProducts")).toBe(true);
+    await expect.poll(async () => (await state()).acciones.includes("leerCatalogo")).toBe(true);
     assert.equal(await hoja(page).count(), 0, "no switch sheet in A's chat");
     await page.getByRole("button", { name: "Reportar mensaje" }).first().click();
     await page.getByRole("menuitem", { name: "Reportar mensaje" }).click();
@@ -630,12 +648,40 @@ async function main() {
     assert.equal(s.leerHook.conCuenta, false, "A's read receipt goes the cookie way");
   });
 
+  // What a finger finds around each button, not the box it paints: 26 px that are touched in 44.
+  const CORTOS = ["Hola", "Ok", "¿A qué hora?", "Paso por ella en la tarde, si todavía la tienes guardada", "Sí", "Gracias"];
+  for (const modo of ["cascaron", "activa"]) for (const [vp, theme] of VIEWS.slice(0, 2)) {
+    await scenario(`E12 one-line messages in a row (${modo}): each «Reportar mensaje» is touched in 44 px of its own, covers no message and moves nothing`, { modo, pista: modo === "activa" ? null : B, viewport: vp, theme, ademas: CORTOS }, async ({ page }) => {
+      const reportar = page.getByRole("button", { name: "Reportar mensaje" });
+      await expect(reportar).toHaveCount(3 + CORTOS.length);
+      const zonas = await reportar.evaluateAll(zonasParaTocar);
+      assert.deepEqual(faltaZona(zonas), [], "44 px touch target, and nothing on top of it");
+      assert.deepEqual(zonas.filter(({ seVe }) => seVe > 26.5), [], "it still paints 26 px");
+      const tapados = await page.locator("[data-message-id] p").evaluateAll((textos) => textos.filter((texto) => {
+        texto.scrollIntoView({ block: "center", behavior: "instant" });
+        const r = texto.getBoundingClientRect();
+        return [[r.left + 1, r.top + 1], [r.right - 1, r.top + 1], [r.left + 1, r.bottom - 1], [r.right - 1, r.bottom - 1]].some(([x, y]) => document.elementFromPoint(x, y)?.closest("button"));
+      }).map((texto) => texto.textContent));
+      assert.deepEqual(tapados, [], "no message under a button");
+      // Where everything is with the list at the end, and how much the list scrolls.
+      const cajas = () => page.evaluate(() => {
+        const listas = [...document.querySelectorAll("#root .overflow-y-auto")];
+        for (const lista of listas) lista.scrollTop = lista.scrollHeight;
+        return [...listas.map((lista) => lista.scrollWidth + "x" + lista.scrollHeight), ...[...document.querySelectorAll("#root *")].map((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(" "); })];
+      });
+      const conZona = await cajas();
+      await reportar.evaluateAll((botones) => botones.forEach((boton) => boton.classList.remove("relative", ...[...boton.classList].filter((clase) => clase.startsWith("after:")))));
+      assert.equal(faltaZona(await reportar.evaluateAll(zonasParaTocar)).length, zonas.length, "without it, 26 px");
+      assert.deepEqual(await cajas(), conZona, "the zone moves nothing");
+    });
+  }
+
   const domDe = async (version) => {
     let html = "";
     // One account: with two, A's header also says «Respondes como», which master does not have.
     await scenario("E8 A's chat renders (" + version + ")", { modo: "activa", pista: null, vault: [cuenta(A, "Pedro Prueba", 3)], version }, async ({ page, state }) => {
       await expect(page.getByRole("button", { name: "Confirmar venta" })).toBeEnabled();
-      await expect.poll(async () => (await state()).acciones.filter((a) => a === "getChatOperations").length).toBeGreaterThan(1);
+      await expect.poll(async () => (await state()).acciones.filter((a) => a === "leerOperaciones").length).toBeGreaterThan(1);
       await page.waitForTimeout(200);
       html = await page.evaluate(() => document.getElementById("root").innerHTML);
     });
@@ -717,6 +763,38 @@ async function main() {
     await expect(page.getByRole("status").filter({ hasText: YA_NO_ESTA })).toBeVisible();
     assert.deepEqual((await state()).nav, []);
   });
+
+  const RAPIDAS = ["Entregas", "Garantía", "Horario", "Mayoreo", "Pagos", "Tallas", "Ubicación"].map((nombre, i) => ({ id: "r" + i, nombre, texto: "Texto de " + nombre + "." }));
+  for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 }]) {
+    await scenario("E11 quick replies: B's own; the chosen one waits in the box with the focus; the arrows keep the marked one in sight", { viewport, cfg: { [B]: { ...CFG_B_OK[B], rapidas: RAPIDAS } } }, async ({ page, state }) => {
+      const caja = page.getByPlaceholder("Escribe como Tacos Lupe");
+      const lista = page.getByRole("dialog", { name: "Respuestas rápidas" });
+      await page.getByRole("button", { name: "Respuestas rápidas", exact: true }).click();
+      await lista.getByRole("button", { name: /^Horario/ }).click();
+      await expect(lista).toHaveCount(0);
+      await expect(caja).toHaveValue("Texto de Horario.");
+      // The sheet gives the focus back to its button when it leaves the page; the box takes it after that.
+      await expect(caja).toBeFocused();
+
+      await caja.fill("/");
+      const marcada = page.getByRole("option", { selected: true });
+      await expect(marcada).toContainText("Entregas");
+      for (let i = 1; i < RAPIDAS.length; i++) await caja.press("ArrowDown");
+      await expect(marcada).toContainText("Ubicación");
+      const cabe = await marcada.evaluate((opcion) => {
+        const [o, l] = [opcion, opcion.parentElement].map((e) => e.getBoundingClientRect());
+        return o.top >= l.top && o.bottom <= l.bottom;
+      });
+      assert.equal(cabe, true, "the marked reply is in sight");
+      await caja.press("Enter");
+      await expect(caja).toHaveValue("Texto de Ubicación.");
+
+      const s = await state();
+      assert.deepEqual(s.acciones, [], "nothing was sent");
+      assert.ok(s.events.includes("respuestas_rapidas:" + B), "asked as B");
+      assert.ok(!s.events.some((e) => e.endsWith(":" + A)), "the active account is never asked");
+    });
+  }
 
   // ---------------------------------------------------------------------------
   // Task 18b, item 8f. «Volver a Chats» takes its classes from

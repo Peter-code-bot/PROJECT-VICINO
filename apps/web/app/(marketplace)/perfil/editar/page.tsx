@@ -7,7 +7,13 @@ import { ProfileForm } from "../profile-form";
 
 export const metadata = { title: "Editar perfil" };
 
-export default async function EditarPerfilPage() {
+export default async function EditarPerfilPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ prompt?: string }>;
+}) {
+  const { prompt } = await searchParams;
+  const vieneAVender = prompt === "seller-mode";
   const supabase = await createClient();
   const {
     data: { user },
@@ -18,7 +24,7 @@ export default async function EditarPerfilPage() {
   const { data: profileData, error } = await supabase
     .from("profiles")
     .select(
-      "nombre, foto, bio, ubicacion, es_vendedor, seller_type, nombre_negocio, descripcion_negocio, metodos_pago_aceptados, trust_level, user_id, username, instagram_usuario, whatsapp_numero, google_maps_url, google_resenas_url, facebook_ruta, facebook_messenger, tiktok_usuario, youtube_ruta, x_usuario, linkedin_ruta, threads_usuario, pinterest_usuario, telegram_usuario"
+      "nombre, foto, bio, ubicacion, es_vendedor, seller_type, nombre_negocio, descripcion_negocio, metodos_pago_aceptados, trust_level, is_verified, user_id, username, instagram_usuario, whatsapp_numero, google_maps_url, google_resenas_url, facebook_ruta, facebook_messenger, tiktok_usuario, youtube_ruta, x_usuario, linkedin_ruta, threads_usuario, pinterest_usuario, telegram_usuario"
     )
     .eq("id", user.id)
     .single();
@@ -54,18 +60,28 @@ export default async function EditarPerfilPage() {
   };
 
   // Phase 9: count active (disponible) products so the form can warn the user
-  // before turning seller mode off — those products will be auto-paused.
-  const { count: activeProductCount } = await supabase
-    .from("products_services")
-    .select("id", { count: "exact", head: true })
-    .eq("creador_id", user.id)
-    .eq("estatus", "disponible");
+  // before turning seller mode off — those products will be auto-paused. Una en
+  // revision no es activa: hoy no sale en las busquedas.
+  const [{ count: activeProductCount }, confirmacion] = await Promise.all([
+    supabase.from("products_services")
+      .select("id", { count: "exact", head: true })
+      .eq("creador_id", user.id)
+      .eq("estatus", "disponible")
+      .eq("is_hidden", false),
+    profile ? supabase.rpc("tiene_confirmacion_visibilidad_vendedor") : null,
+  ]);
+
+  if (confirmacion?.error) {
+    console.error("[EditarPerfilPage] No se pudo consultar la confirmación de visibilidad", confirmacion.error.code);
+  }
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-6 pb-8 animate-fade-in-up">
+    <div className="mx-auto max-w-lg px-4 py-6 pb-8">
       <ProfileForm
         profile={profile}
         activeProductCount={activeProductCount ?? 0}
+        vieneAVender={vieneAVender}
+        tieneConfirmacionVisibilidad={confirmacion?.data === true}
       />
     </div>
   );

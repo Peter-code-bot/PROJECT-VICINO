@@ -6,6 +6,7 @@ import { revalidatePath } from "@/lib/revalidate-session";
 import { drenarColaWallet } from "@/lib/wallet/sincronizar";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { BANDEJA_META_ACTIVA } from "@/lib/redes/bandera";
 import { BANDEJA_WHATSAPP_ACTIVA } from "@/lib/whatsapp/bandera";
 import type { ProductoChat } from "@/lib/chat/producto-activo";
 import { loadChatCatalog, type CatalogoChat } from "@/lib/chat/catalogo-chat";
@@ -21,6 +22,8 @@ import {
   respondPurchaseIntentSchema,
   type ChatAttachment,
 } from "@vicino/shared";
+import { SESION_CERRADA } from "@/lib/auth/aviso-de-cierre";
+import { esFaltaDeSesion } from "@/lib/auth/falta-de-sesion";
 import { enforce, writeRateLimit, chatReadRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
 import { esHintPagos, mensajePagos } from "@/lib/pagos/errores";
@@ -31,9 +34,12 @@ import {
 import { enviarMensaje, prevalidarTexto } from "@/lib/chat/nucleos/enviar";
 import { marcarLeido } from "@/lib/chat/nucleos/marcar-leido";
 import { ocultarChat } from "@/lib/chat/nucleos/ocultar";
-import { mensajesAnteriores, type ResultadoAnteriores } from "@/lib/chat/nucleos/anteriores";
+import { mensajesAnteriores, SIN_LOS_ANTERIORES, type ResultadoAnteriores } from "@/lib/chat/nucleos/anteriores";
 import { contarNoLeidos, type ResultadoNoLeidos } from "@/lib/chat/nucleos/no-leidos";
+import { avisarSolicitudRechazada, avisarVentaCerrada } from "@/lib/chat/avisar-venta-cerrada";
+import { hayBloqueoEntre } from "@/lib/chat/bloqueo-entre";
 import type { ContextoChat } from "@/lib/chat/contexto";
+import { LIMITE_POR_RED } from "@/lib/chat/fila-externa";
 
 export async function getOrCreateChat(sellerId: string, productId?: string) {
   const supabase = await createClient();
@@ -193,9 +199,13 @@ export async function getMessagesBefore(
 ): Promise<ResultadoAnteriores> {
   const supabase = await createClient();
   const {
-    data: { user },
+    data: { user }, error: authError,
   } = await supabase.auth.getUser();
-  if (!user) return { items: [], nextCursor: null, error: "No autenticado" };
+  if (!user) {
+    // El chat pinta tal cual lo que diga aqui. Si Auth no contesto, no se sabe que la sesion se haya cerrado.
+    const cerrada = !authError || esFaltaDeSesion(authError);
+    return { items: [], nextCursor: null, error: cerrada ? SESION_CERRADA : SIN_LOS_ANTERIORES };
+  }
 
   return mensajesAnteriores({ supabase, userId: user.id }, { chatId, cursor, limit });
 }
@@ -328,7 +338,7 @@ function chatContractError(error: { code?: string; hint?: string } | null): Chat
     if (error.hint === "price_required") return { error: "El producto seleccionado no tiene un precio definido.", code: "PRICE_REQUIRED" };
     if (error.hint === "price_changed") return { error: "El precio cambió. Actualiza el producto y revisa el total antes de confirmar.", code: "PRICE_CHANGED" };
     if (error.hint === "product_changed") return { error: "El producto del chat cambió. Actualiza la selección y revisa los datos.", code: "PRODUCT_CHANGED" };
-    if (error.hint === "pending_confirmation") return { error: "Ya hay una confirmación en curso.", code: "PENDING_CONFIRMATION" };
+    if (error.hint === "pending_confirmation") return { error: "Este chat ya tiene una venta por confirmar. Confírmenla o cancélenla antes de abrir otra.", code: "PENDING_CONFIRMATION" };
     if (error.hint === "idempotency_conflict") return { error: "Este envío corresponde a otra operación. Revisa la confirmación del chat.", code: "IDEMPOTENCY_CONFLICT" };
     return { error: "Esta confirmación ya no está pendiente. Actualiza el chat.", code: "CONFIRMATION_CLOSED" };
   }
@@ -442,6 +452,11 @@ export async function confirmSale(saleConfirmationId: string) {
     if (!user) return { error: "Inicia sesión para continuar.", code: "UNAUTHENTICATED" };
     const rate = await enforce(writeRateLimit, `write:${user.id}`);
     if (!rate.ok) return { error: rate.error, code: "RATE_LIMITED" };
+    // Con un bloqueo ya solo se puede cancelar, y quien tenia el chat abierto todavia ve este boton.
+    const { data: venta, error: errorVenta } = await supabase.from("sale_confirmations")
+      .select("buyer_id, seller_id").eq("id", parsed.data.sale_confirmation_id).maybeSingle();
+    if (errorVenta) return chatContractError(null);
+    if (venta && await hayBloqueoEntre(venta.buyer_id, venta.seller_id)) return chatContractError({ code: "PT404" });
     const { data, error } = await supabase.rpc("confirmar_venta", { p_confirmacion_id: parsed.data.sale_confirmation_id });
     if (error) return chatContractError(error);
     const result = data as { success: boolean; alreadyConfirmed: boolean; chat_id: string | null } | null;
@@ -451,7 +466,9 @@ export async function confirmSale(saleConfirmationId: string) {
     // disparador; los pases de Wallet se actualizan ahora y no en el cron diario.
     if (!result.alreadyConfirmed) after(() => drenarColaWallet());
     return { success: true, alreadyConfirmed: result.alreadyConfirmed };
-  } catch {
+  } catch (error) {
+    // La integracion de Sentry no vigila los conteos, y uno que falla llega sin motivo: un aviso en blanco es el del bloqueo.
+    Sentry.captureException(error, { tags: { action: "confirmSale" } });
     return chatContractError(null);
   }
 }
@@ -484,7 +501,7 @@ export async function cancelSale(saleConfirmationId: string, reason?: string) {
     })
     .eq("id", parsed.data.sale_confirmation_id)
     .eq("status", "pending_confirmation")
-    .select("chat_id")
+    .select("id, chat_id, buyer_id, seller_id, initiated_by, terms_snapshot")
     .maybeSingle();
 
   if (error) {
@@ -497,7 +514,10 @@ export async function cancelSale(saleConfirmationId: string, reason?: string) {
     // This could be because the status is no longer pending, or RLS blocked it.
     return { error: "No se pudo cancelar: la confirmación ya fue modificada o no tienes permiso." };
   }
-  
+
+  // Solo llega aqui quien de verdad cambio la fila: un doble toque avisa una vez.
+  await avisarVentaCerrada({ supabase, userId: user.id }, cancelled);
+
   if (cancelled.chat_id) await revalidatePath(`/chat/${cancelled.chat_id}`);
   return { success: true };
 }
@@ -513,28 +533,42 @@ export async function getTotalUnreadChats(): Promise<ResultadoTotalNoLeidos> {
   if (authError && authError.name !== "AuthSessionMissingError") return { count: 0, userId: null, error: "No se pudo actualizar el contador" };
   if (!user) return { count: 0, userId: null, error: null };
 
-  // Las conversaciones de WhatsApp salen en la misma lista de /chat, asi que
-  // sus no leidos cuentan en el mismo globo. Solo los de la cuenta con sesion:
-  // las dormidas cuentan sus chats de VICINO en el navegador (contarNoLeidos).
+  // Las conversaciones de WhatsApp, Instagram y Messenger salen en la misma lista
+  // de /chat, asi que sus no leidos cuentan en el mismo globo. Solo los de la
+  // cuenta con sesion: las dormidas cuentan sus chats de VICINO en el navegador
+  // (contarNoLeidos).
   const ctx = { supabase, userId: user.id };
-  const [vicino, whatsapp] = await Promise.all([contarNoLeidos(ctx), noLeidosDeWhatsApp(ctx)]);
+  const apagada = { count: 0, error: null };
+  const [vicino, whatsapp, redes] = await Promise.all([
+    contarNoLeidos(ctx),
+    BANDEJA_WHATSAPP_ACTIVA ? noLeidosDeOtraRed(ctx, "conversaciones_whatsapp") : apagada,
+    BANDEJA_META_ACTIVA ? noLeidosDeOtraRed(ctx, "conversaciones_meta") : apagada,
+  ]);
   if (vicino.error) return vicino;
-  // Un fallo SOLO de WhatsApp no apaga el contador de los chats de VICINO.
-  if (whatsapp.error) Sentry.captureException(whatsapp.error, { tags: { action: "getTotalUnreadChats", paso: "whatsapp" } });
-  return { ...vicino, count: vicino.count + whatsapp.count };
+  // Un fallo SOLO de otra red no apaga el contador de los chats de VICINO.
+  for (const [paso, { error }] of Object.entries({ whatsapp, redes })) {
+    if (error) Sentry.captureException(error, { tags: { action: "getTotalUnreadChats", paso } });
+  }
+  return { ...vicino, count: vicino.count + whatsapp.count + redes.count };
 }
 
 /**
- * Los no leidos de WhatsApp del negocio con sesion. La RLS deja ver solo sus
- * conversaciones; quien no tiene numero conectado suma 0.
+ * Los no leidos que el negocio con sesion tiene en otra red. La RLS deja ver solo
+ * sus conversaciones; quien no tiene una cuenta conectada suma 0. Cuenta las mismas
+ * que se ven en la lista (LIMITE_POR_RED): una que no se pudiera abrir dejaria el
+ * globo encendido.
  */
-async function noLeidosDeWhatsApp({ supabase, userId }: ContextoChat): Promise<{ count: number; error: unknown }> {
-  if (!BANDEJA_WHATSAPP_ACTIVA) return { count: 0, error: null };
+async function noLeidosDeOtraRed(
+  { supabase, userId }: ContextoChat,
+  tabla: "conversaciones_whatsapp" | "conversaciones_meta",
+): Promise<{ count: number; error: unknown }> {
   const { data, error } = await supabase
-    .from("conversaciones_whatsapp")
+    .from(tabla)
     .select("no_leidos")
     .eq("negocio_id", userId)
-    .gt("no_leidos", 0);
+    .gt("no_leidos", 0)
+    .order("ultimo_mensaje_at", { ascending: false, nullsFirst: false })
+    .limit(LIMITE_POR_RED);
   return { count: data?.reduce((sum, c) => sum + (c.no_leidos ?? 0), 0) ?? 0, error };
 }
 
@@ -599,6 +633,11 @@ export async function respondPurchaseIntent(input: {
     } | null;
 
     if (!result?.success) return chatContractError(null);
+
+    // `repeated`: ya estaba rechazada, y quien la mando ya lo sabe.
+    if (result.status === "rejected" && !result.repeated) {
+      await avisarSolicitudRechazada({ supabase, userId: user.id }, parsed.data.messageId);
+    }
 
     if (result.chat_id) {
       await revalidatePath(`/chat/${result.chat_id}`);

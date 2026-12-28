@@ -31,8 +31,10 @@ async function run() {
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = randomUUID();
 
   const clientFactory = () => ({ auth: { getSession: async () => ({ data: { session: { access_token: randomUUID() } } }) } });
+  const signals = loadTs(await source('../lib/media/juntar-senales.ts'));
   const prepare = loadTs(await source('../lib/media/prepare-product-video.ts'), {
     '@/lib/supabase/client': { createClient: clientFactory },
+    './juntar-senales': signals,
     './native-video': { compressNativeVideo: async () => null },
     './product-media-policy': { VIDEO_INPUT_MAX_BYTES: 200 * 1024 * 1024, VIDEO_OUTPUT_MAX_BYTES: 50 * 1024 * 1024 },
     './video-metadata': { readProductVideoMetadata: async () => ({}) },
@@ -112,12 +114,26 @@ async function run() {
     const timeoutCalls = callsFor(async () => { throw new DOMException('Request timed out', 'TimeoutError'); });
     await assert.rejects(prepare.uploadVideoResumable(file(20), `test-${randomUUID()}/timeout.mp4`), { name: 'TimeoutError' });
     assert.equal(timeoutCalls.length, 1);
+
+    // A request that never answers is cut by its own two-minute limit, without AbortSignal.any or .timeout.
+    const { any, timeout } = AbortSignal, { setTimeout: realTimeout } = global;
+    AbortSignal.any = AbortSignal.timeout = undefined;
+    global.setTimeout = (callback, ms) => realTimeout(callback, ms === 120_000 ? 0 : ms);
+    try {
+      const stuckCalls = callsFor((_url, init) => new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason))));
+      await assert.rejects(prepare.uploadVideoResumable(file(20), `test-${randomUUID()}/stuck.mp4`), { name: 'TimeoutError' });
+      assert.equal(stuckCalls.length, 1);
+    } finally {
+      Object.assign(AbortSignal, { any, timeout });
+      global.setTimeout = realTimeout;
+    }
   }
 
   // 5. Expired auth and abort both stop before an upload request can proceed.
   {
     const noSession = loadTs(await source('../lib/media/prepare-product-video.ts'), {
       '@/lib/supabase/client': { createClient: () => ({ auth: { getSession: async () => ({ data: { session: null } }) } }) },
+      './juntar-senales': signals,
       './native-video': { compressNativeVideo: async () => null },
       './product-media-policy': { VIDEO_INPUT_MAX_BYTES: 200 * 1024 * 1024, VIDEO_OUTPUT_MAX_BYTES: 50 * 1024 * 1024 },
       './video-metadata': { readProductVideoMetadata: async () => ({}) },
@@ -221,6 +237,7 @@ async function run() {
     const keys = [];
     const retry = loadTs(await source('../lib/media/prepare-product-video.ts'), {
       '@/lib/supabase/client': { createClient: clientFactory },
+      './juntar-senales': signals,
       './native-video': { compressNativeVideo: async () => null },
       './product-media-policy': { VIDEO_INPUT_MAX_BYTES: 200 * 1024 * 1024, VIDEO_OUTPUT_MAX_BYTES: 50 * 1024 * 1024 },
       './video-metadata': { readProductVideoMetadata: async () => ({}) },

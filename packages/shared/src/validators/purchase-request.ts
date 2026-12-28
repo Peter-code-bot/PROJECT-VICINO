@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { CATEGORIES } from "../constants/categories";
 
+export const TITULO_DE_SOLICITUD_MAXIMO = 100;
+
 export const createPurchaseRequestSchema = z.object({
   operation_id: z.string().uuid(),
-  request_title: z.string().trim().min(3, "Escribe un título de al menos 3 caracteres").max(100),
+  request_title: z.string().trim().min(3, "Escribe un título de al menos 3 caracteres").max(TITULO_DE_SOLICITUD_MAXIMO),
   request_description: z.string().trim().max(2000, "La descripción no puede pasar de 2000 caracteres").nullable().optional(),
   request_budget: z.number().finite().min(0, "El presupuesto no puede ser negativo").max(99999999.99).nullable().optional(),
   request_image_url: z.string().url().max(2048).refine(value => value.startsWith("https://"), "Imagen inválida").nullable().optional(),

@@ -30,7 +30,8 @@ export interface RespuestaFalsa {
 export interface OpcionesSupabaseFalso {
   /** null = invitado (auth.getUser devuelve AuthSessionMissingError). */
   usuario: { id: string; email?: string } | null;
-  tablas?: Record<string, Fila[]>;
+  /** Tabla -> sus filas, o cuales segun la consulta. */
+  tablas?: Record<string, Fila[] | ((url: URL) => Fila[])>;
   /** Tabla -> respuesta de error de PostgREST (p. ej. un 42501 sin GRANT), o cual segun la consulta. */
   errores?: Record<string, RespuestaFalsa | ((url: URL) => RespuestaFalsa | undefined)>;
   rpc?: Record<string, (cuerpo: unknown) => RespuestaFalsa>;
@@ -54,6 +55,11 @@ function respuesta(status: number, body: unknown, cabeceras: Record<string, stri
     headers: { "Content-Type": "application/json", ...cabeceras },
   });
 }
+
+/** El `rpc` de un cliente hecho a mano, en una base que todavia no tiene ninguna funcion. */
+export const sinFunciones = () => ({
+  single: async () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function in the schema cache" } }),
+});
 
 /** El error que manda PostgREST 12 cuando `.single()` no recibe exactamente una fila. */
 export function errorNoEsUnaFila(filas: number) {
@@ -107,7 +113,8 @@ export function crearSupabaseFalso(opciones: OpcionesSupabaseFalso) {
     const fallo = typeof error === "function" ? error(url) : error;
     if (fallo) return respuesta(fallo.status, metodo === "HEAD" ? undefined : fallo.body);
 
-    const todas = opciones.tablas?.[recurso] ?? [];
+    const tabla = opciones.tablas?.[recurso] ?? [];
+    const todas = typeof tabla === "function" ? tabla(url) : tabla;
     const limite = Number(url.searchParams.get("limit") ?? Number.NaN);
     const filas = Number.isInteger(limite) ? todas.slice(0, limite) : todas;
     // El total es de todas: `limit` recorta las filas, no el recuento.

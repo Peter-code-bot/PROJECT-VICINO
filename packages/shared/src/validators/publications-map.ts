@@ -55,7 +55,7 @@ const featureSchema = z.object({
 });
 const listingSchema = z.object({
   id: z.string().uuid(), titulo: z.string(), slug: z.string().nullable(),
-  categoria: z.string(), precio: z.number().nullable(), modo_precio: z.string(),
+  categoria: z.string(), precio: z.number().nullable(), modo_precio: z.string(), unidad_precio: z.string().nullable().optional(),
   tipo: z.string(), imagen_principal: z.string().nullable(),
   creador_id: z.string().uuid(), vendedor_nombre: z.string(),
   cell_id: z.string(), seller_listing_count: z.number().int().positive(), created_at: z.string().nullable(),

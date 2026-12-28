@@ -90,7 +90,7 @@ export function crearManejadorReserva(deps: DepsBase): (req: Request) => Promise
       p_user_id: usuario.id,
     });
     if (!d.pago_externo_id) return respuestaOk({ estado: d.estado });
-    const estado = await sincronizarPago(
+    const { estado } = await sincronizarPago(
       { rpc: deps.servicio, proveedor: deps.proveedor, avisar: deps.avisar },
       { orden_id: ordenId, proveedor: d.proveedor, cuenta_externa_id: d.cuenta_externa_id, pago_externo_id: d.pago_externo_id },
     );

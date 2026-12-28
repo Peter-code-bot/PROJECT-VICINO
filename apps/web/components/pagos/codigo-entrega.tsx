@@ -36,9 +36,14 @@ function cuentaAtras(ms: number): string {
 /**
  * El codigo del comprador. No existe hasta que toca "Ya estoy con el vendedor";
  * vive solo en el estado de este componente (nunca en almacenamiento, logs ni
- * Sentry: `data-sentry-block` lo saca tambien de Replay).
+ * Sentry: `data-sentry-block` lo saca tambien de Replay). De aqui solo sale, con
+ * `alPedirlo`, hasta cuando sirve: desde ese momento le pueden cobrar.
  */
-export function CodigoEntrega({ ordenId, onCambio }: { ordenId: string; onCambio: () => void }) {
+export function CodigoEntrega({ ordenId, alPedirlo, onCambio }: {
+  ordenId: string;
+  alPedirlo: (hasta: number) => void;
+  onCambio: () => void;
+}) {
   const cliente = useMemo(() => crearClientePagos(createClient()), []);
   const [codigo, setCodigo] = useState<{ datos: CodigoRevelado; limite: number } | null>(null);
   const [ahora, setAhora] = useState(() => Date.now());
@@ -67,8 +72,10 @@ export function CodigoEntrega({ ordenId, onCambio }: { ordenId: string; onCambio
       return;
     }
     const recibido = Date.now();
+    const limite = limiteLocal(resultado.datos.vence_at, recibido);
     setAhora(recibido);
-    setCodigo({ datos: resultado.datos, limite: limiteLocal(resultado.datos.vence_at, recibido) });
+    setCodigo({ datos: resultado.datos, limite });
+    alPedirlo(limite);
   }
 
   const restante = codigo ? codigo.limite - ahora : 0;
@@ -78,7 +85,7 @@ export function CodigoEntrega({ ordenId, onCambio }: { ordenId: string; onCambio
     <div className="space-y-2">
       {vigente ? (
         <div className="space-y-2 rounded-xl border border-border bg-card p-3 text-center">
-          <p className="text-sm text-fg-muted">Dale este código al vendedor cuando tengas el producto en la mano.</p>
+          <p className="text-sm text-fg-muted">Revisa el producto y, si está bien, dale este código al vendedor. Llévatelo cuando diga Cobrado.</p>
           <p
             data-sentry-block
             aria-label={`Código de entrega: ${codigo.datos.codigo.split("").join(" ")}`}

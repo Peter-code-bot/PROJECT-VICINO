@@ -21,18 +21,24 @@ interface Opciones {
   antes?: string | string[];
   /** La lectura de los mensajes falla. */
   sinMensajes?: boolean;
+  /** Lo que cambia en la fila de la conversacion. */
+  conversacion?: Record<string, unknown>;
+  /** La fila de su numero, o null si no se pudo leer. */
+  canal?: { estado: string; conexion?: string } | null;
+  /** Lo que trae cada fila de los mensajes, ademas de su id y su hora. */
+  mensaje?: Record<string, unknown>;
 }
 
-async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false }: Opciones = {}) {
+async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false, conversacion, canal = { estado: "activo" }, mensaje: columnas }: Opciones = {}) {
   process.env.NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP = "1";
   const pasos: Record<string, Paso[]> = {};
   const respuestas: Record<string, unknown> = {
     conversaciones_whatsapp: {
       id: CONV, canal_id: "c1", wa_id: "5215512345678", nombre_perfil: "Clara", ultimo_entrante_at: ACTUALIZADA,
-      no_leidos: noLeidos, updated_at: ACTUALIZADA,
+      no_leidos: noLeidos, updated_at: ACTUALIZADA, ...conversacion,
     },
-    canales_whatsapp: { estado: "activo" },
-    mensajes_whatsapp: mensajes(filas),
+    canales_whatsapp: canal,
+    mensajes_whatsapp: mensajes(filas).map((m) => ({ ...m, ...columnas })),
   };
   const from = (tabla: string) => {
     const propios: Paso[] = (pasos[tabla] = []);
@@ -55,11 +61,11 @@ async function abrir({ filas = 3, noLeidos = 0, antes, sinMensajes = false }: Op
       },
     },
     aislarEntrada: {
-      reales: ["zod", "next/navigation", "@vicino/shared", "@/lib/whatsapp/bandera", "@/lib/whatsapp/presentacion"],
+      reales: ["zod", "next/navigation", "@vicino/shared", "@/lib/whatsapp/bandera", "@/lib/whatsapp/presentacion", "../../estado-del-canal"],
     },
   });
   const elemento = await pagina.default({ params: Promise.resolve({ id: CONV }), searchParams: Promise.resolve({ antes }) });
-  const pedido = (paso: string) => (pasos.mensajes_whatsapp ?? []).filter((p) => p[0] === paso).map((p) => p.slice(1));
+  const pedido = (paso: string, tabla = "mensajes_whatsapp") => (pasos[tabla] ?? []).filter((p) => p[0] === paso).map((p) => p.slice(1));
   return { llave: elemento.key, props: elemento.props, pedido };
 }
 
@@ -109,4 +115,67 @@ test("si los mensajes no cargaron no hay nada leido", async () => {
   const { props } = await abrir({ noLeidos: 1, sinMensajes: true });
   assert.equal(props.errorCarga, true);
   assert.equal(props.porLeer, null);
+});
+
+test("el número que su tienda soltó se distingue de uno en pausa, y ninguno se confunde con no haberlo podido leer", async () => {
+  for (const estado of ["activo", "pausado"]) {
+    assert.equal((await abrir({ canal: { estado, conexion: "desconectada" } })).props.estadoCanal, "desconectado");
+  }
+  for (const conexion of ["bien", "reconectar", undefined]) {
+    assert.equal((await abrir({ canal: { estado: "activo", conexion } })).props.estadoCanal, "activo", conexion);
+    assert.equal((await abrir({ canal: { estado: "pausado", conexion } })).props.estadoCanal, "pausado", conexion);
+  }
+  assert.equal((await abrir({ canal: null })).props.estadoCanal, "desconocido");
+  // Por nombre fallaría en una base que todavía no tiene `conexion`.
+  assert.deepEqual((await abrir()).pedido("select", "canales_whatsapp"), [["*"]]);
+});
+
+test("arriba van el nombre y el número; sin número, el nombre de usuario y nunca el identificador", async () => {
+  assert.deepEqual([(await abrir()).props.nombre, (await abrir()).props.numero], ["Clara", "+5215512345678"]);
+
+  const sinNumero = { wa_id: null, bsuid: "MX.13491208655302741918", usuario_perfil: "clara.mx" };
+  for (const [cambios, nombre, numero] of [
+    [{}, "Clara", "@clara.mx"],
+    [{ nombre_perfil: null }, "@clara.mx", "Sin número visible"],
+    [{ nombre_perfil: null, usuario_perfil: null }, "Cliente de WhatsApp", "Sin número visible"],
+  ] as const) {
+    const { props } = await abrir({ conversacion: { ...sinNumero, ...cambios } });
+    assert.deepEqual([props.nombre, props.numero], [nombre, numero]);
+    assert.ok(!JSON.stringify(props).includes("13491208655302741918"), "el hilo no recibe el identificador");
+  }
+});
+
+test("al hilo va lo que se pinta de cada mensaje, y nada más de lo que guarda la base", async () => {
+  const visible = { direccion: "saliente", tipo: "text", texto: "Buenas", estado: "enviado", error_codigo: null };
+  const reservado = { conversacion_id: CONV, negocio_id: "yo", wamid: "wamid.X", enviado_por: "yo", contexto_wamid: null, error_detalle: "fbtrace", created_at: ACTUALIZADA };
+  const deAhora = await abrir({ filas: 1, mensaje: { ...visible, ...reservado, editado_at: ACTUALIZADA, eliminado_at: null } });
+  assert.deepEqual(deAhora.props.mensajes, [{ ...mensaje(0), ...visible, editado_at: ACTUALIZADA, eliminado_at: null }]);
+  // Con la base de antes esas dos columnas no existen, y no se piden por su nombre.
+  const deAntes = await abrir({ filas: 1, mensaje: { ...visible, ...reservado } });
+  assert.deepEqual(deAntes.props.mensajes, [{ ...mensaje(0), ...visible, editado_at: null, eliminado_at: null }]);
+  assert.deepEqual(deAntes.pedido("select"), [["*"]]);
+});
+
+test("borrar se ofrece solo si la base ya lo sabe hacer: con la de antes, la conversación se abre igual y sin ese botón", async () => {
+  assert.equal((await abrir({ conversacion: { borrada_hasta: null } })).props.sePuedeBorrar, true);
+  const deAntes = await abrir();
+  assert.deepEqual([deAntes.props.sePuedeBorrar, deAntes.props.mensajes.length], [false, 3]);
+  assert.deepEqual(deAntes.pedido("select", "conversaciones_whatsapp"), [["*"]], "por su nombre fallaría");
+});
+
+test("la que su tienda borró no se abre: se vuelve a la lista", async () => {
+  await assert.rejects(abrir({ filas: 0, conversacion: { nombre_perfil: null, ultimo_mensaje_at: null } }), (error: { digest?: string }) => {
+    assert.match(String(error.digest), /^NEXT_REDIRECT;.*;\/chat;/);
+    return true;
+  });
+  assert.equal((await abrir({ conversacion: { ultimo_mensaje_at: ACTUALIZADA } })).props.mensajes.length, 3);
+});
+
+test("si se juntó con otra conversación de la misma persona, se abre la que quedó", async () => {
+  const otra = "33333333-3333-4333-8333-333333333333";
+  // La que sobra se queda sin mensajes, como la que se borro.
+  await assert.rejects(abrir({ conversacion: { unida_a: otra, wa_id: null, ultimo_mensaje_at: null } }), (error: { digest?: string }) => {
+    assert.match(String(error.digest), new RegExp(`^NEXT_REDIRECT;.*;/chat/whatsapp/${otra};`));
+    return true;
+  });
 });

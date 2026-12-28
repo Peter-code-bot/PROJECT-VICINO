@@ -12,9 +12,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CATEGORIES } from "@vicino/shared";
-import { cargarReal, espia } from "../../lib/pruebas/cargar-real";
+import { buscarPorProp, cargarReal, espia } from "../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../lib/pruebas/pintar-cliente";
 import { crearSupabaseFalso } from "../../lib/pruebas/supabase-falso";
+import type { BorradorDeSolicitud } from "./create-request-drawer";
 
 const USUARIO = "30000000-0000-4000-8000-000000000001";
 const OPERACION = "30000000-0000-4000-8000-000000000010";
@@ -47,18 +48,26 @@ function jpg(ancho: number, alto: number): Blob {
 
 // --- El formulario -----------------------------------------------------------
 
-async function abrirFormulario(preparar: (archivo: File) => Promise<Blob>) {
+async function abrirFormulario(preparar: (archivo: File) => Promise<Blob>, borrador?: BorradorDeSolicitud) {
   const pintor = pintorDeCliente();
   const enMarcha: Promise<unknown>[] = [];
   const subidas = espia<[string, unknown, Record<string, unknown>]>();
   const creadas = espia<[Record<string, unknown>]>();
   const Mapa = () => null;
+  interface Efecto { deps: unknown[]; limpiar: unknown }
+  const efectos = new Set<{ current: Efecto | null }>();
+  const limpiar = (efecto: Efecto | null) => { if (typeof efecto?.limpiar === "function") efecto.limpiar(); };
+  /** Las copias en memoria de la foto: cuántas se hicieron y cuáles siguen sin soltarse. */
+  const copias = { hechas: 0, vivas: new Set<string>() };
   const react = {
     ...pintor.react,
-    // Los efectos corren una vez, al montar: el formulario no pinta nada hasta entonces.
-    useEffect: (efecto: () => unknown) => {
-      const hecho = (pintor.react.useRef as (inicial: boolean) => { current: boolean })(false);
-      if (!hecho.current) { hecho.current = true; efecto(); }
+    // Como en React, corren al montar y al cambiar lo que miran: el formulario no pinta nada hasta entonces.
+    useEffect: (efecto: () => unknown, deps: unknown[]) => {
+      const previo = (pintor.react.useRef as (inicial: null) => { current: Efecto | null })(null);
+      if (previo.current && deps.every((dep, i) => Object.is(dep, previo.current?.deps[i]))) return;
+      limpiar(previo.current);
+      previo.current = { deps, limpiar: efecto() };
+      efectos.add(previo);
     },
     startTransition: (accion: () => unknown) => { enMarcha.push(Promise.resolve(accion())); },
   };
@@ -95,15 +104,15 @@ async function abrirFormulario(preparar: (archivo: File) => Promise<Blob>) {
         setItem: (clave: string, valor: string) => { almacen.set(clave, valor); },
         removeItem: (clave: string) => { almacen.delete(clave); },
       },
-      FileReader: class {
-        result: string | null = null;
-        onload: (() => void) | null = null;
-        readAsDataURL() { this.result = "data:image/jpeg;base64,AA=="; this.onload?.(); }
+      URL: {
+        createObjectURL: () => { const url = `blob:foto-${++copias.hechas}`; copias.vivas.add(url); return url; },
+        revokeObjectURL: (url: string) => { copias.vivas.delete(url); },
       },
     },
   });
   const creada = espia();
-  const pantalla = pintor.montar((p: unknown) => CreateRequestDrawer(p), { onClose: () => undefined, onCreated: creada });
+  const cerrada = espia<[BorradorDeSolicitud | null]>();
+  const pantalla = pintor.montar((p: unknown) => CreateRequestDrawer(p), { onClose: cerrada, onCreated: creada, borrador });
   pantalla.arbol();
   await turno();
 
@@ -113,15 +122,22 @@ async function abrirFormulario(preparar: (archivo: File) => Promise<Blob>) {
     return hallado;
   };
 
+  const elegirFoto = (archivo: File) =>
+    (uno("el campo de la foto", (e) => e.type === "input" && e.props.type === "file").props.onChange as (e: unknown) => void)({ target: { files: [archivo] } });
+
   return {
-    pantalla, subidas, creadas, creada,
+    pantalla, subidas, creadas, creada, cerrada, copias, elegirFoto,
+    /** Lo que se ve en la vista previa; dos pintadas, porque la pone un efecto. */
+    vistaPrevia: () => { pantalla.arbol(); return elementos(pantalla.arbol()).find((e) => e.props.alt === "Foto de referencia")?.props.src; },
+    alerta: () => buscarPorProp(pantalla.arbol(), "role", "alert").map(({ children }) => textoDe(children)).join(),
+    cerrar: () => efectos.forEach(({ current }) => limpiar(current)),
     async llenar(archivo: File) {
       (uno("el título", (e) => e.type === "input" && e.props.type === "text").props.onChange as (e: unknown) => void)({ target: { value: "Busco una silla" } });
       await pantalla.tocar("Selecciona una categoría");
       const categoria = CATEGORIES.find((c) => !c.hidden_in_form)!;
       await pantalla.tocar(pantalla.botones().find((nombre) => nombre.startsWith(categoria.name))!);
       (uno("el mapa", (e) => e.type === Mapa).props.onLocationChange as (lat: number, lng: number, zona: string) => void)(19.04, -98.2, "Centro, Puebla");
-      (uno("el campo de la foto", (e) => e.type === "input" && e.props.type === "file").props.onChange as (e: unknown) => void)({ target: { files: [archivo] } });
+      elegirFoto(archivo);
     },
     async publicar() {
       await pantalla.tocar("Publicar solicitud");
@@ -152,6 +168,16 @@ test("formulario: la foto de referencia se sube ya preparada, en JPG", async () 
   assert.equal(formulario.creada.llamadas.length, 1);
 });
 
+test("formulario: una foto de más de 5 MB pasa, como en una publicación", async () => {
+  const deCelular = new File([new Uint8Array(6 * 1024 * 1024)], "IMG_0043.jpg", { type: "image/jpeg" });
+  const formulario = await abrirFormulario(async () => jpg(1200, 900));
+  await formulario.llenar(deCelular);
+  await formulario.publicar();
+  assert.doesNotMatch(textoDe(formulario.pantalla.arbol()), /5 MB/);
+  assert.equal(formulario.subidas.llamadas.length, 1);
+  assert.equal(formulario.creadas.llamadas.length, 1);
+});
+
 test("formulario: si la foto no se puede preparar no se sube nada y se dice por que", async () => {
   const formulario = await abrirFormulario(async () => { throw new Error("No pudimos decodificar esta foto. Prueba con otro JPG, PNG o WebP."); });
   await formulario.llenar(new File([new Uint8Array(8)], "rota.jpg", { type: "image/jpeg" }));
@@ -159,7 +185,7 @@ test("formulario: si la foto no se puede preparar no se sube nada y se dice por 
 
   assert.equal(formulario.subidas.llamadas.length, 0, "se subio una foto que no se pudo preparar");
   assert.equal(formulario.creadas.llamadas.length, 0, "se publico la solicitud sin avisar del fallo de la foto");
-  assert.match(textoDe(formulario.pantalla.arbol()), /No pudimos decodificar esta foto/);
+  assert.match(formulario.alerta(), /No pudimos decodificar esta foto/);
   // Se puede volver a intentar: el boton no se queda en «Publicando...».
   assert.ok(formulario.pantalla.botones().includes("Publicar solicitud"));
 });
@@ -174,6 +200,55 @@ test("formulario: un fallo que no es del preparador se dice en espanol, sin el t
   const texto = textoDe(formulario.pantalla.arbol());
   assert.match(texto, /No pudimos preparar la foto/);
   assert.doesNotMatch(texto, /Loading chunk/);
+});
+
+test("formulario: la vista previa no lee la foto entera, y su copia se suelta al quitarla, al cambiarla y al cerrar", async () => {
+  const foto = (nombre: string) => new File([new Uint8Array(8)], nombre, { type: "image/jpeg" });
+  const formulario = await abrirFormulario(async () => jpg(1200, 900));
+  assert.equal(formulario.vistaPrevia(), undefined);
+
+  formulario.elegirFoto(foto("una.jpg"));
+  assert.equal(formulario.vistaPrevia(), "blob:foto-1");
+  await formulario.pantalla.tocar("Quitar foto");
+  assert.equal(formulario.vistaPrevia(), undefined);
+  assert.deepEqual([...formulario.copias.vivas], [], "al quitarla");
+
+  formulario.elegirFoto(foto("dos.jpg"));
+  assert.equal(formulario.vistaPrevia(), "blob:foto-2");
+  assert.equal(formulario.copias.hechas, 2, "volver a pintar no hace otra copia");
+  formulario.cerrar();
+  assert.deepEqual([...formulario.copias.vivas], [], "al cerrar");
+});
+
+test("formulario: elegir otra foto sin quitar la anterior suelta la primera", async () => {
+  const formulario = await abrirFormulario(async () => jpg(1200, 900));
+  const [campo] = elementos(formulario.pantalla.arbol()).filter((e) => e.type === "input" && e.props.type === "file");
+  for (const [nombre, copia] of [["una.jpg", "blob:foto-1"], ["dos.jpg", "blob:foto-2"]] as const) {
+    (campo?.props.onChange as (e: unknown) => void)({ target: { files: [new File([new Uint8Array(8)], nombre)] } });
+    assert.equal(formulario.vistaPrevia(), copia);
+    assert.deepEqual([...formulario.copias.vivas], [copia]);
+  }
+});
+
+test("formulario: al cerrarlo sin publicar entrega lo escrito, con su foto, y con eso se puede seguir y publicar", async () => {
+  const sinTocar = await abrirFormulario(async () => jpg(1200, 900));
+  await sinTocar.pantalla.tocar("Cerrar");
+  assert.deepEqual(sinTocar.cerrada.llamadas, [[null]], "si no se tocó nada, no hay qué guardar");
+
+  const foto = new File([new Uint8Array(8)], "IMG_0044.jpg", { type: "image/jpeg" });
+  const primero = await abrirFormulario(async () => jpg(1200, 900));
+  await primero.llenar(foto);
+  await primero.pantalla.tocar("Cerrar");
+  const escrito = primero.cerrada.llamadas[0]?.[0];
+  assert.ok(escrito);
+  assert.deepEqual([escrito.title, escrito.imageFile], ["Busco una silla", foto]);
+
+  const segundo = await abrirFormulario(async () => jpg(1200, 900), escrito);
+  assert.ok(segundo.vistaPrevia(), "la foto se vuelve a ver");
+  await segundo.publicar();
+  const entrada = segundo.creadas.llamadas[0]?.[0];
+  assert.deepEqual([entrada?.request_title, entrada?.request_lat, entrada?.request_lng], ["Busco una silla", 19.04, -98.2]);
+  assert.equal(segundo.subidas.llamadas.length, 1);
 });
 
 // --- El preparador -----------------------------------------------------------

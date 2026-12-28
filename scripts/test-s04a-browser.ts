@@ -11,6 +11,20 @@ const esbuild = require(require.resolve("esbuild", { paths: [require.resolve("ts
 const { chromium, expect } = require("@playwright/test");
 const web = fileURLToPath(new URL("../apps/web", import.meta.url));
 
+/** What the older-messages scenarios use of a Playwright route, and of the fixture below. */
+interface OlderRoute {
+  request(): { postDataJSON(): unknown };
+  abort(reason: string): Promise<void>;
+  fulfill(answer: { status?: number; json: unknown }): Promise<void>;
+}
+interface ChatInPage {
+  s04: {
+    rows: unknown[];
+    history: Array<{ emit(table: string, event: string, row: unknown): void }>;
+    append(n: number, text: string): unknown;
+  };
+}
+
 // Real PostgREST query construction runs against this in-memory fetch boundary.
 const fixtureSource = `
   import {createClient} from '@supabase/supabase-js';
@@ -36,6 +50,7 @@ const fixtureSource = `
         if(f.failTable===table) return Response.json({message:'synthetic failure'},{status:503});
         if(table==='chats') return Response.json({comprador_id:'buyer',vendedor_id:'seller',deleted_at_comprador:null,deleted_at_vendedor:null,ultimo_producto:f.product,producto_revision:f.productRevision});
         if(table==='sale_confirmations') return Response.json(f.sales);
+        if(table==='unidades_de_precio') return Response.json([]);
         if(table!=='messages') throw new Error('Unexpected table '+table);
         let rows=responseRows;
         for(const value of url.searchParams.getAll('created_at')){
@@ -70,6 +85,8 @@ const fixtureSource = `
       f.removed++;channel.emitStatus('CLOSED');return 'ok';
     };
     client.realtime.disconnect=()=>{};
+    // Los canales no se abren sin el pase de la sesión.
+    client.realtime.accessTokenValue='synthetic-session';
     f.status=status=>f.active.at(-1).emitStatus(status);
     f.send=text=>new Promise(resolve=>{
       const m=f.append(f.nextSend++,text,true);f.pendingSends.push({row:m,resolve});
@@ -85,28 +102,28 @@ async function main() {
   const mocks: Record<string, string> = {
     "s04-fixture": fixtureSource,
     "@/lib/supabase/client": "export const createClient=()=>window.s04.client;",
-    "../actions": `export const sendMessage=(_chat,text)=>window.s04.send(text);
-      export const getMessagesBefore=async()=>{const f=window.s04;if(!f.blockOlder)return {items:[],nextCursor:null};f.olderRequested=true;await new Promise(resolve=>{f.releaseOlder=resolve;});return {items:[{...f.rows[0],id:"late-older",texto:"Historial tardio descartado"}],nextCursor:null};};
-      export const getChatProducts=async()=>({data:window.s04.catalogProducts??[],sellers:[{id:'seller',nombre:'Vendedor sintético',foto:null}],sellerId:'seller'});
-      export const selectChatProduct=async()=>{
+    "../actions": "export const sendMessage=(_chat,text)=>window.s04.send(text);",
+    "@/lib/chat/producto-del-chat": `export const leerCatalogo=async()=>({data:window.s04.catalogProducts??[],sellers:[{id:'seller',nombre:'Vendedor sintético',foto:null}],sellerId:'seller'});
+      export const elegirProducto=async()=>{
         const f=window.s04;f.product=f.catalogProducts[0];f.productRevision++;
         return {data:{product:f.product,revision:f.productRevision}};
       };`,
     "next/navigation": `const router={push:()=>{},refresh:()=>window.s04.refreshes++};export const useRouter=()=>router;`,
     "next/link": "import React from 'react';export default function Link(p){return React.createElement('a',p,p.children);}",
     "@/lib/haptics": "export const hapticMedium=()=>{};",
+    "@sentry/nextjs": "module.exports=new Proxy({},{get:()=>()=>{}});",
     "@/hooks/use-visible-chat-read": "export const useVisibleChatRead=()=>{};",
     "@/hooks/use-firmas-adjuntos": "export const useFirmasAdjuntos=()=>new Map();",
     // S04-A owns message/sales transport. The operation store and drawer have
     // separate actual-component coverage in test-venta-chat-ui.ts.
-    "@/hooks/use-chat-operations": `const refresh=async()=>true,loadMore=async()=>{},reveal=()=>{};
+    "@/hooks/use-chat-operations": `const refresh=async()=>true,loadMore=async()=>{},reveal=()=>{},anotarCambio=()=>{};
       export function useChatOperations(_chat,_ids,_restoration,enabled=true){
         // Only mirror sale IDs actually delivered by ChatWindow's real sales
         // reconciler. Reading all fixture rows would hide lost/late snapshots.
         const delivered=new Set(_ids);
         const rows=enabled?window.s04.sales.filter(s=>delivered.has(s.id)).map(s=>({...s,intentMessageId:null,saleId:s.id})):[];
         return {operations:rows,history:rows,ready:enabled,error:null,nextCursor:null,loadingMore:false,
-          refresh,loadMore,reveal,mutate:async()=>false,isPending:()=>false,errorFor:()=>undefined};
+          refresh,loadMore,reveal,anotarCambio,mutate:async()=>false,isPending:()=>false,errorFor:()=>undefined};
       }`,
     "@/components/moderation/report-menu-button": "export const ReportMenuButton=()=>null;",
     "@/components/ui/user-avatar": "export const UserAvatar=()=>null;",
@@ -114,7 +131,7 @@ async function main() {
       React.createElement('div',{'data-transport-history':true},
         React.createElement('button',{onClick:p.onClose},'Cerrar historial'),
         ...p.model.history.map(s=>React.createElement('div',{key:s.id,'data-sale-id':s.id},'Venta '+s.id))):null;`,
-    "./sale-confirmation-form": `import React from 'react';export const SaleConfirmationForm=p=>React.createElement('button',{
+    "./sale-confirmation-form": `import React from 'react';export const olvidarVentasEnDuda=()=>{};export const SaleConfirmationForm=p=>React.createElement('button',{
       onClick:()=>{window.s04.sales=[{id:'created-sale',status:'pending_confirmation',created_at:'2026-09-25T10:00:01Z'}];p.onCreated();p.onClose();}
     },'Crear venta sintética');`,
     "./message-photos": "export const MessagePhotos=()=>null;",
@@ -170,9 +187,15 @@ async function main() {
           await route.fulfill({ contentType: "text/html", body: '<!doctype html><html><body><div id="root"></div></body></html>' });
         } else { unexpectedNetwork.push(route.request().url()); await route.abort(); }
       });
-      async function mount(options: Record<string, unknown> = {}, ready = true) {
+      // The messages before the ones on screen have their own route: the real client asks for them, and each scenario answers.
+      let answerOlder = async (_route: OlderRoute): Promise<void> => { throw new Error("Unexpected request for older messages"); };
+      await page.route("**/api/segundo-plano/getMessagesBefore", (route: OlderRoute) => answerOlder(route));
+      const olderRow = (n: number, texto: string) => ({ id: `older-${n}`, chat_id: "chat", autor_id: "seller", texto, attachments: [],
+        created_at: `2026-09-25T09:00:0${n}.000000Z`, leido_por_comprador: false, leido_por_vendedor: false });
+      async function mount(options: Record<string, unknown> = {}, ready = true, css = "") {
         await page.goto("https://s04.invalid/chat/chat");
-        await page.evaluate(value => { (window as any).fixtureOptions = value; }, options);
+        if (css) await page.addStyleTag({ content: css });
+        await page.evaluate((value: typeof options) => { (window as any).fixtureOptions = value; }, options);
         await page.addScriptTag({ content: bundle.outputFiles[0].text });
         if (!ready) return;
         await expect(page.locator("[data-message-id]")).toHaveCount(2);
@@ -328,8 +351,9 @@ async function main() {
       assert.equal(healthyIds.length, new Set(healthyIds).size);
       passed++;
 
-      // A send failure keeps its actual error and rolls back just that send;
-      // unlike healthy ACKs it opens a visible recovery until its read finishes.
+      // A send failure keeps its actual error and its bubble, with a retry that
+      // sends just that message; unlike healthy ACKs it opens a visible recovery
+      // until its read finishes.
       await mount();
       await send("Sobrevive al error");
       await send("Envío fallido");
@@ -337,13 +361,21 @@ async function main() {
       await blocked();
       await expect(page.getByRole("status")).toContainText("Actualizando mensajes\u2026");
       await expect(page.getByText("No se pudo enviar: fallo sintético", { exact: true })).toBeVisible();
-      await expect(page.getByText("Envío fallido", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("No se envió", { exact: true })).toHaveCount(1);
+      await expect(page.getByText("Enviando…", { exact: true })).toHaveCount(1);
+      await expect(page.getByText("Envío fallido", { exact: true })).toHaveCount(1);
       await expect(page.getByText("Sobrevive al error", { exact: true })).toHaveCount(1);
       await page.evaluate(() => { (window as any).s04.finishSend(0); });
       await releaseQueries();
       await synced();
-      await expect(page.locator('[data-message-id^="temp-"]')).toHaveCount(0);
+      await expect(page.locator('[data-message-id^="temp-"]')).toHaveCount(1);
       await expect(page.getByText("Sobrevive al error", { exact: true })).toHaveCount(1);
+      const retry = page.getByRole("button", { name: "Reintentar", exact: true });
+      await retry.click();
+      await expect.poll(() => page.evaluate(() => (window as any).s04.pendingSends.length)).toBe(3);
+      await page.evaluate(() => { (window as any).s04.finishSend(2); });
+      await expect(page.locator('[data-message-id^="temp-"]')).toHaveCount(0);
+      await expect(page.getByText("Envío fallido", { exact: true })).toHaveCount(1);
       passed++;
 
       // A healthy focus during silent work coalesces another HTTP pass without
@@ -466,6 +498,21 @@ async function main() {
       await page.clock.resume();
       passed++;
 
+      // Con poca señal no llega «online» ni «focus». Los mensajes, ya sin sus tres intentos cortos, y las ventas, que no
+      // los tienen, se siguen pidiendo solos.
+      for (const [tabla, fallan, regresan] of [["messages", 16, 31], ["sale_confirmations", 2, 5]] as const) {
+        const pasan = async (segundos: number) => { for (let s = 0; s < segundos; s++) await page.clock.runFor(1_000); };
+        await mount();
+        await page.evaluate((que: string) => { const f=(window as any).s04; f.failTable=que; window.dispatchEvent(new Event("focus")); }, tabla);
+        await expect(page.getByRole("button", { name: "Reintentar", exact: true })).toBeVisible();
+        await pasan(fallan);
+        await expect(page.getByRole("button", { name: "Reintentar", exact: true })).toBeVisible();
+        await page.evaluate(() => { (window as any).s04.failTable=""; });
+        await pasan(regresan);
+        await synced();
+        passed++;
+      }
+
       // A denied authorization fences outstanding sales and all WS callbacks.
       await mount({ blockTable: "sale_confirmations", initialSales: [sale], sales: [sale] });
       await blocked();
@@ -484,13 +531,85 @@ async function main() {
       passed++;
 
       // A late pagination action cannot restore history after denied access.
-      await mount({ initialCount: 50, blockOlder: true }, false);
-      await expect.poll(() => page.evaluate(() => (window as any).s04.olderRequested)).toBe(true);
+      let releaseOlder: (() => void) | undefined;
+      answerOlder = async (route) => {
+        await new Promise<void>((resolve) => { releaseOlder = resolve; });
+        await route.fulfill({ json: { items: [olderRow(1, "Historial tardio descartado")], nextCursor: null } });
+      };
+      await mount({ initialCount: 50 }, false);
+      await expect.poll(() => releaseOlder !== undefined).toBe(true);
       await page.evaluate(() => { const f=(window as any).s04; f.denyChats=true; window.dispatchEvent(new Event("focus")); });
       await expect(page.getByRole("status").filter({hasText:"Esta conversaci\u00f3n ya no est\u00e1 disponible para tu cuenta."})).toHaveCount(1);
-      await page.evaluate(() => { (window as any).s04.releaseOlder(); });
+      const olderAnswer = page.waitForResponse("**/api/segundo-plano/getMessagesBefore");
+      releaseOlder?.();
+      await (await olderAnswer).finished();
       await page.evaluate(async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); });
       await expect(page.getByText("Historial tardio descartado",{exact:true})).toHaveCount(0);
+      passed++;
+
+      // When the older ones fail, it says so and they are not asked for again until the person scrolls back up or, being
+      // already at the top, taps the button. Nothing that is being read moves meanwhile, nor when they finally arrive, and
+      // none shows up twice. There is no scroll anchoring here, as in Safari.
+      const SIGNED_OUT = "Tu sesión se cerró. Entra otra vez para continuar.";
+      const askedOlder: unknown[] = [];
+      let alreadyShown: unknown;
+      let bringOlder: (() => void) | undefined;
+      answerOlder = async (route) => {
+        askedOlder.push(route.request().postDataJSON());
+        if (askedOlder.length === 1) return route.abort("timedout");
+        if (askedOlder.length === 2) return route.fulfill({ status: 404, json: {} });
+        if (askedOlder.length === 3) return route.fulfill({ json: { items: [], nextCursor: null, error: SIGNED_OUT } });
+        if (askedOlder.length === 4) return route.fulfill({ json: { items: [alreadyShown], nextCursor: "2026-09-25T09:30:00.000000Z" } });
+        await new Promise<void>((resolve) => { bringOlder = resolve; });
+        await route.fulfill({ json: { items: [olderRow(1, "Anterior 1"), olderRow(2, "Anterior 2")], nextCursor: null } });
+      };
+      await mount({ initialCount: 50 }, false, ".overflow-y-auto{position:relative;height:300px;overflow-y:auto;overflow-anchor:none}");
+      alreadyShown = await page.evaluate(() => (window as unknown as ChatInPage).s04.rows[0]);
+      const list = page.locator(".overflow-y-auto").filter({ has: page.locator("[data-message-id]") });
+      const settled = () => page.evaluate(async () => { for (let n = 0; n < 4; n++) await new Promise(requestAnimationFrame); });
+      const scrollTo = async (top: number) => { await list.evaluate((node: HTMLElement, value: number) => { node.scrollTop = value; }, top); await settled(); };
+      const topOf = (text: string) => page.getByText(text, { exact: true }).evaluate((node: HTMLElement) =>
+        Math.round(node.getBoundingClientRect().top - node.closest(".overflow-y-auto")!.getBoundingClientRect().top));
+      const arrives = async (n: number, reading: string) => {
+        const before = await topOf(reading);
+        await page.evaluate((at: number) => { const f = (window as unknown as ChatInPage).s04; f.history[0]?.emit("messages", "INSERT", f.append(at, `Llega ${at}`)); }, n);
+        await expect(page.getByText(`Llega ${n}`, { exact: true })).toHaveCount(1);
+        await settled();
+        assert.equal(await topOf(reading), before, `message ${n} does not move what is being read`);
+      };
+      await expect.poll(() => list.evaluate((node: HTMLElement) => node.scrollTop)).toBeGreaterThan(200);
+      assert.deepEqual(askedOlder, [], "nothing is asked for while the first message is out of sight");
+      /** The only button is the one that helps: asking again does nothing for an outdated page or a closed session. */
+      const failed = async (times: number, said: string, helps: string) => {
+        await expect(page.getByText(said)).toBeVisible();
+        for (const name of ["Reintentar", "Actualizar", "Entrar"]) {
+          await expect(list.getByRole("button", { name, exact: true })).toHaveCount(name === helps ? 1 : 0);
+        }
+        await settled();
+        assert.equal(askedOlder.length, times, "what failed is asked for once, not over and over");
+      };
+      await scrollTo(0);
+      await failed(1, "No se pudo cargar más contenido", "Reintentar");
+      await list.getByRole("button", { name: "Reintentar", exact: true }).click();
+      await failed(2, "VICINO se actualizó y esta página es de la versión anterior.", "Actualizar");
+      await scrollTo(200);
+      await arrives(61, "Mensaje 25");
+      await scrollTo(0);
+      await failed(3, SIGNED_OUT, "Entrar");
+      await scrollTo(200);
+      await arrives(62, "Mensaje 25");
+      await scrollTo(0);
+      await expect.poll(() => bringOlder !== undefined).toBe(true);
+      await settled();
+      await arrives(63, "Mensaje 1");
+      await scrollTo(100);
+      const reading = await topOf("Mensaje 25");
+      bringOlder?.();
+      await expect(page.getByText("Anterior 1", { exact: true })).toHaveCount(1);
+      await settled();
+      assert.equal(await topOf("Mensaje 25"), reading, "the older ones go on top without moving what is being read");
+      assert.deepEqual(askedOlder, [...Array(4).fill("2026-09-25T10:00:00.000001Z"), "2026-09-25T09:30:00.000000Z"].map((cursor) => ["chat", cursor, 30]));
+      await expect(page.locator("[data-message-id]")).toHaveCount(55);
       passed++;
 
       // Unmount and identity replacement discard late HTTP responses.
@@ -498,7 +617,7 @@ async function main() {
         await mount();
         await page.evaluate(() => { const f=(window as any).s04; f.blockTable="messages"; f.append(3,"Respuesta descartada"); window.dispatchEvent(new Event("focus")); });
         await blocked();
-        await page.evaluate(change => { const f=(window as any).s04; if(change) { f.rows=[f.rows[0]]; f.render("replacement-buyer"); } else f.unmount(); }, identityChange);
+        await page.evaluate((change: boolean) => { const f=(window as any).s04; if(change) { f.rows=[f.rows[0]]; f.render("replacement-buyer"); } else f.unmount(); }, identityChange);
         await expect.poll(() => page.evaluate(() => (window as any).s04.active.length)).toBe(identityChange ? 1 : 0);
         await releaseQueries();
         await page.evaluate(async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); });

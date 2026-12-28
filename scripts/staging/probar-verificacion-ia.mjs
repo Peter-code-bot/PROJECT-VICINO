@@ -2,7 +2,9 @@
 /**
  * BUG-VERIF-IA (27-sep-2026): prueba de la migracion 20260927110000 contra el
  * STAGING, por la API real (PostgREST + Storage) y con JWT de verdad, no con
- * `postgres`, que se salta RLS y los GRANT por columna.
+ * `postgres`, que se salta RLS y los GRANT por columna. Decide como el panel:
+ * con las tres fotos subidas y mandando lo que se enseno (20261226000200 y
+ * 20261228000600).
  *
  *   node scripts/staging/probar-verificacion-ia.mjs
  *
@@ -38,7 +40,8 @@ const codigo = (r) => (r.body && typeof r.body === 'object' ? r.body.code : null
 
 /** Fila leida como postgres: la evidencia que el cliente no puede falsear. */
 const fila = async (id) => (await sql(cfg.ref,
-  `select status, ai_analysis_raw, ai_vigente, ai_analizado_en, university_name from public.seller_verification where id = ${q(id)}`))[0];
+  `select status, ai_analysis_raw, ai_vigente, ai_analizado_en, document_type, university_name, selfie_url, ine_front_url, ine_back_url
+     from public.seller_verification where id = ${q(id)}`))[0];
 
 const conServicio = (method, route, body) => http(cfg, method, route, { token: cfg.service, body, prefer: 'return=representation' });
 
@@ -58,17 +61,41 @@ const listar = async (token, carpeta) => {
   if (!res.ok) throw new Error(`list ${res.status}: ${await res.text()}`);
   return res.json();
 };
+const docs = (u) => ({ selfie_url: `${u.id}/selfie`, ine_front_url: `${u.id}/ine_front`, ine_back_url: `${u.id}/ine_back` });
+
+/** Lo que el panel manda con la decision (fotos, en admin/verifications/page.tsx). */
+const loQueSeEnseno = async (id, u) => {
+  const f = await fila(id);
+  const archivos = await listar(cfg.service, u.id);
+  const foto = (ruta) => {
+    const archivo = archivos.find((o) => `${u.id}/${o.name}` === ruta);
+    return { ruta, version: archivo ? new Date(archivo.updated_at).toISOString() : null };
+  };
+  return {
+    selfie: foto(f.selfie_url), frente: foto(f.ine_front_url), reverso: foto(f.ine_back_url),
+    tipo: f.document_type, universidad: f.university_name,
+  };
+};
 
 const main = async () => {
   const vendedor = await crearUsuario(cfg, 'verif-vendedor');
   const adminA = await crearUsuario(cfg, 'verif-admin-a');
   const adminB = await crearUsuario(cfg, 'verif-admin-b');
   await sql(cfg.ref, `insert into public.user_roles (user_id, role) values (${q(adminA.id)}, 'admin'), (${q(adminB.id)}, 'admin') on conflict do nothing`);
-  const docs = (u) => ({ selfie_url: `${u.id}/selfie`, ine_front_url: `${u.id}/ine_front`, ine_back_url: `${u.id}/ine_back` });
+  const fotosSubidas = [vendedor, adminA].flatMap((u) => Object.values(docs(u)));
 
   let idVendedor = null;
   let idAdminA = null;
   try {
+    await paso('el vendedor y el admin A suben sus tres fotos', async () => {
+      for (const u of [vendedor, adminA]) {
+        for (const ruta of Object.values(docs(u))) {
+          const r = await subir(u.token, ruta);
+          esperar(r.ok, `${ruta}: ${r.status} ${await r.text()}`);
+        }
+      }
+    });
+
     await paso('el vendedor crea su solicitud pendiente', async () => {
       const r = await http(cfg, 'POST', '/rest/v1/seller_verification', {
         token: vendedor.token, prefer: 'return=representation',
@@ -166,8 +193,9 @@ const main = async () => {
 
     await paso('ni PATCH directo ni RPC: el admin no se aprueba ni se rechaza a si mismo', async () => {
       const directo = await http(cfg, 'PATCH', `/rest/v1/seller_verification?id=eq.${idAdminA}`, { token: adminA.token, body: { status: 'approved' } });
-      const aprobar = await rpc(cfg, adminA.token, 'approve_verification_atomic', { p_verification_id: idAdminA, p_user_id: adminA.id });
-      const rechazar = await rpc(cfg, adminA.token, 'reject_verification_atomic', { p_verification_id: idAdminA, p_note: 'yo mismo' });
+      const p_fotos = await loQueSeEnseno(idAdminA, adminA);
+      const aprobar = await rpc(cfg, adminA.token, 'aprobar_verificacion_con_fotos', { p_verification_id: idAdminA, p_user_id: adminA.id, p_fotos });
+      const rechazar = await rpc(cfg, adminA.token, 'rechazar_verificacion_con_fotos', { p_verification_id: idAdminA, p_note: 'yo mismo', p_fotos });
       const codigos = [directo, aprobar, rechazar].map(codigo);
       esperar(codigos.every((c) => c === 'VC403'), JSON.stringify(codigos));
       const f = await fila(idAdminA);
@@ -178,18 +206,21 @@ const main = async () => {
     });
 
     await paso('otro admin si aprueba la solicitud del admin A', async () => {
-      const r = await rpc(cfg, adminB.token, 'approve_verification_atomic', { p_verification_id: idAdminA, p_user_id: adminA.id });
+      const p_fotos = await loQueSeEnseno(idAdminA, adminA);
+      const r = await rpc(cfg, adminB.token, 'aprobar_verificacion_con_fotos', { p_verification_id: idAdminA, p_user_id: adminA.id, p_fotos });
       esperar(r.status === 200, `${r.status} ${JSON.stringify(r.body)}`);
       esperar((await fila(idAdminA)).status === 'approved', 'no quedo aprobada');
     });
 
-    await paso('ya aprobada por otro, el admin A tampoco puede re-aprobarse (sin transicion de estado)', async () => {
-      const r = await rpc(cfg, adminA.token, 'approve_verification_atomic', { p_verification_id: idAdminA, p_user_id: adminA.id });
-      esperar(codigo(r) === 'VC403', `${r.status} ${JSON.stringify(r.body)}`);
+    await paso('ya aprobada por otro, el admin A tampoco puede re-aprobarse: ya esta decidida (PT409)', async () => {
+      const p_fotos = await loQueSeEnseno(idAdminA, adminA);
+      const r = await rpc(cfg, adminA.token, 'aprobar_verificacion_con_fotos', { p_verification_id: idAdminA, p_user_id: adminA.id, p_fotos });
+      esperar(codigo(r) === 'PT409' && r.body.hint === 'ya_decidida', `${r.status} ${JSON.stringify(r.body)}`);
     });
 
     await paso('otro admin si rechaza la del vendedor', async () => {
-      const r = await rpc(cfg, adminB.token, 'reject_verification_atomic', { p_verification_id: idVendedor, p_note: 'prueba' });
+      const p_fotos = await loQueSeEnseno(idVendedor, vendedor);
+      const r = await rpc(cfg, adminB.token, 'rechazar_verificacion_con_fotos', { p_verification_id: idVendedor, p_note: 'prueba', p_fotos });
       esperar(r.status === 200, `${r.status} ${JSON.stringify(r.body)}`);
       esperar((await fila(idVendedor)).status === 'rejected', 'no quedo rechazada');
     });
@@ -211,7 +242,7 @@ const main = async () => {
     await fetch(`${cfg.url}/storage/v1/object/${BUCKET}`, {
       method: 'DELETE',
       headers: { ...cabeceras(cfg, cfg.service), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prefixes: [`${vendedor.id}/selfie`] }),
+      body: JSON.stringify({ prefixes: fotosSubidas }),
     }).catch(() => {});
     const ids = [vendedor, adminA, adminB].map((u) => q(u.id)).join(', ');
     await sql(cfg.ref, `delete from public.seller_verification where user_id in (${ids});

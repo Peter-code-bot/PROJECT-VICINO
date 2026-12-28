@@ -7,6 +7,7 @@ import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
 import Cropper from "react-easy-crop";
 import { ZoomIn, ZoomOut, RotateCcw, Loader2 } from "lucide-react";
 import { getCroppedBlob, type CropArea } from "@/lib/crop-image";
+import { toast } from "sonner";
 
 interface AvatarCropperModalProps {
   open: boolean;
@@ -95,6 +96,12 @@ export function AvatarCropperModal({
             onCropComplete={onCropComplete}
             minZoom={1}
             maxZoom={3}
+            mediaProps={{
+              onError: () => {
+                toast.error("No pudimos abrir esa foto. Elige otra.", { duration: 5000 });
+                handleCancel();
+              },
+            }}
           />
         </div>
 

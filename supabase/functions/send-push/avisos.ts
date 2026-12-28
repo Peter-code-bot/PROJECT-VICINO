@@ -8,24 +8,59 @@ const ruta = (base: string, id: unknown, lista: string): string =>
   typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id) ? `${base}/${id}` : lista;
 
 const abrirCita = (data: Datos): string => ruta("/citas", data.appointment_id, "/citas");
+const abrirSolicitud = (data: Datos): string => ruta("/solicitudes", data.request_id, "/?feed=solicitudes");
+
+/** La pagina del evento; si falta su id, la de su comunidad. */
+const abrirEvento = (data: Datos): string => {
+  const comunidad = ruta("/comunidades", data.community_id, "");
+  return comunidad ? ruta(`${comunidad}/eventos`, data.event_id, comunidad) : "/?feed=comunidades";
+};
+
+interface AvisoDeLaCampana {
+  /** El interruptor de la app que lo calla (apps/web/lib/notificaciones/claves.ts). */
+  readonly interruptor: "ventas" | "comunidades";
+  readonly abre: (data: Datos) => string;
+}
 
 /**
- * Los avisos de la campana que tambien suenan en el telefono, y lo que abre cada uno.
+ * Los avisos de la campana que tambien suenan en el telefono.
  *
- * Los tipos son los del disparador push_on_notification_pgnet (20261222224103) y las rutas,
- * las de getNotificationHref (apps/web/lib/notificaciones/destino.ts), que desde aqui no se
- * puede importar. scripts/test-avisos-al-telefono-sql.ts y scripts/test-send-push-avisos.ts
- * fallan si alguna de las copias cambia sola.
+ * Los tipos son los del disparador push_on_notification_pgnet, en la ultima migracion que lo
+ * define, y las rutas, las de getNotificationHref (apps/web/lib/notificaciones/destino.ts), que
+ * desde aqui no se puede importar. scripts/test-avisos-al-telefono-sql.ts y
+ * scripts/test-send-push-avisos.ts fallan si alguna de las copias cambia sola.
  */
-export const AVISOS_DE_LA_CAMPANA: ReadonlyMap<string, (data: Datos) => string> = new Map([
-  ["recordatorio_cita_1d", abrirCita],
-  ["recordatorio_cita_1h", abrirCita],
-  ["solicitud_oferta", (data: Datos) => ruta("/solicitudes", data.request_id, "/?feed=solicitudes")],
+export const AVISOS_DE_LA_CAMPANA: ReadonlyMap<string, AvisoDeLaCampana> = new Map<string, AvisoDeLaCampana>([
+  ["recordatorio_cita_1d", { interruptor: "ventas", abre: abrirCita }],
+  ["recordatorio_cita_1h", { interruptor: "ventas", abre: abrirCita }],
+  ["solicitud_oferta", { interruptor: "ventas", abre: abrirSolicitud }],
+  ["comunidad_evento_recordatorio", { interruptor: "comunidades", abre: abrirEvento }],
 ]);
+
+/**
+ * El interruptor de un mensaje. «Mensajes de chat» es lo que escribe una persona; lo que una
+ * venta, una cita o un pago dejan escrito en el chat es de «Ventas y citas», y un tipo nuevo
+ * tambien: los escribe la base.
+ */
+export const interruptorDelMensaje = (mensaje: Datos): "chat" | "ventas" =>
+  mensaje.es_aviso_automatico !== true && (mensaje.message_type ?? "user_text") === "user_text" ? "chat" : "ventas";
+
+/** Como empieza el mensaje que deja una cita nueva: avisarCitaEnChat (apps/web/app/(marketplace)/chat/actions.ts). */
+export const CITA_EN_EL_CHAT = 'Agende una cita para "';
+
+/**
+ * Los mensajes de un hecho que ya suena con su propia fila, que dice mas: la venta por confirmar
+ * (iniciar_confirmacion_venta escribe las dos cosas a la vez) y la cita nueva. En el chat se
+ * quedan; en el telefono suena uno. scripts/test-send-push-avisos.ts falla si la app cambia el
+ * texto de la cita, que es lo unico que la distingue de una cancelada.
+ */
+export const yaSuenaPorOtroLado = ({ message_type, es_aviso_automatico, texto }: Datos): boolean =>
+  message_type === "sale_proposed" ||
+  (message_type === "user_text" && es_aviso_automatico === true && String(texto).startsWith(CITA_EN_EL_CHAT));
 
 // El cliente de supabase-js se usa solo por su forma: from().select()...
 // deno-lint-ignore no-explicit-any
-type Db = { from: (tabla: string) => any };
+export type Db = { from: (tabla: string) => any };
 
 type FilaChat = Record<string, number | null | undefined>;
 
@@ -35,25 +70,32 @@ const sumar = (filas: FilaChat[] | null | undefined, columna: string) =>
 /**
  * Pendientes del destinatario, con la MISMA semantica que la web
  * (apps/web/app/(marketplace)/layout.tsx): notificaciones sin leer que no son
- * de chat + mensajes sin leer como comprador + como vendedor. Devuelve null si
- * cualquiera de las tres consultas falla: un numero inventado en el globo es
- * peor que dejarlo como esta.
+ * de chat + mensajes sin leer como comprador + como vendedor + los que le
+ * escriben por WhatsApp, Instagram y Messenger. Devuelve null si cualquiera de
+ * las consultas falla: un numero inventado en el globo es peor que dejarlo como
+ * esta.
  */
 export async function contarNoLeidos(db: Db, userId: string): Promise<number | null> {
+  const deOtraRed = (tabla: string) => db.from(tabla).select("no_leidos").eq("negocio_id", userId).gt("no_leidos", 0);
   try {
-    const [notificaciones, comoComprador, comoVendedor] = await Promise.all([
+    const [notificaciones, comoComprador, comoVendedor, whatsapp, meta] = await Promise.all([
       db.from("notifications")
         .select("id", { count: "exact", head: true })
         .eq("user_id", userId)
         .eq("leida", false)
         .neq("tipo", "message"),
-      db.from("chats").select("no_leidos_comprador").eq("comprador_id", userId),
-      db.from("chats").select("no_leidos_vendedor").eq("vendedor_id", userId),
+      // De los chats, los que ve en su lista: los mismos que lib/chat/nucleos/no-leidos.ts.
+      db.from("chats").select("no_leidos_comprador").eq("comprador_id", userId).not("oculto_para_comprador", "is", true),
+      db.from("chats").select("no_leidos_vendedor").eq("vendedor_id", userId).not("oculto_para_vendedor", "is", true),
+      deOtraRed("conversaciones_whatsapp"),
+      deOtraRed("conversaciones_meta"),
     ]);
-    if (notificaciones.error || comoComprador.error || comoVendedor.error) return null;
+    if ([notificaciones, comoComprador, comoVendedor, whatsapp, meta].some(({ error }) => error)) return null;
     return (notificaciones.count ?? 0) +
       sumar(comoComprador.data, "no_leidos_comprador") +
-      sumar(comoVendedor.data, "no_leidos_vendedor");
+      sumar(comoVendedor.data, "no_leidos_vendedor") +
+      sumar(whatsapp.data, "no_leidos") +
+      sumar(meta.data, "no_leidos");
   } catch {
     return null;
   }

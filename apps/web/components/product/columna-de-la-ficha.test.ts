@@ -17,7 +17,7 @@ async function clasesDeLaFicha(): Promise<string[][]> {
     {
       stubs: {
         "next/navigation": { usePathname: () => "/belleza/corte", useRouter: () => ({}), useSearchParams: () => new URLSearchParams() },
-        "@/lib/chat/entrada-chat": { enlaceAlChat: () => ({}) },
+        "@/lib/chat/entrada-chat": { enlaceAlChat: () => ({}), textoDeCompra: () => "" },
         "@/lib/price-mode": { priceFallbackLabel: () => "" },
       },
       aislarEntrada: { reales: [] },

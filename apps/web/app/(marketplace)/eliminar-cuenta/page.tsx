@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { loginPara } from "@/lib/auth/acceso-invitado";
+import { pagosHabilitado } from "@/lib/pagos/flag";
+import { PLAZOS_DE_PAGO } from "@/lib/pagos/plazos";
 import { faltaElPerfil } from "@/lib/sesion-sin-perfil";
 import { createClient } from "@/lib/supabase/server";
 import { DeleteAccountSection } from "../configuracion/delete-account-section";
 import { LogoutSection } from "../configuracion/logout-section";
+import { MensajesDeOtrasRedes } from "./mensajes-de-otras-redes";
 
 export const metadata: Metadata = {
   title: "Eliminar cuenta | Delete account",
@@ -33,6 +36,7 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
   } = await supabase.auth.getUser();
   const aMedias = user !== null && (await faltaElPerfil(supabase, user.id));
   const pendiente = typeof eliminar === "string" ? eliminar : aMedias ? user.id : undefined;
+  const conTarjeta = pagosHabilitado();
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-10 md:py-16">
@@ -83,7 +87,15 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
 
         <p className="mt-4 text-gray-700">
           En VICINO respetamos tu derecho a eliminar tu cuenta y los datos
-          asociados en cualquier momento. Tienes dos formas de hacerlo:
+          asociados en cualquier momento.{" "}
+          {conTarjeta && (
+            <>
+              Si compraste o vendiste con tarjeta, podrás hacerlo{" "}
+              {PLAZOS_DE_PAGO.borrarMiCuenta} después del último pago, aunque se
+              haya cancelado.{" "}
+            </>
+          )}
+          Tienes dos formas de hacerlo:
         </p>
 
         <h3 className="mt-6 text-lg font-semibold">
@@ -92,14 +104,15 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
         <ol className="mt-2 list-decimal space-y-1 pl-6 text-gray-700">
           <li>Abre la app VICINO e inicia sesión.</li>
           <li>
-            Ve a la pestaña <strong>Configuración</strong>.
+            Entra a <strong>Configuración</strong>.
           </li>
           <li>
-            Baja hasta la sección <strong>Eliminar cuenta</strong> y toca el
-            botón rojo.
+            Baja hasta <strong>Sesión</strong> y toca{" "}
+            <strong>Eliminar mi cuenta</strong>.
           </li>
           <li>
-            Confirma escribiendo la palabra <code>ELIMINAR</code>.
+            Escribe la palabra <code>ELIMINAR</code> y toca{" "}
+            <strong>Eliminar</strong>.
           </li>
           <li>
             Si llevas un rato con la sesión abierta, confirma que eres tú: con
@@ -134,6 +147,8 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
           solicitud en un máximo de <strong>30 días</strong>.
         </p>
 
+        <MensajesDeOtrasRedes idioma="es" />
+
         <h3 className="mt-6 text-lg font-semibold">Datos que se eliminan</h3>
         <ul className="mt-2 list-disc space-y-1 pl-6 text-gray-700">
           <li>Perfil público (nombre, foto, biografía, ubicación)</li>
@@ -164,6 +179,11 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
             Reportes que enviaste, desligados de tu cuenta (se conserva el texto
             que escribiste), hasta 5 años; los de seguridad infantil, al menos 5
             — para terminar de revisarlos y prevenir abusos.
+          </li>
+          <li>
+            Disputas de compraventa en las que participaste, abiertas o
+            cerradas, desligadas de tu cuenta (se conserva lo que se escribió
+            sobre el caso) — para resolverlas y prevenir abusos.
           </li>
           <li>
             Logs de auditoría del sistema (90 días, requeridos por seguridad).
@@ -200,7 +220,15 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
 
         <p className="mt-4 text-gray-700">
           At VICINO we respect your right to delete your account and
-          associated data at any time. You have two ways to do it:
+          associated data at any time.{" "}
+          {conTarjeta && (
+            <>
+              If you bought or sold by card, you can do it{" "}
+              {PLAZOS_DE_PAGO.borrarMiCuenta.replace("días", "days")} after the
+              last payment, even if it was canceled.{" "}
+            </>
+          )}
+          You have two ways to do it:
         </p>
 
         <h3 className="mt-6 text-lg font-semibold">
@@ -209,14 +237,15 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
         <ol className="mt-2 list-decimal space-y-1 pl-6 text-gray-700">
           <li>Open the VICINO app and sign in.</li>
           <li>
-            Go to the <strong>Settings</strong> tab (Configuración).
+            Go to <strong>Configuración</strong> (Settings).
           </li>
           <li>
-            Scroll to the <strong>Delete account</strong> section and tap the
-            red button.
+            Scroll to <strong>Sesión</strong> and tap{" "}
+            <strong>Eliminar mi cuenta</strong> (Delete my account).
           </li>
           <li>
-            Confirm by typing the word <code>ELIMINAR</code>.
+            Type the word <code>ELIMINAR</code> and tap{" "}
+            <strong>Eliminar</strong>.
           </li>
           <li>
             If you have been signed in for a while, confirm it&apos;s you: with
@@ -249,6 +278,8 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
           process your request within <strong>30 days</strong>.
         </p>
 
+        <MensajesDeOtrasRedes idioma="en" />
+
         <h3 className="mt-6 text-lg font-semibold">Data that is deleted</h3>
         <ul className="mt-2 list-disc space-y-1 pl-6 text-gray-700">
           <li>Public profile (name, photo, bio, location)</li>
@@ -278,6 +309,11 @@ export default async function EliminarCuentaPage({ searchParams }: EliminarCuent
             Reports you submitted, detached from your account (the text you wrote
             is kept), up to 5 years; child safety reports, at least 5 — to finish
             reviewing them and prevent abuse.
+          </li>
+          <li>
+            Purchase disputes you took part in, open or closed, detached from
+            your account (what was written about the case is kept) — to resolve
+            them and prevent abuse.
           </li>
           <li>System audit logs (90 days, required for security).</li>
         </ul>

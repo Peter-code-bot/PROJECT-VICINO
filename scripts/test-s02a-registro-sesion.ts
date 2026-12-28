@@ -7,11 +7,14 @@ import path from "node:path";
 import vm from "node:vm";
 import { destinoAutenticadoSeguro } from "../apps/web/lib/auth/destino-seguro";
 import { enforceStrict } from "../apps/web/lib/rate-limit";
+import { TEXTOS_LEGALES } from "../packages/shared/src/constants/privacy";
 
 const require = createRequire(new URL("../apps/web/package.json", import.meta.url));
 const esbuild = require(require.resolve("esbuild", { paths: [require.resolve("tsx")] }));
 const { NextRequest } = require("next/server");
 const { AuthApiError } = require("@supabase/supabase-js");
+/** Fuera de una petición de Next, `after` lanza. Lo que se deja para después de contestar no cambia el destino ni las cookies. */
+const requerir = (id: string) => (id === "next/server" ? { ...require(id), after: () => {} } : require(id));
 const web = fileURLToPath(new URL("../apps/web", import.meta.url));
 const copies = new Map<string, string>();
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
@@ -34,10 +37,12 @@ function fixture(options: any = {}) {
       if (options.lockBusy || leases.has(key)) return null;
       leases.set(key, value); options.afterSet?.(); return "OK";
     },
-    eval: async (_script: string, [key]: string[], [owner]: string[]) => leases.get(key) === owner ? Number(leases.delete(key)) : 0,
+    eval: async (_script: string, [key]: [string], [owner]: [string]) => leases.get(key) === owner ? Number(leases.delete(key)) : 0,
   };
   if (options.next) cookies.set("vicino_onboarding_next", options.next);
-  return { calls, rateKeys, authCalls, cookies, leases, lockRedis, onLookup: options.onLookup, rpcCalls: [] as unknown[], lookup: options.lookup ?? { data: false, error: null }, rate: options.rate ?? { ok: true }, client: { rpc: (name: string) => name === "mi_perfil"
+  return { calls, rateKeys, authCalls, cookies, leases, lockRedis, onLookup: options.onLookup, rpcCalls: [] as unknown[], lookup: options.lookup ?? { data: false, error: null }, rate: options.rate ?? { ok: true }, client: { rpc: (name: string) => name === "estado_confirmacion_legal"
+    ? Promise.resolve({ data: { confirmed: options.confirmada ?? true, documents: (["terminos", "aviso"] as const).map(documento => ({ documento, version: TEXTOS_LEGALES[documento][0].version, confirmada: options.confirmada ?? true })) }, error: null })
+    : name === "mi_perfil"
     ? { select: () => ({ maybeSingle: async () => ({ data: { es_vendedor: options.vendor ?? false, has_seen_onboarding: options.hasSeen ?? true }, error: null }) }) }
     : Promise.resolve(options.onboarding ?? { error: null }), auth: {
     getUser: async () => {
@@ -67,12 +72,13 @@ async function load(file: string, state: ReturnType<typeof fixture>) {
       "@supabase/ssr": `export const createServerClient=(_url,_key,options)=>{
         options.cookies.setAll([{name:'synthetic-refresh',value:'refreshed',options:{httpOnly:true,sameSite:'lax',path:'/'}}]);
         return globalThis.state.client;
-      };`,
+      };export const parseCookieHeader=()=>[];export const stringFromBase64URL=(value)=>value;`,
       "next/headers": "export const headers=async()=>new Headers();export const cookies=async()=>({get:key=>({value:globalThis.state.cookies.get(key)}),delete:key=>globalThis.state.cookies.delete(key)});",
       "@/lib/revalidate-session": "export const revalidatePath=async()=>{};",
       "next/navigation": "export const redirect=(destination)=>{const e=new Error('REDIRECT');e.destination=destination;throw e;};",
       "@sentry/nextjs": "export const captureException=()=>{};export const captureMessage=()=>{};",
-      "@/lib/rate-limit": `export const authRateLimit={};export const writeRateLimit={};export const otpResendIpRateLimit={};export const otpResendRateLimit={};
+      "@/lib/rate-limit": `export const authRateLimit={};export const writeRateLimit={};export const profileEditWriteRateLimit={};export const otpResendIpRateLimit={};export const otpResendRateLimit={};
+        export const entrarIpRateLimit={};export const registroIpRateLimit={};export const recuperarIpRateLimit={};export const recuperarRateLimit={};export const GASTO_DE_EXISTENTE=5;
         export const otpVerifyIpRateLimit={};export const otpVerifyRateLimit={};export const getClientIp=()=> 'synthetic-ip';
         export const enforceStrict=async(_limit,key)=>{globalThis.state.rateKeys.push(key);return globalThis.state.strictRateCheck ? globalThis.state.strictRateCheck(key) : globalThis.state.rate;};export const enforce=async(_limiter,key)=>{globalThis.state.rateKeys.push(key);return globalThis.state.rate;};`,
       "./register-form": "export const RegisterForm=()=>null;",
@@ -91,7 +97,7 @@ async function load(file: string, state: ReturnType<typeof fixture>) {
     copies.set(file, output.outputFiles[0].text);
   }
   const module = { exports: {} as any };
-  const context = vm.createContext({ module, exports: module.exports, require, state, URL, URLSearchParams, Headers, Request, Response, AbortSignal, atob, TextDecoder, Date: (state as any).clock ?? Date,
+  const context = vm.createContext({ module, exports: module.exports, require: requerir, state, URL, URLSearchParams, Headers, Request, Response, AbortSignal, atob, TextDecoder, Date: (state as any).clock ?? Date,
     process: { env: { UPSTASH_REDIS_REST_URL: "https://synthetic.invalid", UPSTASH_REDIS_REST_TOKEN: "synthetic", NEXT_PUBLIC_SUPABASE_URL: "https://synthetic.invalid", NEXT_PUBLIC_SUPABASE_ANON_KEY: "synthetic", NEXT_PUBLIC_SITE_URL: "https://app.invalid" } },
     fetch: () => { throw new Error("NETWORK_FORBIDDEN"); }, console: { ...console, error: () => {} },
   });
@@ -299,11 +305,23 @@ test("middleware conserva destino de onboarding en cookie HttpOnly", async () =>
 });
 test("callback real conserva recuperación y rechaza destinos externos/circulares", async () => {
   const callback = await load("app/auth/callback-server/route.ts", fixture());
-  for (const [next, expected] of [["/reset-password?next=%2Fbuscar", "/reset-password?next=%2Fbuscar"], ["/buscar?q=mesa", "/buscar?q=mesa"], ["//evil.invalid", "/"], ["/login", "/"]]) {
+  for (const [next, expected] of [["/reset-password?next=%2Fbuscar", "/reset-password?next=%2Fbuscar"], ["/buscar?q=mesa", "/buscar?q=mesa"], ["//evil.invalid", "/"], ["/login", "/"]] as const) {
     const response = await callback.GET(new Request(`https://app.invalid/auth/callback-server?code=synthetic&next=${encodeURIComponent(next)}`));
     assert.equal(response.status, 303); assert.equal(response.headers.get("location"), `https://app.invalid${expected}`);
     assert.equal(response.headers.get("cache-control"), "private, no-store");
   }
+});
+test("sin confirmar los documentos, el callback y el middleware pasan por /confirmar-cuenta sin perder el destino", async () => {
+  const sinConfirmar = () => fixture({ user: { id: "synthetic" }, confirmada: false });
+  const callback = await load("app/auth/callback-server/route.ts", sinConfirmar());
+  for (const [next, expected] of [["/buscar?q=mesa", "/confirmar-cuenta?next=%2Fbuscar%3Fq%3Dmesa"], ["//evil.invalid", "/confirmar-cuenta?next=%2F"], ["/reset-password?next=%2Fbuscar", "/reset-password?next=%2Fbuscar"]] as const) {
+    const response = await callback.GET(new Request(`https://app.invalid/auth/callback-server?code=synthetic&next=${encodeURIComponent(next)}`));
+    assert.equal(response.headers.get("location"), `https://app.invalid${expected}`);
+  }
+  const middleware = await load("lib/supabase/middleware.ts", sinConfirmar());
+  const response = await middleware.updateSession(new NextRequest("https://app.invalid/buscar?q=mesa"));
+  assert.equal(response.headers.get("location"), "https://app.invalid/confirmar-cuenta?next=%2Fbuscar%3Fq%3Dmesa");
+  assert.equal(response.cookies.get("synthetic-refresh")?.value, "refreshed");
 });
 test("enlace de registro nuevo conserva producto y descarta next externo", async () => {
   const f = fixture(); const action = await load("app/(auth)/actions.ts", f);
@@ -345,7 +363,7 @@ test("reserva distribuida: caída/bloqueo no consultan Auth; transporte ambiguo 
 });
 test("callback vencido conserva contexto interno al login y recuperación siguiente", async () => {
   const callback = await load("app/auth/callback-server/route.ts", fixture({ exchange: { error: { message: "expired" } } }));
-  for (const [next, expected] of [["/reset-password?next=%2Ftecnologia%2Fproducto", "/tecnologia/producto"], ["/buscar?q=mesa", "/buscar?q=mesa"], ["//evil.invalid", "/"]]) {
+  for (const [next, expected] of [["/reset-password?next=%2Ftecnologia%2Fproducto", "/tecnologia/producto"], ["/buscar?q=mesa", "/buscar?q=mesa"], ["//evil.invalid", "/"]] as const) {
     const response = await callback.GET(new Request(`https://app.invalid/auth/callback-server?code=synthetic&next=${encodeURIComponent(next)}`));
     const location = new URL(response.headers.get("location"));
     assert.equal(location.pathname, "/login"); assert.equal(location.searchParams.get("next"), expected);

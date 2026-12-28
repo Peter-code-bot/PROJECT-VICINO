@@ -3,8 +3,10 @@ import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
+import { leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { clasificarFavorito } from "./clasificar-favorito";
+import { queEraLoGuardado } from "./que-era-lo-guardado";
 import { ProductCard } from "@/components/product/product-card";
 import { FavoritoInactivoCard } from "./favorito-inactivo-card";
 import { normalizeCardCategories } from "@vicino/shared";
@@ -32,7 +34,7 @@ export default async function FavoritosPage() {
       producto_id,
       products_services(
         id, titulo, precio, imagen_principal, categoria, slug, precio_negociable, modo_precio, estatus, is_hidden,
-        profiles(nombre, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
+        profiles(nombre, trust_level, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
         product_categories(is_primary, categories(slug, nombre))
       )
     `
@@ -46,6 +48,10 @@ export default async function FavoritosPage() {
     Sentry.captureException(favoritesError, { tags: { surface: "favoritos" } });
   }
   const favoritesFailure = favoritesError ? catalogFailure(favoritesError) : null;
+  const [unidades, queEran] = await Promise.all([
+    leerUnidadesDePrecio(supabase, (favorites ?? []).map((fav) => fav.producto_id)),
+    queEraLoGuardado(supabase, favorites ?? []),
+  ]);
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 py-6">
@@ -69,16 +75,17 @@ export default async function FavoritosPage() {
             const clasificacion = clasificarFavorito(product);
 
             if (!clasificacion.disponible) {
+              const era = queEran.get(fav.producto_id);
               return (
                 <FavoritoInactivoCard
                   key={fav.id}
                   productoId={fav.producto_id}
-                  titulo={product?.titulo}
+                  titulo={product?.titulo ?? era?.titulo}
                   imagen={product?.imagen_principal}
                   precio={product?.precio}
                   modoPrecio={product?.modo_precio}
-                  vendedorNombre={publicProfileName(profile)}
-                  motivo={clasificacion.motivo}
+                  vendedorNombre={profile && publicProfileName(profile)}
+                  motivo={era?.motivo ?? clasificacion.motivo}
                 />
               );
             }
@@ -97,12 +104,14 @@ export default async function FavoritosPage() {
                 vendedor={{
                   nombre: publicProfileName(profile, "Vendedor"),
                   trust_level: (profile?.trust_level as TrustLevel) ?? "nuevo",
+                  is_verified: profile?.is_verified,
                 }}
                 rating={Number(profile?.average_rating ?? 0)}
                 reviewsCount={Number(profile?.reviews_count ?? 0)}
                 isFavorite={true}
                 precioNegociable={product.precio_negociable ?? false}
                 modoPrecio={product.modo_precio}
+                unidadPrecio={unidades.get(product.id)}
                 categories={normalizeCardCategories(
                   (product as { product_categories?: unknown }).product_categories,
                 )}

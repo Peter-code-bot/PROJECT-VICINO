@@ -1,6 +1,6 @@
 /* Scoped to the sale panel: the application's theme remains authoritative. */
 .surface {
-  --sale-accent: var(--brand);
+  --sale-accent: var(--brand-texto);
   --sale-focus: var(--brand);
   --sale-line: color-mix(in srgb, var(--fg) 12%, var(--card));
   color: var(--fg);
@@ -10,7 +10,6 @@
   min-width: 0;
 }
 :global(.dark) .surface {
-  --sale-accent: var(--fg);
   --sale-focus: var(--fg);
 }
 .surface svg { flex-shrink: 0; }

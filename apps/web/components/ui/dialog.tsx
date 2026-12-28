@@ -43,7 +43,7 @@ export const DialogContent = forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed left-1/2 top-1/2 z-50 grid w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 bg-card p-6 text-fg shadow-[inset_0_0_0_1px_var(--border),var(--shadow-lg)]",
+        "fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 bg-card p-6 text-fg shadow-[inset_0_0_0_1px_var(--border),var(--shadow-lg)]",
         "rounded-[var(--r-lg)]",
         "transition-[opacity,transform] duration-200",
         "data-[state=closed]:scale-95 data-[state=closed]:opacity-0",
@@ -59,6 +59,8 @@ export const DialogContent = forwardRef<
             "absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-[var(--r-md)] text-fg-muted opacity-70 transition-opacity",
             "hover:bg-card-2 hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-brand-tint-strong",
             "disabled:pointer-events-none",
+            // Se ve de 32 px; la zona para tocar llega a 44.
+            "after:absolute after:-inset-1.5 after:content-['']",
           )}
           aria-label="Cerrar"
         >

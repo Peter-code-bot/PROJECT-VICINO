@@ -74,7 +74,7 @@ async function main() {
   const built = await esbuild.build({
     stdin: { contents: source, resolveDir: web, loader: "tsx" },
     bundle: true, write: false, format: "iife", platform: "browser", jsx: "automatic",
-    tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"production"' },
+    tsconfig: path.join(web, "tsconfig.json"), define: { "process.env": "{}", "process.env.NODE_ENV": '"production"' },
     logLevel: "error",
   });
   const script: string = built.outputFiles[0].text;

@@ -13,7 +13,7 @@ export function FieldRow({ label, htmlFor, hint, children, last = false }: {
     <div className={`group/field flex items-start gap-3 py-3 ${last ? "" : "border-b border-border/10"}`}>
       <Etiqueta
         htmlFor={htmlFor}
-        className="w-24 shrink-0 pt-0.5 text-[13px] text-muted-foreground transition-colors group-focus-within/field:text-primary"
+        className="w-24 shrink-0 pt-0.5 text-[13px] text-muted-foreground transition-colors group-focus-within/field:text-brand-texto"
       >
         {label}
       </Etiqueta>

@@ -59,6 +59,7 @@ import {
   type CursorComunidad,
 } from "@/lib/comunidades/tipos";
 import { z } from "zod";
+import { conAutoresVerificados } from "@/lib/comunidades/autores-verificados";
 import { isCommunityPhotoPath, withCommunityPhotos } from "@/lib/comunidades/group-photo";
 
 const uuid = z.string().uuid();
@@ -189,9 +190,8 @@ export async function editarIdentidad(input: { community_id: string; categoria_i
  * DECISION DEL IDENTIFICADOR, que hay que tomarla y no heredarla: se usa
  * `read:` — el MISMO que lib/geo/actions.ts — y no uno nuevo tipo `com:`. En
  * Upstash la clave es prefijo + identificador, asi que un identificador propio
- * habria sido una cubeta MAS: el techo agregado de lectura pesada por IP
- * habria pasado de 120/min a 180/min sin que nadie lo decidiera. Compartir
- * cubeta mantiene el techo donde esta.
+ * habria sido una cubeta MAS: otras 60/min de lectura pesada por IP sin que
+ * nadie lo decidiera. Compartir cubeta mantiene el techo donde esta.
  *
  * Por IP y no por usuario: estas lecturas las hace tambien quien no ha entrado.
  *
@@ -220,16 +220,36 @@ export async function estadoCuotaFundacion(): Promise<EstadoCuotaFundacion> {
 
 // ─── MEMBRESIA Y SOLICITUDES ───────────────────────────────────────────────
 
+/**
+ * Entrar o salir. La funcion de la base solo sabe invertir: si se perdio la
+ * respuesta del primer toque, repetir «Únete» sacaria a quien ya entro. Por eso
+ * se mira antes como esta, y se corrige si otro toque se cruzo a la mitad.
+ */
 export async function alternarMembresia(
   communityId: string,
+  entrar: boolean,
 ): Promise<{ error: string } | { data: { soy_miembro: boolean; miembros_count: number; archivada: boolean } }> {
   const s = await sesionYFreno();
   if (!s.ok) return { error: s.error };
   if (!uuid.safeParse(communityId).success) return { error: "Comunidad inválida." };
+  if (typeof entrar !== "boolean") return { error: "Actualiza la página e inténtalo de nuevo." };
 
-  const { data, error } = await s.supabase.rpc("alternar_membresia_comunidad", {
-    p_community_id: communityId,
-  });
+  const { data: actual, error: errorActual } = await s.supabase.rpc("detalle_comunidad", { p_community_id: communityId });
+  if (errorActual) {
+    reportarSiInesperado(errorActual, "detalle_comunidad@membresia");
+    return { error: traducirErrorComunidad(errorActual) };
+  }
+  // Sin fila y queriendo salir: era la ultima persona y la comunidad ya no se ve.
+  const miembro = actual?.[0]?.soy_miembro ?? false;
+  if (miembro === entrar) {
+    await revalidatePath(`/comunidades/${communityId}`);
+    await revalidatePath("/");
+    return { data: { soy_miembro: entrar, miembros_count: actual?.[0]?.miembros_count ?? 0, archivada: false } };
+  }
+
+  const invertir = () => s.supabase.rpc("alternar_membresia_comunidad", { p_community_id: communityId });
+  let { data, error } = await invertir();
+  if (!error && leerBooleano(data, "soy_miembro", entrar) !== entrar) ({ data, error } = await invertir());
   if (error) {
     reportarSiInesperado(error, "alternar_membresia_comunidad");
     return { error: traducirErrorComunidad(error) };
@@ -482,7 +502,7 @@ export async function editarDescripcion(input: {
 export async function editarVisibilidad(input: {
   community_id: string;
   es_privada: boolean;
-}): Promise<{ error: string } | { data: { es_privada: boolean } }> {
+}): Promise<{ error: string } | { data: { es_privada: boolean; avisadas: number } }> {
   const s = await sesionYFreno();
   if (!s.ok) return { error: s.error };
   const parsed = editarVisibilidadComunidadSchema.safeParse(input);
@@ -497,7 +517,13 @@ export async function editarVisibilidad(input: {
     return { error: traducirErrorComunidad(error) };
   }
   await revalidatePath(`/comunidades/${parsed.data.community_id}`);
-  return { data: { es_privada: leerBooleano(data, "es_privada", parsed.data.es_privada) } };
+  return {
+    data: {
+      es_privada: leerBooleano(data, "es_privada", parsed.data.es_privada),
+      // Sin 20261229001500 la base no avisa a nadie, y no lo dice: cero.
+      avisadas: leerNumero(data, "avisadas", 0),
+    },
+  };
 }
 
 export async function editarCentro(input: {
@@ -611,9 +637,10 @@ const ERROR_IMAGENES = "No se pudieron adjuntar las imágenes. Vuelve a elegirla
  * dos veces es como acabaron divergiendo los mensajes de otros modulos.
  */
 function revisarEntradaDeMuro(
-  entrada: { community_id: string; parent_post_id: string | null; texto: string; imagenes?: string[] },
+  entrada: { community_id: string; parent_post_id: string | null; texto: string; imagenes?: string[]; clave?: string },
   userId: string,
 ): { error: string } | { texto: string; rutas: string[] } {
+  if (entrada.clave !== undefined && !uuid.safeParse(entrada.clave).success) return { error: "Datos inválidos" };
   const rutas = rutasPropias(entrada.imagenes, entrada.community_id, userId);
   if (rutas === null) return { error: ERROR_IMAGENES };
 
@@ -654,11 +681,13 @@ function argsPublicar(
   texto: string,
   rutas: string[],
   parentPostId: string | null,
+  clave: string | undefined,
 ): Database["public"]["Functions"]["publicar_en_comunidad"]["Args"] {
   const base: Database["public"]["Functions"]["publicar_en_comunidad"]["Args"] = {
     p_community_id: communityId,
     p_texto: texto,
     p_imagenes: rutas,
+    ...(clave === undefined ? {} : { p_clave: clave }),
   };
   // undefined omite el argumento y Postgres aplica su DEFAULT NULL, que es
   // exactamente "esto es una publicacion de muro, no un comentario".
@@ -670,12 +699,14 @@ export async function publicarEnComunidad(input: {
   texto: string;
   /** Rutas del bucket community-media, ya subidas por el cliente. */
   imagenes?: string[];
+  /** Repetir un envio con la misma no lo publica dos veces. Las paginas de antes no la mandan. */
+  clave?: string;
 }): Promise<{ error: string } | { data: { id: string; created_at: string } }> {
   const s = await sesionYFreno();
   if (!s.ok) return { error: s.error };
 
   const revisada = revisarEntradaDeMuro(
-    { community_id: input.community_id, parent_post_id: null, texto: input.texto, imagenes: input.imagenes },
+    { community_id: input.community_id, parent_post_id: null, texto: input.texto, imagenes: input.imagenes, clave: input.clave },
     s.userId,
   );
   if ("error" in revisada) {
@@ -689,7 +720,7 @@ export async function publicarEnComunidad(input: {
 
   const { data, error } = await s.supabase.rpc(
     "publicar_en_comunidad",
-    argsPublicar(input.community_id, revisada.texto, revisada.rutas, null),
+    argsPublicar(input.community_id, revisada.texto, revisada.rutas, null, input.clave),
   );
   if (error) {
     reportarSiInesperado(error, "publicar_en_comunidad");
@@ -709,6 +740,8 @@ export async function comentarPublicacion(input: {
   texto: string;
   /** Rutas del bucket community-media, ya subidas por el cliente. */
   imagenes?: string[];
+  /** Ver publicarEnComunidad. */
+  clave?: string;
 }): Promise<{ error: string } | { data: { id: string; created_at: string } }> {
   const s = await sesionYFreno();
   if (!s.ok) return { error: s.error };
@@ -719,6 +752,7 @@ export async function comentarPublicacion(input: {
       parent_post_id: input.parent_post_id,
       texto: input.texto,
       imagenes: input.imagenes,
+      clave: input.clave,
     },
     s.userId,
   );
@@ -731,7 +765,7 @@ export async function comentarPublicacion(input: {
 
   const { data, error } = await s.supabase.rpc(
     "publicar_en_comunidad",
-    argsPublicar(input.community_id, revisada.texto, revisada.rutas, input.parent_post_id),
+    argsPublicar(input.community_id, revisada.texto, revisada.rutas, input.parent_post_id, input.clave),
   );
   if (error) {
     reportarSiInesperado(error, "publicar_en_comunidad@comentar");
@@ -762,14 +796,20 @@ export async function eliminarPublicacion(
   return { data: { borrado: leerBooleano(data, "borrado", false) } };
 }
 
+/** Como alternarMembresia: la base invierte, y aqui se manda como tiene que quedar. */
 export async function alternarLike(
   postId: string,
+  quiere: boolean,
 ): Promise<{ error: string } | { data: { le_di_like: boolean; likes_count: number } }> {
   const s = await sesionYFreno();
   if (!s.ok) return { error: s.error };
   if (!uuid.safeParse(postId).success) return { error: "Publicación inválida." };
 
-  const { data, error } = await s.supabase.rpc("alternar_like_publicacion", { p_post_id: postId });
+  if (typeof quiere !== "boolean") return { error: "Actualiza la página e inténtalo de nuevo." };
+
+  const invertir = () => s.supabase.rpc("alternar_like_publicacion", { p_post_id: postId });
+  let { data, error } = await invertir();
+  if (!error && leerBooleano(data, "le_di_like", quiere) !== quiere) ({ data, error } = await invertir());
   if (error) {
     reportarSiInesperado(error, "alternar_like_publicacion");
     return { error: traducirErrorComunidad(error) };
@@ -809,7 +849,7 @@ export async function cargarMuro(input: {
     reportarSiInesperado(error, "feed_muro_comunidad");
     return { items: [], nextCursor: null, error: traducirErrorComunidad(error) };
   }
-  const items = data ?? [];
+  const items = await conAutoresVerificados(supabase, data ?? []);
   const ultima = items[items.length - 1];
   return {
     items,
@@ -837,7 +877,7 @@ export async function cargarMuroUnificado(input: {
     reportarSiInesperado(error, "feed_comunidades_explorar");
     return { items: [], nextCursor: null, error: traducirErrorComunidad(error) };
   }
-  const items = data ?? [];
+  const items = await conAutoresVerificados(supabase, data ?? []);
   const ultima = items[items.length - 1];
   return {
     items,

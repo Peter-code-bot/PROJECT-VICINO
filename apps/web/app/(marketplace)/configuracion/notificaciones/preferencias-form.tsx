@@ -21,9 +21,13 @@ import {
   pedirPermisoPush,
   type EstadoPermisoPush,
 } from "@/hooks/usePushNotifications";
+import { BajarLaApp } from "@/components/shared/bajar-la-app";
 import type { ClaveNotificacion } from "@/lib/notificaciones/claves";
+import { pagosHabilitado } from "@/lib/pagos/flag";
+import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
 import { conTope } from "@/lib/auth/con-tope";
-import { avisarError, pideActualizar } from "@/lib/avisar-error";
+import { seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
+import { avisarError, avisarSesionCerrada, pideActualizar } from "@/lib/avisar-error";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { guardarPreferenciaNotificacion } from "./actions";
 
@@ -60,33 +64,35 @@ interface TipoNotificacion {
    * interruptor obligaria a volver a pedirle a todo el mundo lo que ya eligio.
    */
   readonly soloCampana?: boolean;
+  /** Lo que se agrega a la descripcion con los pagos encendidos. Apagados no hay ninguno que avisar, y no se nombran. */
+  readonly conPagos?: string;
 }
 
 const TIPOS: readonly TipoNotificacion[] = [
   {
     clave: "chat",
     titulo: "Mensajes de chat",
-    descripcion:
-      "Cuando alguien te escribe por una publicación tuya o por una que te interesa.",
+    descripcion: CONECTAR_REDES_ACTIVO
+      ? "Cuando alguien te escribe por una publicación o por tus redes conectadas."
+      : "Cuando alguien te escribe por una publicación tuya o por una que te interesa.",
     Icono: MessageCircle,
   },
   {
     clave: "ventas",
     titulo: "Ventas y citas",
     descripcion:
-      "Confirmaciones de venta, citas que te agendan, recordatorios de tus citas y ofertas a tus solicitudes.",
+      "Cuando alguien te quiere comprar, ventas por confirmar o canceladas, citas y sus recordatorios, ofertas a tus solicitudes y cuando se cierra una en la que ofertaste.",
     Icono: ShoppingBag,
+    conPagos: "También cuando cambia un pago con tarjeta.",
   },
   {
-    // Nada empuja esto al telefono todavia: el disparador de push de
-    // notifications, que es donde escriben las comunidades, solo manda
-    // recordatorios de cita y ofertas recibidas (20261222224103).
+    // De las comunidades, el disparador de push de notifications solo manda los
+    // recordatorios de los eventos (20261229000200).
     clave: "comunidades",
     titulo: "Comunidades",
     descripcion:
-      "Solicitudes para entrar, respuestas a la tuya y comentarios en tus publicaciones.",
+      "Recordatorios de los eventos a los que vas. Las solicitudes, los comentarios y los avisos de eventos nuevos, cambiados o cancelados solo aparecen en la campana de la app.",
     Icono: Users,
-    soloCampana: true,
   },
   {
     clave: "novedades",
@@ -222,7 +228,7 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
     setPreferencias((previas) => ({ ...previas, [clave]: !deseado }));
     // Desde una pagina de la version anterior repetir da lo mismo cuantas veces
     // se haga: ahi el boton que sirve es el de actualizar.
-    if (pideActualizar(resultado.error)) {
+    if (pideActualizar(resultado.error) || resultado.error === "No autenticado") {
       avisarError(resultado.error);
       return;
     }
@@ -235,6 +241,8 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
       },
     });
     avisos.current = { ...avisos.current, [clave]: idAviso };
+    // Con la sesión cerrada repetir tampoco sirve: el mismo aviso pasa a ofrecer entrar.
+    if (await seCerroLaSesion() && generaciones.current[clave] === generacion) avisarSesionCerrada(idAviso);
   }
 
   async function activarEnElSistema() {
@@ -278,7 +286,7 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
           Qué quieres recibir
         </h2>
         <div className="space-y-2">
-          {TIPOS.map(({ clave, titulo, descripcion, Icono, soloCampana }) => {
+          {TIPOS.map(({ clave, titulo, descripcion, Icono, soloCampana, conPagos }) => {
             // Ausente = encendido. Es la misma regla que aplica el push del
             // servidor, y tenerla escrita de dos formas distintas seria la
             // manera de que la pantalla y el telefono discrepen.
@@ -296,7 +304,7 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
                 }}
                 className="flex w-full items-center gap-3 rounded-2xl bg-[color:var(--sidebar-bg)] px-4 py-3 text-left transition-shadow shadow-[inset_0_0_0_1px_var(--border)] hover:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-70"
               >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-brand-texto">
                   {guardando ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
@@ -309,6 +317,7 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
                   </span>
                   <span className="text-xs text-[color:var(--fg-muted)]">
                     {descripcion}
+                    {conPagos && pagosHabilitado() && ` ${conPagos}`}
                   </span>
                   {soloCampana && (
                     <span className="mt-1 text-xs text-[color:var(--fg-dim)]">
@@ -343,20 +352,21 @@ export function PreferenciasForm({ preferenciasIniciales }: PreferenciasFormProp
           El texto anterior ("lo que se apaga es que suene el teléfono") prometia
           un control que el servidor no ejercia: send-push no consultaba la
           preferencia de nadie. Ya lo hace, pero solo para lo que de verdad
-          manda push — mensajes de chat, confirmaciones de venta y citas. Los
-          otros dos tipos no tienen quien los empuje al telefono todavia
-          (docs/AUDITORIA-push-2026-09-16.md, seccion 3), y eso se dice en cada
-          uno de sus interruptores en vez de insinuar lo contrario aqui.
+          manda push — mensajes de chat, ventas, citas y recordatorios de
+          eventos. Las novedades no tienen quien las empuje al telefono todavia
+          (docs/AUDITORIA-push-2026-09-16.md, seccion 3), y eso se dice en su
+          interruptor en vez de insinuar lo contrario aqui.
 
           Y no dice "sigue en la campana" a secas, que tambien era falso: un
           mensaje de chat NO deja fila en notifications (su trigger se borro en
           20260511000001 y la campana filtra .neq("tipo","message")), asi que lo
           que espera es el chat, no la campana. */}
       <p className="px-1 text-xs text-[color:var(--fg-muted)]">
-        Mensajes, ventas y citas son los avisos que suenan en tu teléfono. Si
-        los apagas, el teléfono se queda callado y nada más: los mensajes te
-        siguen esperando en tu chat, y las ventas y citas en la campana de la
-        app. Apagar un aviso no cancela ni borra nada.
+        En tu teléfono suenan los mensajes, las ventas, las citas y los
+        recordatorios de los eventos a los que vas. Si los apagas, el teléfono
+        se queda callado y nada más: los mensajes te siguen esperando en tu
+        chat, y lo demás en la campana de la app. Apagar un aviso no cancela ni
+        borra nada.
       </p>
     </div>
   );
@@ -416,6 +426,7 @@ function AvisoDePermiso({ permiso, pidiendo, onActivar }: AvisoDePermisoProps) {
             el teléfono. Eso solo ocurre en la app de VICINO para Android y
             iPhone; aquí, en el navegador, los avisos te esperan en la campana.
           </p>
+          <BajarLaApp />
         </div>
       </div>
     );
@@ -443,7 +454,7 @@ function AvisoDePermiso({ permiso, pidiendo, onActivar }: AvisoDePermisoProps) {
   return (
     <div className="space-y-3 rounded-2xl bg-[color:var(--brand-tint)] p-4">
       <div className="flex items-start gap-3">
-        <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-[color:var(--brand-hi)]" />
+        <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-brand-texto" />
         <div className="space-y-1 text-sm">
           <p className="font-semibold text-[color:var(--fg)]">
             Falta el permiso de tu teléfono

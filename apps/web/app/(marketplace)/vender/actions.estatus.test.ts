@@ -116,10 +116,21 @@ test("con Modo Vendedor se muestra como siempre: solo la propia y nunca una elim
   assert.ok(f.revalidadas.includes("/seller/listings"));
 });
 
-test("pausar no exige Modo Vendedor ni lee el perfil", async () => {
-  const f = await cargar({ es_vendedor: false });
-  const r = await f.acciones.toggleProductStatus(PID, "pausado");
-  assert.deepEqual(r, { success: true });
-  assert.equal(lecturasDePerfil(f.consultas).length, 0);
-  assert.deepEqual(escrituras(f.consultas)[0]?.valores, { estatus: "pausado" });
+test("pausar o marcar como agotada no exige Modo Vendedor ni lee el perfil", async () => {
+  for (const estatus of ["pausado", "agotado"] as const) {
+    const f = await cargar({ es_vendedor: false });
+    const r = await f.acciones.toggleProductStatus(PID, estatus);
+    assert.deepEqual(r, { success: true });
+    assert.equal(lecturasDePerfil(f.consultas).length, 0);
+    assert.deepEqual(escrituras(f.consultas)[0]?.valores, { estatus });
+  }
+});
+
+test("solo cambia a los estados que ofrece la pantalla: borrar tiene su propio camino", async () => {
+  for (const ajeno of ["eliminado", "borrador", "", null]) {
+    const f = await cargar({ es_vendedor: true });
+    const r = await f.acciones.toggleProductStatus(PID, ajeno as "pausado");
+    assert.deepEqual(r, { error: "No se pudo cambiar la publicación. Intenta de nuevo." }, String(ajeno));
+    assert.equal(escrituras(f.consultas).length, 0);
+  }
 });

@@ -7,6 +7,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { BotonDeConfirmar } from "@/components/ui/boton-de-confirmar";
 import { Button } from "@/components/ui/button";
 
 interface ConfirmarDialogProps {
@@ -42,8 +43,8 @@ export function ConfirmarDialog({
   return (
     <Dialog open={open} onOpenChange={(v) => (!pendiente ? onOpenChange(v) : undefined)}>
       <DialogContent className="max-w-sm" showClose={!pendiente}>
-        <DialogHeader>
-          <DialogTitle className="font-heading text-lg font-bold">{titulo}</DialogTitle>
+        <DialogHeader className="min-w-0">
+          <DialogTitle className="break-words font-heading text-lg font-bold">{titulo}</DialogTitle>
           <DialogDescription className="text-sm leading-relaxed text-[color:var(--fg-muted)]">
             {cuerpo}
           </DialogDescription>
@@ -57,14 +58,9 @@ export function ConfirmarDialog({
           >
             {cancelar}
           </Button>
-          <Button
-            type="button"
-            variant={peligroso ? "danger" : "primary"}
-            onClick={onConfirmar}
-            loading={pendiente}
-          >
+          <BotonDeConfirmar variant={peligroso ? "danger" : "primary"} onClick={onConfirmar} loading={pendiente}>
             {confirmar}
-          </Button>
+          </BotonDeConfirmar>
         </div>
       </DialogContent>
     </Dialog>

@@ -75,7 +75,7 @@ export default async function EventosPage({ params }: Props) {
       <div className="flex items-center gap-3 px-4 pt-3 pb-2">
         <BotonRegresar href={rutaComunidad} aria-label="Volver a la comunidad" />
         <div className="min-w-0">
-          <h1 className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">Eventos</h1>
+          <h1 className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brand-texto">Eventos</h1>
           <Link
             href={rutaComunidad}
             className="flex items-center gap-1 truncate font-heading text-[15px] font-bold text-[color:var(--fg)] hover:underline"

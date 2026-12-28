@@ -3,7 +3,7 @@
 import { useRef } from "react";
 import { toast } from "sonner";
 import { ImagePlus, Trash2 } from "lucide-react";
-import { MAX_BYTES_POR_IMAGEN } from "@/lib/comunidades/media";
+import { MAX_BYTES_POR_IMAGEN } from "@/lib/comunidades/foto-grande";
 
 /** Lo que muestra el campo: la foto recien elegida, la que ya tiene el evento o nada. */
 export type VistaFotoEvento =
@@ -20,12 +20,12 @@ interface EventoFotoCampoProps {
 }
 
 const CLASE_BOTON =
-  "inline-flex h-9 items-center gap-1.5 rounded-full bg-[color:var(--card-2)] px-3.5 text-[13px] font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-50";
+  "inline-flex h-11 items-center gap-1.5 rounded-full bg-[color:var(--card-2)] px-3.5 text-[13px] font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-50";
 
 /** Por que un archivo no sirve como foto del evento; null si sirve. */
 function motivoDeRechazo(file: File): string | null {
   if (!file.type.startsWith("image/")) return "Ese archivo no es una imagen. Elige una foto.";
-  if (file.size > MAX_BYTES_POR_IMAGEN) return "La foto debe pesar 5 MB o menos.";
+  if (file.size > MAX_BYTES_POR_IMAGEN) return "La foto debe pesar 150 MB o menos.";
   return null;
 }
 

@@ -1,7 +1,7 @@
 const mxnFormatter = new Intl.NumberFormat("es-MX", {
   style: "currency",
   currency: "MXN",
-  minimumFractionDigits: 0,
+  minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
 
@@ -11,7 +11,8 @@ export function formatPrice(
   if (amount === null || amount === undefined || amount === "") return null;
   const n = typeof amount === "number" ? amount : Number(amount);
   if (!Number.isFinite(n)) return null;
-  return mxnFormatter.format(n);
+  // Con centavos salen los dos («$22.50»); si al redondear queda entero, ninguno. Sin `trailingZeroDisplay`: Safari 15.4.
+  return mxnFormatter.format(n).replace(/\.00$/, "");
 }
 
 // Con zona fija: Vercel corre en UTC y el telefono en hora de Puebla. Sin ella,

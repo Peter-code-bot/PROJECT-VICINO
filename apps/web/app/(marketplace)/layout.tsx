@@ -9,18 +9,23 @@ import { Header } from "@/components/layout/header";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { ConditionalFooter } from "@/components/layout/conditional-footer";
 import { Sidebar } from "@/components/layout/sidebar";
+import { HuecoDePantalla } from "@/components/layout/hueco-de-pantalla";
 import { PageSwipeWrapper } from "@/components/layout/page-swipe-wrapper";
 import { PullToRefreshWrapper } from "@/components/layout/pull-to-refresh-wrapper";
 import { ChatUnreadProvider } from "@/components/layout/chat-unread-provider";
 import { NotificationUnreadProvider } from "@/components/layout/notification-unread-provider";
 import { FavoritesProvider } from "@/components/layout/favorites-provider";
 import { MuroSesionProvider } from "@/components/auth/muro-sesion";
+import { HojaDeZona } from "@/components/home/hoja-de-zona";
 import { RegistroCuentaActiva } from "@/components/cuentas/registro-cuenta-activa";
 import { createClient } from "@/lib/supabase/server";
+import { contarNoLeidos } from "@/lib/chat/nucleos/no-leidos";
 
 import { MainWrapper } from "@/components/layout/main-wrapper";
 import { exentaDeConfirmacionLegal, legalStateSchema, rutaConfirmacionCuenta } from "@/lib/auth/confirmacion-legal";
 import { BannerCambioLegal, type AvisoLegal } from "@/components/legal/banner-cambio-legal";
+import { CambioLegalEnPantalla } from "@/components/legal/cambio-legal-en-pantalla";
+import { textosQueFaltan } from "@/lib/legal/textos-que-faltan";
 import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 
@@ -71,8 +76,7 @@ export default async function MarketplaceLayout({
       profileResult,
       rolesResult,
       notifResult,
-      buyerChatsResult,
-      sellerChatsResult,
+      chatsResult,
       favoritesResult,
     ] = await Promise.allSettled([
       // maybeSingle y no single: con single, 0 filas llega como error PGRST116
@@ -92,14 +96,7 @@ export default async function MarketplaceLayout({
         .eq("user_id", user.id)
         .eq("leida", false)
         .neq("tipo", "message"),
-      supabase
-        .from("chats")
-        .select("no_leidos_comprador")
-        .eq("comprador_id", user.id),
-      supabase
-        .from("chats")
-        .select("no_leidos_vendedor")
-        .eq("vendedor_id", user.id),
+      contarNoLeidos({ supabase, userId: user.id }),
       // Solo los ids: es lo unico que necesita el corazon de la tarjeta, y
       // mantiene la consulta barata aunque el usuario tenga muchos guardados.
       supabase.from("favorites").select("producto_id").eq("usuario_id", user.id),
@@ -123,21 +120,8 @@ export default async function MarketplaceLayout({
       (rolesResult.value.data?.length ?? 0) > 0;
     unreadNotifications =
       notifResult.status === "fulfilled" ? notifResult.value.count ?? 0 : 0;
-    const buyerCount =
-      buyerChatsResult.status === "fulfilled"
-        ? buyerChatsResult.value.data?.reduce(
-            (sum, c) => sum + (c.no_leidos_comprador ?? 0),
-            0,
-          ) ?? 0
-        : 0;
-    const sellerCount =
-      sellerChatsResult.status === "fulfilled"
-        ? sellerChatsResult.value.data?.reduce(
-            (sum, c) => sum + (c.no_leidos_vendedor ?? 0),
-            0,
-          ) ?? 0
-        : 0;
-    unreadChatMessages = buyerCount + sellerCount;
+    unreadChatMessages =
+      chatsResult.status === "fulfilled" ? chatsResult.value.count : 0;
     favoriteIds =
       favoritesResult.status === "fulfilled"
         ? (favoritesResult.value.data ?? []).map((f) => f.producto_id)
@@ -147,7 +131,9 @@ export default async function MarketplaceLayout({
   // Avisos del §18: versiones sustanciales publicadas que aun no entran en
   // vigor. Si la consulta falla, la lista queda vacia y no se anuncia nada: un
   // fallo de lectura no puede tumbar el marketplace entero.
-  const avisosLegales = await avisosPendientes;
+  const avisosLegales = ((await avisosPendientes) ?? []) as AvisoLegal[];
+  // Si la web todavia no trae uno de esos textos, el equipo se entera con tiempo.
+  textosQueFaltan(avisosLegales, "anunciado");
 
   const isVendedor = profile?.es_vendedor ?? false;
 
@@ -245,10 +231,13 @@ export default async function MarketplaceLayout({
                 }
               />
             </div>
-            <BannerCambioLegal avisos={(avisosLegales ?? []) as AvisoLegal[]} />
+            <BannerCambioLegal avisos={avisosLegales} />
+            {user && avisosLegales.length > 0 && <CambioLegalEnPantalla key={user.id} userId={user.id} avisos={avisosLegales} />}
             <MainWrapper>
               <PullToRefreshWrapper>
-                <PageSwipeWrapper isVendedor={isVendedor}>{children}</PageSwipeWrapper>
+                <PageSwipeWrapper isVendedor={isVendedor}>
+                  <HuecoDePantalla>{children}</HuecoDePantalla>
+                </PageSwipeWrapper>
               </PullToRefreshWrapper>
             </MainWrapper>
             <div className="shell-pie-escritorio">
@@ -257,6 +246,7 @@ export default async function MarketplaceLayout({
             <BottomNav isVendedor={isVendedor} />
           </div>
         </div>
+        <HojaDeZona />
         </MuroSesionProvider>
         </FavoritesProvider>
       </NotificationUnreadProvider>

@@ -1,37 +1,61 @@
 import { Suspense } from "react";
+import type { Metadata } from "next";
 import { RegisterForm } from "./register-form";
 import { AuthHomeLink } from "@/components/auth/auth-home-link";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
+import { vieneAVender } from "@/lib/auth/viene-a-vender";
+import { tituloDelDestino } from "@/lib/seo/tarjeta-del-destino";
 import { usuarioOInvitado } from "@/lib/session-auth";
 import { cookies } from "next/headers";
 import { COOKIE_AGREGANDO_CUENTA, estaAgregandoCuenta } from "@/lib/cuentas/agregando-cuenta";
 
-export const metadata = {
+interface RegisterPageProps {
+  searchParams?: Promise<{ next?: string | string[] }>;
+}
+
+const DE_SIEMPRE: Metadata = {
   title: "Crear cuenta",
   description: "Crea tu cuenta en VICINO y empieza a comprar y vender",
 };
 
-export default async function RegisterPage({
-  searchParams,
-}: {
-  searchParams?: Promise<{ next?: string | string[] }>;
-}) {
+const PARA_VENDER = "Publica gratis lo que vendes o el servicio que das. Te escribe por el chat gente de tu zona.";
+
+/** El enlace para invitar a quien vende se manda por WhatsApp: su tarjeta es lo primero que lee. */
+export async function generateMetadata({ searchParams }: RegisterPageProps): Promise<Metadata> {
+  if (!vieneAVender((await searchParams)?.next)) return DE_SIEMPRE;
+  return {
+    title: "Crea tu cuenta para vender",
+    description: PARA_VENDER,
+    // Reemplaza entero al del layout: por eso repite la imagen.
+    openGraph: {
+      title: "Vende en VICINO",
+      description: PARA_VENDER,
+      siteName: "VICINO",
+      locale: "es_MX",
+      type: "website",
+      images: [{ url: "/og-image.jpg", width: 1200, height: 630, alt: "VICINO" }],
+    },
+  };
+}
+
+export default async function RegisterPage({ searchParams }: RegisterPageProps) {
   const supabase = await createClient();
   const user = await usuarioOInvitado(supabase);
+  const params = await searchParams;
 
   // Con sesion solo se entra aqui para AGREGAR otra cuenta (cookie de la hoja
   // de cuentas, ver lib/cuentas/agregando-cuenta.ts). El proxy aplica la misma
   // excepcion; esta es la segunda guarda.
   if (user && !estaAgregandoCuenta((await cookies()).get(COOKIE_AGREGANDO_CUENTA)?.value)) {
-    const params = searchParams ? await searchParams : undefined;
     redirect(destinoAutenticadoSeguro(params?.next));
   }
+  const publicacion = await tituloDelDestino(params?.next);
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-12 relative overflow-hidden bg-auth-page-bg">
+    <main className="flex min-h-screen items-center justify-center px-4 py-12 relative overflow-hidden bg-auth-page-bg">
       {/* Background accents */}
       <div className="absolute inset-0 pointer-events-none">
         <div className="absolute -top-40 -left-40 w-96 h-96 rounded-full bg-primary/5 blur-3xl" />
@@ -50,6 +74,9 @@ export default async function RegisterPage({
               <Image src="/vicino-logo-light-v2.png" alt="VICINO" width={48} height={48} className="shrink-0 show-in-light" priority />
               <Image src="/vicino-logo-dark.png" alt="VICINO" width={48} height={48} className="shrink-0 show-in-dark" priority />
             </AuthHomeLink>
+            {publicacion && (
+              <p className="mt-3 break-words text-sm font-medium text-foreground">Crea tu cuenta gratis para ver «{publicacion}».</p>
+            )}
           </div>
 
           {/* Mismo limite que /login. Hace falta desde que el formulario lee
@@ -62,6 +89,6 @@ export default async function RegisterPage({
           </Suspense>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

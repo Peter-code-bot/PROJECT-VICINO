@@ -54,7 +54,7 @@ Deno.serve(async (req: Request) => {
     .eq("reminder_1d_sent", false)
     .eq("status", "confirmed");
 
-  // 1-hour reminders: appointments starting in 45-75 minutes
+  // 1-hour reminders: appointments starting in 15-75 minutes, so two runs reach each one
   // Hoy o manana: una cita de las 00:30 se avisa a las 23:30 del dia anterior.
   const { data: oneHourDue, error: oneHourError } = await supabase
     .from("appointments")
@@ -74,19 +74,26 @@ Deno.serve(async (req: Request) => {
   // vuelve a salir en la consulta.
   let failed = readErrors.length;
   const sent = { reminder_1d_sent: 0, reminder_1h_sent: 0 };
-  for (const { cita, marca, avisos } of recordatoriosPorEnviar(
+  for (const { cita, marca, repaso, avisos } of recordatoriosPorEnviar(
     { para1d: oneDayDue ?? [], para1h: oneHourDue ?? [] },
     now,
   )) {
     // Si el aviso ya entro y solo fallo su bandera, falta marcarla: repetirlo sonaria
-    // otra vez. Cuando no se puede ver, sale igual: es peor quedarse sin aviso.
+    // otra vez. Cuando no se puede ver, sale igual, porque es peor quedarse sin aviso;
+    // menos en el repaso, que podria ser el segundo.
     const { data: yaEstan, error: verError } = await supabase
       .from("notifications")
       .select("id")
       .in("user_id", avisos.map(({ user_id }) => user_id))
       .eq("tipo", avisos[0]!.tipo)
       .eq("data->>appointment_id", cita);
-    if (verError) console.error("send-appointment-reminders notifications_select error:", cita, verError);
+    if (verError) {
+      console.error("send-appointment-reminders notifications_select error:", cita, verError);
+      if (repaso) {
+        failed++;
+        continue;
+      }
+    }
     const { error: insertError } = yaEstan?.length
       ? { error: null }
       : await supabase.from("notifications").insert(avisos);

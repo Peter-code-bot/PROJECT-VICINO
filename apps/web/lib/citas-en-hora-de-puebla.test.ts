@@ -41,19 +41,22 @@ const DE_LA_TARDE = cita("2026-12-22", "16:00", "17:00");
 /** Termina a las 00:30 del dia siguiente. */
 const DE_MEDIANOCHE = cita("2026-12-22", "23:30", "00:30");
 
-async function cancelar(momento: string) {
-  const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: COMPRA }, tablas: { appointments: [DE_LA_TARDE] } });
+async function cancelar(momento: string, status = "confirmed") {
+  const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: COMPRA }, tablas: { appointments: [{ ...DE_LA_TARDE, status }] } });
+  const releidas: string[] = [];
   const { cancelAppointment } = await cargarReal<{ cancelAppointment: (id: string) => Promise<{ ok: boolean; message?: string }> }>(
     "app/(marketplace)/citas/[id]/actions.ts",
     {
       stubs: {
-        "@/lib/revalidate-session": { revalidatePath: async () => {} },
+        "@/lib/revalidate-session": { revalidatePath: async (ruta: string) => { releidas.push(ruta); } },
         "@/lib/supabase/server": { createClient: async () => cliente },
         "@/lib/rate-limit": { enforce: async () => ({ ok: true }), writeRateLimit: {} },
       },
     },
   );
   const respuesta = await aLas(momento, () => cancelAppointment(DE_LA_TARDE.id));
+  // Con o sin éxito, la lista y la cita se vuelven a leer: la pantalla ofrecía algo que ya cambió.
+  assert.deepEqual(releidas, ["/citas", `/citas/${DE_LA_TARDE.id}`]);
   return { ...respuesta, escribio: peticiones.some(({ metodo }) => metodo === "PATCH") };
 }
 
@@ -63,6 +66,12 @@ test("una cita se puede cancelar hasta la hora en que empieza", async () => {
   }
   for (const momento of ["2026-12-22 16:00", "2026-12-22 23:59", "2026-12-23 09:00"]) {
     assert.deepEqual(await cancelar(momento), { ok: false, message: "No puedes cancelar una cita pasada", escribio: false }, momento);
+  }
+});
+
+test("si la otra persona ya la canceló, o ya se completó, lo dice y no escribe nada", async () => {
+  for (const [status, message] of [["cancelled", "La cita ya está cancelada"], ["completed", "No puedes cancelar una cita completada"]] as const) {
+    assert.deepEqual(await cancelar("2026-12-22 10:00", status), { ok: false, message, escribio: false });
   }
 });
 

@@ -16,6 +16,8 @@ interface ComunidadCardProps {
   comunidad: ComunidadResumen | ComunidadCardPreview;
   /** Muestra el boton de relacion (Descubrir). En "Mis comunidades" sobra. */
   conBoton?: boolean;
+  /** Para el buscador: si ya soy parte lo dice, en vez de ofrecer salir. */
+  sinSalir?: boolean;
   vertical?: boolean;
   onEstado?: (id: string, estado: EstadoRelacion) => void;
 }
@@ -61,7 +63,7 @@ export function ChipRol({ rol }: { rol: string | null }) {
   );
 }
 
-export function ComunidadCard({ comunidad, conBoton = false, vertical = false, onEstado }: ComunidadCardProps) {
+export function ComunidadCard({ comunidad, conBoton = false, sinSalir = false, vertical = false, onEstado }: ComunidadCardProps) {
   const guestPreview = !("mi_rol" in comunidad);
   const distancia = "distancia_m" in comunidad ? comunidad.distancia_m : null;
   // mis_comunidades lista tambien las archivadas u ocultas donde sigo siendo
@@ -87,7 +89,7 @@ export function ComunidadCard({ comunidad, conBoton = false, vertical = false, o
             keeps joins aligned while retaining all directory metadata. */}
         <div className="flex h-[133px] flex-col px-3 pb-2 pt-3">
           <Link href={`/comunidades/${comunidad.id}`} className="block h-9 shrink-0">
-            <h3 className="line-clamp-2 font-heading text-[14px] font-bold leading-[18px] text-fg">{comunidad.nombre}</h3>
+            <h3 className="line-clamp-2 break-words font-heading text-[14px] font-bold leading-[18px] text-fg">{comunidad.nombre}</h3>
           </Link>
           <div className="mt-1 flex h-3.5 shrink-0 items-center gap-3 text-[10.5px] text-fg-muted">
             <span className="inline-flex items-center gap-1"><Users className="h-3 w-3" aria-hidden="true" />{comunidad.miembros_count} {comunidad.miembros_count === 1 ? "persona" : "personas"}</span>
@@ -98,7 +100,7 @@ export function ComunidadCard({ comunidad, conBoton = false, vertical = false, o
             <span suppressHydrationWarning className="min-w-0 truncate" title={activity}>{activity}</span>
           </div>
           <div className="mt-auto flex h-8 shrink-0 justify-center">
-            {conBoton && "soy_miembro" in comunidad && <JoinButton communityId={comunidad.id} nombre={comunidad.nombre} esPrivada={comunidad.es_privada} size="sm" estado={{ soy_miembro: comunidad.soy_miembro, mi_rol: comunidad.mi_rol, solicitud_pendiente: comunidad.solicitud_pendiente, miembros_count: comunidad.miembros_count, puedo_entrar: comunidad.puedo_entrar }} onEstado={estado => onEstado?.(comunidad.id, estado)} />}
+            {conBoton && "soy_miembro" in comunidad && <JoinButton communityId={comunidad.id} nombre={comunidad.nombre} esPrivada={comunidad.es_privada} size="sm" variante={sinSalir ? "sin-salir" : "boton"} estado={{ soy_miembro: comunidad.soy_miembro, mi_rol: comunidad.mi_rol, solicitud_pendiente: comunidad.solicitud_pendiente, miembros_count: comunidad.miembros_count, puedo_entrar: comunidad.puedo_entrar }} onEstado={estado => onEstado?.(comunidad.id, estado)} />}
           </div>
         </div>
       </article>
@@ -114,7 +116,7 @@ export function ComunidadCard({ comunidad, conBoton = false, vertical = false, o
             <BadgeVisibilidad esPrivada={comunidad.es_privada} />
             {"mi_rol" in comunidad && <ChipRol rol={comunidad.mi_rol} />}
           </div>
-          <h3 className={cn("font-heading font-bold leading-snug text-[color:var(--fg)] line-clamp-2", vertical ? "h-10 text-[14px]" : "text-[16px]")}>
+          <h3 className={cn("break-words font-heading font-bold leading-snug text-[color:var(--fg)] line-clamp-2", vertical ? "h-10 text-[14px]" : "text-[16px]")}>
             {comunidad.nombre}
           </h3>
           {(comunidad.descripcion || vertical) && (
@@ -149,6 +151,7 @@ export function ComunidadCard({ comunidad, conBoton = false, vertical = false, o
             nombre={comunidad.nombre}
             esPrivada={comunidad.es_privada}
             size="sm"
+            variante={sinSalir ? "sin-salir" : "boton"}
             estado={{
               soy_miembro: comunidad.soy_miembro,
               mi_rol: comunidad.mi_rol,

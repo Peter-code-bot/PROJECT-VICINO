@@ -126,7 +126,7 @@ test.describe("con dos cuentas", () => {
     await confirmacion.getByRole("button", { name: "Cancelar", exact: true }).click();
     await expect(quitar).toBeVisible();
     await quitar.click();
-    await confirmacion.getByRole("button", { name: `Confirmar quitar ${nombreB}`, exact: true }).click();
+    await confirmacion.getByRole("button", { name: "Quitar", exact: true }).click();
     await expect(quitar).toHaveCount(0, { timeout: 30_000 });
     await expect(gestion.getByText("Cuenta activa", { exact: true })).toBeVisible();
     hoja = await abrirHojaCuentas(page);

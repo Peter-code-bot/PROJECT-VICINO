@@ -10,16 +10,12 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import type * as TS from "typescript";
 import { CATEGORIES } from "@vicino/shared";
 import { loginPara, requiereSesion } from "../auth/acceso-invitado";
-import { cargarReal, sentryEspia, WEB } from "../pruebas/cargar-real";
+import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
+import { correElProxy } from "../pruebas/matcher-de-proxy";
 import { esCategoriaDeFicha, rutaDeFicha } from "./ruta-de-ficha";
 
-const requireWeb = createRequire(path.join(WEB, "package.json"));
 // Sintetico: el repo es publico y no lleva slugs ni ids de cuentas reales.
 const SLUG = "publicacion-de-prueba-0a1b2c";
 
@@ -32,7 +28,7 @@ const SLUG = "publicacion-de-prueba-0a1b2c";
 const ATAJOS_DEL_MATCHER = ["sentry-tunnel", "apix", "api", "icons", "faviconXico", "sw.jsx", "theme-init.jsx", "manifest.jsonx", "workbox-x.js", "robots.txt", "sitemap.xml"];
 const ATAJOS_DE_RUTAS_ABIERTAS = [
   "_next", "login", "register", "forgot-password", "reset-password", "centro-de-ayuda", "cuenta-eliminada",
-  "auth", "callback", ".well-known", "terminos", "privacidad", "eliminar-cuenta",
+  "auth", "callback", ".well-known", "terminos", "privacidad", "eliminar-cuenta", "borrado-de-datos",
 ];
 const ATAJOS = [...ATAJOS_DEL_MATCHER, ...ATAJOS_DE_RUTAS_ABIERTAS];
 
@@ -40,45 +36,7 @@ const ATAJOS = [...ATAJOS_DEL_MATCHER, ...ATAJOS_DE_RUTAS_ABIERTAS];
 // El matcher de proxy.ts, compilado como lo compila Next.
 // ---------------------------------------------------------------------------
 
-/** Next lee config.matcher sin ejecutar proxy.ts; aqui se lee igual, del AST. */
-function matcherDeProxy(): string[] {
-  const ts = requireWeb("typescript") as typeof TS;
-  const archivo = path.join(WEB, "proxy.ts");
-  const fuente = ts.createSourceFile(archivo, readFileSync(archivo, "utf8"), ts.ScriptTarget.Latest, true);
-  for (const sentencia of fuente.statements) {
-    if (!ts.isVariableStatement(sentencia)) continue;
-    for (const declaracion of sentencia.declarationList.declarations) {
-      const valor = declaracion.initializer;
-      if (!ts.isIdentifier(declaracion.name) || declaracion.name.text !== "config") continue;
-      if (!valor || !ts.isObjectLiteralExpression(valor)) continue;
-      for (const propiedad of valor.properties) {
-        if (!ts.isPropertyAssignment(propiedad) || !ts.isIdentifier(propiedad.name)) continue;
-        if (propiedad.name.text !== "matcher" || !ts.isArrayLiteralExpression(propiedad.initializer)) continue;
-        return propiedad.initializer.elements.map((elemento) => {
-          if (!ts.isStringLiteral(elemento)) throw new Error("config.matcher tiene que ser una lista de cadenas literales");
-          return elemento.text;
-        });
-      }
-    }
-  }
-  throw new Error("proxy.ts no exporta config.matcher");
-}
-
-interface ModuloMatchers {
-  getMiddlewareMatchers(matcher: string[], nextConfig: object): unknown[];
-}
-interface ModuloRutas {
-  getMiddlewareRouteMatcher(matchers: unknown[]): (ruta: string, req: object, query: object) => boolean;
-}
-// Las dos funciones con las que Next decide, en cada peticion, si corre el
-// proxy. Si una version de Next las mueve, esta prueba falla en voz alta: es
-// la señal para volver a comprobar el matcher, no para borrarla.
-const { getMiddlewareMatchers } = requireWeb("next/dist/build/analysis/get-page-static-info.js") as ModuloMatchers;
-const { getMiddlewareRouteMatcher } = requireWeb(
-  "next/dist/shared/lib/router/utils/middleware-route-matcher.js",
-) as ModuloRutas;
-const correElProxy = getMiddlewareRouteMatcher(getMiddlewareMatchers(matcherDeProxy(), {}));
-const pasaPorElProxy = (ruta: string) => correElProxy(ruta, { headers: {} }, {});
+const pasaPorElProxy = (ruta: string) => correElProxy(ruta);
 
 test("lo que nunca fue una navegacion sigue fuera del proxy", () => {
   for (const ruta of [
@@ -270,8 +228,8 @@ test("sin sesion el <head> de una ficha real tampoco lleva nada de ella", async 
 
 test("con sesion el <head> busca la publicacion por su slug", async () => {
   const { pagina, consultas } = await cargarPagina({ id: "00000000-0000-4000-8000-000000000002" });
-  // El doble no encuentra nada: sale el titulo de "no encontrado" DESPUES de consultar.
-  assert.deepEqual(await pagina.generateMetadata(params("comida")), { title: "Producto no encontrado" });
+  // El doble no encuentra nada: sale el titulo de «no disponible» DESPUES de consultar.
+  assert.deepEqual(await pagina.generateMetadata(params("comida")), { title: "Publicación no disponible" });
   assert.equal(consultas.length, 1);
   assert.equal(consultas[0]?.tabla, "products_services");
   assert.deepEqual(consultas[0]?.filtros, [["eq", "slug", SLUG]]);

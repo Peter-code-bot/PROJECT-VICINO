@@ -18,9 +18,12 @@ import {
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 
 type ErrorPostgrest = { code?: string; message?: string };
-type ResultadoModeracion = { error?: string; success?: boolean };
+/** `yaResuelto`: alguien del equipo lo hizo antes de llegar aquí y no se cambió nada. */
+type ResultadoModeracion = { error?: string; success?: boolean; yaResuelto?: true };
 
 const NO_EXISTE = "El elemento no existe o ya fue procesado.";
+const YA_RESUELTO = "Este reporte ya estaba cerrado.";
+const YA_DENUNCIADO = "Esta denuncia ya estaba registrada. No se cambió nada.";
 
 const MODERATION_TARGET: Record<ReportTargetType, string> = {
   listing: "product",
@@ -52,6 +55,10 @@ function mensajeErrorModeracion(
   if (error.message?.includes("seguridad infantil")) {
     return "Se reportó por seguridad infantil: lo decide un admin.";
   }
+  // Tampoco es un fallo: la publicación ya se eliminó y solo se conserva (20261223140000).
+  if (error.message?.includes("community_posts_eliminada_oculta")) {
+    return "Esta publicación ya se eliminó: se conserva oculta mientras se revisa el reporte y no se puede restaurar. Si lo desestimas, se borra del todo.";
+  }
 
   Sentry.captureException(error, {
     tags: { action: accion },
@@ -68,6 +75,12 @@ function mensajeErrorModeracion(
     return "Parámetros inválidos para esta acción de moderación.";
   }
   return fallback;
+}
+
+/** Lo que se contesta cuando la base no dejó decidir un reporte. */
+function noSeDecidio(error: ErrorPostgrest, accion: string, fallback: string): ResultadoModeracion {
+  if (error.code === "PT409") return { error: YA_RESUELTO, yaResuelto: true };
+  return { error: mensajeErrorModeracion(error, accion, fallback) };
 }
 
 /**
@@ -154,8 +167,8 @@ export async function approveReview(reviewId: string) {
 
 export async function resolveReport(
   reportId: string,
-  options: { hideTarget?: boolean; notes?: string; claveDeSeguridad?: string } = {},
-) {
+  options: { hideTarget?: boolean; notes?: string } = {},
+): Promise<ResultadoModeracion> {
   const ctx = await requireAdminOrModerator();
   if (!ctx) return { error: "No autorizado" };
 
@@ -171,30 +184,21 @@ export async function resolveReport(
     return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   }
 
-  // Ocultar a una persona es suspenderla: pide lo mismo que suspendUser. De qué
-  // es el reporte lo dice la base; si no existe, contesta el RPC.
+  // Ocultar una cuenta es suspenderla, y eso pide la clave: solo con suspendUser.
   if (parsed.data.hide_target) {
-    const { data: reporte, error: errorDeLectura } = await ctx.supabase
+    const { data: reporte, error: errorLectura } = await ctx.supabase
       .from("reports")
       .select("target_type")
       .eq("id", parsed.data.report_id)
       .maybeSingle();
-    if (errorDeLectura) {
+    if (errorLectura) {
       return {
-        error: mensajeErrorModeracion(
-          errorDeLectura,
-          "resolveReport",
-          "No se pudo resolver el reporte.",
-        ),
+        error: mensajeErrorModeracion(errorLectura, "resolveReport", "No se pudo resolver el reporte."),
       };
     }
-    if (reporte?.target_type === "user") {
-      const permiso = await autorizarAccionDelicada(
-        "suspend_user",
-        options.claveDeSeguridad,
-        "Solo admin puede suspender usuarios",
-      );
-      if (!permiso.ok) return { error: permiso.error };
+    if (!reporte) return { error: NO_EXISTE };
+    if (reporte.target_type === "user") {
+      return { error: "Una cuenta se suspende con «Suspender autor», que pide la clave de seguridad." };
     }
   }
 
@@ -205,19 +209,13 @@ export async function resolveReport(
     p_notes: parsed.data.notes ?? "",
   });
 
-  if (error) {
-    return {
-      error:
-        avisoDeSegundoFactor(error) ??
-        mensajeErrorModeracion(error, "resolveReport", "No se pudo resolver el reporte."),
-    };
-  }
+  if (error) return noSeDecidio(error, "resolveReport", "No se pudo resolver el reporte.");
 
   await revalidatePath("/admin/moderation");
   return { success: true };
 }
 
-export async function dismissReport(reportId: string, notes?: string) {
+export async function dismissReport(reportId: string, notes?: string): Promise<ResultadoModeracion> {
   const ctx = await requireAdminOrModerator();
   if (!ctx) return { error: "No autorizado" };
 
@@ -239,11 +237,31 @@ export async function dismissReport(reportId: string, notes?: string) {
     p_notes: parsed.data.notes ?? "",
   });
 
-  if (error) {
-    return {
-      error: mensajeErrorModeracion(error, "dismissReport", "No se pudo desestimar el reporte."),
-    };
-  }
+  if (error) return noSeDecidio(error, "dismissReport", "No se pudo desestimar el reporte.");
+
+  await revalidatePath("/admin/moderation");
+  return { success: true };
+}
+
+/**
+ * Devuelve a la vista lo que señala un reporte abierto y, con `desestimar`, lo cierra: las dos cosas o ninguna. Las
+ * cuentas no pasan por aquí: restaurarlas pide la clave.
+ */
+export async function restoreReport(reportId: string, desestimar: boolean): Promise<ResultadoModeracion> {
+  const ctx = await requireAdminOrModerator();
+  if (!ctx) return { error: "No autorizado" };
+
+  const rate = await enforce(writeRateLimit, `write:${ctx.user.id}`);
+  if (!rate.ok) return { error: rate.error };
+
+  const parsedId = moderateTargetIdSchema.safeParse(reportId);
+  if (!parsedId.success) return { error: "Reporte inválido" };
+
+  const { error } = await ctx.supabase.rpc("moderate_restore_report_atomic", {
+    p_report_id: parsedId.data,
+    p_dismiss: desestimar === true,
+  });
+  if (error) return noSeDecidio(error, "restoreReport", "No se pudo restaurar. Intenta de nuevo.");
 
   await revalidatePath("/admin/moderation");
   return { success: true };
@@ -432,7 +450,7 @@ export async function markAuthorityNotified(
   reference: string,
   notes?: string,
   claveDeSeguridad?: string,
-) {
+): Promise<ResultadoModeracion> {
   const permiso = await autorizarAccionDelicada(
     "mark_authority_notified",
     claveDeSeguridad,
@@ -457,6 +475,7 @@ export async function markAuthorityNotified(
   // mexicana competente (FGR / Policía Cibernética), con retención mínima de 5
   // años según docs/moderation-setup.md. La escribe la base en la misma
   // transacción que este UPDATE (20261221220500): se guardan los dos o ninguno.
+  // Solo la primera vez: después, la base no deja cambiar ni la fecha ni el folio.
   const { data: guardados, error } = await supabase
     .from("critical_reports")
     .update({
@@ -465,6 +484,7 @@ export async function markAuthorityNotified(
       notes: parsed.data.notes ?? null,
     })
     .eq("id", parsed.data.critical_report_id)
+    .is("authority_notified_at", null)
     .select("id");
 
   if (error) {
@@ -475,8 +495,15 @@ export async function markAuthorityNotified(
     };
   }
 
-  // Sin fila no se guardó ningún aviso, y no puede darse por registrado.
-  if (guardados.length === 0) return { error: NO_EXISTE };
+  // Sin fila no se guardó este aviso: otra persona del equipo lo registró antes, o no existe.
+  if (guardados.length === 0) {
+    const { data: anterior } = await supabase
+      .from("critical_reports")
+      .select("authority_notified_at")
+      .eq("id", parsed.data.critical_report_id)
+      .maybeSingle();
+    return anterior?.authority_notified_at ? { error: YA_DENUNCIADO, yaResuelto: true } : { error: NO_EXISTE };
+  }
 
   await revalidatePath("/admin/moderation/critical");
   return { success: true };

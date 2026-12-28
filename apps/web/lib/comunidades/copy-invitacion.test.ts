@@ -39,3 +39,14 @@ test("copy por estado y por resultado", () => {
   assert.equal(copyDeResultado("solicitud"), "Listo: enviamos tu solicitud. Te avisaremos cuando te acepten.");
   assert.equal(copyDeResultado("ya_habias_solicitado"), "Ya habías pedido unirte. Te avisaremos cuando te acepten.");
 });
+
+test("si el enlace vigente manda una solicitud, lo explica; los demás estados no cambian", () => {
+  assert.deepEqual(copyDeEstado("vigente", false), copyDeEstado("vigente"));
+  assert.deepEqual(copyDeEstado("vigente", true), {
+    titulo: copyDeEstado("vigente").titulo,
+    texto: "Para entrar, alguien de la comunidad revisa tu solicitud. Te avisaremos cuando te acepten.",
+  });
+  for (const estado of ESTADOS.filter((e) => e !== "vigente")) {
+    assert.deepEqual(copyDeEstado(estado, true), copyDeEstado(estado), estado);
+  }
+});

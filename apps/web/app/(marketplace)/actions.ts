@@ -4,19 +4,26 @@ import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import type { FeedProduct } from "@/types/feed";
 import { parseFeedCursor, makeFeedCursor } from "@/lib/feed-cursor";
-import { enforce, getClientIp, readHeavyRateLimit } from "@/lib/rate-limit";
+import { repartirPorCuenta } from "@/lib/publicaciones/repartir-por-cuenta";
+import { enforce, getClientIp, paginaRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
+import { apartarCuentas, conIdentidad, leerCuentas } from "@/lib/perfil/cuentas-de-publicaciones";
 import { headers, cookies } from "next/headers";
 import { parseRadiusCookie } from "@/lib/geo/radius";
+import { conUnidadDePrecio, leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
 
 /**
  * A5.2: cursor-based load-more for the home "Mas productos" flat section.
  *
  * Returns products strictly OLDER than `cursor` (ISO timestamp of the
  * boundary item -- typically the oldest of the initial 150 fetched by
- * the home Server Component), ordered DESC so the call-site can append
- * directly. `nextCursor` is the OLDEST returned `created_at` (the last
- * item, since DESC) when the page filled; null otherwise.
+ * the home Server Component). `nextCursor` is the OLDEST returned
+ * `created_at` when the page filled; null otherwise.
+ *
+ * Cada pagina son las siguientes por fecha, repartidas para que no salgan mas
+ * de dos seguidas de la misma cuenta: el call-site las pone al final tal cual
+ * llegan. El cursor sigue el orden de la base y no el de la pantalla, asi que
+ * repartir no repite ni se salta ninguna.
  *
  * The SELECT shape mirrors the initial 150 fetch in
  * apps/web/app/(marketplace)/page.tsx so the result feeds ProductCard
@@ -55,16 +62,14 @@ export async function getMoreFeedProducts(
   // captureMessage y derecho a la consulta. Con eso el limitador era
   // decorativo. De los 49 guards de enforce() que hay en apps/web, este era
   // el UNICO que no cortaba; el hermano mas cercano, getNearbyProducts en
-  // lib/geo/actions.ts, usa este mismo limitador sobre otra lectura publica no
-  // autenticada y devuelve el error.
+  // lib/geo/actions.ts, frena otra lectura publica no autenticada y devuelve el
+  // error.
   //
-  // Ojo con lo que significa "el mismo limitador": readHeavyRateLimit es UN
-  // objeto Ratelimit, pero Upstash forma la clave con prefijo + identificador,
-  // y los identificadores son distintos -- aqui `feed:`, alli `read:`. O sea
-  // DOS cubetas independientes de 60/min por IP, no una compartida: una misma
-  // IP puede gastar 60 aqui y otras 60 en los cercanos. Es a proposito, para
-  // que raspar el feed no deje sin feed de proximidad a quien comparte salida
-  // NAT, pero el techo real de lecturas pesadas por IP es 120/min, no 60.
+  // El limitador es el de navegar (paginaRateLimit), el mismo de las paginas y
+  // de los datos de la sesion, pero Upstash forma la clave con prefijo +
+  // identificador, y el de aqui es `feed:`. O sea una cubeta propia de 300/min
+  // por IP, no una compartida. Es a proposito, para que raspar el feed no deje
+  // sin paginas ni sin feed de proximidad a quien comparte salida NAT.
   //
   // El "fail-open para no romper ventas" que justificaba dejar pasar ya lo
   // hace enforce() por dentro, y dos veces: sin credenciales de Upstash
@@ -94,19 +99,13 @@ export async function getMoreFeedProducts(
   // que este guard existe para frenar --un script raspando-- es exactamente
   // el que habria inundado Sentry.
   //
-  // LO QUE ESTO NO CUBRE: search_nearby_products_v4 es SECURITY DEFINER con
-  // GRANT EXECUTE a anon, y la anon key viaja en el bundle del cliente. Quien
-  // quiera raspar el catalogo llama a /rest/v1/rpc/search_nearby_products_v4
-  // contra Supabase y no pasa por aqui jamas. Esta cuota cierra la puerta de
-  // la aplicacion; la de PostgREST sigue abierta hasta que se revoque ese
-  // EXECUTE y el servidor llame con service_role.
-  //
-  // 60/min por IP (rl:read, en lib/rate-limit.ts) = 1.800 productos por minuto
-  // desde una sola IP. Ninguna persona se acerca; una IP compartida -- CGNAT
-  // movil, un cafe, una oficina -- si puede. Si aparecen falsos positivos, el
-  // arreglo es subir el tope de ese bucket, no volver a dejar pasar.
+  // 300/min por IP (rl:pagina, en lib/rate-limit.ts) = 9.000 productos por
+  // minuto desde una sola IP. Ninguna persona se acerca; una IP compartida --
+  // CGNAT movil, un cafe, una oficina -- si pasaba de los 60 de antes. Si
+  // aparecen falsos positivos, el arreglo es subir el tope de ese bucket, no
+  // volver a dejar pasar.
   const ip = getClientIp(await headers());
-  const rate = await enforce(readHeavyRateLimit, `feed:${ip}`);
+  const rate = await enforce(paginaRateLimit, `feed:${ip}`);
   if (!rate.ok) {
     return { items: [], nextCursor: null, error: rate.error };
   }
@@ -120,6 +119,7 @@ export async function getMoreFeedProducts(
 
   let data = null;
   let error = null;
+  let cuentas: ReadonlyMap<string, { id: string }> = new Map();
 
   if (lat !== undefined && lng !== undefined) {
     if (
@@ -151,15 +151,17 @@ export async function getMoreFeedProducts(
       result_limit: safeLimit,
       sort_by_distance: false,
     });
-    data = res.data;
+    const leidas = await leerCuentas(supabase, (res.data ?? []).map(({ id }) => id));
+    data = res.data && conIdentidad(res.data, leidas);
+    cuentas = leidas;
     error = res.error;
   } else {
     // Fallback no-geo
     const res = await supabase
       .from("products_services")
       .select(`
-        id, titulo, precio, imagen_principal, categoria, slug, created_at, precio_negociable, modo_precio,
-        profiles!inner(nombre, trust_level, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
+        id, creador_id, titulo, precio, imagen_principal, categoria, slug, created_at, precio_negociable, modo_precio,
+        profiles!inner(nombre, trust_level, is_verified, average_rating, reviews_count, es_vendedor, seller_type, nombre_negocio),
         product_categories(is_primary, categories(slug, nombre))
       `)
       .eq("estatus", "disponible")
@@ -167,7 +169,7 @@ export async function getMoreFeedProducts(
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
       .limit(safeLimit);
-    data = res.data;
+    ({ publicaciones: data, cuentas } = apartarCuentas(res.data ?? []));
     error = res.error;
   }
 
@@ -176,11 +178,13 @@ export async function getMoreFeedProducts(
     return { items: [], nextCursor: null, error: aviso };
   }
 
-  const items = (data ?? []) as FeedProduct[];
+  const porFecha = (data ?? []) as FeedProduct[];
+  const { publicaciones: items, racha } = repartirPorCuenta(porFecha, ({ id }) => cuentas.get(id)?.id, { racha: parsedCursor.cursor.racha });
 
   const nextCursor =
-    items.length === safeLimit 
-      ? makeFeedCursor(items[items.length - 1]!.created_at, items[items.length - 1]!.id)
+    porFecha.length === safeLimit
+      ? makeFeedCursor(porFecha[porFecha.length - 1]!.created_at, porFecha[porFecha.length - 1]!.id, racha)
       : null;
-  return { items, nextCursor };
+  const unidades = await leerUnidadesDePrecio(supabase, items.map(({ id }) => id));
+  return { items: conUnidadDePrecio(items, unidades), nextCursor };
 }

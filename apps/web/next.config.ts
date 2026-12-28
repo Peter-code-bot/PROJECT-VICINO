@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
 import withPWAInit from "@ducanh2912/next-pwa";
@@ -82,11 +85,40 @@ const withPWA = withPWAInit({
   reloadOnOnline: false,
   extendDefaultRuntimeCaching: true,
   workboxOptions: {
+      // Por adelantado se baja solo la pagina sin conexion, que trae todo adentro. Por defecto next-pwa
+      // bajaba el codigo de todas las pantallas y todo public/: 329 archivos y 3.1 MB en la primera visita,
+      // y los de la propia pagina por segunda vez, porque los pide sin el ?dpl=. Tampoco servian sin red:
+      // ninguna pantalla abre sin su HTML, que no se guarda. Lo que se usa se guarda al usarlo (regla
+      // "codigo-de-la-app"), asi que la segunda vez abre igual de rapido.
+      exclude: [() => true],
+      additionalManifestEntries: [{
+        url: "/offline.html",
+        revision: createHash("md5").update(readFileSync(path.join(process.cwd(), "public/offline.html"))).digest("hex"),
+      }],
       // Vercel pide cada archivo del codigo con ?dpl=<publicacion>, y su nombre ya lleva la huella del
       // contenido. Sin ignorarlo, cada publicacion bajaba otra vez lo que el telefono ya tenia.
       // Esta lista reemplaza la de workbox: por eso repite sus dos primeras.
       ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^dpl$/],
       runtimeCaching: [
+        {
+          // El codigo, los estilos y las tipografias. Su nombre lleva la huella del contenido, asi que lo
+          // guardado no caduca: se busca sin el ?dpl= para que otra publicacion no obligue a bajarlo otra vez.
+          urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/_next/static/"),
+          handler: "CacheFirst",
+          options: {
+            cacheName: "codigo-de-la-app",
+            expiration: { maxEntries: 300, maxAgeSeconds: 30 * 24 * 60 * 60, purgeOnQuotaError: true },
+            plugins: [
+              {
+                cacheKeyWillBeUsed: async ({ request }) => {
+                  const url = new URL(request.url);
+                  url.searchParams.delete("dpl");
+                  return url.href;
+                },
+              },
+            ],
+          },
+        },
         {
           // These POST responses contain private viewer context or buyer maps.
           urlPattern: ({ url, sameOrigin }) => sameOrigin &&
@@ -138,7 +170,7 @@ const withPWA = withPWAInit({
           plugins: [
             {
               // Navegacion que falla por red -> public/offline.html, del precache
-              // (next-pwa precachea todo public/). Solo actua cuando el fetch
+              // (es lo unico que hay ahi). Solo actua cuando el fetch
               // FALLA; un 404 o un 500 del servidor siguen llegando tal cual.
               // Es la UNICA HTML del precache, a proposito: autocontenida, sin
               // chunks de Next, asi que no le aplica lo del HTML viejo de arriba.
@@ -346,6 +378,37 @@ const cspDirectives = [
   ...(cspReportUri ? [`report-uri ${cspReportUri}`] : []),
 ].join("; ");
 
+/**
+ * La de conectar.vicinomarket.com («Mis redes»): solo sus guiones, su formulario y sus
+ * estilos en linea. Nada de otro sitio, ni siquiera lo que la app usa. No avisa a
+ * Sentry de lo bloqueado: ahi casi todo lo mete el navegador interno de otra app.
+ */
+const DEL_VIAJE = {
+  "default-src": "'none'",
+  "script-src": "'self'",
+  "style-src": "'unsafe-inline'",
+  "img-src": "data:",
+  "connect-src": "'self'",
+  "form-action": "'self'",
+  "base-uri": "'none'",
+  "frame-ancestors": "'none'",
+};
+
+/**
+ * La misma para la pagina que abre la ventana de WhatsApp: ahi si cabe el script de
+ * Facebook, y que hable con facebook.com. Meta no publica que politica necesita: falta
+ * verlo con la ventana de verdad.
+ */
+const DE_WHATSAPP = {
+  ...DEL_VIAJE,
+  "script-src": "'self' https://connect.facebook.net",
+  "connect-src": "'self' https://www.facebook.com",
+  "frame-src": "https://www.facebook.com https://staticxx.facebook.com",
+};
+
+const enUnaLinea = (politica: Record<string, string>): string =>
+  Object.entries(politica).map(([directiva, fuentes]) => `${directiva} ${fuentes}`).join("; ");
+
 const securityHeaders = [
   {
     key: "Strict-Transport-Security",
@@ -362,7 +425,23 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Los argumentos de las Server Actions pueden incluir contraseñas de acceso.
+  logging: { serverFunctions: false },
   turbopack: {},
+  // Vercel conserva la cache de webpack entre despliegues. Next la tira si cambia
+  // este archivo, pero no si cambia «browserslist» (package.json) ni si una
+  // libreria se parcha sin cambiar de version (pnpm-lock.yaml guarda la huella de
+  // cada parche): sin esto se publica lo que ya estaba compilado.
+  webpack: (config) => ({
+    ...config,
+    cache: config.cache && {
+      ...config.cache,
+      buildDependencies: {
+        ...config.cache.buildDependencies,
+        vicino: ["package.json", "../../pnpm-lock.yaml"].map((archivo) => path.join(process.cwd(), archivo)),
+      },
+    },
+  }),
   // VERCEL_GIT_COMMIT_SHA no es NEXT_PUBLIC_, asi que el navegador no la ve.
   // Aqui se expone con nombre propio para que la Sentry.init del cliente pueda
   // etiquetar sus eventos con el mismo release que el servidor. La app no usa
@@ -385,7 +464,7 @@ const nextConfig: NextConfig = {
   // - El `has` es lo que impide que el apex se redirija a si mismo (bucle 308 y
   //   sitio caido). Un has: [] tambien compila.
   // - Solo esos dos archivos, exactos (el $ va dentro del lookahead): el resto
-  //   de /.well-known/ no es estatico, lo atiende [categoria]/[slug], y en www
+  //   de /.well-known/ (security.txt, y lo que atiende [categoria]/[slug]) en www
   //   se redirige como cualquier otra ruta. Un archivo de asociacion nuevo que
   //   haya que servir en www (por ejemplo el de Apple Pay) se agrega a la
   //   excepcion, aqui, en el matcher de proxy.ts y en las dos pruebas.
@@ -404,6 +483,12 @@ const nextConfig: NextConfig = {
         destination: "https://vicinomarket.com/:path",
         permanent: true,
       },
+      // El enlace corto para invitar a quien vende. Con sesión, el registro lo manda a su alta.
+      {
+        source: "/vende",
+        destination: "/register?next=/empezar-a-vender",
+        permanent: false,
+      },
     ];
   },
   async headers() {
@@ -420,6 +505,35 @@ const nextConfig: NextConfig = {
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
         ],
+      },
+      // Lo mismo con la de una solicitud de borrado: lleva su codigo.
+      {
+        source: "/borrado-de-datos/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
+      {
+        source: "/conectar/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: enUnaLinea(DEL_VIAJE) },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
+      // Solo en conectar.: en VICINO esta direccion no existe, y ahi tampoco cabe Facebook.
+      // Ninguna pone Cross-Origin-Opener-Policy: cortaria la relacion con la ventana que se abre.
+      {
+        source: "/conectar/whatsapp",
+        has: [{ type: "host", value: "conectar\\.(?:vicinomarket\\.com|localhost)" }],
+        headers: [{ key: "Content-Security-Policy", value: enUnaLinea(DE_WHATSAPP) }],
+      },
+      // Su «Cancelar» es un formulario. Con no-referrer mandaria Origin: null, y un
+      // Safari sin Sec-Fetch-Site no tendria como decir que sale de esta pagina.
+      {
+        source: "/conectar/listo",
+        headers: [{ key: "Referrer-Policy", value: "same-origin" }],
       },
     ];
   },

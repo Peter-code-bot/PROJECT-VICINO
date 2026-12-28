@@ -45,11 +45,16 @@ async function main() {
       for (const width of [320, 375, 1280]) {
         await page.setViewportSize({ width, height: 844 });
         const image = await page.locator("img").boundingBox(), link = await page.getByRole("link", { name: "Ver publicaciones en el mapa" }).boundingBox();
-        assert.ok(image && link); assert.ok(link.y >= image.y + image.height, `CTA intersects image at ${width}, compact=${compact}`);
-        assert.equal(await page.locator("img").evaluate(image => getComputedStyle(image).objectFit), "contain");
+        const zone = await page.getByRole("button", { name: "Tu ubicación" }).boundingBox();
+        assert.ok(image && link && zone);
+        // Todo el mapa se toca: el enlace mide lo mismo que la imagen.
+        for (const side of ["x", "y", "width", "height"] as const) assert.ok(Math.abs(link[side] - image[side]) < 1, `link ${side} at ${width}, compact=${compact}`);
+        // La imagen sale completa, 16:9 y sin recorte, y nada tapa la franja de abajo, donde va la atribucion.
+        assert.ok(Math.abs(image.width / image.height - 1280 / 720) < 0.02, `image ratio at ${width}, compact=${compact}`);
+        assert.ok(zone.y + zone.height <= image.y + image.height * 0.8, `zone covers the attribution at ${width}, compact=${compact}`);
         assert.equal(await page.evaluate(() => (window as any).fixture.requests), 1);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-        console.log(`PASS ${compact ? "Search" : "Home"} ${width}px: footer outside full image; resize does not request another snapshot`); passed++;
+        console.log(`PASS ${compact ? "Search" : "Home"} ${width}px: whole image is the link, attribution clear; resize does not request another snapshot`); passed++;
       }
     }
     assert.deepEqual(errors, []); console.log(`S11 preview browser: ${passed}/${passed} PASS; provider image is synthetic`);

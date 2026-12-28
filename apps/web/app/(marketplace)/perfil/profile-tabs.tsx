@@ -8,11 +8,13 @@ import Image from "next/image";
 import { useSessionUI } from "@/components/layout/session-data-provider";
 import { cn } from "@/lib/utils";
 import { FotoPublicacion } from "@/components/product/foto-publicacion";
+import { FotosDeResena } from "@/components/shared/fotos-de-resena";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { ReviewProductLink } from "@/components/shared/review-product-link";
-import { formatPrice, formatDate, primaryCategorySlug } from "@vicino/shared";
-import { Grid3X3, Star, GripVertical, Check, X, Loader2, EyeOff } from "lucide-react";
+import { formatDate, primaryCategorySlug } from "@vicino/shared";
+import { Grid3X3, Star, GripVertical, Check, X, Loader2, EyeOff, PackageX, Hourglass } from "lucide-react";
 import { priceFallbackLabel } from "@/lib/price-mode";
+import { precioConUnidad } from "@/lib/precio/unidad-del-precio";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import {
@@ -32,6 +34,9 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { toast } from "sonner";
+import { avisarError } from "@/lib/avisar-error";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
+import { conTope } from "@/lib/auth/con-tope";
 import { updateProductsOrder } from "./actions";
 import { posterUrl } from "@/lib/video-thumbnail";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
@@ -45,8 +50,19 @@ import { RESENAS_POR_PAGINA, type CursorDeResena, type LadoDeResena, type MasRes
 // shape stays single-sourced with the parent's typed prop (no `any`).
 type SortableProduct = ProfileTabsProps["products"][number];
 
+/** Las que nadie mas ve: sin esta marca salen igual que las demas. */
+const MARCAS: Record<string, { texto: string; Icono: typeof EyeOff }> = {
+  pausado: { texto: "Publicación oculta", Icono: EyeOff },
+  agotado: { texto: "Publicación agotada", Icono: PackageX },
+};
+const EN_REVISION = { texto: "Publicación en revisión", Icono: Hourglass };
+
+const marcaDe = (p: SortableProduct) => (p.is_hidden ? EN_REVISION : MARCAS[p.estatus ?? ""]);
+const precioDe = (p: SortableProduct) => precioConUnidad(p.precio, p.unidad_precio, "corta") ?? priceFallbackLabel(p.modo_precio);
+
 function SortableProductCard({ p, isEditing }: { p: SortableProduct; isEditing: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: p.id });
+  const marca = marcaDe(p);
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -72,24 +88,29 @@ function SortableProductCard({ p, isEditing }: { p: SortableProduct; isEditing: 
         className={cn("object-cover transition-opacity", !isEditing && "group-hover:opacity-80")}
         sizes="33vw"
         draggable={false}
-        hueco={<div className="w-full h-full flex items-center justify-center text-2xl">📷</div>}
+        hueco={
+          <div className="flex h-full w-full flex-col justify-end gap-1 break-words p-2">
+            <span className="line-clamp-2 shrink-0 font-heading text-xs font-bold leading-tight text-[color:var(--fg)]">{p.titulo}</span>
+            <span className="text-xs font-semibold leading-tight text-[color:var(--fg-muted)]">{precioDe(p)}</span>
+          </div>
+        }
       />
       
-      {!isEditing && (
+      {!isEditing && p.imagen_principal && (
         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
           <span className="text-white font-heading font-bold text-sm">
-            {formatPrice(p.precio) ?? priceFallbackLabel(p.modo_precio)}
+            {precioDe(p)}
           </span>
         </div>
       )}
 
-      {p.estatus === "pausado" && (
+      {marca && (
         <div
           className="absolute left-1.5 top-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-[#1E222E] text-white shadow-sm"
-          title="Publicación oculta"
-          aria-label="Publicación oculta"
+          title={marca.texto}
+          aria-label={marca.texto}
         >
-          <EyeOff className="h-3.5 w-3.5 text-white" />
+          <marca.Icono className="h-3.5 w-3.5 text-white" />
         </div>
       )}
 
@@ -116,6 +137,7 @@ export interface ProfileTabsProps {
     titulo: string;
     precio: number | null;
     modo_precio?: string | null;
+    unidad_precio?: string | null;
     imagen_principal: string | null;
     categoria: string;
     // slug, estatus y ventas_count admiten nulo en products_services. slug es
@@ -123,6 +145,8 @@ export interface ProfileTabsProps {
     // la tarjeta se pinta sin envolver en Link (ver el map de abajo).
     slug: string | null;
     estatus: string | null;
+    /** En revisión: por ahora solo la ve su dueño. En una tienda ajena no llega. */
+    is_hidden?: boolean;
     ventas_count: number | null;
     product_categories?: unknown;
   }>;
@@ -130,6 +154,8 @@ export interface ProfileTabsProps {
     id: string;
     rating: number;
     comentario: string | null;
+    fotos?: string[] | null;
+    respuesta?: string | null;
     // created_at admite nulo (tiene DEFAULT now(), asi que en la practica nunca
     // lo es, pero el tipo no puede afirmar lo que la base no garantiza). Nulo
     // se pinta como nada: `new Date(null)` es la epoca, o sea que sin el guard
@@ -147,6 +173,8 @@ export interface ProfileTabsProps {
     id: string;
     rating: number;
     comentario: string | null;
+    fotos?: string[] | null;
+    respuesta?: string | null;
     created_at: string | null;
     review_type: string;
     reviewer_id?: string;
@@ -258,8 +286,15 @@ export function ProfileProducts({ products, isVendedor }: Pick<ProfileTabsProps,
   const handleSaveOrder = async () => {
     setIsSaving(true);
     const updates = localProducts.map((p, index) => ({ id: p.id, sort_order: index }));
-    const res = await updateProductsOrder(updates);
-    setIsSaving(false);
+    let res: Awaited<ReturnType<typeof updateProductsOrder>>;
+    try {
+      res = await conTope(updateProductsOrder(updates));
+    } catch (error) {
+      avisarError(avisoDeCorte(error, "No pudimos confirmar si se guardó el orden. Revisa tu conexión y vuelve a tocar «Guardar»."));
+      return;
+    } finally {
+      setIsSaving(false);
+    }
     if (res?.error) {
       // Salir de edición aquí dejaba el orden arrastrado pintado en pantalla sin
       // haberse guardado: localProducts es estado local y no se re-sincroniza
@@ -324,6 +359,7 @@ export function ProfileProducts({ products, isVendedor }: Pick<ProfileTabsProps,
                         href={`/${primaryCategorySlug(p.product_categories) ?? p.categoria}/${p.slug}`}
                         data-interaccion="tienda_abrir_ficha"
                         data-interaccion-publicacion={p.id}
+                        aria-label={[p.titulo, precioDe(p), marcaDe(p)?.texto].filter(Boolean).join(", ")}
                         className="block" // Wrapped Link so layout matches
                       >
                         <SortableProductCard p={p} isEditing={false} />
@@ -338,13 +374,13 @@ export function ProfileProducts({ products, isVendedor }: Pick<ProfileTabsProps,
               <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl product-card-custom">
                 <span className="text-2xl">📦</span>
               </div>
-              <p className="text-sm text-[color:var(--fg-muted)]">Sin productos publicados</p>
+              <p className="text-sm text-[color:var(--fg-muted)]">Sin publicaciones</p>
               {isVendedor && (
                 <Link
                   href="/vender?from=/perfil"
                   className="mt-3 inline-block text-sm font-semibold text-[color:var(--fg)] hover:opacity-80"
                 >
-                  Publicar mi primer producto →
+                  Hacer mi primera publicación →
                 </Link>
               )}
             </div>
@@ -436,7 +472,7 @@ export function TarjetaDeResena({ r, currentUserId }: { r: Resena; currentUserId
             </div>
           )}
         </div>
-        <span className="text-sm font-semibold text-[color:var(--fg)]">{publicProfileName(reviewer, "Usuario")}</span>
+        <span className="min-w-0 truncate text-sm font-semibold text-[color:var(--fg)]">{publicProfileName(reviewer, "Usuario")}</span>
         <RatingStars rating={r.rating} size="sm" />
         <span className="ml-auto text-xs text-[color:var(--fg-dim)]">{r.created_at ? formatDate(r.created_at) : null}</span>
         {currentUserId && !isOwnReview && (
@@ -450,7 +486,16 @@ export function TarjetaDeResena({ r, currentUserId }: { r: Resena; currentUserId
         )}
       </div>
       {r.comentario && (
-        <p className="text-sm text-[color:var(--fg-muted)]">{r.comentario}</p>
+        <p className="break-words text-sm text-[color:var(--fg-muted)]">{r.comentario}</p>
+      )}
+      <FotosDeResena fotos={r.fotos} />
+      {r.respuesta && (
+        <div className="rounded-lg bg-[color:var(--card-2)] p-3 text-sm">
+          <p className="mb-1 text-xs font-medium text-brand-texto">
+            {r.review_type === "buyer_to_seller" ? "Respuesta del vendedor" : "Respuesta"}
+          </p>
+          <p className="whitespace-pre-line break-words text-[color:var(--fg-muted)]">{r.respuesta}</p>
+        </div>
       )}
       <div className="flex items-center justify-between gap-2 pt-1">
         <span className="shrink-0 text-[10px] uppercase tracking-wide text-[color:var(--fg-dim)]">

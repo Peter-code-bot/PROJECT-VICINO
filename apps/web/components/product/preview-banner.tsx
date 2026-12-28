@@ -25,7 +25,7 @@ export function PreviewBanner({ isOwner }: PreviewBannerProps) {
   return (
     <div
       role="status"
-      className="flex items-center justify-between gap-3 border-b border-[color:var(--brand-tint)] bg-[color:var(--brand-tint-strong)] px-4 py-2.5 text-xs text-[color:var(--brand-hi)] backdrop-blur"
+      className="flex items-center justify-between gap-3 border-b border-[color:var(--brand-tint)] bg-[color:var(--brand-tint-strong)] px-4 py-2.5 text-xs text-brand-texto backdrop-blur"
     >
       <span className="inline-flex items-center gap-1.5 font-semibold">
         <Eye className="h-4 w-4 shrink-0" aria-hidden />

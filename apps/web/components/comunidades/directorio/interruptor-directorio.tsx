@@ -29,12 +29,12 @@ export function InterruptorDirectorio({ communityId, aparezco, puedoAparecer }: 
   if (!puedoAparecer && !encendido) {
     return (
       <div className="flex items-start gap-3 rounded-2xl bg-[color:var(--card-2)] px-4 py-3 shadow-[inset_0_0_0_1px_var(--border)]">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-brand-texto">
           <Store className="h-4 w-4" aria-hidden="true" />
         </span>
         <p className="text-xs text-[color:var(--fg-muted)]">
           ¿Tienes un negocio? Activa tu modo vendedor para que tu tienda pueda aparecer aquí.{" "}
-          <Link href="/empezar-a-vender" className="font-semibold text-[color:var(--brand-hi)] hover:underline">
+          <Link href="/empezar-a-vender" className="font-semibold text-brand-texto hover:underline">
             Empezar a vender
           </Link>
         </p>
@@ -69,7 +69,7 @@ export function InterruptorDirectorio({ communityId, aparezco, puedoAparecer }: 
       disabled={guardando}
       className="flex w-full items-center gap-3 rounded-2xl bg-[color:var(--card-2)] px-4 py-3 text-left shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--fg)]"
     >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-brand-texto">
         {guardando ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Store className="h-4 w-4" aria-hidden="true" />}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">

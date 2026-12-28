@@ -39,6 +39,7 @@ const STUBS: Record<string, string> = {
   "@capacitor/splash-screen": "export const SplashScreen={hide:async()=>{}};",
   "@capacitor/status-bar": "export const StatusBar={setStyle:async()=>{},setBackgroundColor:async()=>{}};export const Style={Dark:'DARK',Light:'LIGHT'};",
   "@capacitor/keyboard": "export const Keyboard={addListener:async()=>({remove:async()=>{}})};",
+  "@capacitor/browser": "export const Browser={close:async()=>{}};",
   "@capacitor/haptics": "export const ImpactStyle={Light:'LIGHT'};export const Haptics={impact:async()=>{}};",
   "@/lib/realtime/pausa-en-segundo-plano": "export const iniciarPausaNativa=()=>({remove:async()=>{}});",
   "@/lib/realtime/canales-gestionados": "export const canalesGestionados=()=>[];",
@@ -117,7 +118,8 @@ test.beforeAll(async () => {
     platform: "browser",
     jsx: "automatic",
     tsconfig: path.join(web, "tsconfig.json"),
-    define: { "process.env.NODE_ENV": '"production"' },
+    // Next pone la direccion del almacen al compilar; el cajon de resenas la lee.
+    define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_SUPABASE_URL": '"https://almacen.invalid"' },
     plugins: [
       {
         name: "fronteras",

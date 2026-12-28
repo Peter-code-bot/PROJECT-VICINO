@@ -47,6 +47,13 @@ export function segundosDeEspera(mensaje: string): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+/** El cupo de correos es de toda la app y por hora: decir «unos minutos» hacía probar en balde. */
+export const SIN_CUPO_DE_CORREOS = "Ahora mismo no podemos mandar más correos. Intenta de nuevo en una hora.";
+
+export function seAcaboElCupoDeCorreos(mensaje: string): boolean {
+  return /email rate limit/i.test(mensaje);
+}
+
 /**
  * Motivo estable del fallo al verificar o reenviar. La pantalla decide qué
  * hacer con cada uno sin tener que leer el texto en inglés de GoTrue.

@@ -7,6 +7,7 @@ import { comprobarIdentidad, type ResultadoIdentidad } from "@/lib/auth/comproba
 import { identidadReciente, metodosDeIdentidad, type Credencial } from "@/lib/auth/identidad-reciente";
 import { LARGO_CODIGO } from "@/lib/auth/otp-formato";
 import { mensajePagos } from "@/lib/pagos/errores";
+import { cuentasDe, paginasDelEquipo, prepararLasDeLaTienda, quitarAvisosTrasLaBaja, type CuentasDeLaTienda } from "@/lib/redes/avisos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -89,6 +90,11 @@ async function identificar(
 export async function POST(request: Request): Promise<NextResponse> {
   // Cierra la identificacion aparte si la cuenta sigue viva al terminar.
   let cerrarIdentidad: (() => Promise<void>) | null = null;
+  // Si no se supo si la cuenta se borro, el registro del fallo es lo unico que
+  // queda para saber de que paginas era.
+  let paginasDeMeta: string[] = [];
+  // Y de que cuentas, de las que conecto su propia tienda.
+  let deLaTienda: CuentasDeLaTienda | null = null;
   try {
     const peticion = peticionDeBaja.safeParse(await request.json().catch(() => null));
     if (!peticion.success) {
@@ -166,6 +172,10 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
     if (!identidadReciente(token)) return pedirIdentidad(user);
 
+    const cuentas = await cuentasDe(supabase, user.id);
+    paginasDeMeta = paginasDelEquipo(cuentas);
+    deLaTienda = await prepararLasDeLaTienda(cuentas, user.id, paginasDeMeta);
+
     const fnUrl = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/delete-account`;
 
     const fnResponse = await fetch(fnUrl, {
@@ -203,7 +213,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       // con el status y el detalle de Postgres que manda la funcion.
       Sentry.captureException(new Error(`delete-account ${fnResponse.status}`), {
         tags: { route: "account/delete", step: "edge_function", code: fnData.code ?? "sin_codigo" },
-        extra: { status: fnResponse.status, error: fnData.error, details: fnData.details },
+        extra: { status: fnResponse.status, error: fnData.error, details: fnData.details, paginasDeMeta, cuentasDeMeta: deLaTienda.enMeta },
       });
       // Borrado a medias (datos borrados, Auth vivo): la sesion local apunta a
       // una cuenta que ya no tiene perfil. Se cierra aqui tambien, y al volver
@@ -212,6 +222,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       const aMedias =
         fnData.code === "auth_delete_failed" || fnData.error?.startsWith("Datos eliminados") === true;
       if (aMedias) {
+        quitarAvisosTrasLaBaja(paginasDeMeta);
+        deLaTienda.quitarAvisosTrasLaBaja();
         try {
           await supabase.auth.signOut();
         } catch (signOutErr) {
@@ -245,6 +257,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     cerrarIdentidad = null;
+    quitarAvisosTrasLaBaja(paginasDeMeta);
+    deLaTienda.quitarAvisosTrasLaBaja();
 
     // Cuando llegamos aqui la cuenta YA se borro. Si cerrar la sesion local
     // falla, el catch de abajo devolveria 500 y delete-account-section.tsx le
@@ -272,6 +286,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     // necesita ese detalle es quien depura, y para eso esta Sentry.
     Sentry.captureException(err, {
       tags: { route: "account/delete", step: "catch_final" },
+      extra: { paginasDeMeta, cuentasDeMeta: deLaTienda?.enMeta },
     });
     return NextResponse.json(
       { error: "Error interno del servidor." },

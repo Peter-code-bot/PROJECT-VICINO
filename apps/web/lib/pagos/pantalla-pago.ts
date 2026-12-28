@@ -11,10 +11,14 @@ import type { EstadoOrden } from "./tipos";
 /** Lo que dice la pantalla antes del formulario de la tarjeta (riesgo de debito del design). */
 export const TEXTO_APARTADO =
   "Tu banco aparta el monto en tu tarjeta, pero nadie lo cobra todavía. Solo se cobra cuando " +
-  "recibes el producto y le das el código al vendedor. Si la entrega no ocurre, el apartado se libera.";
+  "revisas el producto y le das tu código al vendedor. Si la entrega no ocurre, el apartado se libera.";
 export const TEXTO_DEBITO =
   "Con tarjeta de débito, tu banco puede mostrar el apartado como un cargo desde ahora. Si la " +
   "venta se cancela o vence, el banco lo libera, aunque algunos tardan unos días.";
+/** El cobro es de la cuenta de Stripe de quien vende. Si ahi no puso el nombre de su negocio, puede salir su pagina. */
+export const TEXTO_ESTADO_DE_CUENTA =
+  "En tu estado de cuenta, el cargo no sale a nombre de VICINO. Sale lo que registró quien te " +
+  "vende: su nombre, el de su negocio o la dirección de su página web.";
 
 type CargarStripe = (llave: string, opciones: { stripeAccount: string }) => Promise<Stripe | null>;
 

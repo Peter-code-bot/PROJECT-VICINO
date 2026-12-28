@@ -4,4 +4,10 @@
 import { depsBase } from "../_shared/pagos/arranque.ts";
 import { crearManejadorTrabajador } from "./handler.ts";
 
-Deno.serve(crearManejadorTrabajador({ ...depsBase(), ahora: Date.now, presupuestoMs: 20000 }));
+// Los dos presupuestos juntos caben en los 30 s que espera pagos_llamar_trabajador.
+Deno.serve(crearManejadorTrabajador({
+  ...depsBase(),
+  ahora: Date.now,
+  presupuestoMs: 20000,
+  presupuestoCompararMs: 8000,
+}));

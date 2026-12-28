@@ -3,38 +3,49 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useSessionUI } from "@/components/layout/session-data-provider";
+import { ActivateLocationCard } from "@/components/rankings/activate-location-card";
 import { useRequestReturnScroll } from "@/hooks/use-request-return-scroll";
-import { readRequestCollection, requestCollectionURL } from "@/lib/solicitudes/request-navigation";
+import { leerVista, readRequestCollection, requestCollectionURL, vistaURL, type VistaDeSolicitudes } from "@/lib/solicitudes/request-navigation";
 import { createClient } from "@/lib/supabase/client";
-import { RequestCard } from "./request-card";
+import { RequestCard, type RequestCardData } from "./request-card";
 import { RequestCarousel } from "./request-rows";
-import { CreateRequestDrawer } from "./create-request-drawer";
+import { CreateRequestDrawer, type BorradorDeSolicitud } from "./create-request-drawer";
+import { MisSolicitudes } from "./mis-solicitudes";
+import { SelectorDeSolicitudes } from "./selector-de-solicitudes";
 import { FiltroCategoriasDrawer } from "@/components/shared/filtro-categorias-drawer";
+import { useOportunidades } from "@/hooks/use-oportunidades";
+import { OPORTUNIDADES_MAX } from "@/lib/solicitudes/oportunidades";
 import { useRefreshSignal, useRequestPage, type RequestZone } from "@/hooks/use-request-page";
-import { CATEGORIES } from "@vicino/shared";
+import { cortarTexto } from "@/lib/cortar-texto";
+import { CATEGORIES, TITULO_DE_SOLICITUD_MAXIMO } from "@vicino/shared";
 import { Plus, Inbox, ArrowLeft } from "lucide-react";
 import { Button } from "glisse";
 
 type Category = { slug: string; nombre: string };
-interface SolicitudesFeedProps { userLat: number | null; userLng: number | null; radiusMeters: number; userId: string | null }
+interface SolicitudesFeedProps { userLat: number | null; userLng: number | null; radiusMeters: number; userId: string | null; esVendedor?: boolean }
 
 function Retry({ onRetry }: { onRetry: () => void }) {
-  return <div role="alert" className="py-6 text-sm text-fg"><p>No pudimos cargar las solicitudes.</p><button type="button" className="mt-2 min-h-10 underline underline-offset-4" onClick={onRetry}>Reintentar</button></div>;
+  return <div role="alert" className="py-6 text-sm text-fg"><p>No pudimos cargar las solicitudes.</p><button type="button" className="mt-2 min-h-11 underline underline-offset-4" onClick={onRetry}>Reintentar</button></div>;
 }
-function Skeleton() {
-  return <div className="flex gap-3 overflow-hidden" aria-label="Cargando solicitudes" aria-busy="true">{[1,2,3].map(i => <div key={i} className="h-[19.65rem] w-40 shrink-0 animate-pulse rounded-2xl bg-bg-elev-2 sm:h-[21.65rem] sm:w-48" />)}</div>;
+/** `alto`: el de las tarjetas que vienen, para que al llegar no muevan nada. */
+function Skeleton({ alto = "h-[19.65rem] sm:h-[21.65rem]" }: { alto?: string }) {
+  return <div className="flex gap-3 overflow-hidden" aria-label="Cargando solicitudes" aria-busy="true">{[1,2,3].map(i => <div key={i} className={`${alto} w-40 shrink-0 animate-pulse rounded-2xl bg-bg-elev-2 sm:w-48`} />)}</div>;
 }
 function CategoryRowContent({ zone, category, onNavigate }: { zone: RequestZone; category: Category | null; onNavigate: () => void }) {
   const page = useRequestPage(zone, category?.slug ?? null);
   if (page.loading) return <Skeleton />;
   if (page.error) return <Retry onRetry={page.retry} />;
   if (!page.requests.length) return <p className="py-4 text-sm text-fg-muted">No hay solicitudes vigentes en esta categoría.</p>;
+  return <RequestStrip requests={page.requests} category={category ?? undefined} scope={zone.cacheScope} onNavigate={onNavigate} />;
+}
+/** `accion`: lo que dice la tarjeta que se puede hacer al abrirla. */
+function RequestStrip({ requests, category, scope, onNavigate, accion }: { requests: RequestCardData[]; category?: Category; scope?: string; onNavigate: () => void; accion?: string }) {
   // Embla itself needs IntersectionObserver. Keep horizontal navigation usable
   // with native scrolling on the same browsers that need our proximity fallback.
   if (typeof IntersectionObserver === "undefined") return <div className="-mx-4 overflow-x-auto px-4" data-no-page-swipe>
-    <div className="flex gap-3">{page.requests.map(request => <div key={request.id} className="w-40 shrink-0 sm:w-48"><RequestCard data={request} category={category ?? undefined} onNavigate={onNavigate} /></div>)}</div>
+    <div className="flex gap-3">{requests.map(request => <div key={request.id} className="w-40 shrink-0 sm:w-48"><RequestCard data={request} category={category} onNavigate={onNavigate} accion={accion} /></div>)}</div>
   </div>;
-  return <RequestCarousel requests={page.requests} category={category ?? undefined} scope={zone.cacheScope} onNavigate={onNavigate} />;
+  return <RequestCarousel requests={requests} category={category} scope={scope} onNavigate={onNavigate} accion={accion} />;
 }
 function CategoryRow({ zone, category, eager = false, onViewMore, onNavigate }: { zone: RequestZone; category: Category | null; eager?: boolean; onViewMore: () => void; onNavigate: () => void }) {
   // Remember visited rows as well as their pages: a deep return has the same
@@ -85,8 +96,26 @@ function CategoryRow({ zone, category, eager = false, onViewMore, onNavigate }: 
     <div className="min-h-[19.65rem] sm:min-h-[21.65rem]">{active ? <CategoryRowContent zone={zone} category={category} onNavigate={onNavigate} /> : <Skeleton />}</div>
   </section>;
 }
-function RequestOverview({ zone, onViewMore }: { zone: RequestZone; onViewMore: (category: Category | null) => void }) {
-  const saveY = useRequestReturnScroll(`${zone.cacheScope}:overview`);
+/** Para quien vende: lo que piden en su zona de las categorias que ya vende. A los demas no les sale. */
+function Oportunidades({ zone, userId, esVendedor, onNavigate }: { zone: RequestZone; userId: string; esVendedor?: boolean; onNavigate: () => void }) {
+  const { requests, error, cargando, reservada, retry } = useOportunidades(zone, userId, esVendedor);
+  if (!requests?.length && !error && !reservada) return null;
+  return <section data-request-row="oportunidades">
+    <div className="mb-3 flex min-h-10 items-center justify-between gap-3">
+      <h2 className="font-heading text-base font-bold text-fg">Oportunidades de venta</h2>
+      {requests?.length === OPORTUNIDADES_MAX && <p className="text-sm text-fg-muted">Las {OPORTUNIDADES_MAX} más nuevas</p>}
+    </div>
+    {/* Más alto que las otras filas: estas tarjetas llevan el botón «Ofrecer». Sin nada que enseñar, el lugar se cierra. */}
+    <div className={`transition-[min-height] duration-300 motion-reduce:transition-none ${cargando || requests?.length ? "min-h-[22.275rem] sm:min-h-[24.275rem]" : "min-h-0"}`}>
+      {requests?.length ? <RequestStrip requests={requests} scope={`${zone.cacheScope}:oportunidades`} onNavigate={onNavigate} accion="Ofrecer" />
+        : cargando ? <Skeleton alto="h-[22.275rem] sm:h-[24.275rem]" />
+        : error ? <Retry onRetry={retry} />
+        : <p className="py-4 text-sm text-fg-muted">Por ahora nadie cerca de ti pide lo que vendes.</p>}
+    </div>
+  </section>;
+}
+function RequestOverview({ zone, userId, esVendedor, onViewMore, fresh }: { zone: RequestZone; userId: string; esVendedor?: boolean; onViewMore: (category: Category | null) => void; fresh: boolean }) {
+  const saveY = useRequestReturnScroll(`${zone.cacheScope}:overview`, fresh);
   const [cachedCategories, saveCategories] = useSessionUI<Category[] | null>(`request-catalog:${zone.cacheScope}`, null);
   const saveCatalog = useRef(saveCategories);
   const [categories, setCategories] = useState<Category[]>(cachedCategories ?? []);
@@ -109,6 +138,7 @@ function RequestOverview({ zone, onViewMore }: { zone: RequestZone; onViewMore: 
     return () => { cancelled = true; };
   }, [lat,lng,radius,retry]);
   return <div className="space-y-6">
+    <Oportunidades zone={zone} userId={userId} esVendedor={esVendedor} onNavigate={saveY} />
     <CategoryRow zone={zone} category={null} eager onViewMore={() => { saveY(); onViewMore(null); }} onNavigate={saveY} />
     {state === "loading" && <Skeleton />}
     {state === "error" && <Retry onRetry={() => { setState("loading"); setRetry(value => value+1); }} />}
@@ -129,32 +159,70 @@ function RequestCollection({ zone, category, onBack, fresh }: { zone: RequestZon
   </section>;
 }
 
-export function SolicitudesFeed({ userLat, userLng, radiusMeters, userId }: SolicitudesFeedProps) {
+export function SolicitudesFeed({ userLat, userLng, radiusMeters, userId, esVendedor }: SolicitudesFeedProps) {
   const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams();
   const collection = readRequestCollection(new URLSearchParams(search.toString()));
   const [freshCollection, setFreshCollection] = useState(false);
-  const openCollection = (category: Category | null) => { setFreshCollection(true); router.push(requestCollectionURL(pathname, new URLSearchParams(search.toString()), category?.slug ?? null), { scroll: false }); };
+  // Lo recién elegido empieza arriba. Abrir una categoría lo termina: al cerrarla se vuelve a donde se iba.
+  const [recienElegida, setRecienElegida] = useState(false);
+  const openCollection = (category: Category | null) => { setFreshCollection(true); setRecienElegida(false); router.push(requestCollectionURL(pathname, new URLSearchParams(search.toString()), category?.slug ?? null), { scroll: false }); };
   const closeCollection = () => router.push(requestCollectionURL(pathname, new URLSearchParams(search.toString()), null, true), { scroll: false });
+  // Cambia en el acto, sin esperar a que Next se entere de la dirección nueva. Si la dirección cambia por otro lado, manda ella.
+  const enLaDireccion = leerVista(new URLSearchParams(search.toString()));
+  const [vista, setVista] = useState(enLaDireccion);
+  const [leida, setLeida] = useState(enLaDireccion);
+  if (leida !== enLaDireccion) {
+    setLeida(enLaDireccion);
+    // Con «Atrás» no se acaba de elegir nada: se vuelve a donde se iba.
+    if (vista !== enLaDireccion) { setVista(enLaDireccion); setRecienElegida(false); }
+  }
+  const cambiarVista = (siguiente: VistaDeSolicitudes) => {
+    setVista(siguiente);
+    setRecienElegida(true);
+    window.history.replaceState(null, "", vistaURL(pathname, new URLSearchParams(search.toString()), siguiente));
+  };
+  const mias = vista === "mias";
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Llega del buscador cuando no hubo resultados: abre la hoja con eso ya escrito. Al cerrarla, Next tarda
+  // un momento en enterarse de la dirección nueva; `atendido` la quita en el acto.
+  const pedido = search.get("pedir");
+  const [atendido, setAtendido] = useState<string | null>(null);
+  if (pedido === null && atendido !== null) setAtendido(null);
+  const porPedir = pedido !== null && pedido !== atendido;
+  const titulo = porPedir ? cortarTexto(pedido, TITULO_DE_SOLICITUD_MAXIMO) : "";
+  // Un toque fuera cierra la hoja: lo escrito se queda aquí, y solo para quien lo escribió.
+  const [borrador, setBorrador] = useState<{ de: string | null; escrito: BorradorDeSolicitud } | null>(null);
+  const sirve = borrador?.de === userId && (!titulo || titulo === borrador.escrito.title);
+  const cerrarHoja = (escrito: BorradorDeSolicitud | null) => {
+    setDrawerOpen(false);
+    if (escrito) setBorrador({ de: userId, escrito });
+    if (pedido === null) return;
+    setAtendido(pedido);
+    const resto = new URLSearchParams(search.toString());
+    resto.delete("pedir");
+    window.history.replaceState(null, "", `${pathname}?${resto}`);
+  };
   const [revision, setRevision] = useSessionUI(`request-revision:${userId}`, 0);
   const hasLocation = userLat !== null && userLng !== null;
   const zoneKey = `${userId}:${userLat}:${userLng}:${radiusMeters}:${revision}`;
   return <div className="w-full">
-    <p className="px-4 pb-3 text-sm leading-relaxed text-fg-muted">Publica lo que necesitas y recibe ofertas de personas cercanas.</p>
-    <div className="flex items-center px-4 pb-3"><FiltroCategoriasDrawer seleccionadas={collection?.category ? [collection.category.slug] : []} modo="una" onAplicar={slugs => {
+    {userId && <div className="max-w-lg pb-4"><SelectorDeSolicitudes vista={vista} onCambiar={cambiarVista} /></div>}
+    {!mias && <p className="px-4 pb-3 text-sm leading-relaxed text-fg-muted">Publica lo que necesitas y recibe ofertas de personas cercanas.</p>}
+    {!mias && <div className="flex items-center px-4 pb-3"><FiltroCategoriasDrawer seleccionadas={collection?.category ? [collection.category.slug] : []} modo="una" onAplicar={slugs => {
       const slug = slugs.at(0);
       if (slug) openCollection({ slug, nombre: CATEGORIES.find(category => category.slug === slug)?.name ?? slug }); else closeCollection();
-    }} /></div>
+    }} /></div>}
     <div className="space-y-6 px-4 pb-28">
       {!userId ? <p className="py-16 text-center text-sm text-fg-muted">Inicia sesión para ver las solicitudes de tu zona.</p>
-        : !hasLocation ? <p className="py-16 text-center text-sm text-fg-muted">Activa tu ubicación para ver solicitudes cerca de ti.</p>
+        : mias ? <MisSolicitudes key={userId} userId={userId} revision={revision} fresh={recienElegida} onPedir={() => setDrawerOpen(true)} onPublicada={() => setRevision(revision+1)} />
+        : !hasLocation ? <ActivateLocationCard para="ver lo que piden cerca de ti" />
         : collection ? <RequestCollection key={`${zoneKey}:${collection.category?.slug ?? "all"}`} zone={{ lat: userLat, lng: userLng, radius: radiusMeters, cacheScope: zoneKey }} category={collection.category} onBack={closeCollection} fresh={freshCollection} />
-        : <RequestOverview key={zoneKey} zone={{ lat: userLat, lng: userLng, radius: radiusMeters, cacheScope: zoneKey }} onViewMore={openCollection} />}
+        : <RequestOverview key={zoneKey} userId={userId} esVendedor={esVendedor} zone={{ lat: userLat, lng: userLng, radius: radiusMeters, cacheScope: zoneKey }} onViewMore={openCollection} fresh={recienElegida} />}
     </div>
     {/* FAB de vidrio de glisse: 56 px en el mismo sitio de siempre (globals.css, .boton-flotante-vidrio). */}
     {userId && <Button onClick={() => setDrawerOpen(true)} icon={<Plus aria-hidden="true" strokeWidth={2.5} />} aria-label="Crear solicitud" data-interaccion-control="abrir_crear_solicitud" className="boton-flotante-vidrio" />}
-    {drawerOpen && <CreateRequestDrawer onClose={() => setDrawerOpen(false)} onCreated={() => { setDrawerOpen(false); setRevision(revision+1); }} />}
+    {userId && (drawerOpen || porPedir) && <CreateRequestDrawer tituloInicial={titulo} borrador={sirve ? borrador.escrito : null} onClose={cerrarHoja} onCreated={() => { cerrarHoja(null); setBorrador(null); setRevision(revision+1); }} />}
   </div>;
 }

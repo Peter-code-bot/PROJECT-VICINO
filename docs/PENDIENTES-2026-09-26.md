@@ -78,7 +78,8 @@ PT09 es conciliación de antecedentes; PT10 no bloquea.
       esas marcas (cada corrida termina con 0 restantes). Nunca cuentas reales
       ni el seed. Nota: `contadores_nacen_en_cero` fuerza `is_hidden=false`
       al INSERT; el oculto se aplica después.
-- [ ] Favoritos activo/inactivo en fixtures (pendiente para PT06/S03).
+- [x] Favoritos activo/inactivo en fixtures (pendiente para PT06/S03).
+      **Cerrado el 27-sep-2026:** los crea `scripts/staging/e2e-favoritos.mjs` (`29ba6ac`).
 - [ ] (Después) Rankings, Mis Ventas, Mis Reseñas, Estadísticas.
 
 ## PT03 — Migración S04 y chat/ventas
@@ -146,14 +147,19 @@ PT09 es conciliación de antecedentes; PT10 no bloquea.
       - `chats?select=producto_revision` responde 200 (antes 400); las RPC dan 401 sin sesión.
 - [ ] Probar en producción con una cuenta de prueba dedicada (no real) el
       recorrido de chat y venta en la app.
-- [ ] 🟡 Decisión de Pedro/Javier: (1) si A bloquea a B con una venta ya
-      pendiente, B aún puede confirmarla; (2) confirmar no revisa si el
-      producto se pausó o eliminó después de iniciar.
+- [x] Los dos puntos que faltaba decidir: (1) con un bloqueo entre las dos
+      personas una venta pendiente ya solo se puede cancelar, en la app y en
+      `confirmar_venta` (`20261231001000`); (2) confirmar no revisa si el
+      producto se pausó o eliminó después de iniciar, y se queda así: cuando se
+      inicia la venta las dos personas ya se pusieron de acuerdo, y pausar o
+      borrar la publicación no deshace ese trato. Mientras siga pendiente,
+      cualquiera de las dos la puede cancelar.
 
 ## PT04 — Auth y correo
 - [ ] Cuenta nueva/existente, OTP incorrecto/vencido, reenvío, recuperación, sesión activa.
 - [ ] SMTP/Resend y límites de Auth (hoy `smtp_host` null, 2 correos/h, sin captcha).
-- [ ] Matriz de acceso S02-B (solo lo funcional).
+- [x] Matriz de acceso S02-B (solo lo funcional).
+      **Cerrado el 27-sep-2026:** `scripts/staging/e2e-s02b-acceso.mjs` (`3d6adbd`).
 
 ## PT05 — Ubicación fuera de Puebla (Villahermosa)
 - [x] Reproducido y separado (26-sep, inicio ~20:15 en otra sesión, cierre
@@ -199,8 +205,9 @@ PT09 es conciliación de antecedentes; PT10 no bloquea.
 - [ ] 🟡 Capturas: en prod hay credenciales universitarias aprobadas
       (conteo y desglose por universidad en Notion). Faltan datos dedicados aptos para difusión — decisión de
       Pedro/Javier (sin cuentas reales ni el seed excluido).
-- [ ] Más de 20 en Home: el carrusel enlaza "Ver todo" a
+- [x] Más de 20 en Home: el carrusel enlaza "Ver todo" a
       `/buscar?category=universidad`, que pagina con el mismo ámbito.
+      **Cerrado el 27-sep-2026:** trae hasta 150 y «Ver todo» conserva la categoría (`dee3fea`).
 
 ## Reporte de Javier — chips de Home (26-sep)
 - [x] Alejandro lo corrigió en `532143f` con estado local, pero dejó
@@ -240,8 +247,10 @@ PT09 es conciliación de antecedentes; PT10 no bloquea.
       hay que desplegar con `--no-verify-jwt`. **Bloqueado**: el clasificador
       de permisos de Claude rechazó el despliegue (26-sep ~22:10). Lo hace
       Pedro: `supabase functions deploy send-push --project-ref oxxdkwywprkfghhbnoto --no-verify-jwt`.
-- [ ] Con firma de Pedro: DROP de `notify_push` y sus 2 triggers (§3.1).
+- [x] Con firma de Pedro: DROP de `notify_push` y sus 2 triggers (§3.1).
+      **Cerrado el 28-sep-2026:** migración `20260927150000`, aplicada en prod.
 - [ ] Entitlements del `.ipa` (`aps-environment=production`), badge fijo y tokens UNREGISTERED.
+      El globo y los tokens ya están (`0a52205`, `send-push` v21); falta comprobar el `.ipa`.
 
 ## PT00 — Inventario Git del equipo de Pedro (26-sep ~22:15)
 - [x] `master` = `origin/master` = `4f5577b` (26-sep 22:15); sin cambios locales ni commits de hoy por subir.
@@ -257,8 +266,11 @@ PT09 es conciliación de antecedentes; PT10 no bloquea.
       El clasificador de permisos bloqueó también esta lectura el 26-sep: Pedro.
 
 ## PT09 — Seguridad/backend heredado (conciliar, no reabrir por antigüedad)
-- [ ] Rate limiting: Vercel sin `UPSTASH_*` (todos los limitadores son no-op).
-- [ ] Repo PÚBLICO + claves legacy encendidas (service_role de `8416eee` viva). Decisión del titular.
+- [x] Rate limiting: Vercel sin `UPSTASH_*` (todos los limitadores son no-op).
+      **Cerrado el 4-oct-2026:** producción frena desde el PR #52 (la petición 21 a
+      `/auth/callback-server` se rechazó), y desde `6eb060c` el build de producción falla sin ellas.
+- [x] Repo PÚBLICO + claves legacy encendidas (service_role de `8416eee` viva). Decisión del titular.
+      **Cerrado el 22-nov-2026:** claves legacy apagadas y secreto HS256 revocado.
 - [x] `delete-account` desplegada **v14** el 27-sep (`5874496`, verify_jwt=true; humo 401
       sin sesión). Además la migración `20260927100000` (sin FK de `audit_log.actor_id`)
       aplicada en prod: borrar una cuenta que dejó filas en `audit_log` fallaba a medias.
@@ -269,14 +281,17 @@ PT09 es conciliación de antecedentes; PT10 no bloquea.
       todas en 200. La causa ya estaba en `docs/AUDITORIA-push-2026-09-26.md` §3.1:
       `notify_push()` (redefinida en Studio) llama a `send-push` SIN autorización, así
       que cada venta o cita nueva deja un 401 de ruido. Solo aparece si en esas 6 h
-      hubo alguna. Arreglo pendiente de firma (abajo, PT07): DROP de sus 2
-      triggers y de la función.
+      hubo alguna. Arreglado el 28-sep-2026 (arriba, PT07): la migración `20260927150000`
+      quitó sus 2 triggers y la función.
 - [ ] PT09-deriva-permisos-rest: el plan exige RECREAR el staging (costo por hora y se
       pierde su estado sintético). Necesita el OK de Pedro antes de empezar.
 - [ ] `ADMIN_SECURITY_PASSWORD` sin definir en Vercel.
 
 ## PT10 — Posterior (no bloquea)
-- [ ] S09 Estudiantes, S10 Negocios en mapa: solo contrato, sin implementar.
+- [ ] S09 Estudiantes: solo contrato, sin implementar.
+- [x] S10 Negocios en mapa: solo contrato, sin implementar.
+      **Cerrado el 30-sep-2026:** migración `20260930220000` y `23a7bcb`, en producción
+      (`docs/S10-ENTREGA-WEB-2026-09-30.md`).
 
 ## Tanda 1 de la revisión del 26-sep (Claude, inicio 26-sep ~23:45, cierre 27-sep ~01:30)
 Revisión completa de pendientes y 26 planes: `docs/planes-2026-09-26/` y en Notion,
@@ -341,13 +356,14 @@ Registro vivo en Notion (jornada 3de98e8a…) y DevLog `2026-09-26-noche-header-
       comprador. El `select` no traía el id del producto, el enlace salía con `product=`
       vacío y `/historial/review` redirigía a `/historial`. Ahora usa `product_id` de la
       venta (`apps/web/app/seller/ventas/page.tsx`).
-- [ ] **S08 H2 (bug, arreglo listo SIN APLICAR)**: los Rankings filtran por
+- [x] **S08 H2 (bug, arreglo listo SIN APLICAR)**: los Rankings filtran por
       `products_services.categoria_id`, que la app nunca escribe. En prod, publicaciones
       de la app (13-20 ago) están en NULL (conteo y ventas en Notion); cada venta futura de algo
       publicado en la app quedaría fuera del ranking. Migración `20260927140000`
       (trigger que deriva `categoria_id` del slug, más backfill) en la rama
       `fix/ranking-categoria-id`; staging 4/4 con ROLLBACK. **Aplicarla en prod necesita
       el OK de Pedro.**
+      **Cerrado el 28-sep-2026:** aplicada en prod con su OK (abajo, «cinco migraciones»).
 - [ ] S08 completo (dataset de ventas y reseñas, oráculo del ranking, e2e de pantallas):
       sigue pendiente; plan en `docs/planes-2026-09-26/S08-dataset-auditoria.md`.
 
@@ -430,11 +446,13 @@ móvil 390x844. Build 56/56.
       vacía. `updateParams` (`buscar/search-filters.tsx`) borra `page` en todo cambio de
       filtro. Prueba: `scripts/staging/e2e-busqueda-filtros.mjs` (25 publicaciones
       sintéticas: paginación, precio, orden y reinicio de página).
-- [ ] **Hallazgo (decisión de Javier en el rediseño S06)**: el botón «Cerca» de Búsqueda
+- [x] **Hallazgo (decisión de Javier en el rediseño S06)**: el botón «Cerca» de Búsqueda
       pide el GPS y escribe `lat`/`lng`/`radio` en la URL, pero la página no lee esos
       parámetros (usa la cookie de ubicación). No tiene efecto: conectarlo o quitarlo.
-- [ ] Los campos de precio empujan una URL por cada tecla (historial y renders de más).
+      **Cerrado el 28-sep-2026:** la página filtra por esos parámetros (`a64ce96`).
+- [x] Los campos de precio empujan una URL por cada tecla (historial y renders de más).
       Debounce o botón Aplicar: decisión del rediseño S06.
+      **Cerrado el 30-sep-2026:** el precio se manda con el botón de los filtros (`19c7903`).
 
 ## PREVIEW-mapa — «Mapa no disponible» en la ficha (27-sep, solo lectura en prod)
 - [x] Prod sirve el código S05 de la ruta: `GET /api/products/<uuid inexistente>/location-map`

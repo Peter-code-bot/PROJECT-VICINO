@@ -6,12 +6,15 @@ import { MessageCircle, X, ShieldCheck } from "lucide-react";
 import Image from "next/image";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { ReviewProductLink } from "@/components/shared/review-product-link";
+import { FotosDeResena } from "@/components/shared/fotos-de-resena";
 import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { loadSellerReviews } from "@/app/(marketplace)/reviews/actions";
 import type { ProductDetailReview } from "./types";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { cortarTexto } from "@/lib/cortar-texto";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 
 export type DrawerReview = ProductDetailReview;
 
@@ -75,7 +78,7 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
       setOffset(offset + next.reviews.length);
       setCount(next.summary.count); setAverage(next.summary.average);
       setExhausted(next.reviews.length === 0);
-    } catch { setError("No se pudieron cargar más reseñas. Inténtalo de nuevo."); }
+    } catch (causa) { setError(avisoDeCorte(causa, "No se pudieron cargar más reseñas. Inténtalo de nuevo.")); }
     finally { loadingRef.current = false; setLoading(false); }
   }
 
@@ -89,7 +92,7 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
       onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
       onCloseAutoFocus={(event) => { event.preventDefault(); opener.current?.focus(); }}>
       <div className="flex items-center gap-3 border-b border-border bg-card px-4 py-3">
-        <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-card-2 text-brand">
+        <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-card-2 text-brand-texto">
           {sellerAvatar ? <Image src={sellerAvatar} alt="" fill className="object-cover" unoptimized /> : inicialDeNombre(sellerName)}
         </div>
         <div className="min-w-0 flex-1">
@@ -99,14 +102,14 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
         </div>
         <button type="button" onClick={onClose} aria-label="Cerrar reseñas" className="flex min-h-12 min-w-12 items-center justify-center rounded-full hover:bg-card-2 focus-visible:ring-2 focus-visible:ring-brand"><X className="h-5 w-5" aria-hidden="true" /></button>
       </div>
-      <div className="flex-1 overflow-y-auto space-y-3 px-4 py-4 pb-[calc(env(safe-area-inset-bottom)_+_2rem)]">
+      <div className="flex-1 overflow-y-auto break-words space-y-3 px-4 py-4 pb-[calc(env(safe-area-inset-bottom)_+_2rem)]">
         {items.length === 0 ? <p className="py-12 text-center text-sm text-fg-muted">Aún no hay reseñas para este local.</p> : items.map((review) => {
           const reviewer = Array.isArray(review.profiles) ? review.profiles[0] : review.profiles;
           const product = Array.isArray(review.products_services) ? review.products_services[0] : review.products_services;
           const own = currentUserId === review.reviewer_id;
           return <article key={review.id} className="space-y-3 rounded-2xl border border-border bg-card p-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-card-2 font-medium text-brand">{inicialDeNombre(publicProfileName(reviewer, "Usuario"))}</div>
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-card-2 font-medium text-brand-texto">{inicialDeNombre(publicProfileName(reviewer, "Usuario"))}</div>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5"><span className="truncate text-sm font-semibold">{publicProfileName(reviewer, "Usuario")}</span>{review.is_verified === true ? <VerifiedReviewLabel /> : null}</div>
                 <RatingStars rating={review.rating} size="sm" />
@@ -114,12 +117,14 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
               {currentUserId && !own ? <ReportMenuButton targetType="review" targetId={review.id} targetLabel={review.comentario == null ? `Reseña de ${publicProfileName(reviewer, "usuario")}` : cortarTexto(review.comentario, 60)} iconSize={14} ariaLabel="Reportar reseña" /> : null}
             </div>
             {review.comentario ? <p className="text-sm leading-relaxed text-fg-muted">{review.comentario}</p> : null}
-            {review.respuesta ? <div className="rounded-lg bg-card-2 p-3 text-sm"><div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-brand"><MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />Respuesta del vendedor</div><p className="text-fg-muted">{review.respuesta}</p></div> : null}
+            <FotosDeResena fotos={review.fotos} />
+            {review.respuesta ? <div className="rounded-lg bg-card-2 p-3 text-sm"><div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-brand-texto"><MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />Respuesta del vendedor</div><p className="text-fg-muted">{review.respuesta}</p></div> : null}
             {product && product.id !== currentProductId ? <div className="border-t border-border pt-2"><ReviewProductLink product={{ ...product, imagen_principal: product.imagen_principal ?? null }} /></div> : null}
           </article>;
         })}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-        {sellerId && offset < count && !exhausted ? <button type="button" onClick={loadMore} disabled={loading} className="min-h-12 w-full rounded-xl bg-card-2 px-4 text-sm font-semibold text-brand focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">{loading ? "Cargando…" : "Cargar más reseñas"}</button> : null}
+        {error ? <BotonActualizar mensaje={error} /> : null}
+        {sellerId && offset < count && !exhausted ? <button type="button" onClick={loadMore} disabled={loading} className="min-h-12 w-full rounded-xl bg-card-2 px-4 text-sm font-semibold text-brand-texto focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50">{loading ? "Cargando…" : "Cargar más reseñas"}</button> : null}
       </div>
     </DialogContent>
   </Dialog>;

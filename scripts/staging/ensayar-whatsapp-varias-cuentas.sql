@@ -7,7 +7,7 @@
 -- lecturas de la app con el rol y la identidad de cada cuenta:
 --
 --   - la lista: getWhatsAppChats (lib/chat-list-data.ts);
---   - el globo: noLeidosDeWhatsApp (chat/actions.ts) y contarNoLeidos;
+--   - el globo: noLeidosDeOtraRed (chat/actions.ts) y contarNoLeidos;
 --   - el hilo: chat/whatsapp/[id]/page.tsx, que da 404 si no hay fila;
 --   - marcar leida y responder: sus dos RPC.
 --

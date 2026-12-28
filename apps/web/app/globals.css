@@ -89,12 +89,16 @@
   --trust-gold:      #D4A853;
   --trust-silver:    #A8B0AD;
   --trust-bronze:    #C48A5A;
-  --danger:          #FF3B30;
+  --danger:          #B42318;
+  /* El corazón de «Guardar» y «Me gusta»: el mismo rojo en claro y en oscuro. */
+  --corazon:         #FF3B30;
   --warning:         #B8862A;
 
   /* Aliases used inline in the V2 reference */
   --brand:    var(--brand-base);
   --brand-hi: var(--brand-light);
+  /* El verde cuando es texto o icono. --brand y --brand-hi son para rellenos, bordes y anillos: en oscuro no se leen. */
+  --brand-texto: var(--brand-base);
   --brand-tint:        rgba(46, 135, 115, 0.10);
   --brand-tint-strong: rgba(46, 135, 115, 0.18);
 
@@ -115,10 +119,12 @@
   --card:          #FFFFFF;
   --card-2:        #F4EFE4;
   --fg:            #1A1A2E;
-  --fg-muted:      #5C6360;
-  --fg-dim:        #8B8F8C;
+  --fg-muted:      #555C59;
+  --fg-dim:        #666C69;
   --border:        #1A1A2E;
   --border-strong: #1A1A2E;
+  /* La franja que pasa sobre los cuadros de carga: apenas mas oscura que ellos. En oscuro, apenas mas clara. */
+  --brillo-esqueleto: #E2DED5;
 
   /* Auth custom colors */
   --auth-card: #F4ECE0;
@@ -177,14 +183,17 @@
   --card-2:        #152521;
   --fg:            #F4F1EB;
   --fg-muted:      #A8B0AD;
-  --fg-dim:        #5C6360;
+  --fg-dim:        #858D8A;
+  --brand-texto:   #4AB59F;
   --border:        #FFF8F0;
   --border-strong: #FFF8F0;
+  --brillo-esqueleto: #252E2C;
   --auth-card: #0D0D1A;
   --auth-page-bg: transparent;
   --auth-input: #000000;
   --auth-text: #F5F2EB;
   --warning:       #E5BD68;
+  --danger:        #FF3B30;
 
   /* shadcn aliases — dark variants */
   --background:           var(--bg);
@@ -213,6 +222,9 @@
   background: rgba(46, 135, 115, 0.45);
   color: var(--fg);
 }
+
+/* En claro, sobre las tarjetas grises el gris tenue no se lee: ahí vale lo que --fg-muted. */
+:root:not(.dark) .bg-\[color\:var\(--sidebar-bg\)\] { --fg-dim: var(--fg-muted); }
 
 /* ─── TAILWIND v4 THEME ──────────────────────────────────── */
 
@@ -246,6 +258,7 @@
 
   --color-brand:        var(--brand-base);
   --color-brand-hi:     var(--brand-light);
+  --color-brand-texto:  var(--brand-texto);
   --color-brand-dark:   var(--brand-dark);
   --color-brand-tint:   var(--brand-tint);
   --color-brand-tint-strong: var(--brand-tint-strong);
@@ -256,6 +269,7 @@
   --color-silver:       var(--trust-silver);
   --color-bronze:       var(--trust-bronze);
   --color-danger:       var(--danger);
+  --color-corazon:      var(--corazon);
   --color-warning:      var(--warning);
 
   --color-fg:        var(--fg);
@@ -288,9 +302,16 @@
   outline: none;
 }
 :focus-visible {
-  outline: 2px solid var(--primary);
+  /* --ring y no --primary: en oscuro el verde de marca no se distingue del fondo. */
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
   border-radius: 4px;
+}
+
+/* Para el Safari 15.4, que aun no conoce `inert`: ahi el atributo queda puesto y no
+   hace nada. En los demas no cambia nada. El teclado, en lib/respaldo-de-inert.ts. */
+[inert] {
+  pointer-events: none;
 }
 
 html {
@@ -496,6 +517,36 @@ h1, h2, h3, h4, h5, h6 {
 @media (prefers-reduced-motion: reduce) {
   .regresar { transition: none; }
   .regresar:active { transform: none; }
+}
+
+/* Superficies opacas debajo de las filas y del texto de Editar perfil. */
+.editar-perfil {
+  --editar-perfil-separador: color-mix(in srgb, var(--fg) 14%, transparent);
+  --editar-perfil-borde-campo: color-mix(in srgb, var(--fg-muted) 75%, var(--card));
+  --editar-perfil-acento: var(--brand-base);
+  --editar-perfil-error: color-mix(in srgb, var(--danger) 70%, var(--fg));
+  color-scheme: light;
+}
+
+.dark .editar-perfil {
+  --editar-perfil-separador: color-mix(in srgb, var(--fg) 17%, transparent);
+  --editar-perfil-acento: color-mix(in srgb, var(--brand-light) 60%, var(--fg));
+  color-scheme: dark;
+}
+
+.editar-perfil :focus-visible { outline-color: var(--ring); }
+.editar-perfil .regresar:focus-visible { border-radius: var(--r-pill); }
+
+/* La cabecera de esta pantalla es opaca: el canto se ve sobre el fondo liso. */
+.editar-perfil .regresar-flotante {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.editar-perfil-campo:has(.campo-sin-anillo:focus) {
+  border-color: transparent;
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
 }
 
 /* ─── LIQUID GLASS (glisse 0.5.0) ────────────────────────────
@@ -872,7 +923,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .skeleton {
-  background: linear-gradient(90deg, var(--muted) 25%, var(--border) 50%, var(--muted) 75%);
+  background: linear-gradient(90deg, var(--muted) 25%, var(--brillo-esqueleto) 50%, var(--muted) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s ease-in-out infinite;
   border-radius: 10px;
@@ -986,7 +1037,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .product-card-muted {
-  color: rgba(26, 26, 46, 0.6);
+  color: rgba(26, 26, 46, 0.7);
 }
 .dark .product-card-muted {
   color: #8E8E9A;

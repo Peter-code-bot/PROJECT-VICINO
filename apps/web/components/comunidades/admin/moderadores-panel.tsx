@@ -113,7 +113,7 @@ export function ModeradoresPanel({ communityId, padron, topeModeradores, error }
                     {m.nombre}
                   </Link>
                   {esOwner && <Crown className="h-3.5 w-3.5 shrink-0 text-[color:var(--gold,#D4A853)]" aria-label="Administra" />}
-                  {esMod && <Shield className="h-3.5 w-3.5 shrink-0 text-[color:var(--brand-hi)]" aria-label="Modera" />}
+                  {esMod && <Shield className="h-3.5 w-3.5 shrink-0 text-brand-texto" aria-label="Modera" />}
                 </div>
                 <p suppressHydrationWarning className="text-[11px] text-[color:var(--fg-dim)]">Desde {formatRelativeTime(m.joined_at)}</p>
               </div>
@@ -127,7 +127,7 @@ export function ModeradoresPanel({ communityId, padron, topeModeradores, error }
                     "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold transition-colors disabled:opacity-50",
                     esMod
                       ? "bg-[color:var(--card)] text-[color:var(--fg-muted)] shadow-[inset_0_0_0_1px_var(--border)] hover:text-[color:var(--danger)]"
-                      : "bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)] hover:bg-[color:var(--brand-tint-strong)]",
+                      : "bg-[color:var(--brand-tint)] text-brand-texto hover:bg-[color:var(--brand-tint-strong)]",
                   )}
                 >
                   {enCurso === m.user_id ? (

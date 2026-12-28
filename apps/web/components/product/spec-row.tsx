@@ -28,7 +28,7 @@ interface SpecCellProps {
 function SpecCell({ label, value }: SpecCellProps) {
   return (
     <div className="flex min-w-0 flex-col items-center gap-1 text-center">
-      <span className="w-full wrap-anywhere text-[10px] uppercase tracking-wider text-fg-dim">
+      <span className="w-full wrap-anywhere text-[10px] uppercase tracking-wider text-fg-muted">
         {label}
       </span>
       <span className="w-full wrap-anywhere text-sm font-semibold leading-tight text-fg max-[360px]:text-xs">{value}</span>

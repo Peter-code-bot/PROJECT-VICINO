@@ -7,9 +7,13 @@ import { ArrowUp, Camera, Send, Loader2, ImagePlus, X } from "lucide-react";
 import { Button, Glass } from "glisse";
 import { cn } from "@/lib/utils";
 import { COMMUNITY_POST_MAX } from "@vicino/shared";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { UserAvatar } from "@/components/ui/user-avatar";
-import { traducirError } from "@/lib/errores/traducir";
-import { reportarError } from "@/lib/observability/reportar";
+import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
+import { mensajeDeSubida, type TextosDeSubida } from "@/lib/comunidades/fallo-de-subida";
+import { leerBorradorMuro, recordarBorradorMuro } from "@/lib/comunidades/borrador-muro";
+import { nuevoUuid } from "@/lib/nuevo-uuid";
+import { avisoDeCorte } from "@/lib/sin-lanzar";
 import { createClient } from "@/lib/supabase/client";
 import {
   admitirImagenes,
@@ -23,6 +27,8 @@ export interface EnvioDeMuro {
   texto: string;
   /** Rutas del bucket community-media. Vacio si no se eligio ninguna imagen. */
   imagenes: string[];
+  /** La misma mientras se repita el mismo envio: la base no lo publica dos veces. */
+  clave: string;
 }
 
 interface PostComposerProps {
@@ -36,6 +42,8 @@ interface PostComposerProps {
    */
   communityId: string;
   autorId: string;
+  /** La publicación que se comenta. Sin ella se escribe en el muro: es donde queda guardado el borrador. */
+  hiloId?: string;
   /** Devuelve un error legible o null si se envio. */
   onEnviar: (envio: EnvioDeMuro) => Promise<string | null>;
   autor?: { nombre: string; foto: string | null } | null;
@@ -48,35 +56,29 @@ interface PostComposerProps {
 
 type Fase = "libre" | "subiendo" | "enviando";
 
-/**
- * Traduce el fallo de una subida a algo que diga QUE HACER.
- *
- * El mensaje crudo llegaba tal cual a la pantalla, y el del caso mas comun lo
- * escribe el navegador en ingles: "The source image could not be decoded"
- * cuando el archivo no es la imagen que dice ser (un .png renombrado, un HEIC
- * que ese navegador no abre, una descarga a medias). Comprobado en pantalla.
- * "No se pudieron subir las imagenes: The source image could not be decoded"
- * no le dice a nadie que la solucion es elegir otra foto.
- */
-function mensajeDeSubida(fallo: unknown): string {
-  const crudo = fallo instanceof Error ? fallo.message : "";
-  if (/could not be decoded|decode|source image/i.test(crudo)) {
-    return "Una de las imágenes no se pudo abrir. Puede estar dañada o no ser una imagen; elige otra.";
-  }
-  if (/network|fetch|timeout|aborted/i.test(crudo)) {
-    return "No se pudieron subir las imágenes: revisa tu conexión e inténtalo de nuevo.";
-  }
-  if (/exceeded the maximum allowed size|payload too large|413/i.test(crudo)) {
-    return "Una de las imágenes pesa demasiado para subirse. Elige otra más ligera.";
-  }
-  // Lo que no se reconoce va a Sentry y no a la pantalla: puede ser un texto de la base.
-  return traducirError(fallo, "No se pudieron subir las imágenes. Vuelve a intentarlo.", (e) => reportarError(e, { tags: { action: "subirFotosDelMuro" } }));
-}
+/** Como termino un envio: por que no salio, o lo que se publico. */
+type Final = { fallo: string } | { publicado: EnvioDeMuro };
+
+/** Lo que se mando desde esta pagina y sigue en camino, por muro o hilo: salir de la pantalla no lo detiene. */
+const enCamino = new Map<string, Promise<Final>>();
+
+const SI_NO_SUBEN: TextosDeSubida = {
+  noAbre: "Una de las imágenes no se pudo abrir. Puede estar dañada o no ser una imagen; elige otra.",
+  sinRed: "No se pudieron subir las imágenes: revisa tu conexión e inténtalo de nuevo.",
+  pesa: "Una de las imágenes pesa demasiado para subirse. Elige otra más ligera.",
+  otro: "No se pudieron subir las imágenes. Vuelve a intentarlo.",
+};
+
+/** La llamada se corto: no se sabe si llego. Repetirla igual no hace daño; cambiarla publicaria otra. */
+const SIN_CONFIRMAR =
+  "No sabemos si se envió. Revisa tu conexión y vuelve a intentarlo sin cambiar nada: si ya se publicó, no saldrá dos veces.";
 
 /** Lo ya subido para ESTE conjunto de archivos, identificado por referencia. */
 interface SubidaHecha {
   files: File[];
   rutas: string[];
+  /** Se mandaron y no se sabe si se publicaron: borrarlas romperia una publicacion que quiza ya se ve. */
+  quizaPublicadas?: boolean;
 }
 
 /**
@@ -88,6 +90,7 @@ export function PostComposer({
   placeholder,
   communityId,
   autorId,
+  hiloId,
   onEnviar,
   autor,
   compacto = false,
@@ -100,11 +103,64 @@ export function PostComposer({
   const [previews, setPreviews] = useState<string[]>([]);
   const [fase, setFase] = useState<Fase>("libre");
   const [error, setError] = useState<string | null>(null);
+  /** El aviso de lo que paso con un borrador o un envio de antes, hasta que se sigue escribiendo. */
+  const [recuperado, setRecuperado] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // Lo que se subio en un intento que luego fallo al publicar. Sin esto, cada
   // reintento sube otra copia de las mismas fotos y deja la anterior huerfana.
   const subidaRef = useRef<SubidaHecha | null>(null);
+  // El ultimo envio sin confirmar. Repetir el mismo contenido lleva la misma clave.
+  const intentoRef = useRef<{ contenido: string; clave: string } | null>(null);
   const enviandoRef = useRef(false);
+  const lugar = JSON.stringify([communityId, autorId, hiloId ?? null]);
+  const onEnviarRef = useRef(onEnviar);
+  useEffect(() => { onEnviarRef.current = onEnviar; });
+
+  /* eslint-disable react-hooks/set-state-in-effect -- sessionStorage solo existe en el navegador: leerlo al pintar descuadraria la hidratacion */
+  useEffect(() => {
+    /** Pone en el cuadro lo que quedo guardado. */
+    const poner = () => {
+      const previo = leerBorradorMuro({ communityId, userId: autorId, hiloId: hiloId ?? null });
+      if (previo) {
+        intentoRef.current = previo.intento;
+        setTexto(previo.texto);
+      }
+      return previo;
+    };
+    const ofrecer = () => {
+      const previo = poner();
+      if (previo) setRecuperado(`Recuperamos lo que estabas escribiendo.${previo.fotos ? " Vuelve a elegir las fotos." : ""}`);
+    };
+    const envio = enCamino.get(lugar);
+    if (!envio) return ofrecer();
+    // Se mando, se salio de aqui y se regreso antes de que terminara: ofrecerlo ya seria publicarlo dos veces.
+    let sigueAqui = true;
+    poner();
+    setFase("enviando");
+    void envio.then(async (final) => {
+      if (!sigueAqui) return;
+      if ("fallo" in final) {
+        ofrecer();
+        setError(final.fallo);
+      } else {
+        intentoRef.current = null;
+        setTexto("");
+        // Con la misma clave la base contesta con lo que ya guardo: es para que se vea en esta pantalla.
+        const seVe = await onEnviarRef.current(final.publicado).then((fallo) => fallo === null, () => false);
+        if (!seVe) setRecuperado("Ya se publicó. Actualiza la página para verlo.");
+      }
+      setFase("libre");
+    });
+    return () => { sigueAqui = false; };
+  }, [communityId, autorId, hiloId, lugar]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  function recordar(siguiente: string | null, fotos: boolean) {
+    recordarBorradorMuro(
+      { communityId, userId: autorId, hiloId: hiloId ?? null },
+      siguiente === null ? null : { texto: siguiente, fotos, intento: intentoRef.current },
+    );
+  }
 
   useEffect(() => {
     const urls = imagenes.map((f) => URL.createObjectURL(f));
@@ -125,14 +181,21 @@ export function PostComposer({
   /**
    * Cambiar la seleccion invalida lo que ya se hubiera subido en un intento
    * anterior: esas rutas ya no las va a referenciar nadie, asi que se borran en
-   * el momento en vez de quedarse en el bucket para siempre.
+   * el momento en vez de quedarse en el bucket para siempre. Salvo que quiza se
+   * publicaran.
    */
   function fijarImagenes(siguientes: File[], aviso: string) {
     const previa = subidaRef.current;
     subidaRef.current = null;
     setImagenes(siguientes);
     setError(aviso === "" ? null : aviso);
-    if (previa) void borrarImagenesComunidad(createClient(), previa.rutas);
+    setRecuperado(null);
+    recordar(texto, siguientes.length > 0);
+    if (previa && !previa.quizaPublicadas) void borrarImagenesComunidad(createClient(), previa.rutas);
+  }
+
+  function conservarSubida() {
+    if (subidaRef.current) subidaRef.current = { ...subidaRef.current, quizaPublicadas: true };
   }
 
   function elegir(nuevas: File[]) {
@@ -159,8 +222,18 @@ export function PostComposer({
     if (!listo || enviandoRef.current) return;
     enviandoRef.current = true;
     setError(null);
-    const elegidas = imagenes;
+    setRecuperado(null);
+    const envio = mandar(imagenes);
+    enCamino.set(lugar, envio);
+    const final = await envio;
+    enCamino.delete(lugar);
+    if ("fallo" in final) setError(final.fallo);
+    setFase("libre");
+    enviandoRef.current = false;
+  }
 
+  /** Sube las fotos y publica. Nunca lanza. */
+  async function mandar(elegidas: File[]): Promise<Final> {
     try {
       let rutas: string[] = [];
       if (elegidas.length > 0) {
@@ -174,30 +247,33 @@ export function PostComposer({
             rutas = await subirImagenesComunidad(createClient(), communityId, autorId, elegidas);
             subidaRef.current = { files: elegidas, rutas };
           } catch (fallo) {
-            setError(mensajeDeSubida(fallo));
-            return;
+            return { fallo: mensajeDeSubida(fallo, SI_NO_SUBEN, { action: "subirFotosDelMuro" }) };
           }
         }
       }
 
       setFase("enviando");
-      const fallo = await onEnviar({ texto: recortado, imagenes: rutas });
+      const contenido = JSON.stringify([recortado, rutas]);
+      if (intentoRef.current?.contenido !== contenido) intentoRef.current = { contenido, clave: nuevoUuid() };
+      recordar(texto, elegidas.length > 0);
+      const publicado: EnvioDeMuro = { texto: recortado, imagenes: rutas, clave: intentoRef.current.clave };
+      const fallo = await onEnviar(publicado);
       if (fallo) {
         // Ni el texto ni las imagenes se pierden: el siguiente toque reintenta
         // con las mismas rutas, sin volver a subir nada.
-        setError(fallo);
-        return;
+        // El generico es lo que contesta la accion cuando ella tampoco lo sabe.
+        if (fallo === MENSAJE_GENERICO) conservarSubida();
+        return { fallo };
       }
+      intentoRef.current = null;
       subidaRef.current = null;
+      recordar(null, false);
       setTexto("");
       setImagenes([]);
-    } catch {
-      // La llamada se corto y no se sabe si llego. Decir que fallo invita a
-      // repetir, y repetir puede dejar dos publicaciones iguales.
-      setError("No sabemos si se envió. Revisa tu conexión y mira si ya aparece antes de intentarlo de nuevo.");
-    } finally {
-      setFase("libre");
-      enviandoRef.current = false;
+      return { publicado };
+    } catch (error) {
+      conservarSubida();
+      return { fallo: avisoDeCorte(error, SIN_CONFIRMAR) };
     }
   }
 
@@ -246,7 +322,12 @@ export function PostComposer({
   const areaDeTexto = (
     <textarea
       value={texto}
-      onChange={(e) => setTexto(e.target.value.slice(0, COMMUNITY_POST_MAX))}
+      onChange={(e) => {
+        const siguiente = e.target.value.slice(0, COMMUNITY_POST_MAX);
+        setTexto(siguiente);
+        setRecuperado(null);
+        recordar(siguiente, imagenes.length > 0);
+      }}
       onKeyDown={(e) => {
         // Enter con Ctrl/Cmd envia; Enter solo hace salto de linea, como
         // en cualquier muro. En el hilo compacto, Enter envia y Shift+Enter
@@ -313,15 +394,23 @@ export function PostComposer({
     : undefined;
   const avisos = (
     <>
+      {recuperado && (
+        <p role="status" className={cn("text-xs text-[color:var(--fg-muted)]", pastilla)}>
+          {recuperado}
+        </p>
+      )}
       {ocupado && (
         <p role="status" aria-live="polite" className={cn("text-xs text-[color:var(--fg-muted)]", pastilla)}>
           {fase === "subiendo" ? "Subiendo imágenes…" : "Publicando…"}
         </p>
       )}
       {error && (
-        <p role="status" aria-live="polite" className={cn("text-xs font-medium text-destructive", pastilla)}>
-          {error}
-        </p>
+        <div className={cn("space-y-2", pastilla)}>
+          <p role="status" aria-live="polite" className="text-xs font-medium text-destructive">
+            {error}
+          </p>
+          <BotonActualizar mensaje={error} />
+        </div>
       )}
     </>
   );

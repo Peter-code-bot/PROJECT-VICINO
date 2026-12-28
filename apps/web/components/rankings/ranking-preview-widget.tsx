@@ -22,7 +22,7 @@ export function RankingPreviewWidget({ category, top3 }: RankingPreviewWidgetPro
         </div>
         <Link
           href={{ pathname: "/rankings", query: { category: category.id } }}
-          className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+          className="inline-flex items-center gap-1 text-sm font-medium text-brand-texto hover:underline"
         >
           Ver más
           <ArrowRight className="h-3.5 w-3.5" aria-hidden />

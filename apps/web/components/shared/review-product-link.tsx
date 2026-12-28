@@ -74,7 +74,7 @@ export function ReviewProductLink({ product, className }: ReviewProductLinkProps
     <Link
       href={`/${hrefSlug}/${product.slug}`}
       className={cn(
-        "flex items-center gap-2 text-xs text-muted-foreground hover:text-primary transition-colors group min-w-0 max-w-full",
+        "flex items-center gap-2 text-xs text-muted-foreground hover:text-brand-texto transition-colors group min-w-0 max-w-full",
         className,
       )}
     >

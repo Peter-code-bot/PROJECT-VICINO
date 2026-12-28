@@ -2,6 +2,7 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 import type { PostgrestError } from "@supabase/supabase-js";
 import type { createClient } from "@/lib/supabase/server";
+import { conUnidadDePrecio, leerUnidadesDePrecio } from "@/lib/precio/leer-unidades";
 import {
   PAGINA_COMERCIOS,
   PRODUCTOS_POR_COMERCIO,
@@ -56,9 +57,10 @@ export async function leerPaginaDirectorio(
     }
   }
 
+  const unidades = await leerUnidadesDePrecio(supabase, productos.map(({ id }) => id));
   return {
     data: {
-      comercios: juntarComercios(filas, productos),
+      comercios: juntarComercios(filas, conUnidadDePrecio(productos, unidades)),
       cursor: siguienteCursorDirectorio(filas),
     },
   };

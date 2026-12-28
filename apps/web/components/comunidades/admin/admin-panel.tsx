@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CommunityBackButton } from "../community-back-button";
+import { ConfirmarDialog } from "../confirmar-dialog";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Lock, Globe, MapPin, Loader2, Save } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { COMMUNITY_DESCRIPCION_MAX } from "@vicino/shared";
-import { editarDescripcion, editarVisibilidad } from "@/app/(marketplace)/comunidades/actions";
+import { cargarSolicitudes, editarDescripcion, editarVisibilidad } from "@/app/(marketplace)/comunidades/actions";
 import { avisarError } from "@/lib/avisar-error";
 import { cortarTexto } from "@/lib/cortar-texto";
 import { sinLanzar } from "@/lib/sin-lanzar";
@@ -33,6 +34,7 @@ import { ModeradoresPanel } from "./moderadores-panel";
 import { SolicitudesCola } from "./solicitudes-cola";
 import { CommunityIdentityEditor } from "./community-identity-editor";
 import { EliminarComunidad } from "./eliminar-comunidad";
+import { PasarComunidad } from "./pasar-comunidad";
 
 interface AdminPanelProps {
   detalle: DetalleComunidad;
@@ -41,9 +43,11 @@ interface AdminPanelProps {
   solicitudes: { items: SolicitudEnCola[]; cursor: CursorComunidad | null; error?: string };
   /** Primera pagina del padron (50), para el mando. */
   miembros: { items: MiembroComunidad[]; cursor: CursorPadron | null; error?: string };
-  /** Mi id: nadie se saca a si mismo. */
+  /** Mi id: nadie se saca a si mismo, y lo que queda a medio escribir es de cada cuenta. */
   miUserId: string;
   topeModeradores: number;
+  /** false si la base todavia no sabe pasar la comunidad: la seccion no sale. */
+  puedePasarla: boolean;
   /** Enlaces de invitacion (owner y moderador). */
   invitaciones: { items: InvitacionDeComunidad[]; error?: string };
   /** Eventos proximos, cancelados incluidos (owner y moderador). */
@@ -70,6 +74,13 @@ function Seccion({
   );
 }
 
+/** Lo que se dice al cambiar la visibilidad. `avisadas` = a cuantos que esperaban les dijo la base que ya pueden entrar. */
+function avisoDeVisibilidad(esPrivada: boolean, avisadas: number): string {
+  if (esPrivada) return "La comunidad ahora es privada";
+  if (avisadas === 0) return "La comunidad ahora es pública";
+  return `La comunidad ahora es pública. Avisamos a ${avisadas === 1 ? "1 persona que esperaba" : `${avisadas} personas que esperaban`}.`;
+}
+
 /**
  * Administracion de una comunidad. El owner ve todo, incluido "Eliminar
  * comunidad" al final; un moderador solo la cola de solicitudes (decision 5),
@@ -83,6 +94,7 @@ export function AdminPanel({
   miembros,
   miUserId,
   topeModeradores,
+  puedePasarla,
   invitaciones,
   eventos,
 }: AdminPanelProps) {
@@ -94,10 +106,17 @@ export function AdminPanel({
   const [guardandoDesc, setGuardandoDesc] = useState(false);
   const [privada, setPrivada] = useState(detalle.es_privada);
   const [cambiandoVis, setCambiandoVis] = useState(false);
+  const [preguntarVis, setPreguntarVis] = useState(false);
+  /** Las solicitudes que se cancelarian al hacerla publica. */
+  const [porResponder, setPorResponder] = useState({ cuantas: 0, hayMas: false });
   const [centro, setCentro] = useState<CentroComunidad | null>(centroInicial);
   const [moverAbierto, setMoverAbierto] = useState(false);
+  const [verPasar, setVerPasar] = useState(puedePasarla);
   // Un solo padron para Miembros y Moderadores.
   const padron = usePadron(detalle.id, miembros);
+  // Sube cuando una seccion cambia algo que Numeros cuenta.
+  const [versionNumeros, setVersionNumeros] = useState(0);
+  const releerNumeros = useCallback(() => setVersionNumeros((n) => n + 1), []);
 
   const descGuardada = (detalle.descripcion ?? "").trim();
   const descCambiada = descripcion.trim() !== descGuardada;
@@ -145,8 +164,30 @@ export function AdminPanel({
     router.refresh();
   }
 
-  async function cambiarVisibilidad() {
+  /**
+   * Hacerla publica cancela lo que hay en la cola: si hay algo, se pregunta. Se
+   * lee en el momento, porque pudo llegar otra solicitud con esta pagina
+   * abierta.
+   */
+  async function pedirCambioDeVisibilidad() {
     if (cambiandoVis) return;
+    if (!privada) return cambiarVisibilidad();
+    setCambiandoVis(true);
+    const cola = await sinLanzar(
+      cargarSolicitudes({ community_id: detalle.id, cursor: null }),
+      "No se pudieron revisar las solicitudes. La comunidad sigue privada; inténtalo de nuevo.",
+    );
+    setCambiandoVis(false);
+    if (cola.error !== undefined || !("items" in cola)) {
+      avisarError(cola.error ?? MENSAJE_GENERICO);
+      return;
+    }
+    if (cola.items.length === 0) return cambiarVisibilidad();
+    setPorResponder({ cuantas: cola.items.length, hayMas: cola.nextCursor !== null });
+    setPreguntarVis(true);
+  }
+
+  async function cambiarVisibilidad() {
     const siguiente = !privada;
     setCambiandoVis(true);
     setPrivada(siguiente);
@@ -157,13 +198,14 @@ export function AdminPanel({
       MENSAJE_SE_PUEDE_REPETIR,
     );
     setCambiandoVis(false);
+    setPreguntarVis(false);
     if ("error" in r) {
       setPrivada(!siguiente);
       avisarError(r.error);
       return;
     }
     setPrivada(r.data.es_privada);
-    toast.success(r.data.es_privada ? "La comunidad ahora es privada" : "La comunidad ahora es pública");
+    toast.success(avisoDeVisibilidad(r.data.es_privada, r.data.avisadas));
     // Siendo publica, la pagina no pidio solicitudes: se recarga para que la
     // cola de una comunidad recien hecha privada no salga vacia.
     router.refresh();
@@ -174,7 +216,7 @@ export function AdminPanel({
       <div className="flex items-center gap-3">
         <CommunityBackButton id={detalle.id} admin />
         <div className="min-w-0">
-          <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">Administrar</p>
+          <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-brand-texto">Administrar</p>
           <h1 className="truncate font-heading text-xl font-bold text-[color:var(--fg)]">{detalle.nombre}</h1>
         </div>
       </div>
@@ -192,6 +234,7 @@ export function AdminPanel({
             iniciales={solicitudes.items}
             cursor={solicitudes.cursor}
             error={solicitudes.error}
+            onCambio={releerNumeros}
           />
         </Seccion>
       )}
@@ -212,7 +255,13 @@ export function AdminPanel({
         titulo="Eventos"
         texto="Crea y corrige los eventos de la comunidad. Avisamos a los miembros de cada evento nuevo."
       >
-        <EventosSeccion communityId={detalle.id} iniciales={eventos.items} error={eventos.error} />
+        <EventosSeccion
+          communityId={detalle.id}
+          miUserId={miUserId}
+          iniciales={eventos.items}
+          error={eventos.error}
+          onCambio={releerNumeros}
+        />
       </Seccion>
 
       <Seccion titulo="Miembros" texto="Quién está en la comunidad. Puedes sacar a quien no deba estar y vetarlo.">
@@ -221,11 +270,12 @@ export function AdminPanel({
           miRol={esOwner ? "owner" : "moderator"}
           miUserId={miUserId}
           padron={padron}
+          onCambio={releerNumeros}
         />
       </Seccion>
 
       <Seccion titulo="Números" texto="Cuánta gente entra y cuántos van a tus eventos. Solo conteos.">
-        <NumerosSeccion communityId={detalle.id} />
+        <NumerosSeccion communityId={detalle.id} version={versionNumeros} />
       </Seccion>
 
       {esOwner && (
@@ -271,11 +321,11 @@ export function AdminPanel({
               type="button"
               role="switch"
               aria-checked={privada}
-              onClick={() => void cambiarVisibilidad()}
+              onClick={() => void pedirCambioDeVisibilidad()}
               disabled={cambiandoVis}
               className="flex w-full items-center gap-3 rounded-2xl bg-[color:var(--card-2)] px-4 py-3 text-left shadow-[inset_0_0_0_1px_var(--border)] transition-shadow hover:shadow-[inset_0_0_0_1px_var(--brand-hi)] disabled:opacity-70"
             >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-brand-texto">
                 {privada ? <Lock className="h-4 w-4" /> : <Globe className="h-4 w-4" />}
               </span>
               <span className="flex min-w-0 flex-1 flex-col">
@@ -283,13 +333,31 @@ export function AdminPanel({
                 <span className="text-xs text-[color:var(--fg-muted)]">
                   {privada
                     ? "Solo entra quien tú o tus moderadores aprueben. El muro no se ve desde fuera."
-                    : "Cualquiera cerca puede ver el muro y unirse sin pedir permiso."}
+                    : "Cualquiera puede encontrarla por su nombre, ver el muro y unirse sin pedir permiso."}
                 </span>
               </span>
               <span className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", privada ? "bg-[color:var(--brand)]" : "bg-[color:var(--fg-dim)]/40")}>
                 <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform", privada ? "translate-x-5" : "translate-x-0.5")} />
               </span>
             </button>
+            <ConfirmarDialog
+              open={preguntarVis}
+              onOpenChange={setPreguntarVis}
+              titulo={
+                porResponder.cuantas === 1
+                  ? "Hay 1 solicitud por responder"
+                  : `Hay ${porResponder.cuantas}${porResponder.hayMas ? " o más" : ""} solicitudes por responder`
+              }
+              cuerpo={
+                porResponder.cuantas === 1
+                  ? "Si haces pública la comunidad, esa solicitud se cancela. Quien la envió podrá entrar por su cuenta con «Únete»."
+                  : "Si haces pública la comunidad, esas solicitudes se cancelan. Quienes las enviaron podrán entrar por su cuenta con «Únete»."
+              }
+              confirmar="Hacer pública"
+              cancelar="Responder antes"
+              pendiente={cambiandoVis}
+              onConfirmar={() => void cambiarVisibilidad()}
+            />
           </Seccion>
 
           <Seccion
@@ -298,7 +366,7 @@ export function AdminPanel({
           >
             {centro ? (
               <div className="flex items-center gap-3 rounded-2xl bg-[color:var(--card-2)] px-4 py-3 shadow-[inset_0_0_0_1px_var(--border)]">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-tint)] text-brand-texto">
                   <MapPin className="h-4 w-4" />
                 </span>
                 <div className="min-w-0 flex-1">
@@ -338,6 +406,17 @@ export function AdminPanel({
               error={miembros.error}
             />
           </Seccion>
+
+          {verPasar && (
+            <Seccion titulo="Pasar la comunidad" texto="Si ya no puedes con ella, déjasela a otro miembro.">
+              <PasarComunidad
+                communityId={detalle.id}
+                miUserId={miUserId}
+                padron={padron}
+                onQuitar={() => setVerPasar(false)}
+              />
+            </Seccion>
+          )}
 
           <Seccion titulo="Eliminar comunidad" texto="Solo tú puedes hacerlo, porque administras la comunidad.">
             <EliminarComunidad communityId={detalle.id} nombre={detalle.nombre} />

@@ -5,6 +5,7 @@ import { formatDate, REPORT_REASON_LABELS, type ReportTargetType } from "@vicino
 import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
 import { leerOcultos, ULTIMOS_REPORTES, type LecturaDeOcultos, type Oculto } from "@/lib/admin/contenido-oculto";
 import { faltaSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
+import { AVISO_DE_CONSERVADA } from "@/lib/admin/publicaciones-conservadas";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { RestaurarOculto } from "./restaurar-oculto";
 
@@ -93,7 +94,11 @@ function Lista({ tipo, lectura }: { tipo: ReportTargetType; lectura: LecturaDeOc
       {lectura.ocultos.map((oculto) => (
         <div key={oculto.id} className="rounded-lg border p-4 space-y-2 w-full">
           <Ficha oculto={oculto} />
-          <RestaurarOculto tipo={tipo} id={oculto.id} />
+          {oculto.conservada ? (
+            <p className="text-xs font-medium text-danger">{AVISO_DE_CONSERVADA}</p>
+          ) : (
+            <RestaurarOculto tipo={tipo} id={oculto.id} />
+          )}
         </div>
       ))}
       {lectura.reservados > 0 && (
@@ -121,7 +126,7 @@ function Ficha({ oculto }: { oculto: Oculto }) {
           {oculto.motivos.map((motivo) => (
             <span
               key={motivo}
-              className="text-xs px-2 py-0.5 rounded-full font-medium bg-warning/10 text-warning text-center"
+              className="text-xs px-2 py-0.5 rounded-full font-medium bg-warning/10 text-foreground text-center"
             >
               {REPORT_REASON_LABELS[motivo] ?? motivo}
             </span>

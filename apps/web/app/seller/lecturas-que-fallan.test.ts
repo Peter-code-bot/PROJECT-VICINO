@@ -7,45 +7,52 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { TEXTOS_LEGALES } from "@vicino/shared";
 import { buscarElementos, cargarReal, sentryEspia } from "../../lib/pruebas/cargar-real";
 import { textoDe } from "../../lib/pruebas/pintar-cliente";
 import { crearSupabaseFalso, type OpcionesSupabaseFalso } from "../../lib/pruebas/supabase-falso";
+import { conTextosLegales } from "../../lib/pruebas/textos-legales";
 
 type Errores = NonNullable<OpcionesSupabaseFalso["errores"]>;
+/** Lo demás que encuentra la pantalla: filas en la base y módulos de prueba. */
+interface Entorno { tablas?: OpcionesSupabaseFalso["tablas"]; stubs?: Record<string, object> }
 
 const CAIDA = { status: 500, body: { code: "57014", message: "canceling statement due to statement timeout", details: null, hint: null } };
 const CatalogQueryState = () => null;
 const Contenido = () => null;
 
 /** Abre esa pantalla y cuenta que enseña: el aviso, lo que diga, y si llega a montar su contenido. */
-async function abrir(archivo: string, contenido: string, exporta: string, errores: Errores = {}) {
+async function abrir(archivo: string, contenido: string, exporta: string, errores: Errores = {}, { tablas, stubs }: Entorno = {}) {
   const sentry = sentryEspia();
   const { cliente } = crearSupabaseFalso({
     usuario: { id: "10000000-0000-4000-8000-000000000001" },
+    tablas,
     errores,
     rpc: { tiene_consentimiento_biometrico: () => ({ status: 200, body: true }) },
   });
   const { default: Pagina } = await cargarReal<{ default: () => Promise<unknown> }>(archivo, {
     stubs: {
+      ...stubs,
       "@sentry/nextjs": sentry,
       "@/lib/supabase/server": { createClient: async () => cliente },
       "@/components/shared/catalog-query-state": { CatalogQueryState },
       [contenido]: { [exporta]: Contenido },
     },
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/legal/vigentes", "@/lib/precio/leer-unidades"] },
   });
   const arbol = await Pagina();
   return {
     aviso: buscarElementos(arbol, CatalogQueryState)[0]?.props?.section,
     texto: textoDe(arbol),
     seMonta: buscarElementos(arbol, Contenido).length > 0,
+    avisoVersion: buscarElementos(arbol, Contenido)[0]?.props?.avisoVersion,
     reportado: sentry.captureException.llamadas.map(([, contexto]) => (contexto?.tags as { surface?: string }).surface),
   };
 }
 
 const publicaciones = (errores?: Errores) => abrir("app/seller/listings/page.tsx", "./listing-actions", "ListingActions", errores);
 const resenas = (errores?: Errores) => abrir("app/seller/reviews/page.tsx", "./review-tabs", "ReviewTabs", errores);
-const verificacion = (errores?: Errores) => abrir("app/seller/verificacion/page.tsx", "./verification-upload", "VerificationUpload", errores);
+const verificacion = (errores?: Errores, entorno?: Entorno) => abrir("app/seller/verificacion/page.tsx", "./verification-upload", "VerificationUpload", errores, entorno);
 
 test("«Mis publicaciones»: un fallo se dice, y sin publicaciones se sigue invitando a publicar", async () => {
   const caida = await publicaciones({ products_services: CAIDA });
@@ -80,6 +87,19 @@ for (const tabla of ["seller_verification", "trust_level_verification"]) {
     assert.deepEqual(caida.reportado, ["verificacion-de-quien-vende"]);
   });
 }
+
+test("«Verificación»: sin saber qué Aviso vale abre igual, con el que ya estaba publicado", async () => {
+  const abierta = await verificacion({ legal_documents: CAIDA });
+  assert.deepEqual([abierta.aviso, abierta.seMonta, abierta.avisoVersion], [undefined, true, TEXTOS_LEGALES.aviso[0].version]);
+});
+
+test("«Verificación»: el Aviso que se enseña y se acepta es el que vale según la base, ni el primero ni el último que trae la web", async () => {
+  const abierta = await verificacion({}, {
+    tablas: { legal_documents: [{ documento: "aviso", version: "8.4" }, { documento: "aviso", version: "8.3" }] },
+    stubs: conTextosLegales({ terminos: ["7.1"], aviso: ["8.3", "8.4", "8.5"] }),
+  });
+  assert.deepEqual([abierta.aviso, abierta.seMonta, abierta.avisoVersion], [undefined, true, "8.4"]);
+});
 
 test("sin fallos, reseñas y verificación abren aunque no haya nada guardado", async () => {
   for (const abierta of [await resenas(), await verificacion()]) {

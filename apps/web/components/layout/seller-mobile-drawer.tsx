@@ -9,15 +9,16 @@ import { cn } from "@/lib/utils";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import {
   SELLER_NAV_ITEMS,
-  SELLER_SETTINGS_ITEM,
+  enlacesAlPie,
   isSellerNavItemActive,
 } from "./seller-sidebar";
 
 interface SellerMobileDrawerProps {
   storeName: string;
+  vendedorId: string;
 }
 
-export function SellerMobileDrawer({ storeName }: SellerMobileDrawerProps) {
+export function SellerMobileDrawer({ storeName, vendedorId }: SellerMobileDrawerProps) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
 
@@ -106,26 +107,17 @@ export function SellerMobileDrawer({ storeName }: SellerMobileDrawerProps) {
 
               <div className="my-3 h-px bg-[color:var(--border)]" />
 
-              <Link
-                href={SELLER_SETTINGS_ITEM.href}
-                onClick={() => setOpen(false)}
-                className={cn(
-                  "flex items-center gap-3 rounded-full px-5 py-3 text-sm font-medium transition-all duration-200",
-                  pathname.startsWith(SELLER_SETTINGS_ITEM.href)
-                    ? "bg-gradient-to-r from-[#EAF5EF] to-[#DDF0E6] dark:from-emerald-950/50 dark:to-emerald-900/30 shadow-[0_6px_20px_rgba(46,135,115,0.25),0_2px_4px_rgba(0,0,0,0.06)] text-foreground font-semibold"
-                    : "text-[color:var(--fg)] hover:bg-[color:var(--bg-elev-2)]"
-                )}
-              >
-                <SELLER_SETTINGS_ITEM.icon
-                  className={cn(
-                    "h-5 w-5 shrink-0",
-                    pathname.startsWith(SELLER_SETTINGS_ITEM.href)
-                      ? "text-emerald-700 dark:text-emerald-400"
-                      : "text-foreground"
-                  )}
-                />
-                <span>{SELLER_SETTINGS_ITEM.label}</span>
-              </Link>
+              {enlacesAlPie(vendedorId).map(({ href, label, icon: Icon }) => (
+                <Link
+                  key={href}
+                  href={href}
+                  onClick={() => setOpen(false)}
+                  className="flex items-center gap-3 rounded-full px-5 py-3 text-sm font-medium text-[color:var(--fg)] transition-all duration-200 hover:bg-[color:var(--bg-elev-2)]"
+                >
+                  <Icon className="h-5 w-5 shrink-0 text-foreground" />
+                  <span>{label}</span>
+                </Link>
+              ))}
             </nav>
           </div>
         </div>

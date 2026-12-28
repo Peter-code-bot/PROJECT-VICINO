@@ -42,6 +42,7 @@ test("Verificación: si la solicitud ya no está, el error trae el botón", asyn
       react: pintor.react,
       "next/navigation": { useRouter: () => ({ refresh: () => undefined }) },
       "@/components/shared/boton-actualizar": { BotonActualizar },
+      "@/lib/verificacion/preparar-documento": { prepararDocumento: async () => new Blob(["foto"], { type: "image/jpeg" }) },
       "@/lib/supabase/client": {
         createClient: () => ({
           storage: { from: () => ({ upload: async () => ({ error: null }), remove: async () => ({ data: [], error: null }) }) },

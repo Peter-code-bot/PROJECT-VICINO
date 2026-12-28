@@ -3,7 +3,7 @@
 import { CACHE_INMUTABLE } from "@/lib/storage/cache";
 import { useState, useEffect, useRef, startTransition } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { CATEGORIES, createPurchaseRequestSchema, type CreatePurchaseRequestInput } from "@vicino/shared";
+import { buscarCategorias, CATEGORIES, createPurchaseRequestSchema, TITULO_DE_SOLICITUD_MAXIMO, type CreatePurchaseRequestInput } from "@vicino/shared";
 import { createPurchaseRequest } from "@/app/actions/purchase-request";
 import {
   X,
@@ -14,6 +14,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import "@/lib/respaldo-de-inert";
 import { createPortal } from "react-dom";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
@@ -22,14 +23,29 @@ import Image from "next/image";
 
 const DeliveryMap = dynamic(() => import("@/components/map/delivery-map"), { ssr: false });
 
-interface CreateRequestDrawerProps {
-  onClose: () => void;
-  onCreated: () => void;
-}
-
 interface CategorySelection {
   slug: string;
   nombre: string;
+}
+
+export interface BorradorDeSolicitud {
+  title: string;
+  description: string;
+  budget: string;
+  expiryHours: number;
+  categories: CategorySelection[];
+  imageFile: File | null;
+  locationData: { lat: number; lng: number; address: string };
+}
+
+interface CreateRequestDrawerProps {
+  /** Con lo escrito, para seguir la próxima vez; null si no se tocó nada. */
+  onClose: (escrito: BorradorDeSolicitud | null) => void;
+  onCreated: () => void;
+  /** Lo que se buscó y no se encontró. */
+  tituloInicial?: string;
+  /** Lo que quedó escrito al cerrarla sin publicar. */
+  borrador?: BorradorDeSolicitud | null;
 }
 
 const EXPIRY_OPTIONS = [
@@ -51,18 +67,30 @@ function readPendingRequest(userId: string): PendingRequest | null {
   } catch { return null; }
 }
 
+/** La categoría de lo escrito, si cae en una sola. Con varias, o con ninguna, la elige la persona. */
+function categoriaUnica(texto: string): CategorySelection[] {
+  const halladas = texto.trim() ? buscarCategorias(texto) : [];
+  return halladas.length === 1 ? halladas.map(({ slug, name }) => ({ slug, nombre: name })) : [];
+}
+
 export function CreateRequestDrawer({
   onClose,
   onCreated,
+  tituloInicial = "",
+  borrador = null,
 }: CreateRequestDrawerProps) {
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [budget, setBudget] = useState("");
-  const [expiryHours, setExpiryHours] = useState<number>(72);
-  const [categories, setCategories] = useState<CategorySelection[]>([]);
+  const [alAbrir] = useState<BorradorDeSolicitud>(() => borrador ?? {
+    title: tituloInicial, description: "", budget: "", expiryHours: 72,
+    categories: categoriaUnica(tituloInicial), imageFile: null, locationData: { lat: 0, lng: 0, address: "" },
+  });
+  const [title, setTitle] = useState(alAbrir.title);
+  const [description, setDescription] = useState(alAbrir.description);
+  const [budget, setBudget] = useState(alAbrir.budget);
+  const [expiryHours, setExpiryHours] = useState(alAbrir.expiryHours);
+  const [categories, setCategories] = useState(alAbrir.categories);
   const [categorySearch, setCategorySearch] = useState("");
   const [categoryOpen, setCategoryOpen] = useState(false);
-  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imageFile, setImageFile] = useState(alAbrir.imageFile);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [unresolved, setUnresolved] = useState(false);
@@ -70,22 +98,20 @@ export function CreateRequestDrawer({
   const inFlight = useRef(false);
   const pendingAttempt = useRef<PendingRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
-  
-  const [locationData, setLocationData] = useState({
-    lat: 0,
-    lng: 0,
-    address: "",
-  });
+  const [locationData, setLocationData] = useState(alAbrir.locationData);
 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      setImageFile(file);
-      const reader = new FileReader();
-      reader.onload = () => setImagePreview(reader.result as string);
-      reader.readAsDataURL(file);
-    }
+    if (file) setImageFile(file);
   };
+
+  useEffect(() => {
+    if (!imageFile) return;
+    const url = URL.createObjectURL(imageFile);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- la URL exige el archivo en mano y soltarse al quitarlo, cambiarlo o cerrar
+    setImagePreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [imageFile]);
 
   const submitRequest = async () => {
     if (inFlight.current) return;
@@ -115,12 +141,8 @@ export function CreateRequestDrawer({
         }
         attempt = { input: parsed.data, uploadedFilePath: null, uncertain: false };
         if (imageFile) {
-          const extensions: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
-          const extension = extensions[imageFile.type];
-          if (!extension || imageFile.size > 5 * 1024 * 1024) {
-            setError("Usa una imagen JPG, PNG o WebP de hasta 5 MB"); return;
-          }
           // Se sube preparada como las fotos de una publicación: JPG de hasta 1200 px de lado.
+          // El tope del archivo elegido y los formatos que se aceptan los pone el preparador, los mismos de allá.
           // El preparador se carga aquí, al publicar con foto, para no sumarle peso al inicio.
           let foto: Blob;
           try {
@@ -212,12 +234,19 @@ export function CreateRequestDrawer({
   // el desplazamiento de la raiz, y al cerrar se borraba el overflow a ciegas.
   useBodyScrollLock(true);
   // Marca + Escape siempre juntos: el Atras de Android se traduce a Escape.
-  const closeDrawer = () => { if (!inFlight.current) onClose(); };
+  const closeDrawer = () => {
+    if (inFlight.current) return;
+    const escrito: BorradorDeSolicitud = { title, description, budget, expiryHours, categories, imageFile, locationData };
+    const seToco = (Object.keys(escrito) as Array<keyof BorradorDeSolicitud>).some((campo) => escrito[campo] !== alAbrir[campo]);
+    // Una publicación sin confirmar se guarda aparte, y al abrir se retoma esa.
+    onClose(seToco && !unresolved ? escrito : null);
+  };
   useCerrarConEscape(true, closeDrawer);
 
   if (!mounted) return null;
 
-  const visibleCategories = CATEGORIES.filter((c) => !c.hidden_in_form);
+  // El mismo buscador que el formulario de publicar: quien pide algo tampoco escribe el nombre del cajon.
+  const categoriasEncontradas = buscarCategorias(categorySearch);
 
   return createPortal(
     // El cromo nativo de iOS (CromoNativo.swift) se oculta solo con [data-modal-open="true"] o aria-modal; sin marca, la tab bar de vidrio quedaba encima (P0 26-sep).
@@ -245,6 +274,7 @@ export function CreateRequestDrawer({
             <button
               type="button"
               onClick={closeDrawer}
+              aria-label="Cerrar"
               className="h-8 w-8 rounded-full flex items-center justify-center bg-muted hover:bg-muted/80 transition-colors"
             >
               <X className="h-4 w-4 text-muted-foreground" />
@@ -264,7 +294,7 @@ export function CreateRequestDrawer({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Ej: Busco técnico para lavadora"
-              maxLength={100}
+              maxLength={TITULO_DE_SOLICITUD_MAXIMO}
               className="w-full rounded-xl bg-background border border-input px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground/50 outline-none focus:ring-2 focus:ring-primary/20 transition-all"
             />
           </div>
@@ -273,7 +303,7 @@ export function CreateRequestDrawer({
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-foreground/80">
               Descripción{" "}
-              <span className="text-muted-foreground/70 font-normal">
+              <span className="text-muted-foreground font-normal">
                 (opcional)
               </span>
             </label>
@@ -293,7 +323,7 @@ export function CreateRequestDrawer({
               <label className="text-sm font-medium text-foreground/80">
                 Categorías
               </label>
-              <span className="text-xs text-muted-foreground/70">
+              <span className="text-xs text-muted-foreground">
                 {categories.length}/3
               </span>
             </div>
@@ -332,7 +362,7 @@ export function CreateRequestDrawer({
                 className={cn(
                   "w-full flex items-center justify-between rounded-xl bg-background border border-input px-4 py-3 text-sm outline-none transition-all hover:border-foreground/30",
                   categoryOpen && "ring-2 ring-primary/20",
-                  "text-muted-foreground/80"
+                  "text-muted-foreground"
                 )}
               >
                 {categories.length === 0
@@ -371,24 +401,13 @@ export function CreateRequestDrawer({
                         : type === "servicio"
                           ? "Servicios"
                           : "Otros";
-                    const cats = visibleCategories.filter(
-                      (c) =>
-                        c.type === type &&
-                        !categories.some((sel) => sel.slug === c.slug) &&
-                        // Mismo criterio que el formulario de publicar: se
-                        // busca en el nombre Y en los ejemplos, porque quien
-                        // pide algo tampoco escribe el nombre del cajon.
-                        (c.name
-                          .toLowerCase()
-                          .includes(categorySearch.toLowerCase()) ||
-                          c.ejemplos
-                            .toLowerCase()
-                            .includes(categorySearch.toLowerCase()))
+                    const cats = categoriasEncontradas.filter(
+                      (c) => c.type === type && !categories.some((sel) => sel.slug === c.slug),
                     );
                     if (cats.length === 0) return null;
                     return (
                       <div key={type}>
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/50 px-3 py-1.5">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-3 py-1.5">
                           {label}
                         </p>
                         {cats.map((cat) => (
@@ -423,7 +442,7 @@ export function CreateRequestDrawer({
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-foreground/80">
               Presupuesto estimado{" "}
-              <span className="text-muted-foreground/70 font-normal">
+              <span className="text-muted-foreground font-normal">
                 (opcional)
               </span>
             </label>
@@ -474,7 +493,7 @@ export function CreateRequestDrawer({
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-foreground/80">
               Foto de referencia{" "}
-              <span className="text-muted-foreground/70 font-normal">
+              <span className="text-muted-foreground font-normal">
                 (opcional)
               </span>
             </label>
@@ -485,7 +504,7 @@ export function CreateRequestDrawer({
                   height={96}
                   unoptimized
                   src={imagePreview}
-                  alt="Preview"
+                  alt="Foto de referencia"
                   className="w-full h-full object-cover"
                 />
                 <button
@@ -494,9 +513,12 @@ export function CreateRequestDrawer({
                     setImageFile(null);
                     setImagePreview(null);
                   }}
-                  className="absolute top-1 right-1 h-6 w-6 rounded-full bg-black/60 flex items-center justify-center"
+                  aria-label="Quitar foto"
+                  className="absolute top-0 right-0 flex h-11 w-11 items-start justify-end p-1"
                 >
-                  <X className="h-3 w-3 text-white" />
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-black/60">
+                    <X className="h-3 w-3 text-white" />
+                  </span>
                 </button>
               </div>
             ) : (
@@ -521,6 +543,9 @@ export function CreateRequestDrawer({
             <DeliveryMap
               onLocationChange={(lat, lng, address) => setLocationData((p) => ({ ...p, lat, lng, address }))}
               onRadiusChange={() => {}}
+              {...(alAbrir.locationData.address && {
+                initialLat: alAbrir.locationData.lat, initialLng: alAbrir.locationData.lng, initialAddress: alAbrir.locationData.address,
+              })}
             />
           </div>
         </div>
@@ -528,7 +553,7 @@ export function CreateRequestDrawer({
         {/* Fixed bottom — Submit button (outside scroll area) */}
         <div className="shrink-0 px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+1rem)] border-t border-border/30 bg-card md:rounded-b-3xl">
           {error && (
-            <p className="text-sm text-destructive font-medium mb-2">{error}</p>
+            <p role="alert" className="text-sm text-destructive font-medium mb-2">{error}</p>
           )}
           <button
             type="button"

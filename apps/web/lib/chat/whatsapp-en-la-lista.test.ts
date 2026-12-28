@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cargarReal, sentryEspia } from "../pruebas/cargar-real";
+import { sinFunciones } from "../pruebas/supabase-falso";
 
 type ModuloLista = typeof import("../chat-list-data");
 type Acciones = typeof import("../../app/(marketplace)/chat/actions");
@@ -36,6 +37,9 @@ const CHAT = {
   comprador: perfil(CLIENTE),
   vendedor: perfil(NEGOCIO),
   ultimo_producto: null,
+  deleted_at_comprador: null,
+  deleted_at_vendedor: null,
+  messages: [],
 };
 const CONVERSACION = {
   id: "w-1",
@@ -59,11 +63,13 @@ const TODO_BIEN: Respuestas = {
   conversaciones_whatsapp: () => ok([CONVERSACION]),
 };
 
-/** Un cliente de Supabase que contesta por tabla y apunta cuales se consultaron. */
+/** Un cliente de Supabase que contesta por tabla y apunta cuales se consultaron, y que se quito de cada una. */
 function clienteFalso(respuestas: Respuestas) {
   const tablas: string[] = [];
+  const quitadas: unknown[][] = [];
   const supabase = {
     auth: { getUser: async () => ({ data: { user: { id: NEGOCIO } }, error: null }) },
+    rpc: sinFunciones,
     from(tabla: string) {
       tablas.push(tabla);
       let columnas = "";
@@ -79,15 +85,16 @@ function clienteFalso(respuestas: Respuestas) {
         },
       };
       for (const metodo of ["eq", "gt", "or", "order", "limit", "maybeSingle", "throwOnError"]) cadena[metodo] = () => cadena;
+      cadena.not = (...filtro: unknown[]) => (quitadas.push([tabla, ...filtro]), cadena);
       return cadena;
     },
   };
-  return { supabase, tablas };
+  return { supabase, tablas, quitadas };
 }
 
 async function cargar<T>(archivo: string, respuestas: Respuestas, bandera: "0" | "1") {
   process.env.NEXT_PUBLIC_VICINO_BANDEJA_WHATSAPP = bandera;
-  const { supabase, tablas } = clienteFalso(respuestas);
+  const { supabase, tablas, quitadas } = clienteFalso(respuestas);
   const sentry = sentryEspia();
   const modulo = await cargarReal<T>(archivo, {
     stubs: {
@@ -100,7 +107,7 @@ async function cargar<T>(archivo: string, respuestas: Respuestas, bandera: "0" |
       "next/server": { after: () => {} },
     },
   });
-  return { modulo, tablas, sentry };
+  return { modulo, tablas, quitadas, sentry };
 }
 
 const cargarLista = (respuestas: Respuestas = TODO_BIEN, bandera: "0" | "1" = "1") =>
@@ -113,7 +120,45 @@ test("la lista trae los chats de VICINO y, aparte, las conversaciones de WhatsAp
   const lista = await modulo.getChatList();
   assert.equal(lista?.userId, NEGOCIO);
   assert.deepEqual(lista?.value.visibleChats.map((chat) => chat.id), ["c-1"]);
-  assert.deepEqual(lista?.value.whatsapp, { conversaciones: [CONVERSACION], error: false });
+  // La base de antes de 20261227000700 no trae el nombre de usuario: va en null.
+  assert.deepEqual(lista?.value.whatsapp, { conversaciones: [{ ...CONVERSACION, usuario_perfil: null }], error: false, porReconectar: [] });
+});
+
+test("dice si hay que volver a conectar el número", async () => {
+  const dosDias = { fuera_de_la_nube_desde: "2026-01-01T00:00:00Z", fuera_de_la_nube_hasta: "2026-01-02T00:00:00Z" };
+  for (const [numero, porReconectar] of [
+    [{ conexion: "reconectar" }, ["whatsapp"]],
+    [{ conexion: "bien" }, []],
+    [{ conexion: "desconectada" }, []],
+    // La base de antes de 20261228000000 no trae la columna.
+    [{}, []],
+    // Meta ya no lo tiene en su nube: en «Mis redes» también se arregla con «Volver a conectar».
+    [{ conexion: "bien", ...dosDias }, ["whatsapp"]],
+    [{ conexion: "desconectada", ...dosDias }, []],
+  ] as const) {
+    const { modulo } = await cargarLista({ ...TODO_BIEN, canales_whatsapp: () => ok({ id: "canal-1", estado: "activo", ...numero }) });
+    assert.deepEqual((await modulo.getChatList())?.value.whatsapp?.porReconectar, porReconectar, JSON.stringify(numero));
+  }
+});
+
+test("la lista no lleva el identificador del cliente ni la conversación que se juntó con otra", async () => {
+  const nuevas = { canal_id: "canal-1", bsuid: null, usuario_perfil: null, unida_a: null };
+  const sinNumero = { ...CONVERSACION, ...nuevas, id: "w-2", wa_id: null, bsuid: "MX.13491208655302741918", usuario_perfil: "juan.mx" };
+  const junta = { ...CONVERSACION, ...nuevas, id: "w-3", wa_id: null, nombre_perfil: null, ultimo_mensaje_at: null, unida_a: "w-1" };
+  const { modulo } = await cargarLista({
+    ...TODO_BIEN,
+    conversaciones_whatsapp: () => ok([{ ...CONVERSACION, ...nuevas }, sinNumero, junta]),
+  });
+  assert.deepEqual((await modulo.getChatList())?.value.whatsapp?.conversaciones, [
+    { ...CONVERSACION, usuario_perfil: null },
+    { ...CONVERSACION, id: "w-2", wa_id: null, usuario_perfil: "juan.mx" },
+  ]);
+});
+
+test("la conversación que su tienda borró no sale en la lista: se quedó sin ningún mensaje", async () => {
+  const { modulo, quitadas } = await cargarLista();
+  await modulo.getChatList();
+  assert.deepEqual(quitadas.filter(([tabla]) => tabla === "conversaciones_whatsapp"), [["conversaciones_whatsapp", "ultimo_mensaje_at", "is", null]]);
 });
 
 test("si WhatsApp falla, los chats de VICINO siguen y el fallo se avisa", async () => {

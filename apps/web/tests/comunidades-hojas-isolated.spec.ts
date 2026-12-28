@@ -51,11 +51,13 @@ const SUSTITUTOS: Record<string, string> = {
     export const fijarPublicacion = async () => ({ error: "No se usa en esta prueba" });
     export const establecerPublicacionGuardada = fijarPublicacion;`,
   "@/app/(marketplace)/comunidades/acciones-eventos": `
+    export const crearEvento = async () => ({ error: "No se usa en esta prueba" });
+    export const editarEvento = crearEvento;`,
+  // De estas hojas, solo la lista de asistentes se pide por su ruta.
+  "@/lib/net/segundo-plano": `
     const vecinas = (a, b) =>
       Array.from({ length: b - a + 1 }, (_, i) => ({ user_id: "u" + (a + i), nombre: "Vecina " + (a + i), foto: null }));
-    export const crearEvento = async () => ({ error: "No se usa en esta prueba" });
-    export const editarEvento = crearEvento;
-    export const cargarAsistentes = async (_evento, cursor) => ({
+    export const enSegundoPlano = () => async (_evento, cursor) => ({
       data: cursor
         ? { items: vecinas(${POR_PAGINA + 1}, ${VAN}), cursor: null }
         : { items: vecinas(1, ${POR_PAGINA}), cursor: { desde: "2026-12-20T10:00:00+00:00", user_id: "u${POR_PAGINA}" } },

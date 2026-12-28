@@ -3,20 +3,28 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, MessageSquare } from "lucide-react";
 import { reportarError } from "@/lib/observability/reportar";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
-import { cargarMuro, cargarMuroUnificado, publicarEnComunidad } from "@/app/(marketplace)/comunidades/actions";
-import { cargarEventosDePublicaciones } from "@/app/(marketplace)/comunidades/acciones-muro";
+import { pideActualizar } from "@/lib/avisar-error";
+import { esFalloDeRed } from "@/lib/net/fallo-de-red";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
+import { publicarEnComunidad } from "@/app/(marketplace)/comunidades/actions";
 import type { PostComunidad, CursorComunidad, PublicacionFijada } from "@/lib/comunidades/tipos";
 import type { EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
 import { Fijadas } from "./fijadas";
 import { PostCard } from "./post-card";
 import { PostComposer, type EnvioDeMuro } from "./post-composer";
+import { useVolverAlMuro } from "./use-volver-al-muro";
+
+const cargarMuro = enSegundoPlano("cargarMuro");
+const cargarMuroUnificado = enSegundoPlano("cargarMuroUnificado");
+const cargarEventosDePublicaciones = enSegundoPlano("cargarEventosDePublicaciones");
 
 const PAGINA = 30;
 
 const TAGS_EVENTOS = { action: "eventos_de_publicaciones@muro", area: "comunidades" } as const;
 
-/** Sin eventos: identidad estable, y lo unico que conoce el muro unificado. */
+/** Sin eventos: identidad estable. */
 const SIN_EVENTOS: ReadonlyMap<string, EventoConFoto> = new Map<string, EventoConFoto>();
 
 /**
@@ -57,8 +65,7 @@ interface MuroComunidadProps {
   /**
    * Eventos de la primera pagina y de las fijadas (eventos_de_publicaciones):
    * la publicacion de un evento pinta su tarjeta. Las paginas siguientes los
-   * piden solas. Solo el muro de una comunidad: en el unificado la publicacion
-   * de un evento se queda en su titulo (decision del plan).
+   * piden solas, y el muro unificado, que no los trae, tambien los de la primera.
    */
   initialEventos?: EventoConFoto[];
   /** Fijadas (publicaciones_fijadas_de_comunidad): van arriba del muro. Solo el muro de una comunidad. */
@@ -71,8 +78,8 @@ interface MuroComunidadProps {
 
 /**
  * Muro paginado por cursor (created_at, id) con carga al llegar abajo. Arriba
- * van las fijadas y el composer, como en cualquier muro; publicar hace
- * prependLive sin tocar el cursor (la nueva publicacion es mas reciente que
+ * van las fijadas y el composer, como en cualquier muro; publicar la pone
+ * primero sin tocar el cursor (la nueva publicacion es mas reciente que
  * todo lo cargado).
  */
 export function MuroComunidad({
@@ -95,7 +102,7 @@ export function MuroComunidad({
   const deComunidad = communityId !== null;
   // Eventos y fijadas se leen de los props SOLO al montar, como las
   // publicaciones en useInfiniteCursor: despues mandan las paginas nuevas,
-  // fijar, quitar y borrar. El muro unificado no los usa aunque le lleguen.
+  // fijar, quitar y borrar.
   const [eventos, setEventos] = useState<ReadonlyMap<string, EventoConFoto>>(() =>
     deComunidad ? conEventos(SIN_EVENTOS, initialEventos ?? []) : SIN_EVENTOS,
   );
@@ -103,19 +110,35 @@ export function MuroComunidad({
   const idsFijadas = useMemo(() => new Set(fijadas.map((f) => f.id)), [fijadas]);
   const puedoFijarAqui = deComunidad && puedoFijar;
 
+  /**
+   * Los eventos de una pagina nueva. Si la lectura falla, esas publicaciones
+   * se ven como cualquier otra (con su titulo): la tarjeta es un extra y no
+   * puede volver error una pagina del muro que si llego. Un `{ error }` ya lo
+   * reporto la accion si era inesperado; lo que se lanza va a Sentry desde
+   * aqui, menos un corte de la red, que no es un fallo de la app.
+   */
+  async function sumarEventos(postIds: string[]): Promise<void> {
+    try {
+      const r = await cargarEventosDePublicaciones(postIds);
+      if ("data" in r) setEventos((prev) => conEventos(prev, r.data));
+    } catch (fallo) {
+      if (!esFalloDeRed(fallo)) reportarError(fallo, { tags: TAGS_EVENTOS });
+    }
+  }
+
   const {
     items: posts,
     isLoading,
     hasMore,
     error,
     loadMore,
-    prependLive,
     removeItem,
     setItems,
   } = useInfiniteCursor<PostComunidad, CursorComunidad>({
     action: async ({ cursor, limit }) => {
-      if (!communityId) return cargarMuroUnificado({ cursor, limit });
-      const pagina = await cargarMuro({ community_id: communityId, cursor, limit });
+      const pagina = communityId
+        ? await cargarMuro({ community_id: communityId, cursor, limit })
+        : await cargarMuroUnificado({ cursor, limit });
       // Las tarjetas llegan con su pagina: sin esperar, la publicacion de un
       // evento se pintaria como texto y saltaria a tarjeta un momento despues.
       if (!pagina.error && pagina.items.length > 0) await sumarEventos(pagina.items.map((p) => p.id));
@@ -126,11 +149,21 @@ export function MuroComunidad({
     limit: PAGINA,
   });
 
+  // El muro unificado vive en el inicio, que ya recuerda donde se quedo.
+  useVolverAlMuro(deComunidad, posts.length, hasMore);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- se guardan al llegar la respuesta, no al correr el efecto
+    if (!deComunidad && initialPosts.length > 0) void sumarEventos(initialPosts.map((p) => p.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo los de la primera pagina: los demas llegan con la suya
+  }, [deComunidad]);
+
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el || !hasMore) return;
+    // Si fallo, el final sigue a la vista y se volveria a pedir sin parar: ahi esta «Reintentar».
+    if (!el || !hasMore || error) return;
     const obs = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) void loadMore();
@@ -139,23 +172,7 @@ export function MuroComunidad({
     );
     obs.observe(el);
     return () => obs.disconnect();
-  }, [hasMore, loadMore]);
-
-  /**
-   * Los eventos de una pagina nueva. Si la lectura falla, esas publicaciones
-   * se ven como cualquier otra (con su titulo): la tarjeta es un extra y no
-   * puede volver error una pagina del muro que si llego. Un `{ error }` ya lo
-   * reporto la accion si era inesperado; lo que se lanza (la red, el
-   * servidor) va a Sentry desde aqui.
-   */
-  async function sumarEventos(postIds: string[]): Promise<void> {
-    try {
-      const r = await cargarEventosDePublicaciones(postIds);
-      if ("data" in r) setEventos((prev) => conEventos(prev, r.data));
-    } catch (fallo) {
-      reportarError(fallo, { tags: TAGS_EVENTOS });
-    }
-  }
+  }, [error, hasMore, loadMore]);
 
   /**
    * Un like (o un conteo nuevo) en una copia se refleja en la otra: la del
@@ -192,13 +209,14 @@ export function MuroComunidad({
     });
   }
 
-  async function publicar({ texto, imagenes }: EnvioDeMuro): Promise<string | null> {
+  async function publicar({ texto, imagenes, clave }: EnvioDeMuro): Promise<string | null> {
     if (!communityId || !currentUser) return "Inicia sesión para publicar.";
-    const r = await publicarEnComunidad({ community_id: communityId, texto, imagenes });
+    const r = await publicarEnComunidad({ community_id: communityId, texto, imagenes, clave });
     if ("error" in r) return r.error;
     // La fila optimista se arma con lo que devuelve la RPC (id, created_at) y
-    // lo que ya se sabe del autor. Al recargar llega la autoritativa.
-    prependLive({
+    // lo que ya se sabe del autor. Al recargar llega la autoritativa. Al repetir
+    // un envio que si se habia guardado, puede que ya este en el muro.
+    const nueva: PostComunidad = {
       id: r.data.id,
       community_id: communityId,
       community_nombre: communityNombre ?? "",
@@ -217,7 +235,8 @@ export function MuroComunidad({
       comentarios_count: 0,
       le_di_like: false,
       guardada: false,
-    });
+    };
+    setItems((prev) => (prev.some((p) => p.id === nueva.id) ? prev : [nueva, ...prev]));
     return null;
   }
 
@@ -289,13 +308,16 @@ export function MuroComunidad({
       {error && (
         <div className="flex flex-col items-center gap-2 py-4 text-center">
           <p className="text-xs text-[color:var(--fg-muted)]">{error}</p>
-          <button
-            type="button"
-            onClick={() => void loadMore()}
-            className="text-xs font-semibold text-[color:var(--brand-hi)] hover:underline"
-          >
-            Reintentar
-          </button>
+          <BotonActualizar mensaje={error} />
+          {!pideActualizar(error) && (
+            <button
+              type="button"
+              onClick={() => void loadMore()}
+              className="text-xs font-semibold text-brand-texto hover:underline"
+            >
+              Reintentar
+            </button>
+          )}
         </div>
       )}
       {!hasMore && posts.length > 0 && (

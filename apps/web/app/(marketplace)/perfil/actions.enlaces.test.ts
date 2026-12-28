@@ -87,7 +87,7 @@ test("un formulario viejo sin los campos de enlaces no llama al RPC de enlaces (
   assert.deepEqual(f.llamadas.map((l) => l.name), ["update_profile_and_pause_products"]);
 });
 
-test("con el modo vendedor apagado y los campos presentes, los enlaces se QUITAN (cuatro omitidos = NULL)", async () => {
+test("al desactivar, el RPC histórico se encarga de los enlaces de un formulario con campos antiguos", async () => {
   const f = await cargar();
   // Sin es_vendedor=on; los campos siguen en el DOM colapsado con sus valores viejos.
   const r = await f.acciones.updateProfile(formulario({
@@ -98,25 +98,16 @@ test("con el modo vendedor apagado y los campos presentes, los enlaces se QUITAN
     google_resenas_url: "https://g.page/r/CaBc/review",
   }));
   assert.deepEqual(r, { success: true });
-  assert.deepEqual(f.llamadas.map((l) => l.name), ["update_profile_and_pause_products", "guardar_enlaces_negocio"]);
-  // Se quitan TODOS, tambien las redes que este formulario viejo no trae.
-  assert.deepEqual(f.llamadas[1]?.args, {
-    p_enlaces: {
-      instagram_usuario: null,
-      whatsapp_numero: null,
-      google_maps_url: null,
-      google_resenas_url: null,
-      facebook_ruta: null,
-      tiktok_usuario: null,
-      youtube_ruta: null,
-      x_usuario: null,
-      linkedin_ruta: null,
-      threads_usuario: null,
-      pinterest_usuario: null,
-      telegram_usuario: null,
-      facebook_messenger: false,
-    },
-  });
+  assert.deepEqual(f.llamadas.map((l) => l.name), ["update_profile_and_pause_products"]);
+  assert.equal(f.llamadas[0]?.args.p_es_vendedor, false);
+});
+
+test("al desactivar sin campos de enlaces, se pide la misma operación atómica", async () => {
+  const f = await cargar();
+  const r = await f.acciones.updateProfile(formulario({ seller_type: "casual" }));
+  assert.deepEqual(r, { success: true });
+  assert.deepEqual(f.llamadas.map((l) => l.name), ["update_profile_and_pause_products"]);
+  assert.equal(f.llamadas[0]?.args.p_es_vendedor, false);
 });
 
 const CON_REDES = {

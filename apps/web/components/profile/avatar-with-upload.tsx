@@ -8,7 +8,9 @@ import Image from "next/image";
 import { Camera, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
+import { avisarError } from "@/lib/avisar-error";
 import { fileToDataURL } from "@/lib/crop-image";
+import { reportarError } from "@/lib/observability/reportar";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 
 const AvatarCropperModal = dynamic(
@@ -90,8 +92,8 @@ export function AvatarWithUpload({
       setImageSrc(null);
       router.refresh();
     } catch (err) {
-      console.error("Avatar upload failed:", err);
-      toast.error("No se pudo guardar tu foto. Revisa tu conexión e intenta de nuevo.");
+      reportarError(err, { tags: { action: "avatar_perfil" } });
+      avisarError("No se pudo guardar tu foto. Revisa tu conexión e intenta de nuevo.");
     }
     setUploading(false);
   }

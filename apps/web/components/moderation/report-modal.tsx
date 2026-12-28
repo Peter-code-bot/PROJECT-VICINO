@@ -73,7 +73,7 @@ export function ReportModal({
       });
 
       if (res.status === 201) {
-        toast.success("Gracias. Tu reporte fue enviado y será revisado en 48 horas.");
+        toast.success("Gracias. Tu reporte fue enviado y será revisado en 48 horas hábiles.");
         reset();
         onClose();
         return;
@@ -151,7 +151,7 @@ export function ReportModal({
                     checked={reason === r}
                     onChange={() => setReason(r)}
                     disabled={submitting}
-                    className="h-4 w-4 text-primary"
+                    className="h-4 w-4 text-brand-texto"
                   />
                   <span className="text-sm text-foreground">{REPORT_REASON_LABELS[r]}</span>
                 </label>

@@ -23,7 +23,7 @@ const FUNCION = "formatRelativeTime";
 
 /** Textos del reloj que no salen de esa funcion: archivo -> variable que los lleva. */
 const OTROS_TEXTOS: Readonly<Record<string, readonly string[]>> = {
-  // home-session.tsx calcula «hace 3 h» y se lo pasa hecho.
+  // siguiendo-feed.tsx calcula «hace 3 h» y se lo pasa hecho.
   "components/home/store-post.tsx": ["when"],
   // «Podrás fundar en 25 min».
   "components/comunidades/comunidades-feed.tsx": ["falta"],

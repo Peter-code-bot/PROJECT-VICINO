@@ -7,7 +7,8 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cargarReal, sentryEspia } from "../../../../lib/pruebas/cargar-real";
+import { NextResponse } from "next/server";
+import { cargarReal, espia, sentryEspia } from "../../../../lib/pruebas/cargar-real";
 
 type RouteModule = typeof import("./route");
 
@@ -37,10 +38,22 @@ interface Opciones {
   /** El tope de intentos no esta o no contesta. */
   sinFreno?: boolean;
   funcion?: { status: number; cuerpo: Record<string, unknown> };
+  /**
+   * Las cuentas de Instagram y Messenger de quien se va, o el fallo al leerlas. Sin esto, esa bandeja esta apagada. Sin
+   * `origen`, las conecto el equipo. Lo de las que conecto su tienda, con la base y las llaves de verdad, va en
+   * scripts/test-soltar-mis-redes.ts.
+   */
+  canales?: { pagina_id: string; plataforma?: string; origen?: string; conexion?: string }[] | Error;
+  /** Su WhatsApp, que esta en otra tabla. Igual: sin esto, la bandeja de WhatsApp esta apagada. */
+  numeros?: { waba_id: string; origen?: string; conexion?: string }[] | Error;
+  /** Meta no quiere quitar los avisos. */
+  metaRechaza?: true;
+  /** La funcion que borra no llega a contestar: no se sabe si borro. */
+  sinRespuesta?: true;
 }
 
 async function preparar(opciones: Opciones = {}) {
-  const sentry = sentryEspia();
+  const sentry = { ...sentryEspia(), flush: espia<[number]>() };
   const s = {
     sentry,
     comprobado: [] as unknown[],
@@ -48,7 +61,14 @@ async function preparar(opciones: Opciones = {}) {
     cierresDeSesion: 0,
     baja: [] as { url: string; autorizacion: string | null; cuerpo: unknown }[],
     frenos: [] as string[],
+    /** Lo que se le pide a Meta, y cuantas bajas iban entonces. */
+    aMeta: [] as string[],
+    /** Las que conecto su tienda, segun se van preparando y pidiendo. */
+    deLaTienda: [] as unknown[],
+    lecturasDeCanales: [] as unknown[],
   };
+  const despues: Array<() => unknown> = [];
+  const { canales, numeros } = opciones;
   const usuario = {
     id: ANA,
     email: opciones.correo ?? CORREO,
@@ -65,8 +85,37 @@ async function preparar(opciones: Opciones = {}) {
   const ruta = await cargarReal<RouteModule>("app/api/account/delete/route.ts", {
     stubs: {
       "@sentry/nextjs": sentry,
+      "next/server": { NextResponse, after: (tarea: () => unknown) => { despues.push(tarea); } },
+      "@/lib/redes/bandera": { BANDEJA_META_ACTIVA: canales !== undefined },
+      "@/lib/whatsapp/bandera": { BANDEJA_WHATSAPP_ACTIVA: numeros !== undefined },
+      "@/lib/redes/config": { configuracionMeta: () => ({ token: "TOKEN" }) },
+      "@/lib/redes/graph": {
+        clienteDePagina: async () => ({ ok: true, cliente: {} }),
+        quitarSuscripcion: async (_cliente: unknown, pagina: string) => {
+          s.aMeta.push(`${pagina} tras ${s.baja.length} baja`);
+          return opciones.metaRechaza ? { ok: false, codigo: 190, detalle: "sintetico" } : { ok: true };
+        },
+      },
+      "@/lib/redes/apagar-avisos": {
+        prepararApagado: async ({ pagina_id }: { pagina_id: string }, red: string, tienda: string) => {
+          s.deLaTienda.push(["se prepara", pagina_id, red, tienda, s.baja.length]);
+          return async () => { s.deLaTienda.push(["se pide", pagina_id, s.baja.length]); return true; };
+        },
+      },
       "@/lib/supabase/server": {
         createClient: async () => ({
+          from: (tabla: string) => ({
+            select: (columnas: string) => ({
+              eq: (columna: string, valor: string) => ({
+                throwOnError: async () => {
+                  s.lecturasDeCanales.push([tabla, columnas, columna, valor, s.baja.length === 0 ? "antes de borrar" : "tarde"]);
+                  const filas = (tabla === "canales_whatsapp" ? numeros : canales) ?? [];
+                  if (filas instanceof Error) throw filas;
+                  return { data: filas, error: null };
+                },
+              }),
+            }),
+          }),
           auth: {
             getUser: async () => opciones.sinSesion
               ? { data: { user: null }, error: { message: "Auth session missing!" } }
@@ -106,6 +155,7 @@ async function preparar(opciones: Opciones = {}) {
     globales: {
       fetch: async (url: string, init: RequestInit) => {
         s.baja.push({ url, autorizacion: new Headers(init.headers).get("authorization"), cuerpo: init.body ?? null });
+        if (opciones.sinRespuesta) throw new TypeError("fetch failed");
         const { status, cuerpo } = opciones.funcion ?? { status: 200, cuerpo: { success: true } };
         return new Response(JSON.stringify(cuerpo), { status });
       },
@@ -116,6 +166,9 @@ async function preparar(opciones: Opciones = {}) {
       method: "POST",
       body: JSON.stringify({ confirmText: "ELIMINAR", userId: ANA, ...cuerpo }),
     }));
+    const antesDeResponder = s.aMeta.length;
+    for (const tarea of despues.splice(0)) await tarea();
+    assert.equal(antesDeResponder, 0, "la respuesta no espera a Meta");
     return { status: respuesta.status, cuerpo: (await respuesta.json()) as Record<string, unknown> };
   };
   return { s, pedir };
@@ -319,6 +372,122 @@ test("sin la palabra, sin sesión o con datos que no cuadran no se hace nada", a
   const invitada = await preparar({ sinSesion: true });
   assert.equal((await invitada.pedir()).status, 401);
   nadaBorrado(invitada.s);
+});
+
+const PAGINA = "100200300400500";
+const OTRA_PAGINA = "100200300400999";
+const WABA = "600000000000006";
+const SE_LEEN = ["canales_meta", "canales_whatsapp"].map((tabla) => [tabla, "*", "negocio_id", ANA, "antes de borrar"]);
+
+test("al borrar la cuenta, Meta deja de avisar de sus páginas: una vez por página y ya con los datos borrados", async () => {
+  const { s, pedir } = await preparar({
+    token: RECIENTE, canales: [{ pagina_id: PAGINA }, { pagina_id: PAGINA }, { pagina_id: OTRA_PAGINA }],
+  });
+  assert.equal((await pedir()).status, 200);
+  assert.deepEqual(s.lecturasDeCanales, SE_LEEN);
+  assert.deepEqual(s.aMeta, [`${PAGINA} tras 1 baja`, `${OTRA_PAGINA} tras 1 baja`]);
+  assert.deepEqual([s.sentry.captureException.llamadas, s.sentry.captureMessage.llamadas], [[], []]);
+});
+
+test("con el token de VICINO solo se piden las que conectó el equipo; las de la tienda van aparte, y la misma página no se pide dos veces", async () => {
+  const { s, pedir } = await preparar({
+    token: RECIENTE,
+    canales: [
+      { pagina_id: PAGINA, plataforma: "instagram", origen: "equipo" },
+      { pagina_id: PAGINA, plataforma: "messenger", origen: "vendedor", conexion: "bien" },
+      { pagina_id: OTRA_PAGINA, plataforma: "instagram", origen: "vendedor", conexion: "bien" },
+      { pagina_id: "100200300400777", plataforma: "messenger", origen: "vendedor", conexion: "desconectada" },
+    ],
+  });
+  assert.equal((await pedir()).status, 200);
+  assert.deepEqual(s.aMeta, [`${PAGINA} tras 1 baja`]);
+  assert.deepEqual(s.deLaTienda, [["se prepara", OTRA_PAGINA, "instagram", ANA, 0], ["se pide", OTRA_PAGINA, 1]]);
+  assert.deepEqual(s.lecturasDeCanales, SE_LEEN);
+});
+
+test("de su WhatsApp se piden los avisos solo si lo conectó su tienda y no lo había soltado; el del equipo no se toca", async () => {
+  for (const [numero, sePide] of [
+    [{ waba_id: WABA, origen: "vendedor", conexion: "bien" }, true],
+    [{ waba_id: WABA, origen: "vendedor", conexion: "desconectada" }, false],
+    [{ waba_id: WABA, origen: "equipo", conexion: "bien" }, false],
+    [{ waba_id: WABA }, false],
+  ] as const) {
+    // Con una de las dos bandejas encendida, o con las dos.
+    for (const canales of [undefined, []]) {
+      const { s, pedir } = await preparar({ token: RECIENTE, canales, numeros: [numero] });
+      assert.equal((await pedir()).status, 200);
+      assert.deepEqual(s.aMeta, [], "con el token de VICINO no se pide nada");
+      assert.deepEqual(s.deLaTienda, sePide ? [["se prepara", WABA, "whatsapp", ANA, 0], ["se pide", WABA, 1]] : [], JSON.stringify(numero));
+    }
+  }
+});
+
+test("si la base todavía no tiene esas tablas no hay nada que quitar, y no se registra ningún fallo", async () => {
+  const { s, pedir } = await preparar({ token: RECIENTE, canales: Object.assign(new Error("no existe"), { code: "PGRST205" }), numeros: [] });
+  assert.equal((await pedir()).status, 200);
+  assert.deepEqual([s.baja.length, s.aMeta, s.sentry.captureException.llamadas], [1, [], []]);
+});
+
+test("si la cuenta quedó a medio borrar, Meta también deja de avisar: sus datos ya no están", async () => {
+  const { s, pedir } = await preparar({
+    token: RECIENTE, canales: [{ pagina_id: PAGINA }],
+    funcion: { status: 500, cuerpo: { error: "Datos eliminados, falta la cuenta", code: "auth_delete_failed" } },
+  });
+  await pedir();
+  assert.deepEqual(s.aMeta, [`${PAGINA} tras 1 baja`]);
+});
+
+test("si la cuenta no se borró, sus páginas se quedan como estaban", async () => {
+  for (const funcion of [
+    { status: 500, cuerpo: { error: "no se pudo" } },
+    { status: 409, cuerpo: { code: "cuenta_con_ordenes" } },
+    { status: 403, cuerpo: { code: "identidad_requerida" } },
+  ]) {
+    const { s, pedir } = await preparar({ token: RECIENTE, canales: [{ pagina_id: PAGINA }], funcion });
+    await pedir();
+    assert.deepEqual(s.aMeta, [], String(funcion.status));
+  }
+  const sinConfirmar = await preparar({ canales: [{ pagina_id: PAGINA }] });
+  assert.equal((await sinConfirmar.pedir()).status, 403);
+  assert.deepEqual(sinConfirmar.s.aMeta, []);
+});
+
+test("si Meta no quita los avisos o no se sabe qué páginas eran, la cuenta se borra igual y queda registrado", async () => {
+  const rechaza = await preparar({ token: RECIENTE, canales: [{ pagina_id: PAGINA }, { pagina_id: OTRA_PAGINA }], metaRechaza: true });
+  assert.equal((await rechaza.pedir()).status, 200);
+  assert.deepEqual(rechaza.s.aMeta, [`${PAGINA} tras 1 baja`, `${OTRA_PAGINA} tras 1 baja`], "que falle una no deja sin pedir la otra");
+  assert.equal(rechaza.s.sentry.captureMessage.llamadas.length, 2);
+  assert.equal(rechaza.s.sentry.flush.llamadas.length, 2, "esto corre ya contestada la baja: Sentry no lo manda solo");
+  const [mensaje, contexto] = rechaza.s.sentry.captureMessage.llamadas[0] as [string, { tags: object; extra: object }];
+  assert.match(mensaje, /no quito los avisos/);
+  assert.deepEqual([contexto.tags, contexto.extra], [{ action: "account/delete", codigo: "190" }, { paginaId: PAGINA, detalle: "sintetico" }]);
+
+  for (const falla of [{ canales: new Error("sin red") }, { numeros: new Error("sin red") }]) {
+    const sinLeer = await preparar({ token: RECIENTE, ...falla });
+    assert.equal((await sinLeer.pedir()).status, 200);
+    assert.equal(sinLeer.s.baja.length, 1);
+    assert.equal(sinLeer.s.sentry.captureException.llamadas.length, 1);
+  }
+});
+
+test("si no se supo si la cuenta se borró, queda anotado de qué páginas era", async () => {
+  // Los datos pudieron borrarse, y con ellos la lista: al reintentar ya no se sabria.
+  for (const [nombre, falla] of [
+    ["la función no contesta", { sinRespuesta: true }],
+    ["contesta un error sin código", { funcion: { status: 500, cuerpo: { error: "algo falló" } } }],
+  ] as const) {
+    const { s, pedir } = await preparar({ token: RECIENTE, canales: [{ pagina_id: PAGINA }], ...falla });
+    assert.equal((await pedir()).status, 500, nombre);
+    assert.deepEqual(s.aMeta, [], `${nombre}: puede que la cuenta siga viva`);
+    const [, contexto] = s.sentry.captureException.llamadas[0] as [unknown, { extra?: { paginasDeMeta?: string[] } }];
+    assert.deepEqual(contexto.extra?.paginasDeMeta, [PAGINA], nombre);
+  }
+});
+
+test("con la bandeja de redes apagada, borrar la cuenta no la consulta", async () => {
+  const { s, pedir } = await preparar({ token: RECIENTE });
+  assert.equal((await pedir()).status, 200);
+  assert.deepEqual([s.lecturasDeCanales, s.aMeta], [[], []]);
 });
 
 test("una pestaña abierta de antes, que no manda la cuenta, sigue pudiendo borrar", async () => {

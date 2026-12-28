@@ -9,10 +9,9 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { comoUsuario, crearBaseConOrganizadores, darRol, esperaError, extraerFuncion, nuevaComunidad, nuevoMiembro,
+import { comoUsuario, crearBaseConOrganizadores, darRol, esperaError, nuevaComunidad, nuevoMiembro,
   nuevoPerfil } from "./lib/pglite-comunidades";
 
 /** Tupla de `N` ids, para `const [owner, vecino] = await perfiles(2)`. */
@@ -51,7 +50,6 @@ const SACAR_FIRMA = "public.expulsar_miembro_comunidad(uuid, uuid, boolean)";
 const QUITAR_FIRMA = "public.quitar_veto_comunidad(uuid, uuid)";
 const VETADOS_FIRMA = "public.vetados_de_comunidad(uuid, integer, timestamptz, uuid)";
 const NUMEROS_FIRMA = "public.numeros_de_mi_comunidad(uuid)";
-const CORRECCIONES = "supabase/migrations/20260912240000_comunidades_correcciones.sql";
 
 let db: PGlite;
 before(async () => { db = await crearBaseConOrganizadores(); });
@@ -602,8 +600,6 @@ test("el dueno saca a un moderador y el rol vuelve a member", async () => {
 });
 
 test("sacar sin vetar quita el pase aunque en ese momento la comunidad sea publica", async () => {
-  // La app cambia la visibilidad con editar_visibilidad_comunidad (el arnes no la trae).
-  await db.exec(extraerFuncion(await readFile(CORRECCIONES, "utf8"), "public.editar_visibilidad_comunidad") ?? "");
   const [owner, vecina, vecino] = await perfiles(3);
   const comunidad = await nuevaComunidad(db, owner, { privada: true });
   const visibilidad = (privada: boolean) =>

@@ -1,6 +1,6 @@
 // Real Next App Router and production SessionDataProvider; only Auth is mocked.
 // No accounts, cookies, remote writes or legal approvals. Generated app is ignored.
-// ONBOARDING_CHROME_CHANNEL=chrome node scripts/test-onboarding-next-navigation.mjs
+// node scripts/test-onboarding-next-navigation.mjs
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { spawn, execFile } from 'node:child_process';
@@ -9,6 +9,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
+import { abrir } from './lib/navegador.mjs';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const web=resolve(root,'apps/web');
@@ -53,7 +54,7 @@ async function snapshot(page){return page.evaluate(()=>({url:location.pathname,h
 try{
  const deadline=Date.now()+60_000;
  while(!log.includes('Ready in')){if(startFailure)throw startFailure;if(server.exitCode!==null)throw new Error('Next exited '+server.exitCode+': '+log);if(Date.now()>deadline)throw new Error('Next did not start: '+log);await sleep(100);}
- browser=await chromium.launch(process.env.ONBOARDING_CHROME_CHANNEL?{channel:process.env.ONBOARDING_CHROME_CHANNEL}:{});
+ browser=await abrir(chromium);
  for(const name of ['direct','marketplace-unmount','marketplace-path-change-and-unmount']){
   const context=await browser.newContext({viewport:{width:390,height:844}});const page=await context.newPage();page.setDefaultTimeout(45_000);const pageErrors=[];const external=[];const blockedHostInjection=[];
   page.on('pageerror',e=>pageErrors.push(e.message));

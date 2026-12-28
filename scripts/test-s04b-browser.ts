@@ -1,4 +1,4 @@
-/** Real S04-B React components in Chrome, server actions replaced at the boundary.
+/** Real S04-B React components in Chrome, server actions and our own routes replaced at the boundary.
  * This verifies browser behavior, not a deployed SQL/RLS/Realtime installation. */
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -35,16 +35,19 @@ function contrastRatio(a: string, b: string) {
 async function main() {
   await mkdir(out, { recursive: true });
   const mocks: Record<string, string> = {
-    "@/hooks/use-chat-operations": "export const useChatOperations=()=>({operations:[],history:[],ready:true,error:null,nextCursor:null,loadingMore:false,refresh:async()=>true,loadMore:async()=>{},mutate:async()=>false,isPending:()=>false,errorFor:()=>undefined});",
-    "../actions": `
-      export const sendMessage=async()=>({error:'Sending is outside this S04-B fixture'});
-      export const getMessagesBefore=async()=>({items:[],nextCursor:null});
-      export async function getChatProducts(input){window.s04b.listCalls.push(input);return {data:window.s04b.products,sellers:[{id:'seller',nombre:'Vendedor sintético',foto:null}],sellerId:'seller'};}
-      export async function selectChatProduct(input){const f=window.s04b;f.selectCalls.push(input);
+    // El de verdad arrastra el router viejo de Next, que no se puede empaquetar para el navegador.
+    "@sentry/nextjs": "module.exports=new Proxy({},{get:()=>()=>{}});",
+    "@/hooks/use-chat-operations": "export const useChatOperations=()=>({operations:[],history:[],ready:true,error:null,nextCursor:null,loadingMore:false,refresh:async()=>true,loadMore:async()=>{},anotarCambio:()=>{},mutate:async()=>false,isPending:()=>false,errorFor:()=>undefined});",
+    "../actions": "export const sendMessage=async()=>({error:'Sending is outside this S04-B fixture'});",
+    "@/lib/chat/producto-del-chat": `
+      export async function leerCatalogo(input){window.s04b.listCalls.push(input);return {data:window.s04b.products,sellers:[{id:'seller',nombre:'Vendedor sintético',foto:null}],sellerId:'seller'};}
+      export async function elegirProducto(input){const f=window.s04b;f.selectCalls.push(input);
         if(f.holdSelect)return new Promise(resolve=>{f.finishSelect=resolve;});
         return f.selectResult;
       }
-      export async function createSaleConfirmation(input){
+    `,
+    "@/lib/chat/proponer-venta": `
+      export async function proponerVenta(input){
         const f=window.s04b;f.saleCalls.push(input);
         if(f.holdSale)return new Promise(resolve=>{f.finishSale=resolve;});
         const result=f.saleResults.shift()??{data:{id:'synthetic-sale'}};
@@ -73,8 +76,10 @@ async function main() {
       import {ChatWindow} from './app/(marketplace)/chat/[id]/chat-window';
       const fixture=window.s04b;fixture.serverActive={product:fixture.products[0],revision:4};
       const channels=[];fixture.client={
+        rpc:async()=>({error:null,data:[]}),
         from(table){
           const query=new Proxy({}, {get(_object,key){
+            if(key==='maybeSingle'&&table==='fichas_de_cliente')return async()=>({error:null,data:null});
             if(key==='then')return (resolve,reject)=>Promise.resolve({error:null,data:table==='chats'?{
               comprador_id:'buyer',vendedor_id:'seller',deleted_at_comprador:null,deleted_at_vendedor:null,
               ultimo_producto:fixture.serverActive.product,ultimo_producto_id:fixture.serverActive.product?.id,
@@ -90,7 +95,7 @@ async function main() {
         };channels.push(channel);return channel;},
         getChannels:()=>channels,
         removeChannel:async channel=>{const i=channels.indexOf(channel);if(i>=0)channels.splice(i,1);return 'ok';},
-        realtime:{disconnect:()=>{}},
+        realtime:{accessTokenValue:'synthetic-session',disconnect:()=>{}},
       };
       fixture.remoteProduct=(index=1,revision=5)=>{fixture.serverActive={product:fixture.products[index],revision};for(const c of channels)c.emit('chats');};
       function Harness(){const f=window.s04b;const [active,setActive]=useState({product:f.products[f.initialIndex],revision:4});
@@ -110,6 +115,8 @@ async function main() {
     bundle: true, platform: "browser", format: "iife", write: false, jsx: "automatic",
     outfile: path.join(out, "s04b.js"),
     tsconfig: path.join(web, "tsconfig.json"), define: {
+      // Sin esto, un modulo que lea otra variable truena en el navegador y la pantalla sale vacia.
+      "process.env": "{}",
       "process.env.NODE_ENV": '"development"',
       "process.env.NEXT_PUBLIC_VICINO_BEHAVIOR_ATTRIBUTION_ENABLED": '"false"',
       "process.env.NEXT_PUBLIC_VICINO_BANDEJA_UNIFICADA": '"false"',
@@ -357,8 +364,10 @@ async function main() {
   const matrices: object[] = [];
   const longTitle = "Laptop Lenovo ThinkPad T14 Gen 3 (Core i7, 16GB, 512GB SSD)";
   const thumbnail = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#1e5b4f"/><rect x="10" y="16" width="60" height="40" rx="3" fill="#a8b0ad"/><path d="M5 60h70l-6 8H11z" fill="#f4efe4"/></svg>');
-  for (const [engine, launcher] of [["chromium", chromium], ["webkit", webkit]] as const) {
-    const visualBrowser = await launcher.launch({ headless: true });
+  // GitHub solo trae Chrome. En una maquina con WebKit de Playwright: TEST_BROWSER=webkit.
+  const motores = process.env.TEST_BROWSER === "webkit" ? [["chromium", chromium], ["webkit", webkit]] as const : [["chromium", chromium]] as const;
+  for (const [engine, launcher] of motores) {
+    const visualBrowser = await launcher.launch(engine === "chromium" ? { channel: "chrome", headless: true } : { headless: true });
     try {
       for (const width of widths) for (const theme of ["light", "dark"]) {
         const context = await visualBrowser.newContext({ viewport: { width, height: 900 } });

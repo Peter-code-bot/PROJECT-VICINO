@@ -1,5 +1,6 @@
 // pagos-alta-vendedor: alta del vendedor en el proveedor (design sec. 3, paso 2).
-// `{accion: 'iniciar'}` -> `{url}`; `{accion: 'estado'}` -> `{estado, puedeCobrar, habilitado}`.
+// `{accion: 'iniciar'}` -> `{url}`; `{accion: 'estado'}` -> `{estado, puedeCobrar, habilitado}`, con
+// `pausaGeneral: true` si la detuvo la pausa de todos.
 // La cuenta la crea la plataforma y su id nunca sale del cuerpo ni de la URL
 // (C4): siempre se lee de la base con pagos_datos_cuenta. Apagado -> 503.
 import { ErrorPagos, manejador } from "../_shared/pagos/errores.ts";
@@ -16,6 +17,12 @@ interface DatosCuenta {
   vinculaciones: number;
 }
 
+/** Si la detuvo la pausa de todos se le dice; por cualquier otra cosa, no se le dice por que. */
+async function siEsLaDeTodos(deps: DepsBase, vendedorId: string, estado: EstadoCuenta): Promise<{ pausaGeneral?: true }> {
+  const esLaDeTodos = estado === "suspendida" && (await deps.enPausaGeneral(vendedorId).catch(() => false));
+  return esLaDeTodos ? { pausaGeneral: true } : {};
+}
+
 export function crearManejadorAlta(deps: DepsBase): (req: Request) => Promise<Response> {
   return manejador(async (req) => {
     if (!deps.config.habilitado) throw new ErrorPagos("pagos_apagados", 503);
@@ -29,7 +36,7 @@ export function crearManejadorAlta(deps: DepsBase): (req: Request) => Promise<Re
     const datos = await leerDatos();
 
     if (accion === "estado") {
-      if (!datos) return respuestaOk({ estado: "pendiente", puedeCobrar: false, habilitado: false });
+      if (!datos) return respuestaOk({ estado: null, puedeCobrar: false, habilitado: false });
       if (datos.cuenta_externa_id && datos.habilitado_piloto) {
         if (datos.proveedor !== deps.proveedor.id) throw new ErrorPagos("error_interno", 500);
         const cuenta = await deps.proveedor.estadoCuenta(datos.cuenta_externa_id);
@@ -41,9 +48,18 @@ export function crearManejadorAlta(deps: DepsBase): (req: Request) => Promise<Re
           p_puede_cobrar: cuenta.puedeCobrar,
         });
         const despues = (await leerDatos()) ?? datos;
-        return respuestaOk({ estado: despues.estado, puedeCobrar: despues.puede_cobrar, habilitado: despues.habilitado_piloto });
+        return respuestaOk({
+          estado: despues.estado, puedeCobrar: despues.puede_cobrar, habilitado: despues.habilitado_piloto,
+          ...(await siEsLaDeTodos(deps, usuario.id, despues.estado)),
+        });
       }
-      return respuestaOk({ estado: datos.estado, puedeCobrar: datos.puede_cobrar, habilitado: datos.habilitado_piloto });
+      // La fila nace «pendiente» al entrar al piloto: sin cuenta del proveedor todavia no empieza,
+      // y decirle que le falta terminar lo manda a buscar algo que nunca abrio.
+      const sinEmpezar = !datos.cuenta_externa_id && datos.estado === "pendiente";
+      return respuestaOk({
+        estado: sinEmpezar ? null : datos.estado, puedeCobrar: datos.puede_cobrar, habilitado: datos.habilitado_piloto,
+        ...(await siEsLaDeTodos(deps, usuario.id, datos.estado)),
+      });
     }
 
     // iniciar

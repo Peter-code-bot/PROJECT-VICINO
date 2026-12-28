@@ -27,8 +27,8 @@ export const DropdownMenuSubTrigger = forwardRef<
     ref={ref}
     className={cn(
       "flex cursor-default select-none items-center gap-2 rounded-[var(--r-md)] px-2.5 py-2 text-sm text-fg outline-none transition-colors",
-      "focus:bg-brand-tint focus:text-brand-hi",
-      "data-[state=open]:bg-brand-tint data-[state=open]:text-brand-hi",
+      "focus:bg-brand-tint focus:text-brand-texto",
+      "data-[state=open]:bg-brand-tint data-[state=open]:text-brand-texto",
       inset && "pl-8",
       className,
     )}
@@ -90,7 +90,7 @@ export const DropdownMenuItem = forwardRef<
     ref={ref}
     className={cn(
       "relative flex cursor-default select-none items-center gap-2 rounded-[var(--r-md)] px-2.5 py-2 text-sm text-fg outline-none transition-colors",
-      "focus:bg-brand-tint focus:text-brand-hi",
+      "focus:bg-brand-tint focus:text-brand-texto",
       "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       destructive && "text-danger focus:bg-danger/10 focus:text-danger",
       inset && "pl-8",
@@ -110,7 +110,7 @@ export const DropdownMenuCheckboxItem = forwardRef<
     checked={checked}
     className={cn(
       "relative flex cursor-default select-none items-center rounded-[var(--r-md)] py-2 pl-8 pr-2.5 text-sm text-fg outline-none transition-colors",
-      "focus:bg-brand-tint focus:text-brand-hi",
+      "focus:bg-brand-tint focus:text-brand-texto",
       "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       className,
     )}
@@ -134,7 +134,7 @@ export const DropdownMenuRadioItem = forwardRef<
     ref={ref}
     className={cn(
       "relative flex cursor-default select-none items-center rounded-[var(--r-md)] py-2 pl-8 pr-2.5 text-sm text-fg outline-none transition-colors",
-      "focus:bg-brand-tint focus:text-brand-hi",
+      "focus:bg-brand-tint focus:text-brand-texto",
       "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       className,
     )}

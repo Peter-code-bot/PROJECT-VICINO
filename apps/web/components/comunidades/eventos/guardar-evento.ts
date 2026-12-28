@@ -4,7 +4,6 @@
  * limpiar la foto que el evento dejo de usar. Solo lo importa el formulario
  * (cliente): sube al bucket con la sesion del navegador.
  */
-import * as Sentry from "@sentry/nextjs";
 import {
   crearEventoSchema,
   editarEventoSchema,
@@ -12,6 +11,7 @@ import {
   type EditarEventoInput,
 } from "@vicino/shared";
 import type { createClient } from "@/lib/supabase/client";
+import { mensajeDeSubida, type TextosDeSubida } from "@/lib/comunidades/fallo-de-subida";
 import { borrarImagenesComunidad, esRutaDeAutor, subirImagenesComunidad } from "@/lib/comunidades/media";
 import { camposParaEnviar, type ValoresEvento } from "@/lib/comunidades/eventos/formulario-evento";
 import type { EventoConFoto } from "@/lib/comunidades/eventos/vista-evento";
@@ -23,7 +23,10 @@ export type EnvioEvento =
   | { tipo: "crear"; datos: CrearEventoInput }
   | { tipo: "editar"; datos: EditarEventoInput };
 
-export type ResultadoEvento = { ok: true; avisoCambio: boolean } | { ok: false; error: string };
+export type ResultadoEvento =
+  | { ok: true; avisoCambio: boolean }
+  /** `comoQuedo`: no se guardo porque alguien mas lo cambio, y asi esta ahora. */
+  | { ok: false; error: string; comoQuedo?: EventoConFoto };
 
 export const TAGS_FORMULARIO_EVENTO = { action: "formulario_evento", area: "comunidades" } as const;
 
@@ -32,7 +35,8 @@ const REVISA_LOS_DATOS = "Revisa los datos del evento.";
 /**
  * Los campos validados con el esquema de la accion y la foto que ya hay (o
  * ninguna). Va ANTES de subir una foto nueva: un titulo corto no debe costar
- * una subida. `original` es null al crear.
+ * una subida. `original` es null al crear; al editar, tambien va: si el evento
+ * ya no esta asi, no se guarda.
  */
 export function validarEvento(
   valores: ValoresEvento,
@@ -44,7 +48,7 @@ export function validarEvento(
   if (!r.ok) return r;
   const base = { ...r.campos, fotoPath };
   if (original) {
-    const p = editarEventoSchema.safeParse({ ...base, eventId: original.id });
+    const p = editarEventoSchema.safeParse({ ...base, eventId: original.id, abierto: original });
     if (p.success) return { ok: true, envio: { tipo: "editar", datos: p.data } };
     return { ok: false, error: p.error.issues[0]?.message ?? REVISA_LOS_DATOS };
   }
@@ -53,23 +57,12 @@ export function validarEvento(
   return { ok: false, error: p.error.issues[0]?.message ?? REVISA_LOS_DATOS };
 }
 
-/** El fallo de la subida dicho como lo que hay que hacer (como el muro, en singular). */
-function mensajeDeSubida(fallo: unknown): string {
-  const crudo = fallo instanceof Error ? fallo.message : "";
-  if (/could not be decoded|decode|source image/i.test(crudo)) {
-    return "La foto no se pudo abrir. Puede estar dañada o no ser una imagen; elige otra.";
-  }
-  if (/network|fetch|timeout|aborted/i.test(crudo)) {
-    return "No se pudo subir la foto: revisa tu conexión e inténtalo de nuevo.";
-  }
-  if (/exceeded the maximum allowed size|payload too large|413/i.test(crudo)) {
-    return "La foto pesa demasiado para subirse. Elige otra más ligera.";
-  }
-  // Lo que no se reconoce va a Sentry y no a la pantalla: puede ser un
-  // mensaje de la base (una policy de storage) que nadie debe leer crudo.
-  Sentry.captureException(fallo, { tags: TAGS_FORMULARIO_EVENTO });
-  return "No se pudo subir la foto. Vuelve a intentarlo.";
-}
+const SI_NO_SUBE: TextosDeSubida = {
+  noAbre: "La foto no se pudo abrir. Puede estar dañada o no ser una imagen; elige otra.",
+  sinRed: "No se pudo subir la foto: revisa tu conexión e inténtalo de nuevo.",
+  pesa: "La foto pesa demasiado para subirse. Elige otra más ligera.",
+  otro: "No se pudo subir la foto. Vuelve a intentarlo.",
+};
 
 /** Sube la foto a la carpeta de quien guarda, dentro de la comunidad. */
 export async function subirFotoEvento(
@@ -84,9 +77,10 @@ export async function subirFotoEvento(
   }
   try {
     const [ruta] = await subirImagenesComunidad(supabase, communityId, userId, [file]);
-    return ruta ? { ok: true, ruta, userId } : { ok: false, error: mensajeDeSubida(new Error("subida sin ruta")) };
+    if (!ruta) throw new Error("subirImagenesComunidad: sin ruta");
+    return { ok: true, ruta, userId };
   } catch (fallo) {
-    return { ok: false, error: mensajeDeSubida(fallo) };
+    return { ok: false, error: mensajeDeSubida(fallo, SI_NO_SUBE, TAGS_FORMULARIO_EVENTO) };
   }
 }
 
@@ -97,7 +91,7 @@ export async function guardarEvento(envio: EnvioEvento, fotoPath: string | null)
     return "error" in r ? { ok: false, error: r.error } : { ok: true, avisoCambio: false };
   }
   const r = await editarEvento({ ...envio.datos, fotoPath });
-  return "error" in r ? { ok: false, error: r.error } : { ok: true, avisoCambio: r.data.avisoCambio };
+  return "error" in r ? { ok: false, ...r } : { ok: true, avisoCambio: r.data.avisoCambio };
 }
 
 /**

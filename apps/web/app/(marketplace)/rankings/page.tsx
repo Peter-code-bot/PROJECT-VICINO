@@ -179,7 +179,9 @@ async function RankingsContent({
           currentPeriod={currentPeriod}
         />
         {!isLocationActive ? (
-          <ActivateLocationCard />
+          <div className="mx-4 mt-8">
+            <ActivateLocationCard />
+          </div>
         ) : (
           <EmptyState
             title="Aún no hay ranking en tu zona"
@@ -219,7 +221,9 @@ async function RankingsContent({
       ) : null}
 
       {!isLocationActive ? (
-        <ActivateLocationCard />
+        <div className="mx-4 mt-8">
+          <ActivateLocationCard />
+        </div>
       ) : (
         <>
           <PodioRanking top3={top3} />

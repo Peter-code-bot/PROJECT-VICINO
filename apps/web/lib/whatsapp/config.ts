@@ -15,14 +15,23 @@ export const GRAPH_BASE_URL = "https://graph.facebook.com";
 
 const RE_VERSION = /^v\d{1,3}\.\d{1,2}$/;
 
-export interface ConfiguracionWhatsApp {
-  /** Token de acceso (System User) con whatsapp_business_messaging. */
-  token: string;
+export interface DireccionDeGraph {
   version: string;
   baseUrl: string;
 }
 
+export interface ConfiguracionWhatsApp extends DireccionDeGraph {
+  /** Token de acceso (System User) con whatsapp_business_messaging. */
+  token: string;
+}
+
 type Entorno = Record<string, string | undefined>;
+
+/** A donde se llama. Es lo mismo con el token de VICINO y con la llave de una tienda. */
+export function direccionDeGraph(env: Entorno = process.env): DireccionDeGraph {
+  const pedida = env.WHATSAPP_GRAPH_VERSION?.trim();
+  return { version: pedida && RE_VERSION.test(pedida) ? pedida : VERSION_GRAPH_POR_DEFECTO, baseUrl: GRAPH_BASE_URL };
+}
 
 /**
  * Lo que hace falta para ENVIAR por la API de Meta. `null` cuando falta el
@@ -31,10 +40,7 @@ type Entorno = Record<string, string | undefined>;
  */
 export function configuracionWhatsApp(env: Entorno = process.env): ConfiguracionWhatsApp | null {
   const token = env.WHATSAPP_ACCESS_TOKEN?.trim();
-  if (!token) return null;
-  const pedida = env.WHATSAPP_GRAPH_VERSION?.trim();
-  const version = pedida && RE_VERSION.test(pedida) ? pedida : VERSION_GRAPH_POR_DEFECTO;
-  return { token, version, baseUrl: GRAPH_BASE_URL };
+  return token ? { token, ...direccionDeGraph(env) } : null;
 }
 
 /**

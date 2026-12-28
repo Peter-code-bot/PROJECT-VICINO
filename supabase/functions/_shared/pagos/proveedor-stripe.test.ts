@@ -102,6 +102,23 @@ Deno.test("estadoCuenta lee la cuenta y dice si puede cobrar", async () => {
   assert.equal(new URL(peticiones[0]!.url).pathname, "/v1/accounts/acct_1Falso");
 });
 
+// La cuenta recien creada de la referencia de Stripe (docs.stripe.com/api/accounts/object): ya trae un motivo.
+Deno.test("estadoCuenta: sin terminar el alta esta pendiente; terminada, el motivo de Stripe la restringe", async () => {
+  const con = (details_submitted: boolean) =>
+    crearProveedorStripe({
+      secreta: "rk_test_FALSO",
+      webhook: null,
+      fetch: fetchFalso(() =>
+        json({
+          id: "acct_1Falso", object: "account", charges_enabled: false, details_submitted,
+          requirements: { disabled_reason: "requirements.past_due", past_due: ["external_account", "tos_acceptance.date"] },
+        })
+      ).f,
+    }).estadoCuenta("acct_1Falso");
+  assert.deepEqual(await con(false), { estado: "pendiente", puedeCobrar: false });
+  assert.deepEqual(await con(true), { estado: "restringida", puedeCobrar: false });
+});
+
 // Sin esto un alta rechazada solo decia "proveedor_no_disponible", sin una linea en el registro.
 Deno.test("un rechazo de Stripe deja en el registro la operacion y la peticion, sin mensaje ni llave", async () => {
   const secretos = "The provided key 'rk_test_FALSO1234' does not have access to account 'acct_1Falso'";
@@ -149,9 +166,11 @@ Deno.test("cada operacion fallida deja su nombre en el registro; una firma mala 
   await p.reembolsar({ ...pago, monto: 15000 });
   await p.consultarPago({ pagoId: "pi_1Falso", cuentaId: "acct_1Falso" }).catch(calla);
   await p.consultarContracargo({ contracargoId: "du_1Falso", cuentaId: "acct_1Falso" }).catch(calla);
+  await p.listarContracargos({ pagoId: "pi_1Falso", cuentaId: "acct_1Falso" }).catch(calla);
   await p.verificarWebhook("{}", "t=1,v1=malo").catch(calla);
   assert.deepEqual(lineas.map((l) => JSON.parse(l).operacion), [
     "enlace_alta", "estado_cuenta", "crear_reserva", "capturar", "anular", "reembolsar", "consultar_pago", "consultar_contracargo",
+    "listar_contracargos",
   ]);
 });
 
@@ -171,6 +190,82 @@ Deno.test("una respuesta buena que no se puede usar tambien deja su linea", asyn
     (e: unknown) => e instanceof ErrorPagos && e.codigo === "proveedor_no_disponible",
   );
   assert.deepEqual(lineas.map((l) => JSON.parse(l).operacion), ["capturar", "crear_reserva"]);
+});
+
+// Una disputa y su lista, como las da la referencia de Stripe (docs.stripe.com/api/disputes/list): lo mas nuevo primero.
+const DISPUTA = {
+  id: "du_1Falso", object: "dispute", amount: 15000, charge: "ch_1Falso", currency: "mxn", created: 1767225600,
+  evidence_details: { due_by: 1768003199, has_evidence: false, past_due: false, submission_count: 0 },
+  livemode: false, payment_intent: "pi_1Falso", reason: "fraudulent", status: "needs_response",
+};
+const listaDe = (...data: unknown[]) => ({ object: "list", url: "/v1/disputes", has_more: false, data });
+const DE_ESE_PAGO = { pagoId: "pi_1Falso", cuentaId: "acct_1Falso" };
+
+Deno.test("listarContracargos pide las disputas de ese pago en la cuenta del vendedor, de la mas vieja a la mas nueva", async () => {
+  const perdida = { ...DISPUTA, id: "du_0Falso", amount: 4000, status: "lost", evidence_details: null };
+  // Un campo que Stripe puede mandar expandido: el objeto en vez del id.
+  const expandida = { ...DISPUTA, payment_intent: { id: "pi_1Falso", object: "payment_intent" } };
+  const { f, peticiones } = fetchFalso(() => json(listaDe(expandida, perdida)));
+  const proveedor = crearProveedorStripe({ secreta: "rk_test_FALSO", webhook: null, fetch: f });
+  assert.deepEqual(await proveedor.listarContracargos(DE_ESE_PAGO), [
+    { id: "du_0Falso", monto: 4000, motivo: "fraudulent", estado: "perdido", fechaLimite: null },
+    { id: "du_1Falso", monto: 15000, motivo: "fraudulent", estado: "abierto", fechaLimite: "2026-01-09T23:59:59.000Z" },
+  ]);
+  assert.equal(peticiones.length, 1);
+  const [p] = peticiones;
+  assert.equal(p!.metodo, "GET");
+  assert.equal(p!.cabeceras.get("Stripe-Account"), "acct_1Falso");
+  const url = new URL(p!.url);
+  assert.equal(url.pathname, "/v1/disputes");
+  assert.deepEqual(Object.fromEntries(url.searchParams), { payment_intent: "pi_1Falso", limit: "100" });
+});
+
+Deno.test("listarContracargos: un pago sin disputas da una lista vacia, sin nada en el registro", async () => {
+  const lineas: string[] = [];
+  const proveedor = crearProveedorStripe({
+    secreta: "rk_test_FALSO", webhook: null, fetch: fetchFalso(() => json(listaDe())).f, registrar: (linea) => { lineas.push(linea); },
+  });
+  assert.deepEqual(await proveedor.listarContracargos(DE_ESE_PAGO), []);
+  assert.deepEqual(lineas, []);
+});
+
+// Una lista a medias no puede pasar por completa: la orden quedaria comparada sin haberlo sido.
+Deno.test("listarContracargos: con error, cortada o que no se entiende, lanza y deja su linea", async () => {
+  const cabeceras = { "Content-Type": "application/json", "Request-Id": "req_falso" };
+  const cortada = JSON.stringify(listaDe(DISPUTA, { ...DISPUTA, id: "du_2Falso" })).slice(0, 420);
+  const casos: Record<string, () => Response> = {
+    "sin permiso": () => json({ error: { type: "invalid_request_error", code: "account_invalid", message: "x" } }, 403),
+    "demasiadas peticiones": () => json({ error: { type: "invalid_request_error", code: "rate_limit", message: "x" } }, 429),
+    "caido": () => json({ error: { type: "api_error", message: "x" } }, 500),
+    "la red se corta": () => { throw new TypeError("fetch failed"); },
+    "el cuerpo llega a la mitad": () => new Response(cortada, { status: 200, headers: cabeceras }),
+    "el cuerpo se corta al leerlo": () =>
+      new Response(new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode(cortada));
+          c.error(new TypeError("connection closed"));
+        },
+      }), { status: 200, headers: cabeceras }),
+    "faltan paginas": () => json({ ...listaDe(DISPUTA), has_more: true }),
+    "sin decir si faltan": () => json({ object: "list", url: "/v1/disputes", data: [DISPUTA] }),
+    "sin lista": () => json({ object: "list", url: "/v1/disputes", has_more: false }),
+    "la disputa de otro pago": () => json(listaDe(DISPUTA, { ...DISPUTA, id: "du_2Falso", payment_intent: "pi_2Falso" })),
+    "un estado que no se conoce": () => json(listaDe({ ...DISPUTA, status: "inventado" })),
+    "sin monto": () => json(listaDe({ ...DISPUTA, amount: undefined })),
+  };
+  for (const [caso, responder] of Object.entries(casos)) {
+    const lineas: string[] = [];
+    const proveedor = crearProveedorStripe({
+      secreta: "rk_test_FALSO", webhook: null, fetch: fetchFalso(responder).f, registrar: (linea) => { lineas.push(linea); },
+    });
+    await assert.rejects(
+      proveedor.listarContracargos(DE_ESE_PAGO),
+      (e: unknown) => e instanceof ErrorPagos && e.codigo === "proveedor_no_disponible" && e.http === 502,
+      caso,
+    );
+    assert.deepEqual(lineas.map((l) => JSON.parse(l).operacion), ["listar_contracargos"], caso);
+    assert.doesNotMatch(lineas[0]!, /rk_test|acct_1Falso|pi_1Falso/, caso);
+  }
 });
 
 Deno.test("capturar manda Idempotency-Key y Stripe-Account", async () => {

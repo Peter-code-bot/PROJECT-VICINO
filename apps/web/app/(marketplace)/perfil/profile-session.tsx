@@ -43,7 +43,7 @@ function EnEspera({ dato, label }: { dato: { error?: string; retry: () => void }
       type="button"
       onClick={() => void dato.retry()}
       aria-label={`Reintentar ${label}`}
-      className="text-sm font-semibold text-brand"
+      className="text-sm font-semibold text-brand-texto"
     >
       —
     </button>

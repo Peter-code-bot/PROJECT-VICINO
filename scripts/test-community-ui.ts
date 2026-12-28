@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { abrir } from "./lib/navegador.mjs";
 
 const web = path.resolve("apps/web");
 const req = createRequire(path.join(web, "package.json"));
@@ -20,19 +21,21 @@ async function main() {
     "@/lib/haptics": "export const hapticLight=async()=>{};export const hapticMedium=async()=>{};export const hapticSelection=async()=>{};",
     "@/lib/geo/location-storage": "export const readLocation=()=>null;",
     "@/hooks/useGeolocation": "export const useGeolocation=()=>({state:{status:'idle'},request:()=>{}});",
+    "@/components/home/hoja-de-zona": "export const ElegirZona=()=>null;",
     "./muro-comunidad": "export const MuroComunidad=()=>null;",
     "./post-card": `export function PostCard({post,onGuardada,onCambio}){return <article><p>{post.cuerpo}</p><button onClick={()=>{window.fixture.saved=window.fixture.saved.filter(item=>item.id!==post.id);onCambio(post.id,{guardada:false});onGuardada(post.id,false);}}>Quitar de guardadas</button></article>;}`,
-    "@/app/(marketplace)/comunidades/acciones-muro": `export const cargarPublicacionesGuardadas=async({limit,cursor})=>{
+    "@/lib/net/segundo-plano": `const cargarPublicacionesGuardadas=async({limit,cursor})=>{
       if(window.fixture.savedError && limit>1){window.fixture.savedError=false;return {items:[],total:0,nextCursor:null,error:'No se pudieron cargar las publicaciones guardadas.'};}
       const start=cursor?window.fixture.saved.findIndex(item=>item.id===cursor.id)+1:0;const items=window.fixture.saved.slice(start,start+limit);const result={items,total:window.fixture.saved.length,nextCursor:start+limit<window.fixture.saved.length?{time:"2026-10-13T12:00:00Z",id:items.at(-1).id}:null};if(cursor&&window.fixture.deferSavedPage)await new Promise(resolve=>window.fixture.finishSavedPage=resolve);return result;
-    };`,
+    };
+      const acciones={cargarPublicacionesGuardadas,buscarComunidades:async()=>({data:[]}),cargarDescubrir:async()=>({items:[]}),estadoCuotaFundacion:async()=>({puede_fundar:true,siguiente_en:null,motivo:null})};
+      export const enSegundoPlano=accion=>acciones[accion];`,
     "@/components/map/location-picker": "import React from 'react';export default function Picker(){return <div>Zona de prueba</div>;}",
     "@/lib/supabase/client": "export const createClient=()=>({auth:{getUser:async()=>({data:{user:{id:'20000000-0000-4000-8000-000000000001'}}})}});",
     "@/lib/comunidades/group-photo": "export const uploadCommunityPhoto=async()=>{throw new Error('fixture photo upload failure');};export const removeCommunityPhoto=async()=>{};export const cleanupUnreferencedCommunityPhoto=async()=>{};",
     "@/app/(marketplace)/comunidades/actions": `
       export const fundarComunidad=async input=>{window.fixture.creations.push(input);return {data:{id:'20000000-0000-4000-8000-000000000010',nombre:input.nombre,es_privada:input.es_privada}};};
-      export const editarIdentidad=async()=>({data:{}});export const estadoCuotaFundacion=async()=>({puede_fundar:true,siguiente_en:null,motivo:null});
-      export const cargarDescubrir=async()=>({items:[]});export const cancelarSolicitud=async()=>({data:{}});
+      export const editarIdentidad=async()=>({data:{}});export const cancelarSolicitud=async()=>({data:{}});
       export const alternarMembresia=async()=>({data:{soy_miembro:true,miembros_count:4}});export const solicitarUnion=async()=>({data:{}});export const cancelarSolicitudPropia=async()=>({data:{}});`,
   };
   const fixture = `import React,{useState} from 'react';import{createRoot}from'react-dom/client';
@@ -52,7 +55,7 @@ async function main() {
       <button onClick={()=>setFeedPayload(1)}>Nueva zona del servidor</button><button onClick={()=>setFeedPayload(2)}>Membresía fresca del servidor</button>
       <div data-testid='feed-fixture'><ComunidadesFeed user={{id:id(1),nombre:'Persona',foto:null}} userLat={feedPayload===1?18:17.99} userLng={-92.94} initialTab='descubrir' muro={{posts:[],cursor:null}} mias={[{...common,id:id(40),nombre:'Mi comunidad lejana',categoria_id:'otros',soy_miembro:true}]} misSolicitudes={[]}
         cercanas={feedPayload===2?[]:[{...common,id:id(feedPayload===1?42:41),nombre:feedPayload===1?'Descubrir zona B':'Descubrir zona A',categoria_id:'tecnologia'}]} cuota={{puede_fundar:true,siguiente_en:null,motivo:null}}/></div>
-      {open&&<FundarDrawer lat={17.99} lng={-92.94} cuotaInicial={{puede_fundar:true,siguiente_en:null,motivo:null}} onClose={()=>setOpen(false)}/>}</main></MuroSesionProvider>;}
+      {open&&<FundarDrawer userId={id(1)} lat={17.99} lng={-92.94} cuotaInicial={{puede_fundar:true,siguiente_en:null,motivo:null}} onClose={()=>setOpen(false)}/>}</main></MuroSesionProvider>;}
     window.fixture={creations:[],routes:[],saved:[{id:id(80),cuerpo:'Publicación privada de prueba',guardada:true}],savedError:true,router:{push:route=>window.fixture.routes.push(route),refresh:()=>{}}};createRoot(document.getElementById('root')).render(<App/>);`;
   const bundle = await esbuild.build({ stdin: { contents: fixture, loader: "tsx", resolveDir: web }, bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic", tsconfig: path.join(web, "tsconfig.json"),
     define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" }, plugins: [{ name: "app-boundaries", setup(build: any) {
@@ -62,7 +65,7 @@ async function main() {
   const postcss = createRequire(req.resolve("@tailwindcss/postcss"))("postcss");
   const cssFile = path.join(web, "app/globals.css");
   const { css } = await postcss([req("@tailwindcss/postcss")({ base: web })]).process(readFileSync(cssFile, "utf8"), { from: cssFile });
-  const browser = await chromium.launch({ headless: true });
+  const browser = await abrir(chromium);
   let passed = 0;
   const pass = (name: string) => { passed++; console.log(`PASS ${name}`); };
   try {

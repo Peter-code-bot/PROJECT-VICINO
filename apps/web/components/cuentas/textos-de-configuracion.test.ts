@@ -55,6 +55,8 @@ test("la lista de cuentas habla de «este dispositivo», también al quitar una 
   const quitar = buscarPorProp(pantalla.arbol(), "aria-label", "Quitar Tienda Lupe de este dispositivo")[0];
   assert.equal(textoDe(quitar?.children), "Quitar de este dispositivo");
   (quitar?.onClick as (evento: object) => void)({ currentTarget: {} });
+  assert.equal(dialogo()?.titulo, "¿Quitar Tienda Lupe?");
+  assert.equal(dialogo()?.confirmar, "Quitar", "el nombre va en el título: en el botón, uno largo se sale");
   assert.match(String(dialogo()?.descripcion), /^Se cerrará solo su sesión guardada en este dispositivo\./);
 
   (dialogo()?.onConfirmar as () => void)();

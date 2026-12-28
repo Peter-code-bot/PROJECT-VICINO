@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from "rea
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, ImageOff, RotateCcw, X } from "lucide-react";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
+import { useCargaDeImagenes, type CargaDeImagenes } from "@/hooks/use-carga-de-imagenes";
 
 /** Un documento ya firmado por el servidor, listo para pintarse. */
 export interface DocumentoDeVerificacion {
@@ -15,6 +16,8 @@ export interface DocumentoDeVerificacion {
 
 interface VisorDeImagenesProps {
   readonly documentos: readonly DocumentoDeVerificacion[];
+  /** Para saber desde fuera si las imagenes ya se vieron. Sin ella, el visor lleva la suya. */
+  readonly carga?: CargaDeImagenes;
 }
 
 /**
@@ -26,15 +29,11 @@ interface VisorDeImagenesProps {
  * el navegador del sistema, con la URL firmada a la vista y sin forma de volver
  * a la cola mas que con el boton atras.
  */
-export function VisorDeImagenes({ documentos }: VisorDeImagenesProps): ReactElement | null {
+export function VisorDeImagenes({ documentos, carga: deFuera }: VisorDeImagenesProps): ReactElement | null {
   const [montado, setMontado] = useState(false);
   const [indiceAbierto, setIndiceAbierto] = useState<number | null>(null);
-  /** URLs cuya carga fallo en el intento actual. */
-  const [fallidas, setFallidas] = useState<ReadonlySet<string>>(() => new Set<string>());
-  /** URL -> numero de intento. Subirlo remonta la <img> y la vuelve a pedir. */
-  const [intentos, setIntentos] = useState<ReadonlyMap<string, number>>(
-    () => new Map<string, number>(),
-  );
+  const propia = useCargaDeImagenes();
+  const carga = deFuera ?? propia;
   const panelRef = useRef<HTMLDivElement>(null);
   const botonCerrarRef = useRef<HTMLButtonElement>(null);
   const focoPrevio = useRef<HTMLElement | null>(null);
@@ -68,42 +67,6 @@ export function VisorDeImagenes({ documentos }: VisorDeImagenesProps): ReactElem
       setIndiceAbierto((actual) => (actual === null ? null : (actual + delta + total) % total));
     },
     [total],
-  );
-
-  const reintentar = useCallback((url: string) => {
-    setFallidas((previas) => {
-      const siguientes = new Set(previas);
-      siguientes.delete(url);
-      return siguientes;
-    });
-    // No se le anade ningun parametro a la URL: la firma viaja en la query y
-    // tocarla es pedir un 400. Basta con remontar la imagen por su clave.
-    setIntentos((previos) => new Map(previos).set(url, (previos.get(url) ?? 0) + 1));
-  }, []);
-
-  const marcarFallo = useCallback((url: string) => {
-    setFallidas((previas) => (previas.has(url) ? previas : new Set(previas).add(url)));
-  }, []);
-
-  const claveDeImagen = (url: string): string => `${url}#${intentos.get(url) ?? 0}`;
-
-  /**
-   * Las miniaturas tambien se pintan en el servidor, asi que el navegador
-   * puede terminar —o romper— la carga ANTES de que React hidrate y enganche
-   * onError. En ese caso el evento no llega nunca y el documento se queda como
-   * el hueco roto del navegador, que es justo lo que no puede pasar aqui. Al
-   * montar se pregunta al elemento si ya acabo sin pixeles.
-   *
-   * Se exige tambien `currentSrc`: una miniatura diferida por `loading="lazy"`
-   * todavia no ha pedido nada, y darla por fallida pintaria toda la cola en
-   * rojo salvo lo que se vea en pantalla.
-   */
-  const revisarSiYaFallo = useCallback(
-    (url: string) => (elemento: HTMLImageElement | null) => {
-      if (!elemento || !elemento.complete || elemento.currentSrc === "") return;
-      if (elemento.naturalWidth === 0) marcarFallo(url);
-    },
-    [marcarFallo],
   );
 
   useEffect(() => {
@@ -161,10 +124,10 @@ export function VisorDeImagenes({ documentos }: VisorDeImagenesProps): ReactElem
           // y volveria a montar las tres miniaturas.
           <li key={doc.etiqueta} className="space-y-1">
             <p className="truncate text-xs text-muted-foreground">{doc.etiqueta}</p>
-            {fallidas.has(doc.url) ? (
+            {carga.estadoDe(doc.url) === "fallida" ? (
               <button
                 type="button"
-                onClick={() => reintentar(doc.url)}
+                onClick={() => carga.reintentar([doc.url])}
                 aria-label={`No se pudo cargar la imagen de ${doc.etiqueta}. Reintentar`}
                 // El minimo de alto va con la proporcion porque el aviso son
                 // tres lineas de texto: en una rejilla de tres columnas a 375
@@ -176,7 +139,7 @@ export function VisorDeImagenes({ documentos }: VisorDeImagenesProps): ReactElem
                 <span className="text-[10px] leading-tight text-fg-muted">
                   No se pudo cargar la imagen
                 </span>
-                <span className="inline-flex items-center gap-1 text-[10px] font-medium text-primary">
+                <span className="inline-flex items-center gap-1 text-[10px] font-medium text-brand-texto">
                   <RotateCcw className="h-3 w-3" aria-hidden="true" />
                   Reintentar
                 </span>
@@ -195,17 +158,17 @@ export function VisorDeImagenes({ documentos }: VisorDeImagenesProps): ReactElem
                     firmada. El optimizador la volveria a pedir desde el
                     servidor y la cachearia por URL en una CDN publica -- o sea,
                     cachearia el documento junto con su token. */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  key={claveDeImagen(doc.url)}
-                  ref={revisarSiYaFallo(doc.url)}
-                  src={doc.url}
-                  alt=""
-                  loading="lazy"
-                  decoding="async"
-                  className="h-full w-full object-cover"
-                  onError={() => marcarFallo(doc.url)}
-                />
+                {!carga.enPausa(doc.url) && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    key={carga.clave(doc.url)}
+                    {...carga.imagen(doc.url)}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    className="h-full w-full object-cover"
+                  />
+                )}
               </button>
             )}
           </li>
@@ -257,7 +220,7 @@ export function VisorDeImagenes({ documentos }: VisorDeImagenesProps): ReactElem
             </div>
 
             <div className="relative flex min-h-0 flex-1 items-center justify-center px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-              {fallidas.has(documento.url) ? (
+              {carga.estadoDe(documento.url) === "fallida" ? (
                 <div
                   onClick={(evento) => evento.stopPropagation()}
                   className="max-w-xs space-y-3 text-center"
@@ -269,25 +232,25 @@ export function VisorDeImagenes({ documentos }: VisorDeImagenesProps): ReactElem
                   </p>
                   <button
                     type="button"
-                    onClick={() => reintentar(documento.url)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-4 py-2 text-sm font-medium text-white hover:bg-white/20"
+                    onClick={() => carga.reintentar([documento.url])}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-white/10 px-4 py-2 text-sm font-medium text-white hover:bg-white/20"
                   >
                     <RotateCcw className="h-4 w-4" aria-hidden="true" />
                     Reintentar
                   </button>
                 </div>
               ) : (
-                /* eslint-disable-next-line @next/next/no-img-element -- documento firmado: fuera del optimizador, igual que la miniatura */
-                <img
-                  key={claveDeImagen(documento.url)}
-                  ref={revisarSiYaFallo(documento.url)}
-                  src={documento.url}
-                  alt={`${documento.etiqueta} de la verificación`}
-                  decoding="async"
-                  onClick={(evento) => evento.stopPropagation()}
-                  onError={() => marcarFallo(documento.url)}
-                  className="max-h-full max-w-full object-contain"
-                />
+                !carga.enPausa(documento.url) && (
+                  /* eslint-disable-next-line @next/next/no-img-element -- documento firmado: fuera del optimizador, igual que la miniatura */
+                  <img
+                    key={carga.clave(documento.url)}
+                    {...carga.imagen(documento.url)}
+                    alt={`${documento.etiqueta} de la verificación`}
+                    decoding="async"
+                    onClick={(evento) => evento.stopPropagation()}
+                    className="max-h-full max-w-full object-contain"
+                  />
+                )
               )}
 
               {total > 1 && (

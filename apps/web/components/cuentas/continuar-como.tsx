@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 import { olvidarDesvios } from "@/app/(auth)/confirmar-cuenta/acciones";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { conTope } from "@/lib/auth/con-tope";
+import { anotarLlegada } from "@/lib/auth/llegada";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { rutaDelCodigo } from "@/lib/auth/segundo-factor-al-entrar";
 import type { Cuenta } from "@/lib/cuentas/boveda";
@@ -65,6 +66,7 @@ export function ContinuarComo({ destino, entrando, setEntrando, bloqueado, setEr
       }
       dentro = true;
       const siguiente = destinoAutenticadoSeguro(destino);
+      anotarLlegada(siguiente);
       const ruta = resultado.faltaCodigo ? rutaDelCodigo(siguiente) : siguiente;
       // Mismo compás que al cambiar de cuenta: en iOS la cookie tarda en guardarse.
       setTimeout(() => (olvidados ? router.replace(ruta) : window.location.replace(ruta)), 50);
@@ -93,7 +95,7 @@ export function ContinuarComo({ destino, entrando, setEntrando, bloqueado, setEr
                 className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-muted disabled:opacity-60"
               >
                 {entrando === cuenta.userId ? (
-                  <Loader2 className="h-10 w-10 shrink-0 animate-spin p-2 text-[color:var(--brand)]" aria-hidden="true" />
+                  <Loader2 className="h-10 w-10 shrink-0 animate-spin p-2 text-brand-texto" aria-hidden="true" />
                 ) : (
                   <UserAvatar src={cuenta.foto} name={nombre} size="md" />
                 )}
@@ -121,7 +123,7 @@ export function ContinuarComo({ destino, entrando, setEntrando, bloqueado, setEr
           <span className="w-full border-t border-border/50" />
         </div>
         <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-auth-card px-3 text-muted-foreground/60 font-medium tracking-wider">o con otra cuenta</span>
+          <span className="bg-auth-card px-3 text-muted-foreground font-medium tracking-wider">o con otra cuenta</span>
         </div>
       </div>
     </div>

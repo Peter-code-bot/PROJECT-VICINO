@@ -67,7 +67,7 @@ export function FavoriteButton({
           : esVidrio
             ? "text-[color:var(--vidrio-tinta)] active:bg-[color:var(--lg-selection)]"
             : isFavorite
-              ? "bg-[color:var(--danger)] text-white shadow-[0_4px_12px_rgba(255,59,48,0.35)]"
+              ? "bg-corazon text-white shadow-[0_4px_12px_rgba(255,59,48,0.35)]"
               : "bg-black/40 backdrop-blur-md hover:bg-black/55 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.15)]",
         showLabel ? "h-10 px-3 gap-1.5 text-[13px] font-medium" : esVidrio ? "h-11 w-11" : sizeClasses[size],
         className
@@ -78,10 +78,10 @@ export function FavoriteButton({
           esVidrio ? "h-5 w-5" : iconSize[size],
           variant === "standalone"
             ? isFavorite
-              ? "fill-current text-[color:var(--danger)]"
+              ? "fill-current text-corazon"
               : "text-[color:var(--fg)]"
             : esVidrio
-              ? isFavorite && "fill-current text-[color:var(--danger)]"
+              ? isFavorite && "fill-current text-corazon"
               : isFavorite
                 ? "fill-current"
                 : "text-white"

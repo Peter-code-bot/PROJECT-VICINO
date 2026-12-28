@@ -14,7 +14,7 @@ export default function Loading() {
       });
       router.replace(destino);
     }} />
-    <h1 className="font-heading text-xl font-bold">Publicar producto</h1>
+    <h1 className="font-heading text-xl font-bold">Nueva publicación</h1>
     <p role="status" className="text-sm text-muted-foreground">Cargando formulario…</p>
     <div aria-hidden="true" className="space-y-4 motion-safe:animate-pulse">
       <div className="h-28 rounded-xl bg-muted" />

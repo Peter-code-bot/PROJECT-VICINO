@@ -1,12 +1,14 @@
 /**
  * La pagina /pagar/[orden] al volver del banco: el secreto del pago no se queda en la direccion, y no poder leer
- * la orden no es lo mismo que no exista: se puede reintentar y se dice donde ver como quedo.
+ * la orden no es lo mismo que no exista: se puede reintentar, se ve que esta trabajando y se dice donde ver como quedo.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { cargarReal } from "../pruebas/cargar-real";
+import { TOPE_ACCION_MS } from "../auth/con-tope";
+import { buscarElementos, cargarReal, espia } from "../pruebas/cargar-real";
+import { pintorDeCliente, textoDe } from "../pruebas/pintar-cliente";
 
 type Pagina = typeof import("../../app/(marketplace)/pagar/[orden]/page");
 type PantallaDeError = typeof import("../../app/(marketplace)/pagar/[orden]/error");
@@ -69,4 +71,68 @@ test("la pantalla de reintentar ofrece los mensajes y no dice como quedo el pago
   assert.match(html, /No pudimos cargar tu pago/);
   assert.match(html, /<a href="\/chat">/);
   assert.doesNotMatch(html, /cobró|apartado|cancel/i);
+});
+
+/**
+ * La pantalla de reintentar, con los hooks a la vista. `montar` la pone como lo hace Next: de nuevo cada vez que la
+ * pagina falla, con el `retry` del limite de error donde cayo.
+ */
+async function pantallaDeReintentar() {
+  let pintor = pintorDeCliente();
+  let efecto: () => (() => void) | void = () => {};
+  const hook = (nombre: string) => (...args: unknown[]) => (pintor.react[nombre] as (...a: unknown[]) => unknown)(...args);
+  const { default: PagarError } = await cargarReal<PantallaDeError>("app/(marketplace)/pagar/[orden]/error.tsx", {
+    stubs: {
+      react: { useState: hook("useState"), useRef: hook("useRef"), useEffect: (nuevo: typeof efecto) => { efecto = nuevo; } },
+      "next/link": enlace,
+    },
+  });
+  const montar = (retry: () => void) => {
+    pintor = pintorDeCliente();
+    const pantalla = pintor.montar(PagarError, { error: new Error("prueba"), reset: () => {}, retry });
+    return {
+      tocar: pantalla.tocar,
+      boton: () => {
+        const { props } = buscarElementos(pantalla.arbol(), "button")[0]!;
+        return [textoDe({ props }), props?.disabled === true ? "apagado" : "listo"];
+      },
+      dice: () => textoDe(buscarElementos(pantalla.arbol(), "p")[0]),
+      /** Pinta y corre el efecto que dejo la pintada; devuelve su limpieza. */
+      efecto: () => { pantalla.arbol(); return efecto(); },
+    };
+  };
+  return montar;
+}
+
+const LA_PRIMERA = "Intenta de nuevo. También puedes ver cómo va en el chat de la venta.";
+const OTRA_VEZ = "Sigue sin cargar. Espera un momento e intenta de nuevo, o mira cómo va en el chat de la venta.";
+
+test("«Reintentar» enseña que está trabajando y no se puede tocar dos veces", async () => {
+  const retry = espia();
+  const pantalla = (await pantallaDeReintentar())(retry);
+  assert.deepEqual([...pantalla.boton(), pantalla.dice()], ["Reintentar", "listo", LA_PRIMERA]);
+  await pantalla.tocar("Reintentar");
+  assert.equal(retry.llamadas.length, 1);
+  assert.deepEqual([...pantalla.boton(), pantalla.dice()], ["Reintentando…", "apagado", LA_PRIMERA]);
+});
+
+test("si nadie contesta, a los 20 segundos se puede volver a tocar y dice que sigue sin cargar", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pantalla = (await pantallaDeReintentar())(() => {});
+  pantalla.efecto();
+  t.mock.timers.tick(TOPE_ACCION_MS);
+  assert.equal(pantalla.dice(), LA_PRIMERA, "sin reintentar no corre ningún plazo");
+
+  await pantalla.tocar("Reintentar");
+  pantalla.efecto();
+  t.mock.timers.tick(TOPE_ACCION_MS - 1);
+  assert.deepEqual(pantalla.boton(), ["Reintentando…", "apagado"]);
+  t.mock.timers.tick(1);
+  assert.deepEqual([...pantalla.boton(), pantalla.dice()], ["Reintentar", "listo", OTRA_VEZ]);
+
+  await pantalla.tocar("Reintentar");
+  const quitar = pantalla.efecto();
+  quitar?.();
+  t.mock.timers.tick(TOPE_ACCION_MS);
+  assert.deepEqual(pantalla.boton(), ["Reintentando…", "apagado"], "al quitarse la pantalla su plazo se va con ella");
 });

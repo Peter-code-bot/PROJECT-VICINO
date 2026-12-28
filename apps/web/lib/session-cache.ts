@@ -1,5 +1,5 @@
 export type Snapshot<T> = { data?: T; error?: string; updatedAt: number; pending: boolean };
-type Entry = { snapshot: Snapshot<unknown>; listeners: Set<() => void>; controller?: AbortController; generation: number; promise?: Promise<void> };
+type Entry = { snapshot: Snapshot<unknown>; listeners: Set<() => void>; controller?: AbortController; generation: number; promise?: Promise<void>; /** Que pedir en vez de la clave: ver extend(). */ url?: string };
 const EMPTY: Snapshot<never> = { updatedAt: 0, pending: false };
 
 /** Edad, en el reloj del cliente, a partir de la cual una entrada se vuelve a pedir al volver. */
@@ -52,6 +52,9 @@ export class SessionCache {
    * "fresca" taparia ese mensaje durante los 30 s del TTL. Por eso, si la
    * clave estaba invalidada, la semilla se ensena pero nace caducada
    * (`updatedAt: 0`) y dispara una lectura inmediata.
+   *
+   * Si la lista ya crecio por paginas (extend), el render solo trae el
+   * principio: no la encoge, y se relee hasta donde se ve.
    */
   seed(key: string, value: unknown, renderId: string): boolean {
     if (!this.active || this.seenRenders.has(renderId)) return false;
@@ -61,6 +64,12 @@ export class SessionCache {
       if (oldest !== undefined) this.seenRenders.delete(oldest);
     }
     const entry = this.entry(key);
+    if (entry.url) {
+      entry.snapshot = { ...entry.snapshot, updatedAt: 0 };
+      this.emit(entry);
+      if (entry.listeners.size) void this.load(key);
+      return false;
+    }
     entry.generation++; entry.controller?.abort(); entry.promise = undefined;
     // ¿Se aviso de un cambio DESPUES de la ultima vez que esta clave se sirvio
     // de la base? Entonces este render puede ser anterior al aviso (la
@@ -90,7 +99,7 @@ export class SessionCache {
     entry.promise = (async () => {
       const timeout = setTimeout(() => controller.abort(), 15_000);
       try {
-        const response = await this.transport.call(globalThis, key, { signal: controller.signal, cache: "no-store" });
+        const response = await this.transport.call(globalThis, entry.url ?? key, { signal: controller.signal, cache: "no-store" });
         if (!this.active || generation !== entry.generation) return;
         if (response.status === 401) { this.clear(); this.invalidSession(); return; }
         if (!response.ok) throw new Error("No se pudo actualizar. Intenta de nuevo.");
@@ -110,6 +119,27 @@ export class SessionCache {
       }
     })();
     return entry.promise;
+  }
+  /**
+   * Pone `value`, que es `base` mas una pagina, y desde aqui la clave se relee
+   * con `url`, que pide hasta donde ya se ve: ninguna relectura encoge lo que la
+   * persona cargo, y lo de antes no se da por recien leido.
+   *
+   * Si lo guardado ya no es `base` (llego otra lectura mientras tanto), la pagina
+   * no se junta con el: entre las dos podria faltar algo. Se relee entero.
+   * Devuelve si la puso.
+   */
+  extend<T>(key: string, base: T, value: T, url: string): boolean {
+    if (!this.active) return false;
+    const entry = this.entry(key);
+    entry.url = url;
+    const sigue = entry.snapshot.data === base;
+    if (sigue) entry.snapshot = { ...entry.snapshot, data: value };
+    if (sigue && !entry.promise) { this.emit(entry); return true; }
+    // La lectura en camino es la de antes, mas corta.
+    entry.generation++; entry.controller?.abort(); entry.promise = undefined;
+    void this.load(key, true);
+    return sigue;
   }
   invalidate(prefix = "/api/session/") {
     this.avisos.set(prefix, Date.now());
@@ -136,7 +166,7 @@ export class SessionCache {
     this.avisos.delete(prefix);
     for (const [key, entry] of [...this.entries]) {
       if (!key.startsWith(prefix)) continue;
-      entry.generation++; entry.controller?.abort(); entry.promise = undefined;
+      entry.generation++; entry.controller?.abort(); entry.promise = undefined; entry.url = undefined;
       if (entry.listeners.size) {
         entry.snapshot = EMPTY;
         this.emit(entry);

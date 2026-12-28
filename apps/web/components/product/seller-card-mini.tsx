@@ -1,10 +1,10 @@
 import { publicProfileName } from "@vicino/shared";
 import Image from "next/image";
 import Link from "@/components/auth/auth-link";
-import { CheckCircle2 } from "lucide-react";
-import type { TrustLevel } from "@vicino/shared";
 import { RatingStars } from "@/components/shared/rating-stars";
 import { SellerBadge } from "@/components/shared/seller-badge";
+import { SelloVerificado } from "@/components/shared/sello-verificado";
+import { leerConfianza } from "@/lib/perfil/confianza";
 import { cn } from "@/lib/utils";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import type { ProductDetailSeller } from "./types";
@@ -16,9 +16,7 @@ interface SellerCardMiniProps {
 
 export function SellerCardMini({ seller, className }: SellerCardMiniProps) {
   const initials = inicialDeNombre(publicProfileName(seller, "Vendedor"));
-  const trustLevel = (seller.trust_level as TrustLevel | null) ?? "nuevo";
-  const showVerifiedBadge = Boolean(seller.is_verified);
-  const showTrustBadge = trustLevel !== "nuevo";
+  const { verificada, nivel } = leerConfianza(seller);
   const totalSales = Number(seller.total_sales ?? 0);
 
   return (
@@ -50,13 +48,10 @@ export function SellerCardMini({ seller, className }: SellerCardMiniProps) {
           <span className="truncate text-sm font-semibold text-fg">
             {publicProfileName(seller, "Vendedor Local")}
           </span>
-          {showVerifiedBadge ? (
-            <CheckCircle2
-              className="h-4 w-4 shrink-0 text-emerald-trust"
-              aria-label="Vendedor verificado"
-            />
-          ) : showTrustBadge ? (
-            <SellerBadge level={trustLevel} size="sm" />
+          {verificada ? (
+            <SelloVerificado nombre="Vendedor verificado" />
+          ) : nivel !== "nuevo" ? (
+            <SellerBadge level={nivel} size="sm" />
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted">

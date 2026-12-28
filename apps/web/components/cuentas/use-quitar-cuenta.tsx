@@ -5,6 +5,9 @@ import { toast } from "sonner";
 import type { Cuenta } from "@/lib/cuentas/boveda";
 import { nombreVisible } from "@/lib/cuentas/cambio";
 import { reportarCuentas, revocarCuentaGuardada } from "@/lib/cuentas/puertos";
+import { borrarFundacion } from "@/lib/comunidades/fundacion-en-duda";
+import { borrarAvance } from "@/lib/onboarding/avance-del-alta";
+import { borrarRespaldo } from "@/lib/publicaciones/respaldo-de-publicar";
 import { ConfirmacionCuenta } from "./confirmacion-cuenta";
 
 interface OpcionesQuitar {
@@ -65,6 +68,9 @@ export function useQuitarCuenta({ activa, enfocarSinFila }: OpcionesQuitar): Qui
         else toast.error(mensaje);
         return;
       }
+      borrarRespaldo(cuenta.userId);
+      borrarAvance(cuenta.userId);
+      borrarFundacion(cuenta.userId);
       cerrar();
       toast.success(`${nombreVisible(cuenta)} ya no está en este dispositivo`);
     } finally {
@@ -79,7 +85,7 @@ export function useQuitarCuenta({ activa, enfocarSinFila }: OpcionesQuitar): Qui
     dialogo: (
       <ConfirmacionCuenta open={confirmar !== null} onClose={cerrar} titulo={`¿Quitar ${nombre ?? "esta cuenta"}?`}
         descripcion={`Se cerrará solo su sesión guardada en este dispositivo. Tendrás que volver a entrar para usarla aquí; tus otros dispositivos no se cerrarán.`}
-        confirmar={`Confirmar quitar ${nombre ?? "cuenta"}`} pendiente={pendiente}
+        confirmar="Quitar" pendiente={pendiente}
         onConfirmar={() => void quitar()} restaurarFoco={() => {
           if (botonRef.current?.isConnected) botonRef.current.focus();
           else enfocarSinFila();

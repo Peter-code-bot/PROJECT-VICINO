@@ -39,7 +39,7 @@ async function pedirCore(opciones: Partial<OpcionesSupabaseFalso>) {
     stubs: {
       "@sentry/nextjs": sentry,
       "@/lib/supabase/server": { createClient: async () => supabase },
-      "@/lib/rate-limit": { readHeavyRateLimit: null, enforce: async () => ({ ok: true }), getClientIp: () => "10.0.0.1" },
+      "@/lib/rate-limit": { paginaRateLimit: null, enforce: async () => ({ ok: true }), getClientIp: () => "10.0.0.1" },
     },
   });
   const res = await ruta.GET(new Request("https://vicino.test/api/session/profile?part=core"), {

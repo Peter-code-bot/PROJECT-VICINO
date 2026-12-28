@@ -96,7 +96,7 @@ function PodioSlot({ seller, position }: PodioSlotProps) {
       <p
         className={cn(
           "mt-2 w-full truncate text-sm font-medium",
-          isFirst ? "text-foreground group-hover:text-primary transition-colors" : "text-muted-foreground group-hover:text-foreground transition-colors",
+          isFirst ? "text-foreground group-hover:text-brand-texto transition-colors" : "text-muted-foreground group-hover:text-foreground transition-colors",
         )}
         title={name}
       >

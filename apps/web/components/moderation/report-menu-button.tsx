@@ -4,14 +4,36 @@ import { useState, useRef, useEffect } from "react";
 import { MoreVertical, Flag, UserX, Loader2, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { REPORT_TARGET_LABELS, type ReportTargetType } from "@vicino/shared";
+import { ConfirmacionCuenta } from "@/components/cuentas/confirmacion-cuenta";
 import { ReportModal } from "./report-modal";
 import { useBlockUser } from "@/lib/moderation/use-block-user";
 
 /** Lo que sigue a «Reportar» en el menu. */
 const PALABRA_DEL_MENU: Record<ReportTargetType, string> = {
   ...REPORT_TARGET_LABELS,
-  listing: "este producto",
+  listing: "esta publicación",
 };
+
+const MARGEN_DEL_MENU = 8;
+
+/** El menu se abre hacia la izquierda de su boton: con el boton cerca de esa orilla, se recorre lo que falte para leerse entero. */
+function dentroDeLaPantalla(menu: HTMLElement | null) {
+  if (!menu) return;
+  // Una lista que se desliza tambien corta lo que se le sale.
+  let orilla = 0;
+  for (let caja = menu.parentElement; caja && caja !== document.body; caja = caja.parentElement) {
+    if (getComputedStyle(caja).overflowX !== "visible") orilla = Math.max(orilla, caja.getBoundingClientRect().left);
+  }
+  const falta = orilla + MARGEN_DEL_MENU - menu.getBoundingClientRect().left;
+  if (falta > 0) menu.style.transform = `translateX(${falta}px)`;
+}
+
+/**
+ * Junto a un mensaje el boton mide 26 px y se toca en 44: crece hacia arriba y a la derecha, donde no hay nada, para no
+ * tapar el mensaje de al lado ni el de abajo.
+ */
+const ZONA_JUNTO_AL_MENSAJE =
+  "relative after:absolute after:-top-3.5 after:-right-3.5 after:-bottom-1 after:-left-1 after:content-['']";
 
 interface ReportMenuButtonProps {
   targetType: ReportTargetType;
@@ -48,8 +70,10 @@ export function ReportMenuButton({
 }: ReportMenuButtonProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [confirmingBlock, setConfirmingBlock] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const blockUser = useBlockUser();
 
   // Cerrar menú al click fuera o tecla Escape
@@ -74,18 +98,24 @@ export function ReportMenuButton({
   if (hidden) return null;
 
   const targetWord = PALABRA_DEL_MENU[targetType];
+  const canBlock = !ocultarModeracion && targetType === "user" && Boolean(blockableUserId);
 
   function openReportModal() {
     setMenuOpen(false);
     setReportModalOpen(true);
   }
 
+  function askToBlock() {
+    setMenuOpen(false);
+    setConfirmingBlock(true);
+  }
+
   async function handleBlock() {
     if (!blockableUserId || blocking) return;
-    setMenuOpen(false);
     setBlocking(true);
     const ok = await blockUser(blockableUserId);
     setBlocking(false);
+    setConfirmingBlock(false);
     if (ok && onBlocked) onBlocked();
   }
 
@@ -113,12 +143,13 @@ export function ReportMenuButton({
     <>
       <div ref={wrapperRef} className="relative inline-block">
         <button
+          ref={triggerRef}
           type="button"
           onClick={() => setMenuOpen((o) => !o)}
           aria-label={ariaLabel}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
-          className={`p-1.5 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground transition-colors ${className}`}
+          className={`p-1.5 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground transition-colors ${targetType === "message" ? ZONA_JUNTO_AL_MENSAJE : ""} ${className}`}
           disabled={blocking}
         >
           {blocking ? (
@@ -130,6 +161,7 @@ export function ReportMenuButton({
 
         {menuOpen && (
           <div
+            ref={dentroDeLaPantalla}
             role="menu"
             className="absolute right-0 top-full mt-1 z-50 min-w-[180px] rounded-xl bg-[color:var(--bg-elev-2)] shadow-xl overflow-hidden p-1"
           >
@@ -157,11 +189,11 @@ export function ReportMenuButton({
               </button>
             )}
 
-            {!ocultarModeracion && targetType === "user" && blockableUserId && (
+            {canBlock && (
               <button
                 type="button"
                 role="menuitem"
-                onClick={handleBlock}
+                onClick={askToBlock}
                 className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-600 dark:text-red-400 rounded-lg hover:bg-red-500/10 text-left transition-colors"
               >
                 <UserX size={14} aria-hidden="true" />
@@ -179,6 +211,20 @@ export function ReportMenuButton({
           targetType={targetType}
           targetId={targetId}
           targetLabel={targetLabel}
+        />
+      )}
+
+      {canBlock && (
+        <ConfirmacionCuenta
+          open={confirmingBlock}
+          onClose={() => setConfirmingBlock(false)}
+          titulo={`¿Bloquear a ${targetLabel ?? "esta persona"}?`}
+          descripcion="No podrán escribirse, y ninguno verá el perfil ni las publicaciones del otro. Si tienen una venta por confirmar, podrás cancelarla en su chat. Puedes deshacer el bloqueo en Configuración, «Personas bloqueadas»."
+          confirmar="Bloquear"
+          botones="lg"
+          pendiente={blocking}
+          onConfirmar={handleBlock}
+          restaurarFoco={() => triggerRef.current?.focus()}
         />
       )}
     </>

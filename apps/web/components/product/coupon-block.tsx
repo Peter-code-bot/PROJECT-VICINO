@@ -29,7 +29,7 @@ export function CouponBlock({ coupons }: CouponBlockProps) {
   return (
     <>
       <section className="flex flex-col gap-2 px-1">
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-fg-dim">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
           Cupones disponibles
         </span>
         <button
@@ -86,9 +86,9 @@ export function CouponBlock({ coupons }: CouponBlockProps) {
             </li>
           ))}
         </ul>
-        <p className="mt-4 text-xs text-fg-dim">
-          Aplica el cupón directamente con el vendedor al confirmar la compra
-          en el chat de VICINO.
+        <p className="mt-4 text-xs text-fg-muted">
+          El descuento no se aplica solo: acuérdalo con quien vende, en el chat,
+          antes de confirmar la compra.
         </p>
       </BottomSheet>
     </>

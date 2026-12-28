@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { signInWithPassword } from "../actions";
+import { anotarLlegada } from "@/lib/auth/llegada";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { useEntrarConProveedor, type ProveedorDeEntrada } from "@/hooks/use-entrar-con-proveedor";
 import { hapticLight } from "@/lib/haptics";
@@ -13,9 +14,11 @@ import { guardarCorreoAuth, useCorreoAuth, limpiarCorreoAuth, hrefAuth } from "@
 import { reenviarCodigo } from "../actions";
 import { VerificarCodigo } from "../register/verificar-codigo";
 import { guardarPendiente, borrarPendiente } from "@/lib/auth/verificacion-pendiente";
+import { AvisoNavegadorDeOtraApp } from "@/components/auth/aviso-navegador-de-otra-app";
 import { LegalFooter } from "@/components/auth/legal-footer";
 import { PARAM_AGREGANDO, hrefAgregarCuenta } from "@/lib/cuentas/agregando-cuenta";
 import { AvisoAgregandoCuenta } from "@/components/cuentas/aviso-agregando-cuenta";
+import { traerALaVista } from "@/lib/traer-a-la-vista";
 import { ContinuarComo } from "@/components/cuentas/continuar-como";
 import { mensajeErrorDeLogin } from "@/lib/auth/mensaje-error-login";
 import { rutaDelCodigo } from "@/lib/auth/segundo-factor-al-entrar";
@@ -82,6 +85,9 @@ export function LoginForm() {
         } else if (result.requiereConfirmacion || msg.includes("email not confirmed")) {
           setSinConfirmar(true);
           setError("Te falta confirmar tu correo. Puedes pedir un código para continuar.");
+        } else if (result.error.startsWith("Demasiados intentos")) {
+          // Trae los minutos que faltan.
+          setError(result.error);
         } else if (msg.includes("too many requests") || msg.includes("demasiadas")) {
           setError("Demasiados intentos. Espera un momento e intenta de nuevo.");
         } else {
@@ -91,8 +97,10 @@ export function LoginForm() {
       }
       limpiarCorreoAuth();
       borrarPendiente();
+      // Reemplaza: si esta página queda en el historial, «atrás» cae en ella y vuelve a mandar al mismo sitio.
+      anotarLlegada(destino);
       const siguiente = destinoAutenticadoSeguro(destino);
-      router.push(result.faltaCodigo ? rutaDelCodigo(siguiente) : siguiente);
+      router.replace(result.faltaCodigo ? rutaDelCodigo(siguiente) : siguiente);
       router.refresh();
     } catch (err) {
       setError(esTope(err)
@@ -131,16 +139,19 @@ export function LoginForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      <AvisoNavegadorDeOtraApp />
+
       {agregando ? <AvisoAgregandoCuenta /> : (
         <ContinuarComo destino={destino} entrando={entrandoGuardada} setEntrando={setEntrandoGuardada}
           bloqueado={loading || proveedor.ocupado} setError={mostrarError} setEmail={cambiarCorreo} />
       )}
+      {/* Otro motivo, otro recuadro: al tocar, el que vino en la dirección sigue puesto un momento y React solo le cambiaría el texto. */}
       {errorMostrado && (
-        <div role="alert" className="rounded-xl bg-[rgba(255,59,48,0.08)] p-3 text-sm text-[color:var(--danger)] shadow-[inset_0_0_0_1px_rgba(255,59,48,0.25)]">
+        <div key={errorMostrado} ref={traerALaVista} role="alert" className="rounded-xl bg-[rgba(255,59,48,0.08)] p-3 text-sm text-[color:var(--danger)] shadow-[inset_0_0_0_1px_rgba(255,59,48,0.25)]">
           {errorMostrado}
         </div>
       )}
-      {sinConfirmar && <button type="button" disabled={ocupado} onClick={() => void confirmarCorreo()} className="min-h-12 w-full rounded-xl border border-primary px-4 py-3 text-sm font-semibold text-primary">Enviar código de confirmación</button>}
+      {sinConfirmar && <button type="button" disabled={ocupado} onClick={() => void confirmarCorreo()} className="min-h-12 w-full rounded-xl border border-primary px-4 py-3 text-sm font-semibold text-brand-texto">Enviar código de confirmación</button>}
 
       <div className="space-y-2">
         <label htmlFor="email" className="text-sm font-medium text-foreground/80">
@@ -165,7 +176,7 @@ export function LoginForm() {
           <Link
             href={hrefAuth("/forgot-password", destino)}
             onClick={() => guardarCorreoAuth(email)}
-            className="text-xs font-medium text-primary hover:text-primary/80 transition-colors"
+            className="text-xs font-medium text-brand-texto hover:underline transition-colors"
           >
             ¿Olvidaste?
           </Link>
@@ -201,7 +212,7 @@ export function LoginForm() {
           <span className="w-full border-t border-border/50" />
         </div>
         <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-auth-card px-3 text-muted-foreground/60 font-medium tracking-wider">o continuar con</span>
+          <span className="bg-auth-card px-3 text-muted-foreground font-medium tracking-wider">o continuar con</span>
         </div>
       </div>
 
@@ -238,7 +249,7 @@ export function LoginForm() {
       <p className="text-center text-sm text-muted-foreground pt-2">
         ¿No tienes cuenta?{" "}
         {/* Conserva el destino al saltar a registro. */}
-        <Link href={hrefRegistro} className="font-semibold text-primary hover:underline">
+        <Link href={hrefRegistro} className="font-semibold text-brand-texto hover:underline">
           Regístrate gratis
         </Link>
       </p>

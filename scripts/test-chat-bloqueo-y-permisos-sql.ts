@@ -94,22 +94,36 @@ function aceptado(intento: Intento, queHizo: string) {
 }
 
 /** Lo que cada pantalla pide a messages, sacado del codigo de la web: asi se
- *  prueban sus consultas de verdad. Un select vacio pide todas las columnas. */
+ *  prueban sus consultas de verdad. Un select vacio pide todas las columnas.
+ *  Tambien cuenta lo que se pide incrustado en otra tabla, como el ultimo
+ *  mensaje de cada chat: messages!llave(columnas). */
 async function consultasDeLaWeb(): Promise<Array<{ archivo: string; columnas: string }>> {
   const consultas: Array<{ archivo: string; columnas: string }> = [];
+  const archivos: Array<{ nombre: string; codigo: string }> = [];
   for (const carpeta of ["app", "components", "hooks", "lib"]) {
     const base = path.join(root, "apps/web", carpeta);
     for (const nombre of await readdir(base, { recursive: true })) {
       if (!/\.tsx?$/.test(nombre) || /\.(test|spec)\.tsx?$/.test(nombre)) continue;
-      const codigo = await readFile(path.join(base, nombre), "utf8");
-      const pedidos = codigo.matchAll(/\.from\(\s*["'`]messages["'`]\s*\)([\s\S]{0,400}?)\.select\(\s*(?:(["'`])([\s\S]*?)\2|(\w+))?/g);
-      for (const [, medio = "", , literal, constante] of pedidos) {
-        if (medio.includes(".from(")) continue;
-        const lista = constante ? codigo.match(new RegExp(`const ${constante} = "([^"]+)"`))?.[1] : literal ?? "*";
-        if (!lista) throw new Error(`${nombre}: no encuentro la lista de columnas ${constante}`);
-        // Lo incrustado, como autor:profiles!autor_id(nombre), sale de otra tabla.
-        const columnas = lista.replace(/[\w:!]+\([^)]*\)/g, "").split(",").map((c) => c.trim()).filter(Boolean).join(", ");
-        consultas.push({ archivo: `${carpeta}/${nombre}`, columnas });
+      archivos.push({ nombre: `${carpeta}/${nombre}`.replaceAll("\\", "/"), codigo: await readFile(path.join(base, nombre), "utf8") });
+    }
+  }
+  for (const { nombre, codigo } of archivos) {
+    const pedidos = codigo.matchAll(/\.from\(\s*["'`]messages["'`]\s*\)([\s\S]{0,400}?)\.select\(\s*(?:(["'`])([\s\S]*?)\2|(\w+))?/g);
+    for (const [, medio = "", , literal, constante] of pedidos) {
+      if (medio.includes(".from(")) continue;
+      // La constante puede venir importada: primero en su archivo y luego en los demas.
+      const definicion = new RegExp(`const ${constante} = "([^"]+)"`);
+      const lista = constante
+        ? codigo.match(definicion)?.[1] ?? archivos.map((otro) => otro.codigo.match(definicion)?.[1]).find(Boolean)
+        : literal ?? "*";
+      if (!lista) throw new Error(`${nombre}: no encuentro la lista de columnas ${constante}`);
+      // Lo incrustado, como autor:profiles!autor_id(nombre), sale de otra tabla.
+      const columnas = lista.replace(/[\w:!]+\([^)]*\)/g, "").split(",").map((c) => c.trim()).filter(Boolean).join(", ");
+      consultas.push({ archivo: nombre, columnas });
+    }
+    for (const [, , seleccion = ""] of codigo.matchAll(/\.select\(\s*(["'`])([\s\S]*?)\1/g)) {
+      for (const [, columnas = ""] of seleccion.matchAll(/\bmessages(?:!\w+)*\(([^)]*)\)/g)) {
+        consultas.push({ archivo: nombre, columnas: columnas.trim() });
       }
     }
   }
@@ -274,6 +288,9 @@ async function montarBase() {
   await db.exec("ALTER TABLE products_services ENABLE ROW LEVEL SECURITY; CREATE POLICY visible_products ON products_services FOR SELECT USING(NOT is_hidden);");
   await aplicar("20261023010000_venta_chat_y_resenas_local.sql");
   await aplicar("20261024181849_venta_chat_precio_fijo_catalogo.sql");
+  // De los pagos (20261217090000), confirmar_venta solo mira esta columna.
+  await db.exec("ALTER TABLE sale_confirmations ADD COLUMN modo_cobro text NOT NULL DEFAULT 'directo';");
+  await aplicar("20261231001000_confirmar_venta_con_bloqueo.sql");
 }
 
 async function main() {
@@ -363,20 +380,48 @@ async function main() {
     aceptado(await enviar(B), "B escribe a A despues del desbloqueo");
   });
   // Los RPC SECURITY DEFINER aplican su propia regla de bloqueo y el guardia
-  // de la API no debe cambiarla: casi todos rechazan, y confirmar_venta deja
-  // cerrar a proposito una venta que ya estaba pendiente (20260925010000).
+  // de la API no debe cambiarla: todos rechazan. Todos los casos de
+  // confirmar_venta, en scripts/test-confirmar-venta-con-bloqueo-sql.ts.
   const revision = async () => Number(await scalar("SELECT producto_revision FROM chats WHERE id=$1", [chat]));
   const iniciarVenta = async (actor: string) => como(actor,
     "SELECT iniciar_confirmacion_venta($1,$2,$3,gen_random_uuid(),30,1)", [chat, pb, await revision()]);
-  await caso("control: con bloqueo, confirmar_venta cierra la venta que ya estaba pendiente", async () => {
-    const venta = aceptado(await iniciarVenta(A), "A inicia la confirmacion de venta").confirmation.id as string;
-    aceptado(await como(A, "SELECT confirmar_venta($1)", [venta]), "A confirma su lado");
-    await bloquear(B, A);
-    aceptado(await como(B, "SELECT confirmar_venta($1)", [venta]), "B cierra con bloqueo la venta que ya estaba pendiente");
-    assert.equal(await scalar("SELECT status::text FROM sale_confirmations WHERE id=$1", [venta]), "completed");
-    assert.equal(await scalar(
-      "SELECT count(*)::int FROM messages WHERE sale_confirmation_id=$1 AND message_type='sale_confirmed'", [venta]), 1);
-  });
+  for (const [bloquea, bloqueada] of [[A, B], [B, A]] as const) {
+    await caso(`control: con bloqueo de ${bloquea === A ? "A a B" : "B a A"}, confirmar_venta no cierra la venta que ya estaba pendiente; al quitarlo, si`, async () => {
+      const venta = aceptado(await iniciarVenta(A), "A inicia la confirmacion de venta").confirmation.id as string;
+      const confirmar = (quien: string) => como(quien, "SELECT confirmar_venta($1)", [venta]);
+      const quedo = async () => [await scalar("SELECT status::text FROM sale_confirmations WHERE id=$1", [venta]), await scalar(
+        "SELECT count(*)::int FROM messages WHERE sale_confirmation_id=$1 AND message_type='sale_confirmed'", [venta])];
+      await bloquear(bloquea, bloqueada);
+      assert.match(rechazado(await confirmar(B), "PT404", "B cerro la venta con un bloqueo"), /Chat no disponible/);
+      assert.equal(aceptado(await confirmar(A), "A repite la suya").alreadyConfirmed, true);
+      assert.deepEqual(await quedo(), ["pending_confirmation", 0]);
+      await db.query("DELETE FROM user_blocks WHERE blocker_id=$1 AND blocked_id=$2", [bloquea, bloqueada]);
+      aceptado(await confirmar(B), "B cierra la venta despues del desbloqueo");
+      assert.deepEqual(await quedo(), ["completed", 1]);
+    });
+  }
+  // Con un bloqueo de por medio cualquiera de las dos la puede cancelar: sin eso se quedaba atorada hasta vencer.
+  for (const [papel, quien, otra] of [["quien compra", A, B], ["quien vende", B, A]] as const) {
+    await caso(`con bloqueo, ${papel} puede leer y cancelar la venta pendiente; un tercero no, y no se escribe nada en el chat`, async () => {
+      const venta = aceptado(await iniciarVenta(A), "A inicia la confirmacion de venta").confirmation.id as string;
+      await bloquear(otra, quien);
+      rechazado(await como(quien, "SELECT get_chat_operations($1)", [chat]), "PT404", "el chat con bloqueo dio sus ventas");
+      const leer = "SELECT id FROM sale_confirmations WHERE chat_id=$1 AND status='pending_confirmation'";
+      assert.equal(aceptado(await como(quien, leer, [chat]), "leer la venta pendiente con bloqueo"), venta);
+      assert.equal(aceptado(await como(C, leer, [chat]), "C busca la venta"), undefined, "C leyo una venta ajena");
+
+      // Lo que manda cancelSale, con la sesion de la persona.
+      const cancelar = (actor: string) => como(actor,
+        `UPDATE sale_confirmations SET status='cancelled', cancelled_at=now(), cancelled_by=$2, cancel_reason='Prueba'
+          WHERE id=$1 AND status='pending_confirmation' RETURNING id`, [venta, actor]);
+      const mensajes = () => scalar("SELECT count(*)::int FROM messages WHERE chat_id=$1", [chat]);
+      const antes = await mensajes();
+      assert.equal(aceptado(await cancelar(C), "C intenta cancelar"), undefined, "C cancelo una venta ajena");
+      assert.equal(aceptado(await cancelar(quien), "cancelar con bloqueo"), venta);
+      assert.equal(await scalar("SELECT status::text FROM sale_confirmations WHERE id=$1", [venta]), "cancelled");
+      assert.equal(await mensajes(), antes);
+    });
+  }
   await caso("control: con bloqueo, iniciar_conversacion sigue rechazando", async () => {
     await bloquear(B, A);
     const mensaje = rechazado(await como(A, "SELECT iniciar_conversacion($1,$2,'compra',gen_random_uuid())", [B, pb]),
@@ -403,10 +448,10 @@ async function main() {
   // usuario. Los de sistema que dejan los RPC de venta no son abuso.
   await caso("auditoria: las filas 81 y 82 solo cuentan mensajes de usuario escritos tras el bloqueo", async () => {
     const venta = aceptado(await iniciarVenta(A), "A inicia la confirmacion de venta").confirmation.id as string;
-    aceptado(await como(A, "SELECT confirmar_venta($1)", [venta]), "A confirma su lado");
-    // Todo el caso vive en una transaccion (mismo now()): el bloqueo va una hora antes.
-    await db.query("INSERT INTO user_blocks(blocker_id, blocked_id, created_at) VALUES ($1,$2, now() - interval '1 hour')", [B, A]);
     aceptado(await como(B, "SELECT confirmar_venta($1)", [venta]), "B cierra la venta pendiente");
+    // Todo el caso vive en una transaccion (mismo now()): el bloqueo va una hora antes, y asi los dos mensajes de la
+    // venta quedan escritos tras el.
+    await db.query("INSERT INTO user_blocks(blocker_id, blocked_id, created_at) VALUES ($1,$2, now() - interval '1 hour')", [B, A]);
     // Un mensaje de usuario de A tras el bloqueo, como los que dejaba pasar el
     // hueco 1 (como postgres, que no pasa por el guardia de la API).
     await db.query("INSERT INTO messages(chat_id, autor_id, texto) VALUES ($1,$2,'hola')", [chat, A]);
@@ -468,7 +513,7 @@ async function main() {
       "oculto_para_comprador", "oculto_para_vendedor", "deleted_at_comprador", "deleted_at_vendedor"]);
   });
   await caso("control: ocultar el chat (hideChat) sigue funcionando", async () => {
-    aceptado(await como(A, "UPDATE chats SET oculto_para_comprador=true, deleted_at_comprador=now() WHERE id=$1 RETURNING id", [chat]), "A oculta su chat");
+    aceptado(await como(A, "UPDATE chats SET oculto_para_comprador=true, deleted_at_comprador=now(), no_leidos_comprador=0 WHERE id=$1 RETURNING id", [chat]), "A oculta su chat");
   });
   await caso("control: marcar como leido sigue funcionando", async () => {
     await db.query("UPDATE chats SET no_leidos_comprador=3 WHERE id=$1", [chat]);
@@ -539,7 +584,7 @@ async function main() {
   if (lectura) await db.exec(lectura);
   await caso("lectura: authenticated lee messages por columnas, sin la interna de metricas", async () => {
     assert.equal(await scalar("SELECT has_table_privilege('authenticated','public.messages','SELECT')"), false);
-    assert.deepEqual(await columnasCon("messages", "SELECT"), leidasAntes.filter((columna) => columna !== "metricas_contexto_id"));
+    assert.deepEqual(await columnasCon("messages", "SELECT"), leidasAntes.filter((columna: string) => columna !== "metricas_contexto_id"));
     for (const quien of [A, B]) {
       rechazado(await como(quien, "SELECT metricas_contexto_id FROM messages LIMIT 1"), "42501", "leyo la columna interna");
       rechazado(await como(quien, "SELECT * FROM messages LIMIT 1"), "42501", "leyo la tabla entera");
@@ -549,6 +594,8 @@ async function main() {
     aceptado(await enviar(A), "A envia");
     const consultas = await consultasDeLaWeb();
     assert.ok(consultas.length >= 6, `solo encontre ${consultas.length} consultas`);
+    // La lista de chats lee messages incrustado en chats: que siga a la vista de esta prueba.
+    assert.ok(consultas.some(({ archivo }) => archivo === "lib/chat/lista-core.ts"), "no encontre el ultimo mensaje de la lista de chats");
     for (const { archivo, columnas } of consultas) {
       aceptado(await como(B, `SELECT ${columnas} FROM messages WHERE chat_id=$1`, [chat]), `${archivo} pide ${columnas}`);
     }

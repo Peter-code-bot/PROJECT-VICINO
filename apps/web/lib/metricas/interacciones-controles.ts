@@ -38,7 +38,9 @@ const acciones = {
 
 type Accion = keyof typeof acciones;
 const accionesLocales = {
-  inicio: ["explorar_mapa", "ir_solicitudes", "ir_comunidades"],
+  inicio: ["explorar_mapa", "ir_solicitudes", "ir_comunidades", "ver_todas_categorias", "quitar_filtro_categoria"],
+  tienda: ["abrir_enlace_externo"],
+  buscar: ["ejecutar_busqueda", "aplicar_filtros", "abrir_publicacion"],
   mapa: ["limpiar_busqueda", "ver_busqueda", "ver_zonas", "ocultar_zonas", "seleccionar_zona", "ver_area"],
   solicitudes: ["abrir_crear_solicitud", "abrir_oferta", "enviar_oferta", "aceptar_y_chatear"],
   chat: [
@@ -81,7 +83,7 @@ const rutasPrivadas = new Set([
   "admin", "api", "auth", "callback", "login", "register", "forgot-password",
   "reset-password", "confirmar-cuenta", "eliminar-cuenta", "cuenta-eliminada",
   "completar-perfil", "bienvenida", "activar-notificaciones", "empezar-a-vender",
-  "privacidad", "terminos",
+  "privacidad", "terminos", "borrado-de-datos",
 ]);
 
 export function seccionDeInteraccion(pathname: string, feed: string | null): SeccionDeInteraccion | null {
@@ -132,4 +134,11 @@ export function eventoDeControl(seccion: SeccionDeInteraccion, control: Element)
   const tipo = control.matches("a[href], [role='link']") ? "enlace"
     : control.matches("button, input[type='button'], input[type='submit'], [role='button']") ? "boton" : "control";
   return `${seccion}:${tipo}_${firmaControl(control)}`;
+}
+
+export function eventoDeFormulario(seccion: SeccionDeInteraccion, form: Element): EventoDeControl | null {
+  const accion = form.getAttribute("data-interaccion-submit");
+  if (!accion || accion === "vista" || accion === "publicacion_creada") return null;
+  const evento = `${seccion}:${accion}`;
+  return esEventoDeControl(evento) ? evento : null;
 }

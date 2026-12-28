@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ScrollText, X } from "lucide-react";
+import { textoLegal } from "@vicino/shared";
+import { diaDelCambio, DOCUMENTOS_LEGALES, esDocumentoLegal } from "@/lib/legal/documentos";
 
 export type AvisoLegal = {
   documento: string;
@@ -11,15 +13,14 @@ export type AvisoLegal = {
   resumen: string;
 };
 
-const NOMBRE: Record<string, string> = {
-  aviso: "Aviso de Privacidad",
-  terminos: "Términos y Condiciones",
-};
-
-const RUTA: Record<string, string> = {
-  aviso: "/privacidad",
-  terminos: "/terminos",
-};
+/** El texto que viene, en su direccion. Si esta web todavia no lo tiene, el que vale hoy, y lo dice. */
+function rutaDelAviso(a: AvisoLegal, avisos: AvisoLegal[]): string {
+  const { vigente, proximo } = DOCUMENTOS_LEGALES[esDocumentoLegal(a.documento) ? a.documento : "aviso"];
+  if (!textoLegal(a.documento, a.version)) return vigente;
+  // Con dos cambios anunciados del mismo documento, la direccion a secas abre el primero.
+  const esElPrimero = avisos.find((b) => b.documento === a.documento) === a;
+  return esElPrimero ? proximo : `${proximo}?version=${encodeURIComponent(a.version)}`;
+}
 
 const clave = (a: AvisoLegal) => `vicino:aviso-legal:${a.documento}:${a.version}`;
 
@@ -37,8 +38,8 @@ const clave = (a: AvisoLegal) => `vicino:aviso-legal:${a.documento}:${a.version}
  * cierre se recuerda por documento Y version, asi que la siguiente version
  * vuelve a anunciarse aunque esta se haya cerrado.
  *
- * La fecha se pinta en el huso del navegador y no en el del servidor: quien lo
- * lee necesita saber cuando le entra en vigor a ELLA.
+ * La fecha es la de la Ciudad de Mexico, la misma que dice la pagina del texto que
+ * viene: con la del navegador, el aviso y el documento podian decir dias distintos.
  */
 export function BannerCambioLegal({ avisos }: { avisos: AvisoLegal[] }) {
   const [cerrados, setCerrados] = useState<Set<string>>(new Set());
@@ -84,29 +85,23 @@ export function BannerCambioLegal({ avisos }: { avisos: AvisoLegal[] }) {
           className="flex items-start gap-3 rounded-2xl bg-[color:var(--card-2)] p-3 shadow-[inset_0_0_0_1px_var(--border)]"
         >
           <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand)]/10">
-            <ScrollText className="h-4 w-4 text-[color:var(--brand)]" />
+            <ScrollText className="h-4 w-4 text-brand-texto" />
           </span>
           <div className="min-w-0 flex-1 text-sm">
             <p className="font-semibold text-[color:var(--fg)]">
               Vamos a actualizar{" "}
-              {NOMBRE[a.documento] ?? "nuestros documentos legales"}
+              {esDocumentoLegal(a.documento) ? DOCUMENTOS_LEGALES[a.documento].nombre : "nuestros documentos legales"}
             </p>
             <p className="mt-0.5 text-[color:var(--fg-muted)]">{a.resumen}</p>
             <p className="mt-1 text-xs text-[color:var(--fg-muted)]">
               Entra en vigor el{" "}
-              <strong className="text-[color:var(--fg)]">
-                {new Date(a.vigente_desde).toLocaleDateString("es-MX", {
-                  day: "numeric",
-                  month: "long",
-                  year: "numeric",
-                })}
-              </strong>
-              .{" "}
+              <strong className="text-[color:var(--fg)]">{diaDelCambio(a.vigente_desde)}</strong>.{" "}
+              {/* Se ve de un renglon; la zona para tocar llega a 44 px. */}
               <Link
-                href={RUTA[a.documento] ?? "/privacidad"}
-                className="font-semibold text-[color:var(--brand)] underline"
+                href={rutaDelAviso(a, avisos)}
+                className="relative inline-block font-semibold text-brand-texto underline after:absolute after:-inset-x-1 after:-inset-y-3.5 after:content-['']"
               >
-                Leer el documento
+                {textoLegal(a.documento, a.version) ? "Leer el documento" : "Leer el documento actual"}
               </Link>
             </p>
           </div>
@@ -114,7 +109,7 @@ export function BannerCambioLegal({ avisos }: { avisos: AvisoLegal[] }) {
             type="button"
             onClick={() => cerrar(a)}
             aria-label="Cerrar el aviso"
-            className="shrink-0 rounded-full p-1 text-[color:var(--fg-dim)] transition-colors hover:text-[color:var(--fg)]"
+            className="relative shrink-0 rounded-full p-1 text-[color:var(--fg-dim)] transition-colors hover:text-[color:var(--fg)] after:absolute after:-inset-2.5 after:content-['']"
           >
             <X className="h-4 w-4" />
           </button>

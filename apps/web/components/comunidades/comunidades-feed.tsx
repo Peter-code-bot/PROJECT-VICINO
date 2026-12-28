@@ -6,9 +6,13 @@ import { ArrowRight, Clock, LocateFixed, Loader2, Plus, Users, MapPin } from "lu
 import { Button } from "glisse";
 import { formatRelativeTime } from "@vicino/shared";
 import { useGeolocation } from "@/hooks/useGeolocation";
-import { cargarDescubrir, cancelarSolicitud } from "@/app/(marketplace)/comunidades/actions";
+import { ElegirZona } from "@/components/home/hoja-de-zona";
+import { cancelarSolicitud } from "@/app/(marketplace)/comunidades/actions";
+import { alDia, cambiando } from "@/lib/comunidades/al-dia";
 import { tiempoQueFalta } from "@/lib/comunidades/errores";
-import { esFalloDeRed } from "@/lib/net/fallo-de-red";
+import { conRelacion } from "@/lib/comunidades/relacion";
+import { avisoDeRed, esFalloDeRed } from "@/lib/net/fallo-de-red";
+import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { replaceCommunityNavigationUrl } from "@/lib/navigation/retorno-comunidad";
 import type {
   PostComunidad,
@@ -18,6 +22,7 @@ import type {
   EstadoCuotaFundacion,
   CursorComunidad,
 } from "@/lib/comunidades/tipos";
+import { BuscarComunidades, Fallo } from "./buscar-comunidades";
 import { SubTabs, type SubTabComunidades } from "./sub-tabs";
 import { MuroComunidad } from "./muro-comunidad";
 import { CommunityCarousel } from "./community-carousel";
@@ -25,6 +30,11 @@ import { FundarDrawer } from "./fundar-drawer";
 import { AccesoPublicacionesGuardadas, PublicacionesGuardadas } from "./publicaciones-guardadas";
 import type { EstadoRelacion } from "./join-button";
 import { toast } from "sonner";
+
+const cargarDescubrir = enSegundoPlano("cargarDescubrir");
+
+/** Lo mas que da descubrir_comunidades de una vez: de ahi en adelante no estan todas. */
+const TOPE_DESCUBRIR = 30;
 
 interface ComunidadesFeedProps {
   user: { id: string; nombre: string; foto: string | null } | null;
@@ -116,7 +126,7 @@ export function ComunidadesFeed({
   useEffect(() => {
     if (tab !== "descubrir" || cercanas !== null || errorCercanas !== null || lat === null || lng === null || !user) return;
     let vivo = true;
-    cargarDescubrir({ lat, lng }).then(
+    alDia(() => cargarDescubrir({ lat, lng })).then(
       (r) => {
         if (!vivo) return;
         if (r.error) setErrorCercanas(r.error);
@@ -128,11 +138,7 @@ export function ComunidadesFeed({
         // `errorCercanas` sigan en null, y la guarda del efecto impide
         // reintentar. Encima el rechazo salia a Sentry como bug.
         if (!vivo) return;
-        setErrorCercanas(
-          esFalloDeRed(err)
-            ? "Sin conexion. Revisa tu red e intentalo de nuevo."
-            : "No se pudieron cargar las comunidades cercanas.",
-        );
+        setErrorCercanas(avisoDeRed(err) ?? "No se pudieron cargar las comunidades cercanas.");
       },
     );
     return () => {
@@ -141,21 +147,7 @@ export function ComunidadesFeed({
   }, [tab, cercanas, errorCercanas, lat, lng, user]);
 
   function actualizarRelacion(id: string, estado: EstadoRelacion) {
-    setCercanas((prev) =>
-      prev
-        ? prev.map((c) =>
-            c.id === id
-              ? {
-                  ...c,
-                  soy_miembro: estado.soy_miembro,
-                  mi_rol: estado.mi_rol ?? "",
-                  solicitud_pendiente: estado.solicitud_pendiente,
-                  miembros_count: estado.miembros_count,
-                }
-              : c,
-          )
-        : prev,
-    );
+    setCercanas((prev) => (prev ? conRelacion(prev, id, estado) : prev));
   }
 
   async function cancelarMia(s: SolicitudMia) {
@@ -163,7 +155,7 @@ export function ComunidadesFeed({
     setSolicitudes((prev) => prev.filter((x) => x.id !== s.id));
     let r: Awaited<ReturnType<typeof cancelarSolicitud>>;
     try {
-      r = await cancelarSolicitud(s.id, s.community_id);
+      r = await cambiando(cancelarSolicitud(s.id, s.community_id));
     } catch (err) {
       // El onClick la llama con `void`: sin este catch el fallo de red salia
       // como rechazo no capturado y la fila se quedaba borrada de la lista
@@ -171,7 +163,7 @@ export function ComunidadesFeed({
       setSolicitudes(previo);
       toast.error(
         esFalloDeRed(err)
-          ? "Sin conexion. No se cancelo la solicitud."
+          ? "Sin conexión. No se canceló la solicitud."
           : "No se pudo cancelar la solicitud.",
       );
       return;
@@ -194,7 +186,7 @@ export function ComunidadesFeed({
           <div className="relative mx-auto mb-6 h-20 w-20">
             <div className="absolute inset-0 rotate-6 rounded-[20px] bg-[color:var(--brand-tint)]" />
             <div className="absolute inset-0 -rotate-3 rounded-[20px] bg-[color:var(--brand-tint)]" />
-            <div className="relative flex h-20 w-20 items-center justify-center rounded-[20px] bg-[color:var(--brand-tint-strong)] text-[color:var(--brand-hi)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
+            <div className="relative flex h-20 w-20 items-center justify-center rounded-[20px] bg-[color:var(--brand-tint-strong)] text-brand-texto shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
               <Users className="h-8 w-8" />
             </div>
           </div>
@@ -320,13 +312,13 @@ export function ComunidadesFeed({
             <AccesoPublicacionesGuardadas onAbrir={() => setVerGuardadas(true)} recuperarFoco={volverDeGuardadas} />
             {pendientes.length > 0 && (
               <section className="space-y-2">
-                <h3 className="px-1 text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--brand-hi)]">
+                <h3 className="px-1 text-[10.5px] font-bold uppercase tracking-[0.12em] text-brand-texto">
                   Solicitudes pendientes
                 </h3>
                 <div className="divide-y divide-[color:var(--border)]/20 overflow-hidden rounded-2xl bg-[color:var(--sidebar-bg)]">
                   {pendientes.map((s) => (
                     <div key={s.id} className="flex items-center gap-3 p-4">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color:var(--brand-tint)] text-[color:var(--brand-hi)]">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color:var(--brand-tint)] text-brand-texto">
                         <Clock className="h-5 w-5" />
                       </div>
                       <div className="min-w-0 flex-1">
@@ -368,22 +360,25 @@ export function ComunidadesFeed({
         )}
 
         {tab === "descubrir" && (
-          <div className="space-y-3">
+          <BuscarComunidades lat={lat} lng={lng} onEstado={actualizarRelacion}>
             {lat === null || lng === null ? (
               <EstadoVacio
                 icono={<MapPin className="h-7 w-7" />}
-                titulo="Activa tu ubicación"
-                texto="Las comunidades se ordenan por cercanía. Solo usamos tu zona aproximada."
+                titulo="Dinos dónde estás"
+                texto="Las comunidades se ordenan por cercanía. Usa tu ubicación o elige tu zona a mano; solo usamos tu zona aproximada."
               >
-                <button
-                  type="button"
-                  onClick={pedirGeo}
-                  disabled={geo.status === "loading"}
-                  className="inline-flex h-11 items-center gap-2 rounded-full bg-[color:var(--fg)] px-5 text-[14px] font-semibold text-[color:var(--bg)] transition-all hover:opacity-90 disabled:opacity-60"
-                >
-                  {geo.status === "loading" ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />}
-                  Usar mi ubicación
-                </button>
+                <div className="flex flex-wrap justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={pedirGeo}
+                    disabled={geo.status === "loading"}
+                    className="inline-flex h-12 items-center gap-2 rounded-xl bg-[color:var(--fg)] px-6 text-base font-semibold text-[color:var(--bg)] transition-all hover:opacity-90 disabled:opacity-60"
+                  >
+                    {geo.status === "loading" ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />}
+                    Usar mi ubicación
+                  </button>
+                  <ElegirZona />
+                </div>
                 {geo.status === "error" && <p className="mt-2 text-xs text-destructive">{geo.message}</p>}
               </EstadoVacio>
             ) : cargandoCercanas ? (
@@ -393,7 +388,7 @@ export function ComunidadesFeed({
                 ))}
               </div>
             ) : errorCercanas ? (
-              <p className="py-10 text-center text-sm text-[color:var(--fg-muted)]">{errorCercanas}</p>
+              <Fallo error={errorCercanas} onReintentar={() => setErrorCercanas(null)} />
             ) : cercanas && cercanas.length === 0 ? (
               // descubrir_comunidades excluye las comunidades donde ya soy
               // miembro: cero filas NO significa "no hay ninguna" si estoy
@@ -410,7 +405,7 @@ export function ComunidadesFeed({
               ) : (
                 <EstadoVacio
                   titulo="Nadie ha fundado una comunidad por aquí"
-                  texto="Tu zona todavía no tiene ninguna. Sé quien funde la primera: la verán las personas a menos de 5 km."
+                  texto="Tu zona todavía no tiene ninguna. Sé quien funde la primera: aquí la verán las personas a menos de 5 km."
                 >
                   {botonFundar}
                 </EstadoVacio>
@@ -419,11 +414,13 @@ export function ComunidadesFeed({
               <>
                 <CommunityCarousel items={cercanas ?? []} conBoton onEstado={actualizarRelacion} />
                 <p className="pt-2 text-center text-xs text-[color:var(--fg-dim)]">
-                  Se muestran las comunidades a menos de 5 km de tu zona.
+                  {(cercanas?.length ?? 0) >= TOPE_DESCUBRIR
+                    ? `Se muestran las ${TOPE_DESCUBRIR} comunidades más cercanas a tu zona.`
+                    : "Se muestran las comunidades a menos de 5 km de tu zona."}
                 </p>
               </>
             )}
-          </div>
+          </BuscarComunidades>
         )}
       </div>
 
@@ -449,7 +446,7 @@ export function ComunidadesFeed({
       </Button>}
 
       {fundar && (
-        <FundarDrawer onClose={() => setFundar(false)} lat={lat} lng={lng} cuotaInicial={cuota} />
+        <FundarDrawer userId={user.id} onClose={() => setFundar(false)} lat={lat} lng={lng} cuotaInicial={cuota} />
       )}
     </div>
   );
@@ -469,7 +466,7 @@ function EstadoVacio({
   return (
     <div className="px-2 py-14 text-center">
       <div className="mx-auto max-w-sm">
-        {icono && <div className="mx-auto mb-4 inline-flex h-16 w-16 items-center justify-center rounded-[18px] bg-[color:var(--brand-tint-strong)] text-[color:var(--brand-hi)] shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
+        {icono && <div className="mx-auto mb-4 inline-flex h-16 w-16 items-center justify-center rounded-[18px] bg-[color:var(--brand-tint-strong)] text-brand-texto shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]">
           {icono}
         </div>}
         <h3 className="mb-2 font-heading text-[20px] font-bold text-[color:var(--fg)]">{titulo}</h3>

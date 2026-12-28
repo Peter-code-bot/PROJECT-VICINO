@@ -59,7 +59,7 @@ async function main() {
     });
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
 
-    const preview = page.getByRole("region", { name: "Vista previa de México" });
+    const preview = page.getByRole("region", { name: "Vista previa de Puebla" });
     const image = preview.locator("img");
     const retry = preview.getByRole("button", { name: "Reintentar" });
     const requests = () => page.evaluate(() => (window as any).f.requests as number);

@@ -1,11 +1,11 @@
-import { Inbox, Package } from "lucide-react";
+import { Inbox, LayoutGrid, Package } from "lucide-react";
 import { IconoBuscar } from "@/components/vidrio/iconos";
 import { etiquetaCorte } from "@/lib/admin/actividad-panel";
 import { rankingsDeCategorias, type EstadisticasCategorias } from "@/lib/admin/estadisticas-categorias";
 
 const numero = new Intl.NumberFormat("es-MX");
-const grupos = ["buscadas", "solicitadas", "publicadas"] as const;
-const iconos = { buscadas: IconoBuscar, solicitadas: Inbox, publicadas: Package };
+const grupos = ["inicio", "buscadas", "solicitadas", "publicadas"] as const;
+const iconos = { inicio: LayoutGrid, buscadas: IconoBuscar, solicitadas: Inbox, publicadas: Package };
 
 export function EstadisticasCategoriasPanel({ datos, error }: { datos?: EstadisticasCategorias; error?: boolean }) {
   return (

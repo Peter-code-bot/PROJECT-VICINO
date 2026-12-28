@@ -15,7 +15,7 @@ import {
   MENSAJE_SE_PUEDE_REPETIR,
 } from "../../lib/comunidades/errores";
 import { MENSAJE_OTRA_VERSION } from "../../lib/sin-lanzar";
-import { buscarPorProp } from "../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp } from "../../lib/pruebas/cargar-real";
 import {
   ACCIONES_EVENTOS,
   ACCIONES_INVITACIONES,
@@ -387,6 +387,90 @@ test("borrar un comentario: si se corta, el comentario sigue ahi y el dialogo se
   assert.equal(dialogo().open, false);
 });
 
+const ACCIONES_MURO = "@/app/(marketplace)/comunidades/acciones-muro";
+const CURSOR = { created_at: "2026-12-22T08:00:00Z", id: "p1" };
+const VECINA = { id: "yo", nombre: "Yo", foto: null };
+
+/** Las listas que piden otra pagina, con esa pagina ya pedida. */
+const LISTAS: Record<string, (pedir: () => Promise<never>) => ReturnType<typeof pantalla>> = {
+  "los comentarios": async (pedir) => {
+    const hilo = await pantalla(
+      "hilo-publicacion.tsx",
+      "HiloPublicacion",
+      {
+        post: { id: "p1", community_id: COMUNIDAD, community_nombre: "Vecinos", comentarios_count: 1 },
+        comentarios: [], cursor: CURSOR, currentUser: VECINA, puedoComentar: false, puedoModerar: false,
+      },
+      { cargarComentarios: pedir },
+    );
+    await hilo.tocar("Cargar más comentarios");
+    return hilo;
+  },
+  "las guardadas, al abrirlas": async (pedir) => pantalla(
+    "publicaciones-guardadas.tsx",
+    "PublicacionesGuardadas",
+    { userId: "yo" },
+    {},
+    { primerEfecto: true, stubs: { [ACCIONES_MURO]: { cargarPublicacionesGuardadas: pedir } } },
+  ),
+};
+
+for (const [lista, abrir] of Object.entries(LISTAS)) {
+  test(`${lista}: desde una version anterior ofrece actualizar en vez de reintentar; sin red, reintentar`, async () => {
+    const vieja = await abrir(deOtraVersion);
+    await reposo();
+    vieja.uno("mensaje", MENSAJE_OTRA_VERSION);
+    assert.ok(!vieja.botones().includes("Reintentar"));
+
+    const sinRed = await abrir(cortada);
+    await reposo();
+    assert.ok(sinRed.botones().includes("Reintentar"));
+  });
+}
+
+test("las demas guardadas: desde una version anterior ofrece actualizar en vez de reintentar", async () => {
+  const primera = { items: [], nextCursor: CURSOR, total: 1 };
+  let pedidas = 0;
+  const guardadas = await pantalla(
+    "publicaciones-guardadas.tsx",
+    "PublicacionesGuardadas",
+    { userId: "yo" },
+    {},
+    {
+      primerEfecto: true,
+      stubs: { [ACCIONES_MURO]: { cargarPublicacionesGuardadas: async () => (pedidas++ === 0 ? primera : deOtraVersion()) } },
+    },
+  );
+  await reposo();
+  /** El listado va dentro de la pantalla: se pinta detras de ella, con sus propias casillas. */
+  const listado = () => {
+    const [, elemento] = (guardadas.arbol() as { props: { children: Array<{ type: (props: unknown) => unknown; props: { inicial?: object } }> } }).props.children;
+    assert.equal(elemento?.props.inicial, primera, "con la primera pagina se pinta el listado");
+    return elemento?.type(elemento.props);
+  };
+  const boton = () => buscarElementos(listado(), "button")[0]?.props as Props | undefined;
+  boton()?.onClick?.();
+  await reposo();
+  assert.equal(pedidas, 2);
+  assert.equal(buscarPorProp(listado(), "mensaje", MENSAJE_OTRA_VERSION).length, 1);
+  assert.equal(boton(), undefined);
+});
+
+for (const [error, ofrece] of [[MENSAJE_OTRA_VERSION, []], ["No se pudo cargar más contenido", ["Reintentar"]]] as const) {
+  test(`el muro: con «${error.slice(0, 21)}…» ofrece ${ofrece[0] ?? "Actualizar"}`, async () => {
+    const lista = { items: [], isLoading: false, hasMore: true, error };
+    const muro = await pantalla(
+      "muro-comunidad.tsx",
+      "MuroComunidad",
+      { communityId: null, currentUser: VECINA, initialPosts: [], initialCursor: CURSOR, puedoPublicar: false },
+      {},
+      { stubs: { "@/hooks/use-infinite-cursor": { useInfiniteCursor: () => lista } } },
+    );
+    muro.uno("mensaje", error);
+    assert.deepEqual(muro.botones(), ofrece);
+  });
+}
+
 for (const [etiqueta, compacto] of [["Publicar", false], ["Comentar", true]] as const) {
   test(`«${etiqueta}»: si se corta, lo dice, no da por hecho que fallo y conserva el texto`, async () => {
     let envios = 0;
@@ -411,7 +495,7 @@ for (const [etiqueta, compacto] of [["Publicar", false], ["Comentar", true]] as 
     await cuadro.tocar(etiqueta);
     await reposo();
     assert.equal(envios, 1);
-    assert.match(textoDe(cuadro.arbol()), /No sabemos si se envió\. Revisa tu conexión y mira si ya aparece/);
+    assert.match(textoDe(cuadro.arbol()), /No sabemos si se envió\. .* si ya se publicó, no saldrá dos veces\./);
     assert.equal(cuadro.uno("aria-label", "Escribe").value, "Hola vecinos");
     await cuadro.tocar(etiqueta);
     assert.equal(envios, 2, "se puede reintentar");
@@ -458,10 +542,10 @@ async function miembros(acciones: Record<string, unknown>) {
 test("miembros: si se corta «Sacar», nadie sale de la lista y el dialogo se puede cerrar", async () => {
   const seccion = await miembros({ expulsarMiembro: cortada });
   await seccion.tocar("Sacar a Ana");
-  seccion.uno("variant", "danger").onClick?.();
+  seccion.uno("children", "Sacar").onClick?.();
   await reposo();
   assert.deepEqual(seccion.avisos, [["mal", MENSAJE_SE_PUEDE_REPETIR]]);
-  assert.equal(seccion.uno("variant", "danger").loading, false);
+  assert.equal(seccion.uno("children", "Sacar").loading, false);
   assert.equal(seccion.uno("variant", "secondary").disabled, false, "«Cancelar» vuelve a servir");
   assert.deepEqual(seccion.quitadas, []);
 });
@@ -482,7 +566,7 @@ for (const [caso, vetar, aviso] of [
     });
     await seccion.tocar("Sacar a Ana");
     if (!vetar) (seccion.uno("type", "checkbox") as { onChange: (e: unknown) => void }).onChange({ target: { checked: false } });
-    seccion.uno("variant", "danger").onClick?.();
+    seccion.uno("children", "Sacar").onClick?.();
     await reposo();
     assert.deepEqual(seccion.quitadas, ["ana"]);
     assert.deepEqual(seccion.avisos, [["nota", aviso]]);
@@ -495,7 +579,7 @@ test("miembros: cualquier otro motivo al sacar se queda en el dialogo y no quita
   const motivo = "Un moderador solo puede sacar a miembros.";
   const seccion = await miembros({ expulsarMiembro: async () => ({ error: motivo }) });
   await seccion.tocar("Sacar a Ana");
-  seccion.uno("variant", "danger").onClick?.();
+  seccion.uno("children", "Sacar").onClick?.();
   await reposo();
   assert.deepEqual(seccion.quitadas, []);
   assert.deepEqual(seccion.avisos, [["mal", motivo]]);
@@ -591,7 +675,7 @@ test("miembros e invitar: desde una pagina de la version anterior, el aviso no i
   await conMiembros.tocar("Quitar veto a Beto");
   await reposo();
   await conMiembros.tocar("Sacar a Ana");
-  conMiembros.uno("variant", "danger").onClick?.();
+  conMiembros.uno("children", "Sacar").onClick?.();
   await reposo();
   assert.deepEqual(conMiembros.avisos, [AVISO_DE_OTRA_VERSION, AVISO_DE_OTRA_VERSION]);
 
