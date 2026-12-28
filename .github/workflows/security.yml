@@ -1150,6 +1150,7 @@ jobs:
           GUIONES: |
             scripts/staging/fixtures.test.mjs
             scripts/test-adjuntos-chat.ts
+            scripts/test-carga-k6.mjs
             scripts/test-catalogo-chat.ts
             scripts/test-destino-seguro.ts
             scripts/test-frontend-lifecycle.ts
