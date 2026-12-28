@@ -495,8 +495,10 @@ export function ProfileForm({ profile, activeProductCount, vieneAVender = false,
           className="space-y-3 rounded-2xl border border-destructive/45 bg-card p-4 text-sm">
           <h2 id="disable-seller-title" className="font-semibold">¿Desactivar Modo Vendedor?</h2>
           <div id="disable-seller-description" className="space-y-2 text-muted-foreground">
-            <p>Se pausarán tus publicaciones activas y se quitarán tus enlaces de contacto y redes del perfil público.</p>
-            {activeProductCount > 0 && <p>{activeProductCount === 1 ? "Tu publicación activa se conservará." : `Se conservarán tus ${activeProductCount} publicaciones activas.`}</p>}
+            {activeProductCount > 0 && <p>{activeProductCount === 1
+              ? "Tu publicación activa se pausará y dejará de verse; se conservará."
+              : `Tus ${activeProductCount} publicaciones activas se pausarán y dejarán de verse; se conservarán.`}</p>}
+            <p>Tus enlaces de contacto y redes se quitarán de tu perfil público.</p>
             <p>Para volver a publicar o mostrar tus publicaciones tendrás que reactivar el modo. Conservaremos los datos de tu negocio y tus métodos de pago.</p>
           </div>
           <div className="flex flex-wrap gap-2">

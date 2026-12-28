@@ -41,7 +41,7 @@ async function abrir(quien: string, solicitud: Fila = {}, returnTo?: string) {
       "@/components/solicitudes/offers-list": { OffersList },
       "@/components/solicitudes/volver-a-pedir": { VolverAPedir },
     },
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/solicitudes/request-navigation", "@/lib/perfil/inicial-de-nombre"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/solicitudes/mis-solicitudes", "@/lib/solicitudes/request-navigation", "@/lib/perfil/inicial-de-nombre"] },
   });
   const arbol = await Solicitud({ params: Promise.resolve({ id: ID }), searchParams: Promise.resolve({ returnTo }) });
   return {

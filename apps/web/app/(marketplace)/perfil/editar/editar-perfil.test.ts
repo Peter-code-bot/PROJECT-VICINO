@@ -20,7 +20,7 @@ async function montarFormulario(
   profile: object,
   respuesta: object = { saved: {}, fieldErrors: {} },
   tieneConfirmacionVisibilidad = false,
-  { sesionCerrada = false } = {},
+  { sesionCerrada = false, activeProductCount = 0 } = {},
 ) {
   const pintor = pintorDeCliente();
   const guardar = espia<[FormData]>();
@@ -50,7 +50,7 @@ async function montarFormulario(
       window: { location, history: { pushState: cambiarRuta, replaceState: cambiarRuta }, scrollTo: () => {}, addEventListener: () => {}, removeEventListener: () => {} },
     },
   });
-  const props = { profile, activeProductCount: 0, tieneConfirmacionVisibilidad };
+  const props = { profile, activeProductCount, tieneConfirmacionVisibilidad };
   const pintado = pintor.montar(ProfileForm, props);
   const cambiarCampo = (campo: string, valor: string, seccion = "datos-personales") => {
     ruta = `?seccion=${seccion}&campo=${campo}`;
@@ -160,7 +160,7 @@ test("los saltos de línea de Windows cuentan una vez y no marcan un cambio", as
 });
 
 test("el aviso de desactivar exige confirmación, Escape lo cierra y cancelar conserva los cambios pendientes", async () => {
-  const formulario = await montarFormulario(VENDEDOR, { saved: { es_vendedor: false, seller_type: "casual" }, fieldErrors: {} });
+  const formulario = await montarFormulario(VENDEDOR, { saved: { es_vendedor: false, seller_type: "casual" }, fieldErrors: {} }, false, { activeProductCount: 2 });
   formulario.cambiarCampo("bio", "La bio nueva");
   formulario.editarModo(false);
   await formulario.tocar("Guardar cambios");
@@ -182,6 +182,22 @@ test("el aviso de desactivar exige confirmación, Escape lo cierra y cancelar co
   formulario.ruta("?seccion=datos-personales&campo=bio");
   assert.equal(buscarPorProp(formulario.arbol(), "field", "bio")[0]?.value, "La bio nueva");
 });
+
+for (const [cuantas, dice] of [
+  [3, "Tus 3 publicaciones activas se pausarán y dejarán de verse; se conservarán."],
+  [1, "Tu publicación activa se pausará y dejará de verse; se conservará."],
+  [0, ""],
+] as const) {
+  test(`al desactivar con ${cuantas} activas, dice una sola vez qué les pasa`, async () => {
+    const formulario = await montarFormulario(VENDEDOR, undefined, false, { activeProductCount: cuantas });
+    formulario.editarModo(false);
+    await formulario.tocar("Guardar cambios");
+    const [descripcion] = buscarPorProp(formulario.arbol(), "id", "disable-seller-description");
+    const texto = textoDe(descripcion?.children);
+    assert.ok(texto.startsWith(`${dice}Tus enlaces de contacto y redes se quitarán de tu perfil público.`), texto);
+    assert.doesNotMatch(texto.slice(dice.length), /pausar|activas?\b/);
+  });
+}
 
 test("useSalirSinGuardar refleja cambios pendientes y Volver al perfil usa ConfirmacionCuenta", async () => {
   const formulario = await montarFormulario(COMPRADOR, { saved: { bio: "Bio actualizada" }, fieldErrors: {} });

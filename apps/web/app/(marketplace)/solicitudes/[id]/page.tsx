@@ -10,6 +10,7 @@ import { FotoPublicacion } from "@/components/product/foto-publicacion";
 import { CerrarSolicitud } from "@/components/solicitudes/cerrar-solicitud";
 import { OffersList } from "@/components/solicitudes/offers-list";
 import { VolverAPedir } from "@/components/solicitudes/volver-a-pedir";
+import { leerEstado } from "@/lib/solicitudes/mis-solicitudes";
 import { safeRequestReturn } from "@/lib/solicitudes/request-navigation";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
@@ -65,7 +66,6 @@ function EtiquetasCategoria({
 
 function timeLeft(dateStr: string): string {
   const diff = new Date(dateStr).getTime() - Date.now();
-  if (diff <= 0) return "Expirada";
   const hrs = Math.floor(diff / (1000 * 60 * 60));
   if (hrs < 1) return "Menos de 1h";
   if (hrs < 24) return `${hrs}h restantes`;
@@ -174,7 +174,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
 
   // Nulo si no se pudo contar: el título se queda sin número y no se dice que no hay.
   const total = isOwner ? (responses?.length ?? 0) : conteo.data;
-  const isOpen = request.status === "open" && new Date(request.expires_at) > new Date();
+  const { abierta: isOpen, comoEsta } = leerEstado(request.status, request.expires_at, new Date());
 
   const buyerProfile = request.profiles as unknown as {
     nombre: string;
@@ -195,8 +195,8 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
             Solicitud
           </h1>
           {!isOpen && (
-            <span className="ml-auto rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
-              {request.status === "closed" ? "Cerrada" : "Expirada"}
+            <span className="ml-auto shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
+              {comoEsta}
             </span>
           )}
         </div>

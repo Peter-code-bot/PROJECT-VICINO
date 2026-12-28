@@ -102,7 +102,7 @@ export default async function ReviewPage({ searchParams }: Props) {
       {existingReview ? (
         <div className="space-y-3 rounded-xl border border-border/50 bg-card p-4">
           {!existingReview.visible && (
-            <p className="text-sm text-muted-foreground">Está oculta por moderación.</p>
+            <p className="text-sm text-muted-foreground">Está oculta: solo tú la ves.</p>
           )}
           <div role="img" aria-label={`${existingReview.rating} de 5 estrellas`}>
             <RatingStars rating={existingReview.rating} size="lg" />

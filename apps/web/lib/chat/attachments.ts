@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChatAttachment } from "@vicino/shared";
+import { conTope, esTope } from "../auth/con-tope";
 import { traducirError } from "../errores/traducir";
 import { reportarError } from "../observability/reportar";
 
@@ -21,6 +22,13 @@ const CALIDAD = 0.82;
  * puerta abierta. Se vuelven a firmar al recargar.
  */
 export const FIRMA_TTL_SEGUNDOS = 3600;
+
+/**
+ * Lo que se espera a que suba cada foto, ya comprimida: holgado con mala señal.
+ * No cancela nada, solo se deja de esperar; asi una red colgada no deja el boton
+ * de enviar girando sin fin.
+ */
+export const TOPE_POR_FOTO_MS = 90_000;
 
 export type FotoComprimida = { blob: Blob; w: number; h: number };
 
@@ -80,6 +88,10 @@ export async function subirAdjuntos(
   userId: string,
   files: File[],
 ): Promise<ChatAttachment[]> {
+  const bucket = supabase.storage.from(CHAT_BUCKET);
+  // Best-effort: si la limpieza tambien falla no se puede hacer nada mas desde aqui.
+  // No se espera: con la red colgada tampoco contesta, y nadie sabria que fallo.
+  const quitar = (rutas: string[]) => void bucket.remove(rutas).catch(() => {});
   const subidos: string[] = [];
   const adjuntos: ChatAttachment[] = [];
 
@@ -91,9 +103,13 @@ export async function subirAdjuntos(
       });
       const path = `${chatId}/${userId}/${crypto.randomUUID()}.webp`;
 
-      const { error } = await supabase.storage
-        .from(CHAT_BUCKET)
-        .upload(path, blob, { contentType: "image/webp", cacheControl: "3600" });
+      const subida = bucket.upload(path, blob, { contentType: "image/webp", cacheControl: "3600" });
+      const { error } = await conTope(subida, TOPE_POR_FOTO_MS).catch((fallo: unknown): never => {
+        if (!esTope(fallo)) throw fallo;
+        // La subida sigue por su cuenta: si al final llega, ya no es de ningun mensaje.
+        subida.then((tarde) => { if (!tarde.error) quitar([path]); }, () => {});
+        throw new Error("una de ellas tardó demasiado en subir. Intenta de nuevo.", { cause: fallo });
+      });
       if (error) {
         // El chat lo pinta detras de "No se pudieron enviar las fotos: ". La causa la mira el reclamo de un pago.
         const mensaje = traducirError(error, "no se pudo subir una de ellas. Intenta de nuevo.", (e) => reportarError(e, { tags: { action: "subirAdjuntos" } }));
@@ -105,12 +121,7 @@ export async function subirAdjuntos(
     }
     return adjuntos;
   } catch (error) {
-    if (subidos.length > 0) {
-      // Best-effort: si la limpieza tambien falla no se puede hacer nada mas
-      // desde aqui, y tapar el error original con el de la limpieza dejaria a
-      // la persona sin saber por que no se envio su foto.
-      await supabase.storage.from(CHAT_BUCKET).remove(subidos).catch(() => {});
-    }
+    if (subidos.length > 0) quitar(subidos);
     throw error;
   }
 }

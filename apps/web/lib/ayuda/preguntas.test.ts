@@ -80,6 +80,13 @@ test("los topes salen de donde la app los aplica", () => {
   }
 });
 
+test("de editar el perfil dice con qué botón se guarda cada cosa", () => {
+  const texto = respuesta("editar-mi-perfil");
+  assert.match(texto, /«Listo»/);
+  assert.match(texto, /La foto[^.]*«Guardar cambios»/);
+  assert.match(texto, /El correo de la cuenta no se puede cambiar\./);
+});
+
 test("con el pago con tarjeta apagado se lee lo de hoy: nadie manda a un botón que no sale", () => {
   assert.deepEqual(TEMAS_DE_AYUDA, APAGADA);
   assert.doesNotMatch(todoDe(APAGADA), /stripe|con tarjeta|tu banco|«(Pagar al recibir|Cancelar pago|Reportar un problema|Cobros con tarjeta)»/i);

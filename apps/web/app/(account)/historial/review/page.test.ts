@@ -49,9 +49,11 @@ test("una venta ya reseñada enseña esa reseña, con estrellas, texto y fotos, 
   assert.equal(lectura.get("reviewer_id"), `eq.${COMPRADOR.id}`, "solo se enseña la propia");
 });
 
-test("si la reseña está oculta lo dice, y no la da por publicada", async () => {
+// También nace oculta la de una cuenta del equipo, sin que nadie la moderara.
+test("si la reseña está oculta lo dice, sin decir quién la ocultó, y no la da por publicada", async () => {
   const { html } = await abrir({ ...RESENA, visible: false });
-  assert.match(html, /Está oculta por moderación/);
+  assert.match(html, /Está oculta: solo tú la ves\./);
+  assert.doesNotMatch(html, /moderaci/);
   assert.match(html, /Llegó a tiempo/);
   assert.doesNotMatch(html, /publicada/);
 });

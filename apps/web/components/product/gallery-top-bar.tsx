@@ -184,7 +184,7 @@ export function GalleryTopBar({
           onSelect: () => cambiarEstado(seVe ? "pausado" : "disponible"),
         },
         ...(seVe && tipo === "producto" ? [{
-          label: "Marcar como agotada",
+          label: "Marcar agotada",
           icon: <PackageX aria-hidden="true" />,
           disabled: statusPending,
           onSelect: () => cambiarEstado("agotado"),

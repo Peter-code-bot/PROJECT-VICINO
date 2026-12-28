@@ -58,7 +58,7 @@ async function abrir(opciones: { solicitud?: RespuestaFalsa; ofertas?: Respuesta
       "@/lib/supabase/server": { createClient: async () => cliente },
       "next/navigation": { notFound: () => { throw new NoEncontrada("notFound"); } },
     },
-    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/solicitudes/request-navigation", "@/lib/perfil/inicial-de-nombre"] },
+    aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/solicitudes/mis-solicitudes", "@/lib/solicitudes/request-navigation", "@/lib/perfil/inicial-de-nombre"] },
   });
   const pintar = () => Solicitud({ params: Promise.resolve({ id: ID }), searchParams: Promise.resolve({}) });
   return { pintar, sentry, peticiones };

@@ -59,7 +59,7 @@ test("la foto de la solicitud que no carga dice que no esta disponible, con su c
     },
     aislarEntrada: {
       reales: [
-        "@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/solicitudes/request-navigation", "@/lib/perfil/inicial-de-nombre",
+        "@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/solicitudes/mis-solicitudes", "@/lib/solicitudes/request-navigation", "@/lib/perfil/inicial-de-nombre",
         "@/components/product/foto-publicacion",
       ],
     },

@@ -13,6 +13,17 @@ import { tituloAcordado } from "@/lib/historial/titulo-acordado";
 import type { Json } from "@/types/database.types";
 import { RespondForm } from "./respond-form";
 
+/** La venta que se calificó: trae el nombre con que se vendió. */
+type Venta = { terms_snapshot: Json | null };
+type Publicacion = { id: string; titulo: string; categoria: string; slug: string | null; imagen_principal: string | null; product_categories?: unknown };
+
+/** La publicación de una reseña, con el nombre con que se vendió. */
+function loVendido(publicacion: Publicacion | Publicacion[] | null, venta: Venta | Venta[] | null) {
+  const product = Array.isArray(publicacion) ? publicacion[0] : publicacion;
+  const titulo = tituloAcordado((Array.isArray(venta) ? venta[0] : venta)?.terms_snapshot);
+  return { product: product ? { ...product, titulo: titulo ?? product.titulo } : null, titulo };
+}
+
 interface ReviewTabsProps {
   received: Array<{
     id: string;
@@ -27,10 +38,8 @@ interface ReviewTabsProps {
     // saldria un "1 ene 1970" con toda la pinta de fecha buena.
     created_at: string | null;
     profiles: { nombre: string } | { nombre: string }[] | null;
-    products_services:
-      | { id: string; titulo: string; categoria: string; slug: string | null; imagen_principal: string | null; product_categories?: unknown }
-      | { id: string; titulo: string; categoria: string; slug: string | null; imagen_principal: string | null; product_categories?: unknown }[]
-      | null;
+    products_services: Publicacion | Publicacion[] | null;
+    sale_confirmations: Venta | Venta[] | null;
   }>;
   given: Array<{
     id: string;
@@ -39,10 +48,8 @@ interface ReviewTabsProps {
     fotos?: string[] | null;
     created_at: string | null;
     profiles: { nombre: string } | { nombre: string }[] | null;
-    products_services:
-      | { id: string; titulo: string; categoria: string; slug: string | null; imagen_principal: string | null; product_categories?: unknown }
-      | { id: string; titulo: string; categoria: string; slug: string | null; imagen_principal: string | null; product_categories?: unknown }[]
-      | null;
+    products_services: Publicacion | Publicacion[] | null;
+    sale_confirmations: Venta | Venta[] | null;
   }>;
   pending: Array<{
     id: string;
@@ -91,9 +98,6 @@ export function ReviewTabs({ received, given, pending }: ReviewTabsProps) {
           {received.length > 0 ? (
             received.map((r) => {
               const reviewer = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
-              const reviewedProduct = Array.isArray(r.products_services)
-                ? r.products_services[0]
-                : r.products_services;
               return (
                 <div key={r.id} className="rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)] p-4 space-y-2 overflow-hidden min-w-0">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
@@ -105,7 +109,7 @@ export function ReviewTabs({ received, given, pending }: ReviewTabsProps) {
                   <FotosDeResena fotos={r.fotos} />
                   <RespondForm reviewId={r.id} respuestaActual={r.respuesta} />
                   <div className="pt-2 border-t border-[color:var(--border)]">
-                    <ReviewProductLink product={reviewedProduct ?? null} />
+                    <ReviewProductLink {...loVendido(r.products_services, r.sale_confirmations)} />
                   </div>
                 </div>
               );
@@ -124,9 +128,6 @@ export function ReviewTabs({ received, given, pending }: ReviewTabsProps) {
           {given.length > 0 ? (
             given.map((r) => {
               const reviewed = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
-              const reviewedProduct = Array.isArray(r.products_services)
-                ? r.products_services[0]
-                : r.products_services;
               return (
                 <div key={r.id} className="rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)] p-4 space-y-2 overflow-hidden min-w-0">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
@@ -137,7 +138,7 @@ export function ReviewTabs({ received, given, pending }: ReviewTabsProps) {
                   {r.comentario && <p className="text-sm text-[color:var(--fg-muted)] break-words">{r.comentario}</p>}
                   <FotosDeResena fotos={r.fotos} />
                   <div className="pt-2 border-t border-[color:var(--border)]">
-                    <ReviewProductLink product={reviewedProduct ?? null} />
+                    <ReviewProductLink {...loVendido(r.products_services, r.sale_confirmations)} />
                   </div>
                 </div>
               );
