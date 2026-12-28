@@ -239,7 +239,7 @@ export function HiloPublicacion({
       )}
 
       <section className="mt-4 px-4" aria-label="Comentarios">
-        {falloComentarios && <FalloDePagina error="No pudimos cargar los comentarios." />}
+        {falloComentarios && comentarios.length === 0 && <FalloDePagina error="No pudimos cargar los comentarios." />}
         {!falloComentarios && comentarios.length + ultimos.length === 0 && !isLoading && (
           <p className="py-8 text-center text-sm text-[color:var(--fg-muted)]">
             {puedoComentar ? "Nadie ha comentado todavía. Sé la primera persona." : "Nadie ha comentado todavía."}

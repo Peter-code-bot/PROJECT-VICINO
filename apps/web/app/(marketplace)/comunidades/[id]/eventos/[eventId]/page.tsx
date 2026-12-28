@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { enforce, getClientIp, paginaRateLimit } from "@/lib/rate-limit";
 import { loginPara } from "@/lib/auth/acceso-invitado";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
+import { HiloConservado } from "@/components/comunidades/hilo-conservado";
 import { HiloPublicacion } from "@/components/comunidades/hilo-publicacion";
 import { FalloDePagina } from "@/components/comunidades/fallo-de-pagina";
 import { ComunidadNoDisponible } from "@/components/comunidades/no-disponible";
@@ -165,24 +166,24 @@ export default async function EventoPage({ params }: Props) {
   }
 
   return (
-    <HiloPublicacion
-      // La lista se queda con lo que trajo al abrirse: si los comentarios llegan al reintentar, empieza de nuevo.
-      key={hilo.falloComentarios ? "sin comentarios" : "hilo"}
-      post={hilo.post}
-      comentarios={hilo.comentarios}
-      cursor={hilo.cursor}
-      recientes={hilo.recientes}
-      falloComentarios={hilo.falloComentarios}
-      currentUser={{ id: user.id, nombre: publicProfileName(perfilR.data, "Tú"), foto: perfilR.data?.foto ?? null }}
-      // detalle_evento ya exige la comunidad viva: basta con ser miembro.
-      puedoComentar={evento.soy_miembro === true}
-      puedoModerar={evento.soy_mando === true}
-      encabezado={
-        <>
-          {detalle}
-          <h2 className="mt-6 px-4 font-heading text-[15px] font-bold text-[color:var(--fg)]">Comentarios</h2>
-        </>
-      }
-    />
+    <HiloConservado fallo={hilo.falloComentarios}>
+      <HiloPublicacion
+        post={hilo.post}
+        comentarios={hilo.comentarios}
+        cursor={hilo.cursor}
+        recientes={hilo.recientes}
+        falloComentarios={hilo.falloComentarios}
+        currentUser={{ id: user.id, nombre: publicProfileName(perfilR.data, "Tú"), foto: perfilR.data?.foto ?? null }}
+        // detalle_evento ya exige la comunidad viva: basta con ser miembro.
+        puedoComentar={evento.soy_miembro === true}
+        puedoModerar={evento.soy_mando === true}
+        encabezado={
+          <>
+            {detalle}
+            <h2 className="mt-6 px-4 font-heading text-[15px] font-bold text-[color:var(--fg)]">Comentarios</h2>
+          </>
+        }
+      />
+    </HiloConservado>
   );
 }

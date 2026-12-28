@@ -267,6 +267,29 @@ test("si los comentarios no llegaron no se dice que nadie ha comentado, ni al es
   assert.match(textoDe((await hilo({ comentarios: [], cursor: null })).arbol()), /Nadie ha comentado/);
 });
 
+test("los comentarios que llegan al reintentar abren el hilo de nuevo, y los ya vistos se quedan aunque otra lectura falle", async () => {
+  /** Con la misma clave React conserva lo que hay adentro; con otra, empieza de nuevo. */
+  const claves = async (fallos: boolean[]) => {
+    const pintor = pintorDeCliente();
+    const { HiloConservado } = await cargarReal<{ HiloConservado: (props: { fallo: boolean; children: string }) => unknown }>("components/comunidades/hilo-conservado.tsx", { stubs: { react: pintor.react } });
+    const props = { fallo: fallos[0]!, children: "hilo" };
+    const h = pintor.montar(HiloConservado, props);
+    return fallos.map((fallo) => {
+      props.fallo = fallo;
+      h.arbol();
+      return (h.arbol() as { key: string }).key;
+    });
+  };
+  const [sin, con, despues] = await claves([true, false, true]);
+  assert.notEqual(sin, con);
+  assert.equal(despues, con);
+  assert.equal(new Set(await claves([false, true, false])).size, 1);
+
+  const h = await hilo({ falloComentarios: true });
+  assert.deepEqual(orden(h), ["Comentario 1", "Comentario 2", "Cargar más"]);
+  assert.equal(buscarPorProp(h.arbol(), "error", "No pudimos cargar los comentarios.").length, 0);
+});
+
 test("el hilo de un evento enseña su tarjeta, y cada comentario se puede enlazar", async () => {
   const evento = { id: "e1" };
   const h = await hilo({ evento });

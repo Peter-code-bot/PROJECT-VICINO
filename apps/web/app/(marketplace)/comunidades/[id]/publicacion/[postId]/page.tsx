@@ -2,6 +2,7 @@ import { publicProfileName } from "@vicino/shared";
 import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { HiloConservado } from "@/components/comunidades/hilo-conservado";
 import { HiloPublicacion } from "@/components/comunidades/hilo-publicacion";
 import { ComunidadNoDisponible } from "@/components/comunidades/no-disponible";
 import { conAutoresVerificados } from "@/lib/comunidades/autores-verificados";
@@ -90,16 +91,16 @@ export default async function PublicacionPage({ params }: Props) {
   if (!post || post.id !== postId) return <ComunidadNoDisponible titulo="Esta publicación no está disponible" />;
 
   return (
-    <HiloPublicacion
-      // La lista se queda con lo que trajo al abrirse: si los comentarios llegan al reintentar, empieza de nuevo.
-      key={errorComentarios ? "sin comentarios" : "hilo"}
-      post={post}
-      {...hilo}
-      falloComentarios={errorComentarios !== null}
-      evento={evento}
-      currentUser={{ id: user.id, nombre: publicProfileName(perfilR.data, "Tú"), foto: perfilR.data?.foto ?? null }}
-      puedoComentar={detalle.soy_miembro && detalle.disponible}
-      puedoModerar={esMando(detalle.mi_rol)}
-    />
+    <HiloConservado fallo={errorComentarios !== null}>
+      <HiloPublicacion
+        post={post}
+        {...hilo}
+        falloComentarios={errorComentarios !== null}
+        evento={evento}
+        currentUser={{ id: user.id, nombre: publicProfileName(perfilR.data, "Tú"), foto: perfilR.data?.foto ?? null }}
+        puedoComentar={detalle.soy_miembro && detalle.disponible}
+        puedoModerar={esMando(detalle.mi_rol)}
+      />
+    </HiloConservado>
   );
 }
