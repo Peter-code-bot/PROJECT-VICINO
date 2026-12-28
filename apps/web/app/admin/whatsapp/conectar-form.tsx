@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
+import { ConfirmarDialog } from "@/components/comunidades/confirmar-dialog";
 import { Button } from "@/components/ui/button";
 import { useFormularioQueConserva } from "@/hooks/use-formulario-que-conserva";
 import { sinLanzar } from "@/lib/sin-lanzar";
@@ -87,10 +88,11 @@ export function AccionesCanal({
 }: AccionesCanalProps) {
   const [pendiente, start] = useTransition();
   const [resultado, setResultado] = useState<EstadoConexion | null>(null);
-  const seBorran = `se borran ${que}, sus conversaciones y sus mensajes`;
-  const [quitar, pregunta] = yaDesconectado
-    ? ["Quitar", `Quitar ${etiqueta}: ${seBorran}, que su tienda todavía ve. Hazlo solo si ella lo pidió. No se puede deshacer. ¿Continuar?`]
-    : ["Desconectar", `Desconectar ${etiqueta}: ${seBorran}. No se puede deshacer. ¿Continuar?`];
+  const [preguntando, setPreguntando] = useState<"pausar" | "quitar" | null>(null);
+  const seBorran = `Se borran ${que}, sus conversaciones y sus mensajes`;
+  const [quitar, loQuePasa] = yaDesconectado
+    ? ["Quitar", `${seBorran}, que su tienda todavía ve. Hazlo solo si ella lo pidió. No se puede deshacer.`]
+    : ["Desconectar", `${seBorran}. No se puede deshacer.`];
 
   const ejecutar = (fn: () => Promise<EstadoConexion>) =>
     start(async () => {
@@ -107,15 +109,7 @@ export function AccionesCanal({
             variant={activo ? "secondary" : "primary"}
             className="min-h-11"
             loading={pendiente}
-            onClick={() => {
-              if (
-                activo &&
-                !window.confirm(`Pausar ${etiqueta}: el negocio no podrá responder hasta que lo reactives; lo que le llegue se sigue guardando. ¿Continuar?`)
-              ) {
-                return;
-              }
-              ejecutar(() => cambiarEstado(canalId, !activo));
-            }}
+            onClick={() => (activo ? setPreguntando("pausar") : ejecutar(() => cambiarEstado(canalId, true)))}
           >
             {activo ? "Pausar" : "Reactivar"}
           </Button>
@@ -129,15 +123,7 @@ export function AccionesCanal({
             // Hay uno por cuenta, y este borra: quien no ve la fila tiene que oír de cuál es.
             aria-label={`${quitar} ${etiqueta}`}
             loading={pendiente}
-            onClick={() => {
-              if (!window.confirm(pregunta)) return;
-              start(async () => {
-                const r = await sinCorte(eliminar(canalId));
-                // Al desconectar, esta fila desaparece con todo lo que diga.
-                if (r.ok) toast.success(r.mensaje);
-                else setResultado(r);
-              });
-            }}
+            onClick={() => setPreguntando("quitar")}
           >
             {quitar}
           </Button>
@@ -147,6 +133,36 @@ export function AccionesCanal({
         <p className={resultado.ok ? "text-xs text-emerald-700 dark:text-emerald-300" : "text-xs text-[color:var(--danger)]"} aria-live="polite">
           {resultado.mensaje}
         </p>
+      ) : null}
+      <ConfirmarDialog
+        open={preguntando === "pausar"}
+        onOpenChange={() => setPreguntando(null)}
+        titulo={`¿Pausar ${etiqueta}?`}
+        cuerpo="El negocio no podrá responder hasta que lo reactives. Lo que le llegue se sigue guardando."
+        confirmar="Pausar"
+        onConfirmar={() => {
+          setPreguntando(null);
+          ejecutar(() => cambiarEstado(canalId, false));
+        }}
+      />
+      {eliminar ? (
+        <ConfirmarDialog
+          open={preguntando === "quitar"}
+          onOpenChange={() => setPreguntando(null)}
+          titulo={`¿${quitar} ${etiqueta}?`}
+          cuerpo={loQuePasa}
+          confirmar={quitar}
+          peligroso
+          onConfirmar={() => {
+            setPreguntando(null);
+            start(async () => {
+              const r = await sinCorte(eliminar(canalId));
+              // Al desconectar, esta fila desaparece con todo lo que diga.
+              if (r.ok) toast.success(r.mensaje);
+              else setResultado(r);
+            });
+          }}
+        />
       ) : null}
     </div>
   );

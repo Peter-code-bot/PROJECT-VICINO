@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buscarElementos, cargarReal, espia } from "../../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 const ANA = { nombre: "Ana", nombre_negocio: "Panaderia Ana", username: "ana", es_vendedor: true, seller_type: "negocio" };
@@ -176,15 +176,13 @@ test("cuando existen las dos páginas, cada una lleva a la otra; con una sola no
   assert.deepEqual(await pestanas(true, false), []);
 });
 
-test("los botones de una cuenta llaman a las acciones que recibe y preguntan por la cuenta, no por un número", async () => {
+test("los botones de una cuenta preguntan antes, por la cuenta y no por un número, y llaman a las acciones que recibe", async () => {
   const pintor = pintorDeCliente();
-  const preguntas: string[] = [];
   const avisos = espia<[string]>();
   const cambiarEstado = espia<[string, boolean]>();
   const eliminar = espia<[string]>();
   const { AccionesCanal } = await cargarReal<{ AccionesCanal: (props: object) => unknown }>("app/admin/whatsapp/conectar-form.tsx", {
     aislarEntrada: { reales: ["@/lib/sin-lanzar"] },
-    globales: { window: { confirm: (pregunta: string) => (preguntas.push(pregunta), true) } },
     stubs: { react: pintor.react, "@/components/ui/button": { Button: "button" }, sonner: { toast: { success: avisos } } },
   });
   let resultado = { ok: true, mensaje: "Hecho." };
@@ -196,21 +194,40 @@ test("los botones de una cuenta llaman a las acciones que recibe y preguntan por
     cambiarEstado: async (id: string, activo: boolean) => (cambiarEstado(id, activo), resultado),
     eliminar: async (id: string) => (eliminar(id), resultado),
   });
+  /** Lo que pregunta la hoja que se abrio, y sus botones. */
+  type Pintado = { arbol: () => unknown };
+  const hoja = (pintado: Pintado) => buscarPorProp(pintado.arbol(), "open", true) as Array<{
+    titulo: string; cuerpo: string; confirmar: string; peligroso?: boolean; onConfirmar: () => void; onOpenChange: (abierta: boolean) => void;
+  }>;
+  const decirQueSi = async (pintado: Pintado) => {
+    hoja(pintado)[0]?.onConfirmar();
+    await new Promise((listo) => setImmediate(listo));
+    assert.equal(hoja(pintado).length, 0, "se cierra");
+  };
   await botones.tocar("Pausar");
+  assert.deepEqual(hoja(botones).map((h) => [h.titulo, h.confirmar, h.peligroso ?? false]), [["¿Pausar @panaderia.ana?", "Pausar", false]]);
+  hoja(botones)[0]?.onOpenChange(false);
+  assert.deepEqual([hoja(botones).length, cambiarEstado.llamadas], [0, []], "cancelar no hace nada");
+  await botones.tocar("Pausar");
+  await decirQueSi(botones);
   assert.deepEqual([textoDe(botones.arbol()).includes("Hecho."), avisos.llamadas], [true, []]);
   resultado = { ok: true, mensaje: "Desconectada." };
   await botones.tocar("Desconectar @panaderia.ana");
+  assert.deepEqual(hoja(botones).map((h) => [h.titulo, h.cuerpo, h.confirmar, h.peligroso]), [[
+    "¿Desconectar @panaderia.ana?", "Se borran la cuenta, sus conversaciones y sus mensajes. No se puede deshacer.", "Desconectar", true]]);
+  assert.deepEqual(eliminar.llamadas, []);
+  await decirQueSi(botones);
   assert.deepEqual([cambiarEstado.llamadas, eliminar.llamadas], [[["c1", false]], [["c1"]]]);
-  assert.match(preguntas[1] ?? "", /^Desconectar @panaderia\.ana: se borran la cuenta, sus conversaciones/);
   assert.deepEqual(avisos.llamadas, [["Desconectada."]], "la fila desaparece con la cuenta: lo que diga va aparte");
   resultado = { ok: false, mensaje: "No se pudo." };
   await botones.tocar("Desconectar @panaderia.ana");
+  await decirQueSi(botones);
   assert.deepEqual([textoDe(botones.arbol()).includes("No se pudo."), avisos.llamadas.length], [true, 1]);
   assert.deepEqual(pintor.montar(AccionesCanal, { canalId: "c1", activo: true, etiqueta: "@ana", eliminar: null }).botones(), ["Pausar"]);
 
   const soltada = pintor.montar(AccionesCanal, { canalId: "c1", activo: true, etiqueta: "@ana", que: "la cuenta", yaDesconectado: true, eliminar: async () => resultado });
   assert.deepEqual(soltada.botones(), ["Quitar @ana"]);
   await soltada.tocar("Quitar @ana");
-  assert.equal(preguntas.at(-1), "Quitar @ana: se borran la cuenta, sus conversaciones y sus mensajes, que su tienda todavía ve. " +
-    "Hazlo solo si ella lo pidió. No se puede deshacer. ¿Continuar?");
+  assert.deepEqual(hoja(soltada).map((h) => [h.titulo, h.cuerpo, h.confirmar]), [["¿Quitar @ana?",
+    "Se borran la cuenta, sus conversaciones y sus mensajes, que su tienda todavía ve. Hazlo solo si ella lo pidió. No se puede deshacer.", "Quitar"]]);
 });
