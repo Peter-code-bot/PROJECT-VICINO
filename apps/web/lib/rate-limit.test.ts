@@ -176,6 +176,14 @@ test("cada peticion mueve el contador de su ventana y no deja nada mas escrito",
   assert.equal(ordenes.length, frenos);
 });
 
+test("la visita del día cuenta desde la primera: su cubeta no se parte con las ventanas de Londres", async () => {
+  const [[, , , cubeta] = []] = await conUpstashLocal(() => 200, async (rl) => {
+    await rl.enforce(rl.visitaDelDiaRateLimit, "visita-dia:resumen");
+  });
+  // Las de ventana llevan detrás el número de la suya.
+  assert.equal(cubeta, "rl:visita-dia:visita-dia:resumen");
+});
+
 test("al tope, enforce y enforceStrict dicen cuantos segundos faltan para que acabe la ventana", async (t) => {
   // Van cinco minutos de los quince.
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 5, 18, 5) });
@@ -226,7 +234,7 @@ test("si no hay conexion con Upstash, los logs dicen la causa", async (t) => {
 // --- Mientras Redis no contesta ---
 
 const MINUTO = 60_000;
-const DURA: Record<string, number> = { "1 m": MINUTO, "5 m": 5 * MINUTO, "15 m": 15 * MINUTO, "1 h": 60 * MINUTO };
+const DURA: Record<string, number> = { "1 m": MINUTO, "5 m": 5 * MINUTO, "15 m": 15 * MINUTO, "1 h": 60 * MINUTO, "24 h": 24 * 60 * MINUTO };
 /** Los frenos como estan escritos en rate-limit.ts: nombre, ventana y tope. */
 const DECLARADOS = [...readFileSync(path.join(WEB, "lib/rate-limit.ts"), "utf8")
   .matchAll(/export const (\w+RateLimit) = makeLimiter\("([^"]+)", (\d+), /g)]

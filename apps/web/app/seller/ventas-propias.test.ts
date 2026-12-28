@@ -43,7 +43,8 @@ const porTramos = (filas: Fila[]) => (url: URL) => filas.slice(Number(url.search
 
 async function estadisticas(
   behavior: ReportResult, ventas: Fila[], errores: Record<string, RespuestaFalsa> = {},
-  { clics = {}, perfil = {} }: { clics?: Record<string, number>; perfil?: Fila } = {},
+  { clics = {}, perfil = {}, visitas = { canales: {}, publicaciones: [] } }:
+    { clics?: Record<string, number>; perfil?: Fila; visitas?: unknown } = {},
 ) {
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: VENDEDOR,
@@ -53,6 +54,7 @@ async function estadisticas(
         Array.from({ length: clics[(searchParams.get("canal") ?? "").replace("eq.", "")] ?? 0 }, (_, i) => ({ id: String(i) })),
     },
     errores,
+    rpc: { mis_visitas_por_canal: () => errores.mis_visitas_por_canal ?? { status: 200, body: visitas } },
   });
   const AnalyticsCharts = () => null;
   const sentry = sentryEspia();
@@ -272,10 +274,43 @@ test("los clics salen de la base ya contados, por canal, y de los mismos 30 dias
   }
 });
 
-test("falle una lectura o las tres, sale un solo «Actualizar»; sin fallos, ninguno", async () => {
+const texto = (html: string) => html.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
+
+test("dice de dónde llegó la gente en palabras de todos los días, de los mismos 30 días", async () => {
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-22T02:00:00Z") });
+  try {
+    const { html, peticiones, reportes } = await estadisticas({ estado: "desactivado" }, [], {}, { visitas: {
+      canales: { instagram: 12, impreso: 1, otro: 3 },
+      publicaciones: [
+        { id: "p1", titulo: "Pan de muerto", canales: { impreso: 1, instagram: 9 } },
+        { id: "p2", titulo: "Flores", canales: { instagram: 3, otro: 3 } },
+      ],
+    } });
+    const dicho = texto(html).replaceAll("|", "");
+    assert.match(dicho, /De Instagram: 12De lo impreso: 1De otro lugar: 3/);
+    assert.match(dicho, /Pan de muerto: Instagram 9, Impreso 1Flores: Instagram 3, Otro 3/);
+    assert.doesNotMatch(dicho, /De Facebook|De WhatsApp|Nadie ha llegado|utm|canal/);
+    assert.deepEqual(peticiones.find(({ recurso }) => recurso === "rpc/mis_visitas_por_canal")?.cuerpo, { p_desde: "2026-11-22" });
+    assert.deepEqual(reportes, []);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("sin visitas por enlace dice dónde sacar uno; si no se pueden leer, lo dice y lo reporta", async () => {
+  assert.match((await estadisticas({ estado: "desactivado" }, [])).html, /Nadie ha llegado por tus enlaces[^<]*«Enlace y QR»/);
+  for (const [fallos, visitas] of [[{ mis_visitas_por_canal: FALLO }, undefined], [{}, { canales: null }]] as const) {
+    const { html, reportes } = await estadisticas({ estado: "desactivado" }, [], fallos, { visitas });
+    assert.doesNotMatch(html, /Nadie ha llegado/);
+    assert.match(html, /role="status"[^>]*>No pudimos cargar de dónde llegaron ahora\. Recarga la página en un momento\.</);
+    assert.deepEqual(reportes, [{ surface: "seller-analytics", query: "mis_visitas_por_canal" }]);
+  }
+});
+
+test("falle una lectura o todas, sale un solo «Actualizar»; sin fallos, ninguno", async () => {
   const botones = async (fallos: Record<string, RespuestaFalsa>) =>
     (await estadisticas({ estado: "desactivado" }, UNA_VENTA, fallos)).html.split(">Actualizar</button>").length - 1;
-  const todas = { sale_confirmations: FALLO, profiles: FALLO, clics_enlaces_negocio: FALLO };
+  const todas = { sale_confirmations: FALLO, profiles: FALLO, clics_enlaces_negocio: FALLO, mis_visitas_por_canal: FALLO };
   assert.equal(await botones({}), 0);
   for (const [lectura, fallo] of Object.entries(todas)) assert.equal(await botones({ [lectura]: fallo }), 1, lectura);
   assert.equal(await botones(todas), 1);

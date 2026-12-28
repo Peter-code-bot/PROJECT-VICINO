@@ -338,6 +338,11 @@ jobs:
       - name: Clics de enlaces sin cuentas internas
         run: pnpm exec tsx scripts/test-clics-de-enlaces-sin-internas-sql.ts
 
+      # Las visitas de una publicacion las cuenta el servidor (20261231004800 y 20261231004900): el total por dia y
+      # canal no guarda quien vino, y cada quien lee solo los de lo suyo.
+      - name: Visitas de una publicacion y su canal
+        run: pnpm exec tsx scripts/test-visitas-por-canal-sql.ts
+
       # Topes de largo del perfil (20261221182000): ni el RPC de edicion, ni el
       # UPDATE directo, ni service_role guardan un texto por encima de su tope;
       # el alta recorta el nombre en vez de fallar, y otra migracion que la

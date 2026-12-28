@@ -22,7 +22,9 @@ test.beforeAll(async () => {
       let hidden=false;
       Object.defineProperty(document,'visibilityState',{get:()=>hidden?'hidden':'visible'});
       f.hide=(value)=>{hidden=value;document.dispatchEvent(new Event('visibilitychange'));};
-      window.fetch=(url,options)=>{if(url!=='/api/chat/read')throw Error('Unexpected network');
+      window.fetch=(url,options)=>{
+        if(url==='/api/publicaciones/visita'){f.views.push(JSON.parse(options.body).publicacion);return Promise.resolve({ok:true});}
+        if(url!=='/api/chat/read')throw Error('Unexpected network');
         f.receipts.push(JSON.parse(options.body).chatId);
         return new Promise((resolve,reject)=>{
           f.finish=ok=>resolve({ok});
@@ -35,14 +37,13 @@ test.beforeAll(async () => {
       createRoot(document.getElementById('root')).render(<App/>);`, resolveDir: web, loader: "tsx" },
     bundle: true, write: false, format: "iife", platform: "browser", jsx: "automatic",
     tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_VICINO_BEHAVIOR_CAPTURE_ENABLED": '"false"' },
-    plugins: [{ name: "local-view-rpc", setup(build: {
+    plugins: [{ name: "sin-base", setup(build: {
       onResolve: (options: object, callback: () => unknown) => void;
       onLoad: (options: object, callback: () => unknown) => void;
     }) {
-      build.onResolve({ filter: /^@\/lib\/supabase\/client$/ }, () => ({ path: "rpc", namespace: "fixture" }));
+      build.onResolve({ filter: /^@\/lib\/supabase\/client$/ }, () => ({ path: "sin-base", namespace: "fixture" }));
       build.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents:
-        "export const createClient=()=>({rpc:(name,args)=>({then:(resolve)=>{if(name!=='increment_product_view')throw Error('Unexpected RPC');window.fixture.views.push(args.p_id);resolve({error:null});}})});",
-        loader: "js", resolveDir: web }));
+        "export const createClient=()=>{throw Error('Unexpected database');};", loader: "js", resolveDir: web }));
     } }],
   });
   script = result.outputFiles[0].text;

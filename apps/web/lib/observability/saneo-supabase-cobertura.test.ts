@@ -101,7 +101,9 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "get_product_location",
   "get_ranking_hiperlocal",
   "home_guest_requests_preview",
-  "increment_product_view",
+  // Dos ids y un canal de una lista cerrada; y un dia.
+  "contar_visita",
+  "mis_visitas_por_canal",
   "nearby_request_categories",
   "autor_vetado_para_mi",
   "cambiar_categorias_de_publicacion",
