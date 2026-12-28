@@ -38,7 +38,7 @@ async function abrir(ruta: string, params: object, { rpc, errores, sinSesion, st
     stubs: {
       "@sentry/nextjs": sentry,
       "next/headers": { headers: async () => new Headers() },
-      "next/navigation": { redirect: (a: string) => assert.fail(`redirigió a ${a}`), notFound: () => assert.fail("404") },
+      "next/navigation": { redirect: (a: string) => assert.fail(`redirigió a ${a}`), notFound: () => assert.fail("404"), useRouter: () => ({ refresh: () => {} }) },
       "@/lib/supabase/server": { createClient: async () => cliente },
       "@/lib/rate-limit": { enforce: async () => ({ ok: true }), getClientIp: () => "ip" },
       "@/components/comunidades/hilo-publicacion": { HiloPublicacion: Hilo },
@@ -48,7 +48,7 @@ async function abrir(ruta: string, params: object, { rpc, errores, sinSesion, st
     aislarEntrada: {
       reales: ["react", "@vicino/shared", "@/components/comunidades/no-disponible", "@/lib/comunidades/tipos", "@/lib/comunidades/errores", "@/lib/comunidades/group-photo",
         "@/lib/comunidades/eventos/leer-eventos", "@/lib/comunidades/eventos/vista-evento", "@/lib/comunidades/leer-comentarios", "@/lib/comunidades/autores-verificados",
-        "@/lib/comunidades/leer-directorio", "@/lib/comunidades/directorio"],
+        "@/lib/comunidades/leer-directorio", "@/lib/comunidades/directorio", "@/components/shared/demasiadas-visitas"],
     },
   });
   const arbol = await Pagina({ params: Promise.resolve(params) });
@@ -122,14 +122,13 @@ test("el muro, los eventos y el directorio que no llegan también se pueden rein
   }
 });
 
-test("sin sesión, un evento que no se pudo leer o que pasó del límite también", async () => {
-  const como = (resultado: object) => evento({ sinSesion: true, stubs: { "@/lib/comunidades/eventos/leer-evento-publico": { leerEventoPublico: async () => resultado } } });
-  const conLimite = evento({ sinSesion: true, stubs: { "@/lib/rate-limit": { enforce: async () => ({ ok: false, error: "Vas muy rápido." }), getClientIp: () => "ip" } } });
-  for (const { texto } of [await como({ estado: "error", error: { code: "57014", message: "fallo sintetico" } }), await conLimite]) {
-    assert.match(texto, /\[Reintentar\]/);
-    assert.doesNotMatch(texto, DICE_QUE_NO_EXISTE);
-  }
-  assert.match((await conLimite).texto, /Vas muy rápido/);
+test("sin sesión, un evento que no se pudo leer también, y al tope de visitas se pide esperar", async () => {
+  const fallo = { estado: "error", error: { code: "57014", message: "fallo sintetico" } };
+  const sinLeer = await evento({ sinSesion: true, stubs: { "@/lib/comunidades/eventos/leer-evento-publico": { leerEventoPublico: async () => fallo } } });
+  assert.match(sinLeer.texto, /\[Reintentar\]/);
+  const alTope = await evento({ sinSesion: true, stubs: { "@/lib/rate-limit": { enforce: async () => ({ ok: false, error: "Vas muy rápido." }), getClientIp: () => "ip" } } });
+  assert.match(alTope.texto, /muchas visitas desde tu conexión[\s\S]*Reintentar/);
+  for (const { texto } of [sinLeer, alTope]) assert.doesNotMatch(texto, DICE_QUE_NO_EXISTE);
 });
 
 test("si no se sabe si vende o si es de una universidad, el inicio abre igual y queda reportado", async () => {

@@ -24,7 +24,7 @@ import { z } from "zod";
 import { SesionDeCuentaNoDisponible } from "@/lib/cuentas/llavero";
 import { reportarMensaje } from "@/lib/observability/reportar";
 import type { Database } from "@/types/database.types";
-import { mensajesAnteriores, type ResultadoAnteriores } from "./nucleos/anteriores";
+import { mensajesAnteriores, SIN_LOS_ANTERIORES, type ResultadoAnteriores } from "./nucleos/anteriores";
 import type { ResultadoEnviar } from "./nucleos/enviar";
 import type { ResultadoOcultar } from "./nucleos/ocultar";
 import { CUENTA_YA_NO_ESTA, sesionVencida } from "./textos-de-cuenta";
@@ -277,12 +277,14 @@ export function accionesDeOtraCuenta(deps: DepsAcciones): AccionesDeOtraCuenta {
 
     async anteriores(chatId, cursor, limit) {
       // El cliente de la cuenta pide su token por su cuenta y, si el llavero no lo da, la causa se
-      // pierde dentro de mensajesAnteriores. Se le pregunta antes, como a las demas acciones, solo
-      // para reportar: el resultado para quien llama es el mismo de siempre.
+      // pierde dentro de mensajesAnteriores. Se le pregunta antes, como a las demas acciones: sin
+      // token no hay que leer, y tokenOAviso ya lo reporto.
       try {
-        await tokenOAviso(() => token(userId), nombre, "anteriores");
-      } catch {
-        // Lo que no es del llavero lo vuelve a encontrar el cliente; lo del llavero ya se reporto.
+        const pedido = await tokenOAviso(() => token(userId), nombre, "anteriores");
+        if ("aviso" in pedido) return { items: [], nextCursor: null, error: pedido.aviso };
+      } catch (error) {
+        if (error instanceof SesionDeCuentaNoDisponible) return { items: [], nextCursor: null, error: SIN_LOS_ANTERIORES };
+        // Lo que no es del llavero lo vuelve a encontrar el cliente, y ahi se reporta.
       }
       return mensajesAnteriores({ supabase, userId }, { chatId, cursor, limit });
     },
