@@ -5316,6 +5316,10 @@ export type Database = {
           verificada_at: string
         }[]
       }
+      buscar_conversacion_para_vaciar: {
+        Args: { p_actor_id: string; p_palabra: string }
+        Returns: Json
+      }
       buscar_publicaciones: {
         Args: {
           p_categoria?: string
@@ -5392,6 +5396,10 @@ export type Database = {
           p_wamid?: string
         }
         Returns: boolean
+      }
+      cerrar_solicitud_de_borrado: {
+        Args: { p_actor_id: string; p_codigo: string }
+        Returns: undefined
       }
       chat_attachments_validos: {
         Args: { p_attachments: Json; p_autor_id: string; p_chat_id: string }
@@ -7720,6 +7728,10 @@ export type Database = {
         Args: { p_community_id: string; p_user: string }
         Returns: boolean
       }
+      solicitudes_de_borrado_abiertas: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       solicitudes_de_comunidad: {
         Args: {
           cursor_id?: string
@@ -8418,6 +8430,14 @@ export type Database = {
       username_validation_status: {
         Args: { p_username: string }
         Returns: string
+      }
+      vaciar_conversacion_de_red: {
+        Args: {
+          p_actor_id: string
+          p_conversacion_id: string
+          p_red: string
+        }
+        Returns: undefined
       }
       validar_codigo_entrega: {
         Args: { p_codigo: string; p_orden_id: string }

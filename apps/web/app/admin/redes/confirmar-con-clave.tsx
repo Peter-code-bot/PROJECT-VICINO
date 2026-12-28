@@ -3,6 +3,7 @@
 import { useState, useTransition, type ReactNode, type SubmitEvent } from "react";
 import { toast } from "sonner";
 
+import { BotonDeConfirmar } from "@/components/ui/boton-de-confirmar";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import type { EstadoConexion } from "../whatsapp/apoyo";
@@ -15,14 +16,16 @@ interface ConfirmarConClaveProps {
   titulo: string;
   cuerpo: string;
   confirmar: string;
+  /** Borra algo: el botón que confirma sale en rojo, y espera un momento. */
+  peligroso?: boolean;
   /** Lo que se pide además de la clave, si hace falta algo. */
   children?: ReactNode;
   alAbrir?: () => void;
   hacer: (clave: string) => Promise<EstadoConexion>;
 }
 
-/** Un botón que cambia quién puede conectar sus redes. Pregunta antes, y pide la clave de seguridad del panel. */
-export function ConfirmarConClave({ boton, etiqueta, titulo, cuerpo, confirmar, children, alAbrir, hacer }: ConfirmarConClaveProps): React.JSX.Element {
+/** Un botón que pregunta antes, y pide la clave de seguridad del panel. */
+export function ConfirmarConClave({ boton, etiqueta, titulo, cuerpo, confirmar, peligroso = false, children, alAbrir, hacer }: ConfirmarConClaveProps): React.JSX.Element {
   const [preguntando, setPreguntando] = useState(false);
   const [clave, setClave] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -36,8 +39,8 @@ export function ConfirmarConClave({ boton, etiqueta, titulo, cuerpo, confirmar, 
     setError(null);
   }
 
-  function enviar(evento: SubmitEvent<HTMLFormElement>): void {
-    evento.preventDefault();
+  function enviar(): void {
+    if (clave === "" || pendiente) return;
     start(async () => {
       const { ok, mensaje } = await sinCorte(hacer(clave));
       // El error se queda en el diálogo, con lo escrito: si la clave estaba mal, se corrige ahí.
@@ -59,7 +62,7 @@ export function ConfirmarConClave({ boton, etiqueta, titulo, cuerpo, confirmar, 
           <DialogTitle className="font-heading text-lg font-bold">{titulo}</DialogTitle>
           <DialogDescription className="text-sm leading-relaxed text-[color:var(--fg-muted)]">{cuerpo}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={enviar} className="space-y-3">
+        <form onSubmit={(evento: SubmitEvent<HTMLFormElement>) => { evento.preventDefault(); enviar(); }} className="space-y-3">
           {children}
           <label className="block space-y-2 text-xs">
             <span className="block font-medium">Clave de seguridad del panel</span>
@@ -68,7 +71,9 @@ export function ConfirmarConClave({ boton, etiqueta, titulo, cuerpo, confirmar, 
           {error ? <p role="alert" className="text-sm text-[color:var(--danger)]">{error}</p> : null}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button type="button" variant="secondary" className="min-h-11" disabled={pendiente} onClick={() => cambiar(false)}>Cancelar</Button>
-            <Button type="submit" className="min-h-11" disabled={clave === ""} loading={pendiente}>{confirmar}</Button>
+            {peligroso
+              ? <BotonDeConfirmar className="min-h-11" disabled={clave === ""} loading={pendiente} onClick={enviar}>{confirmar}</BotonDeConfirmar>
+              : <Button type="submit" className="min-h-11" disabled={clave === ""} loading={pendiente}>{confirmar}</Button>}
           </div>
         </form>
       </DialogContent>

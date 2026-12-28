@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import test from "node:test";
 import { cargarReal, sentryEspia } from "../../../../lib/pruebas/cargar-real";
 
@@ -132,6 +133,62 @@ const avisoDe = (reason: string, target_type = "listing", otros: Record<string, 
       },
     }),
   });
+
+const SECRETO = "secreto-webhook-prueba";
+const segundos = (hace = 0) => String(Math.floor(Date.now() / 1000) - hace);
+const firmar = (hora: string, cuerpo: string, secreto = SECRETO) => `sha256=${createHmac("sha256", secreto).update(`${hora}.${cuerpo}`).digest("hex")}`;
+
+/** El mismo aviso, con esas cabeceras en lugar del secreto. Una en null no va. */
+async function conCabeceras(cabeceras: Record<string, string | null>, cuerpo?: string) {
+  const puestas = Object.entries(cabeceras).filter((una): una is [string, string] => una[1] !== null);
+  return new Request("https://vicinomarket.test/api/admin/report-webhook", {
+    method: "POST", headers: Object.fromEntries(puestas), body: cuerpo ?? (await avisoDe("spam").text()),
+  });
+}
+
+test("vale la firma del cuerpo con su hora, y tambien el secreto: la base de antes no firma", async () => {
+  const cuerpo = await avisoDe("spam").text();
+  const [ahora, hace4, hace6, adelantada] = [segundos(), segundos(4 * 60), segundos(6 * 60), segundos(-6 * 60)] as const;
+  const conFirma = (hora: string | null, firma: string | null, secreto: string | null = null) =>
+    ({ "x-webhook-timestamp": hora, "x-webhook-signature": firma, "x-webhook-secret": secreto });
+  for (const [caso, cabeceras, status, avisos] of [
+    ["solo la firma", conFirma(ahora, firmar(ahora, cuerpo)), 200, 0],
+    ["la firma, a los cuatro minutos", conFirma(hace4, firmar(hace4, cuerpo)), 200, 0],
+    ["las dos", conFirma(ahora, firmar(ahora, cuerpo), SECRETO), 200, 0],
+    ["solo el secreto", conFirma(null, null, SECRETO), 200, 0],
+    // Con el secreto no se pierde el aviso, y se sabe que la firma no cuadra antes de quitarlo.
+    ["el secreto, y una firma que no es", conFirma(ahora, firmar(ahora, cuerpo, "otro"), SECRETO), 200, 1],
+    ["el secreto, y una firma vieja", conFirma(hace6, firmar(hace6, cuerpo), SECRETO), 200, 1],
+    ["ninguna", conFirma(null, null), 401, 0],
+    ["una firma con otro secreto", conFirma(ahora, firmar(ahora, cuerpo, "otro")), 401, 0],
+    ["la firma de otro cuerpo", conFirma(ahora, firmar(ahora, `${cuerpo} `)), 401, 0],
+    ["con otra hora", conFirma(ahora, firmar(hace4, cuerpo)), 401, 0],
+    ["a los seis minutos", conFirma(hace6, firmar(hace6, cuerpo)), 401, 0],
+    ["seis minutos adelantada", conFirma(adelantada, firmar(adelantada, cuerpo)), 401, 0],
+    ["sin su hora", conFirma(null, firmar(ahora, cuerpo)), 401, 0],
+    ["con una hora que no es", conFirma("ahora", firmar("ahora", cuerpo)), 401, 0],
+    ["sin su firma", conFirma(ahora, null), 401, 0],
+    ["otro secreto", conFirma(null, null, "otro"), 401, 0],
+  ] as const) {
+    const [emails, sentry]: [unknown[], ReturnType<typeof sentryEspia>] = [[], sentryEspia()];
+    await conEntorno({ SUPABASE_WEBHOOK_SECRET: SECRETO }, async () => {
+      const route = await cargarWebhook(emails, undefined, sentry);
+      const res = await route.POST(await conCabeceras(cabeceras, cuerpo));
+      assert.deepEqual([res.status, emails.length, sentry.captureMessage.llamadas.length], [status, status === 200 ? 1 : 0, avisos], caso);
+    });
+    assert.ok(!JSON.stringify(sentry.captureMessage.llamadas).includes(SECRETO), caso);
+  }
+});
+
+test("sin el secreto, un cuerpo enorme no se lee entero ni se firma", async () => {
+  const cuerpo = JSON.stringify({ relleno: "x".repeat(70_000) });
+  const ahora = segundos();
+  await conEntorno({ SUPABASE_WEBHOOK_SECRET: SECRETO }, async () => {
+    const route = await cargarWebhook([]);
+    const res = await route.POST(await conCabeceras({ "x-webhook-timestamp": ahora, "x-webhook-signature": firmar(ahora, cuerpo) }, cuerpo));
+    assert.equal(res.status, 401);
+  });
+});
 
 test("ningun correo dice quien reporto: eso se ve en el panel", async () => {
   const emails: Correo[] = [];

@@ -251,6 +251,9 @@ export const COLUMNAS_REDACTADAS = {
   quitar_permiso_de_meta: ["p_usuario_meta_id"],
   pedir_borrado_de_meta: ["p_usuario_meta_id"],
   ver_solicitud_de_borrado: ["p_codigo"],
+  // Atenderla desde el panel: ese codigo, y la palabra que la persona mando en su conversacion.
+  cerrar_solicitud_de_borrado: ["p_codigo"],
+  buscar_conversacion_para_vaciar: ["p_palabra"],
 } as const satisfies ReglasDeRedaccion;
 
 /**

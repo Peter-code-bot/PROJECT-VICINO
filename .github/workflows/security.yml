@@ -615,6 +615,7 @@ jobs:
           pnpm exec tsx scripts/test-verificaciones-se-deciden-con-funciones-sql.ts
           pnpm exec tsx scripts/test-una-verificacion-abierta-sql.ts
           pnpm exec tsx scripts/test-reportes-comprobados-sql.ts
+          pnpm exec tsx scripts/test-aviso-de-reportes-firmado.ts
           pnpm exec tsx scripts/test-restaurar-y-resenas-sql.ts
           pnpm exec tsx scripts/test-seguridad-infantil-lo-decide-un-admin-sql.ts
           pnpm exec tsx scripts/test-reportes-ritmo-por-motivo-sql.ts
@@ -745,6 +746,14 @@ jobs:
       # recibio por algo que compro abre su perfil (20261222235200).
       - name: El aviso de una reseña abre la pantalla que la enseña
         run: pnpm exec tsx scripts/test-aviso-de-resena-sql.ts
+
+      # El ranking del mes, con sus funciones de verdad: de las ventas y reseñas de siete
+      # personas al lugar de cada una. Las mismas filas pintan Rankings, Mis ventas, Mis
+      # reseñas y Estadisticas. Dos que empatan no cambian de lugar (20261231006300).
+      - name: El ranking, de las ventas al lugar, y las cuatro pantallas de quien vende con contenido
+        run: |
+          pnpm exec tsx scripts/test-ranking-de-punta-a-punta-sql.ts
+          cd apps/web && node --import tsx --test lib/pruebas/vendedores-con-historia.test.ts
 
       # Quien publico una solicitud recibe un aviso cuando le hacen una oferta
       # (20261222190000). Las ofertas entran con el rol del cliente, y si el aviso falla
@@ -954,6 +963,11 @@ jobs:
       # aunque Meta repita el aviso. Cada noche se va lo que solto hace mas de 30 dias, y nunca lo que conecto el equipo.
       - name: Borrar en las redes
         run: pnpm exec tsx scripts/test-borrar-en-las-redes-sql.ts
+
+      # Atender desde el panel a quien pide que se borre lo suyo: las abiertas sin decir de quien son, encontrar su conversacion
+      # sin leerla, vaciarla y cerrar. Solo el servidor, a nombre de un administrador, y queda en la bitacora.
+      - name: Solicitudes de borrado en el panel
+        run: pnpm exec tsx scripts/test-solicitudes-de-borrado-en-el-panel-sql.ts
 
       # Los avisos que se guardan de WhatsApp: al quitar un numero se vacian los suyos y los de nadie mas, lo quite su tienda,
       # el equipo, la tarea de la madrugada o la baja de la cuenta. Y la llamada con la que el equipo borra lo que alguien le
