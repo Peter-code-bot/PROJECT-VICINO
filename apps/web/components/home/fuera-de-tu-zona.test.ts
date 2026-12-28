@@ -23,10 +23,10 @@ const router = { refresh() {}, push() {}, replace() {}, prefetch() {}, back() {}
 const pintar = (resultado?: ConsultaCercanosResult) => renderToStaticMarkup(
   createElement(AppRouterContext.Provider, { value: router as never }, createElement(FueraDeTuZona, { resultado })));
 
-test("cada publicación dice a qué distancia aproximada queda", () => {
-  const html = pintar({ products: [publicada(1, 1200), publicada(2, 12_300), publicada(3, 900)] });
+test("cada publicación dice a cuántos kilómetros queda, sin decimales: la distancia se mide a su zona, no a su punto", () => {
+  const html = pintar({ products: [publicada(1, 1200), publicada(2, 12_300), publicada(3, 400)] });
   assert.match(html, /<h2[^>]*>Lo más cercano fuera de tu zona<\/h2>/);
-  assert.deepEqual([...html.matchAll(/A unos [\d.]+ k?m/g)].map(String), ["A unos 1.2 km", "A unos 12 km", "A unos 900 m"]);
+  assert.deepEqual([...html.matchAll(/A unos [\d.]+ k?m/g)].map(String), ["A unos 1 km", "A unos 12 km", "A unos 1 km"]);
   for (const n of [1, 2, 3]) assert.ok(html.includes(`Cosa ${n}`));
   assert.match(html, />\$6,000<span[^>]*>\/mes</, "la tarjeta es la misma de «Cerca de ti»");
 });

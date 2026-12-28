@@ -6,11 +6,9 @@ import { tarjetaCercana } from "@/components/shared/location-bar";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import type { ConsultaCercanosResult } from "@/lib/geo/consulta-cercanos";
 
-/** La base ya la da redondeada a 100 m; de 10 km en adelante basta el kilómetro. */
+/** En kilómetros enteros: la base mide a la zona de la publicación, de cerca de 1 km, y un decimal diría más de lo que se sabe. */
 function aUnos(metros: number): string {
-  if (metros < 1000) return `A unos ${metros} m`;
-  const km = metros / 1000;
-  return `A unos ${km < 10 ? Number(km.toFixed(1)) : Math.round(km)} km`;
+  return `A unos ${Math.max(1, Math.round(metros / 1000))} km`;
 }
 
 /** Va debajo del aviso de zona vacía: lo que sí se puede ver, de lo más cercano a lo más lejano. */
