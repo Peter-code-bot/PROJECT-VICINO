@@ -224,15 +224,14 @@ function primarySlug(
   return categories.find((c) => c.is_primary)?.slug ?? null;
 }
 
-// Best-effort dual-write helper: inserts gallery URLs into media_assets
-// alongside galeria_imagenes during MP#07 #7-5b coexistence. A failure here
-// (RLS, network, supabase outage) does NOT abort the caller: galeria_imagenes
-// already commit and render keeps working from it. The error is reported to
-// Sentry with action + step tags so we observe drift without users noticing.
+// Copia la galería a media_assets, a la par de galeria_imagenes (MP#07 #7-5b).
+// La base la escribe de una vez desde lo que ya quedó guardado: o queda entera,
+// o se queda la que había. Un fallo aquí NO detiene a quien llama: la ficha lee
+// galeria_imagenes, que ya se guardó, y el error se apunta en Sentry.
 //
-// 5c caveat: if delete succeeds but insert fails on update, media_assets is
-// left empty for that product and out-of-sync with galeria_imagenes. The
-// render switch in 5c must reconcile before flipping the flag.
+// Mientras la base no tenga copiar_galeria_de_publicacion, se escribe a mano en
+// dos pasos; ahí, si falla el segundo, la copia de esa publicación queda vacía
+// hasta que se vuelva a guardar.
 async function syncMediaAssetsForProduct(
   supabase: Awaited<ReturnType<typeof createClient>>,
   args: {
@@ -243,6 +242,16 @@ async function syncMediaAssetsForProduct(
   },
 ): Promise<void> {
   const { productId, ownerType, galeria, mode } = args;
+
+  const { error: rpcErr } = await supabase.rpc("copiar_galeria_de_publicacion", { p_publicacion: productId });
+  if (!rpcErr) return;
+  if (rpcErr.code !== "PGRST202") {
+    Sentry.captureException(rpcErr, {
+      tags: { action: "syncMediaAssets", step: "rpc", mode },
+      contexts: { product: { id: productId }, supabase: { code: rpcErr.code } },
+    });
+    return;
+  }
 
   if (mode === "update") {
     const { error: deleteErr } = await supabase

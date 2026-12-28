@@ -5524,6 +5524,10 @@ export type Database = {
           siguiendo: number
         }[]
       }
+      copiar_galeria_de_publicacion: {
+        Args: { p_publicacion: string }
+        Returns: undefined
+      }
       count_nearby_vendors: {
         Args: { radius_meters?: number; user_lat: number; user_lng: number }
         Returns: number

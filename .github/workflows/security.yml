@@ -290,6 +290,11 @@ jobs:
       - name: Las categorias de una publicacion cambian de una vez
         run: pnpm exec tsx scripts/test-categorias-de-publicacion-sql.ts
 
+      # La copia de la galeria de una publicacion (20261231005300) se escribe de una vez y sale de lo que
+      # ya se guardo: quien puede y quien no, un fallo a la mitad, la web sin la funcion, y su reversion.
+      - name: La copia de la galeria de una publicacion
+        run: pnpm exec tsx scripts/test-copia-de-la-galeria-sql.ts
+
       # Cuatro categorias de servicio (20261228000100): la base y la lista de la web dicen lo
       # mismo, se publica en ellas, las comunidades las eligen, nadie las escribe desde la web,
       # lo ya publicado no se mueve, y la reversion las esconde sin quitar nada.
