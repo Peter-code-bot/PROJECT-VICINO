@@ -432,7 +432,8 @@ node scripts/whatsapp-simular-webhook.mjs --url https://vicinomarket.com/api/web
 Esperado: `HTTP 200` con `"ok":true`, `"duplicado":false`, `"sin_canal":1` y las demas cuentas en 0.
 Con `--phone-number-id <el conectado>` el mensaje aparece en la bandeja de ese negocio
 (es un mensaje de prueba real para el). Con `--estado <wamid>:delivered` se simula un
-estado de un mensaje enviado.
+estado de un mensaje enviado; con `--desde-telefono`, una respuesta desde el celular del negocio; y con
+`--editar <wamid> --texto "como quedo"`, un mensaje editado (el id lo imprime el guion al mandarlo).
 
 Respuestas y su causa: 401 firma invalida (el secreto del entorno no es el de Vercel; o, si
 Sentry recibio "secretos distintos", Vercel y el Vault no coinciden), 503 falta

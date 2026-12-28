@@ -821,6 +821,10 @@ jobs:
       - name: WhatsApp desde el telefono, ediciones y mensajes eliminados
         run: pnpm exec tsx scripts/test-whatsapp-telefono-sql.ts
 
+      # El simulador de avisos de WhatsApp manda lo mismo que Meta: mensaje, respuesta desde el telefono, edicion y estado.
+      - name: Simulador del webhook de WhatsApp
+        run: pnpm exec tsx scripts/test-whatsapp-simular-webhook-sql.ts
+
       # Cuando un cliente escribe por WhatsApp, Instagram o Messenger suena el telefono de esa tienda (20261228000800):
       # una vez por conversacion mientras no la lea, sin el texto ni quien escribio. Vault y pg_net son de mentira.
       - name: Avisos de las redes al telefono
