@@ -537,6 +537,11 @@ jobs:
       - name: Columnas que el cliente inserta en reports
         run: pnpm exec tsx scripts/test-reports-columnas-del-cliente-sql.ts
 
+      # 20261231002600: rutas de busqueda fijas, permisos de las funciones de disparador y doce reglas de acceso escritas de otra
+      # forma. Con filas de varias personas, cada quien ve y escribe lo mismo antes y despues.
+      - name: Rutas, permisos de disparadores y reglas de acceso
+        run: pnpm exec tsx scripts/test-ruta-permisos-y-reglas-sql.ts
+
       # Huecos del chat (20261206200000): con bloqueo no entran mensajes, el
       # cliente no crea chats ni mueve updated_at, y en messages solo escribe
       # las columnas de sendMessage. Corre sobre la cadena real de migraciones.
