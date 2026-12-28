@@ -556,6 +556,7 @@ jobs:
       # sobre las migraciones reales, con sus reversiones.
       - name: Moderacion del equipo, de los eventos y ritmo de reportes
         run: |
+          pnpm exec tsx scripts/test-quien-ve-que-sql.ts
           pnpm exec tsx scripts/test-moderacion-permisos-del-equipo-sql.ts
           pnpm exec tsx scripts/test-moderacion-de-eventos-sql.ts
           pnpm exec tsx scripts/test-reportes-ritmo-y-aviso-sql.ts
