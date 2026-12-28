@@ -953,6 +953,10 @@ jobs:
       - name: La bitacora de las cuentas de redes
         run: pnpm exec tsx scripts/test-cuentas-de-redes-bitacora-sql.ts
 
+      # Desconectar una cuenta desde el panel tambien deja su renglon (20261231006000).
+      - name: Bitacora al desconectar una cuenta de redes
+        run: pnpm exec tsx scripts/test-desconectar-una-cuenta-bitacora-sql.ts
+
       # Lo que Meta avisa (20261229000300): quien conecto una cuenta quita el permiso o pide que se borre lo suyo. Se tiran
       # sus llaves y las de nadie mas, ni la que dio despues, y con el codigo de su solicitud no se sabe de quien es.
       - name: Avisos de Meta sobre quien conecto una red

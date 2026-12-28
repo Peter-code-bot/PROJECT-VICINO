@@ -42,6 +42,12 @@ export const LEIDA = "supabase/migrations/20261231004400_whatsapp_leida_con_la_c
 /** Y la de las respuestas automaticas: no dejan leida la conversacion. */
 export const AUTOMATICAS = "supabase/migrations/20261231004500_redes_respuestas_automaticas.sql";
 export const REVERSION_DE_AUTOMATICAS = "docs/rollback/20261231004500_redes_respuestas_automaticas_rollback.sql";
+/** Y la que avisa a la otra persona de cada cita al cerrar una cuenta: vuelve a escribir la baja. */
+export const CITAS = "supabase/migrations/20261231005400_cierre_de_cuenta_avisa_de_sus_citas.sql";
+export const REVERSION_DE_CITAS = "docs/rollback/20261231005400_cierre_de_cuenta_avisa_de_sus_citas_rollback.sql";
+/** Y la que anota cuando el equipo desconecta una cuenta de Instagram o Messenger. */
+export const DESCONECTAR = "supabase/migrations/20261231006000_bitacora_al_desconectar_una_cuenta.sql";
+export const REVERSION_DE_DESCONECTAR = "docs/rollback/20261231006000_bitacora_al_desconectar_una_cuenta_rollback.sql";
 
 export const PAPELES = ["anon", "authenticated", "service_role"] as const;
 export type Papel = (typeof PAPELES)[number];
@@ -174,7 +180,8 @@ create table public.sale_confirmations (id uuid, buyer_id uuid, seller_id uuid);
 create table public.disputes (sale_confirmation_id uuid, reporter_id uuid, reported_id uuid, evidencia text[]);
 create table public.coupons (vendedor_id uuid);
 create table public.bookings (comprador_id uuid, vendedor_id uuid);
-create table public.notifications (user_id uuid);
+create table public.notifications (user_id uuid, tipo text, titulo text, mensaje text, data jsonb);
+create table public.appointments (buyer_id uuid, seller_id uuid, status text, appointment_date date, appointment_start time);
 create table public.seller_verification (user_id uuid);
 create table public.trust_level_verification (user_id uuid);
 create table public.communities (id uuid, owner_id uuid, foto_path text);
@@ -201,7 +208,7 @@ export async function crearBaseDeRedes(): Promise<PGlite> {
  * Las de «Mis redes», en el orden en que se ponen en la base de verdad: con la ultima quedan las funciones de hoy. BORRAR lleva un
  * numero menor que CON_CLAVE, pero se pone despues. No escriben las mismas funciones.
  */
-const HASTA_HOY: readonly string[] = [MIGRACION, SOLTAR, AVISOS, AL_DIA, A_TODOS, CON_CLAVE, BORRAR, LEIDA, AUTOMATICAS];
+const HASTA_HOY: readonly string[] = [MIGRACION, SOLTAR, AVISOS, AL_DIA, A_TODOS, CON_CLAVE, BORRAR, LEIDA, AUTOMATICAS, CITAS, DESCONECTAR];
 
 /**
  * Las que le faltan a una base para tener las funciones de hoy: todas, o las que van despues de esa. Se detiene si otra migracion
