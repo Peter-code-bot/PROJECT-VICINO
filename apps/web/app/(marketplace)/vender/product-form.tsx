@@ -412,7 +412,8 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
   // del servidor enforza la regla via zod; aqui mantenemos las invariantes
   // como UX (bloqueo de submit + ocultar opciones invalidas del dropdown).
   const [categories, setCategories] = useState<CategorySelection[]>(
-    initialValues?.categories ?? [],
+    // Las que ya no existen no se pintan ni se pueden quitar, y la accion las rechaza.
+    () => ensureOnePrimary((initialValues?.categories ?? []).filter(({ slug }) => CATEGORIES.some((c) => c.slug === slug))),
   );
   const [estado, setEstado] = useState<string>(initialValues?.estado ?? "");
   const [color, setColor] = useState<string>(initialValues?.color ?? "");
