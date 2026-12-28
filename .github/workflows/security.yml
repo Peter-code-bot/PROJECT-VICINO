@@ -755,6 +755,11 @@ jobs:
           pnpm exec tsx scripts/test-ranking-de-punta-a-punta-sql.ts
           cd apps/web && node --import tsx --test lib/pruebas/vendedores-con-historia.test.ts
 
+      # El ranking de una categoria cuenta lo que hoy esta en ella (20261231006700): una venta
+      # sigue a la categoria principal de su publicacion.
+      - name: El ranking sigue a la categoria de la publicacion
+        run: pnpm exec tsx scripts/test-ranking-sigue-a-la-categoria-sql.ts
+
       # Quien publico una solicitud recibe un aviso cuando le hacen una oferta
       # (20261222190000). Las ofertas entran con el rol del cliente, y si el aviso falla
       # la oferta se guarda igual.
