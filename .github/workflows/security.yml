@@ -831,6 +831,11 @@ jobs:
       - name: Medios de publicaciones eliminadas, solo contar
         run: pnpm exec tsx scripts/test-medios-de-publicaciones-eliminadas-sql.ts
 
+      # Fotos y videos que nadie publico (20261231005900): la lista sale de lo que ninguna tabla nombra, con dos dias de margen,
+      # y solo lee.
+      - name: Fotos y videos que nadie publico
+        run: pnpm exec tsx scripts/test-fotos-que-nadie-publico-sql.ts
+
       # Editar una oferta pide lo mismo que hacerla (20261222210000), y nadie ve ni oferta
       # distinto que antes. La migracion se detiene si las reglas vivas no son las conocidas.
       - name: Editar una oferta pide lo mismo que hacerla
