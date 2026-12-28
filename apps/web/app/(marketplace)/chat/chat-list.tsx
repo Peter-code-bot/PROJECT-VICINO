@@ -9,7 +9,7 @@ import { AvisoDeReconexion } from "@/components/chat/aviso-de-reconexion";
 import { AvisoDeCuenta, BandejaUnificada, useVencidas } from "@/components/chat/bandeja-unificada";
 import { VerMasChats } from "@/components/chat/ver-mas-chats";
 import { bandejaUnificadaActiva } from "@/lib/chat/bandeja-unificada";
-import { clienteDelChat, filaDeChat } from "@/lib/chat/fila-de-chat";
+import { clienteDelChat, conSusEtiquetas, filaDeChat } from "@/lib/chat/fila-de-chat";
 import { filaDeWhatsApp } from "@/lib/chat/fila-de-whatsapp";
 import { filaDeRed } from "@/lib/chat/fila-externa";
 import { sesionVencida } from "@/lib/chat/textos-de-cuenta";
@@ -154,7 +154,7 @@ export function ChatList({ seed }: ChatListProps) {
       {unificada ? (
         <BandejaUnificada
           activa={userId}
-          chatsDeActiva={visibleChats}
+          chatsDeActiva={conSusEtiquetas(visibleChats, userId, fichas)}
           masDeActiva={siguiente && { siguiente, ...mas }}
           externasDeActiva={externas}
           alOcultarDeActiva={quitarDeActiva}
@@ -189,8 +189,7 @@ export function ChatList({ seed }: ChatListProps) {
               <ChatItemCard
                 key={chat.id}
                 onHidden={() => { quitarDeActiva(chat.id); buscados.quitar(chat.id); }}
-                chat={filaDeChat(chat, userId)}
-                etiquetas={etiquetasDe(fila)}
+                chat={{ ...filaDeChat(chat, userId), etiquetas: etiquetasDe(fila) }}
               />
             );
           })}

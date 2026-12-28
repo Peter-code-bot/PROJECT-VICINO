@@ -68,6 +68,8 @@ async function leerSinMensajes(ctx: ContextoChat, porque: unknown): Promise<Chat
 export type ChatDeLista = Omit<ChatLeido, "messages" | "deleted_at_comprador" | "deleted_at_vendedor"> & {
   /** Ya en texto para esta cuenta, o null si no hay nada que ensenar (ultimo-mensaje.ts). */
   ultimo_mensaje: string | null;
+  /** Las que esta cuenta le puso a su cliente (conSusEtiquetas, en fila-de-chat.ts). No vienen de esta consulta. */
+  etiquetas?: string[];
 };
 
 /** Cuantos chats ya leidos trae cada pagina. Lo que esta sin leer va aparte: sale todo con la primera. */
