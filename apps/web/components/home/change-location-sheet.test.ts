@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buscarPorProp, cargarReal } from "../../lib/pruebas/cargar-real";
+import { textoDe } from "../../lib/pruebas/pintar-cliente";
 
 /**
  * La hoja abierta mientras otra pagina viene en camino: React deja en espera lo que va en startTransition hasta que
@@ -8,8 +9,18 @@ import { buscarPorProp, cargarReal } from "../../lib/pruebas/cargar-real";
  */
 interface Guardada { lat: number; lng: number; radius: number }
 
-async function abrirHoja() {
+const RECIENTE = { lat: 19.04, lng: -98.2, name: "Centro", fullName: "Centro, Puebla", timestamp: 1 };
+
+async function abrirHoja({ conZona = true, recientes = [] as object[], sinCookies = false } = {}) {
   const guardadas: Guardada[] = [];
+  const cookies = new Map([["vicino_location", "19.050,-98.200"], ["vicino_radius", "5000"]]);
+  const locales = new Map([["vicino_last_location", "{}"], ["vicino_recent_locations", JSON.stringify(recientes)]]);
+  const avisos: unknown[] = [];
+  const documento = {
+    body: {}, activeElement: null, addEventListener: () => {}, removeEventListener: () => {},
+    get cookie() { return [...cookies].map(([clave, valor]) => `${clave}=${valor}`).join("; "); },
+    set cookie(texto: string) { if (!sinCookies && texto.includes("max-age=0")) cookies.delete(texto.split("=")[0]!); },
+  };
   let llegaElGps: (posicion: { coords: { latitude: number; longitude: number; accuracy: number } }) => void = () => {};
   const memoria: unknown[] = [];
   let turno = 0;
@@ -37,7 +48,7 @@ async function abrirHoja() {
       "framer-motion": { AnimatePresence: "div", motion: { div: "div" }, useReducedMotion: () => true },
       "@/hooks/useGeolocation": {
         useGeolocation: () => ({
-          state: { status: "success", position: { lat: 19.05, lng: -98.2, radius: 5000 } },
+          state: conZona ? { status: "success", position: { lat: 19.05, lng: -98.2, radius: 5000 } } : { status: "idle" },
           setManualPosition: (posicion: Guardada) => { guardadas.push(posicion); return true; },
         }),
       },
@@ -47,8 +58,13 @@ async function abrirHoja() {
       "@/lib/haptics": { hapticSelection: async () => {} },
     },
     globales: {
-      document: { body: {}, activeElement: null, addEventListener: () => {}, removeEventListener: () => {} },
-      localStorage: { getItem: () => null, setItem: () => {} },
+      document: documento,
+      window: { dispatchEvent: (evento: CustomEvent) => avisos.push([evento.type, evento.detail]) },
+      localStorage: {
+        getItem: (clave: string) => locales.get(clave) ?? null,
+        setItem: (clave: string, valor: string) => { locales.set(clave, valor); },
+        removeItem: (clave: string) => { locales.delete(clave); },
+      },
       navigator: { geolocation: { getCurrentPosition: (llega: typeof llegaElGps) => { llegaElGps = llega; } } },
     },
   });
@@ -64,7 +80,8 @@ async function abrirHoja() {
     try { efecto(); } catch { /* sin navegador */ }
   }
   return {
-    pintar, guardadas,
+    pintar, guardadas, cookies, locales, avisos,
+    quitar: () => buscarPorProp(pintar(), "type", "button").find(({ children }) => textoDe(children).startsWith("Quitar mi ubicación")),
     listo: () => buscarPorProp(pintar(), "aria-label", "Listo")[0],
     cerrada: () => cerrada,
     llegaElGps: (latitude: number, longitude: number) => llegaElGps({ coords: { latitude, longitude, accuracy: 50 } }),
@@ -77,6 +94,29 @@ test("«Listo» se puede tocar aunque otra pagina venga en camino", async () => 
   assert.equal(listo?.disabled, false);
   (listo?.onClick as () => void)();
   assert.equal(hoja.cerrada(), 1);
+});
+
+test("«Quitar mi ubicación» borra la zona, sus dos cookies y las recientes, avisa a la pantalla y cierra", async () => {
+  const hoja = await abrirHoja({ recientes: [RECIENTE] });
+  (hoja.quitar()?.onClick as () => void)();
+  assert.deepEqual([...hoja.cookies], []);
+  assert.deepEqual([...hoja.locales], []);
+  assert.deepEqual(hoja.avisos, [["vicino_location_updated", null]]);
+  assert.equal(hoja.cerrada(), 1);
+  assert.deepEqual(hoja.guardadas, []);
+});
+
+test("si el teléfono no deja quitarla, la hoja sigue abierta y lo dice", async () => {
+  const hoja = await abrirHoja({ recientes: [RECIENTE], sinCookies: true });
+  (hoja.quitar()?.onClick as () => void)();
+  assert.equal(hoja.cerrada(), 0);
+  assert.ok(hoja.locales.has("vicino_recent_locations"));
+  assert.match(textoDe(hoja.pintar()), /No se pudo quitar tu ubicación\. Intenta de nuevo\./);
+});
+
+test("sin zona ni recientes no hay nada que quitar; con recientes, sí", async () => {
+  assert.equal((await abrirHoja({ conZona: false })).quitar(), undefined);
+  assert.ok((await abrirHoja({ conZona: false, recientes: [RECIENTE] })).quitar());
 });
 
 for (const [accion, tocar] of [

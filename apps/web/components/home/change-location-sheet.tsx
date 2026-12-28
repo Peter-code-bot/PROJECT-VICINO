@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Search, LocateFixed, Check, Loader2, MapPin, ChevronDown } from "lucide-react";
+import { Search, LocateFixed, Check, Loader2, MapPin, MapPinOff, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useGeolocation } from "@/hooks/useGeolocation";
@@ -18,7 +18,7 @@ import { useReglaCobertura } from "@/lib/geo/cobertura";
 import { mismoPunto } from "@/lib/geo/cambios-ubicacion";
 import { hapticSelection } from "@/lib/haptics";
 import { reverseGeocodeWithApple } from "@/lib/geo/apple-geocoder";
-import { isValidRadius, nombreDePunto, RECENT_LOCATIONS_KEY, redondearPunto, updateLocationLabel, type GeoPosition } from "@/lib/geo/location-storage";
+import { clearLocation, isValidRadius, nombreDePunto, RECENT_LOCATIONS_KEY, redondearPunto, updateLocationLabel, type GeoPosition } from "@/lib/geo/location-storage";
 
 const ChangeLocationMap = dynamic(() => import("./change-location-map"), {
   ssr: false,
@@ -157,6 +157,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
   const [resolvingGpsLabel, setResolvingGpsLabel] = useState(false);
   const [gpsLabelError, setGpsLabelError] = useState<string | null>(null);
   const gpsLabelRef = useRef<{ controller: AbortController; lat: number; lng: number } | null>(null);
+  const [noSeQuito, setNoSeQuito] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [selectionReady, setSelectionReady] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -255,6 +256,7 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
     setSearchFailed(false);
     setResolvingGpsLabel(false);
     setGpsLabelError(null);
+    setNoSeQuito(false);
     setSelectionReady(true);
   }, [open, previewPosition]);
 
@@ -492,6 +494,18 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
     );
   }, [selectLocation, cancelPending, invalidateGpsLabel]);
 
+  /** Sin zona guardada ni recientes, la app queda como para quien nunca la dio. */
+  const quitarUbicacion = () => {
+    cancelPending();
+    if (!clearLocation()) {
+      setNoSeQuito(true);
+      return;
+    }
+    try { localStorage.removeItem(RECENT_LOCATIONS_KEY); } catch { /* almacenamiento bloqueado: no había recientes */ }
+    setRecents([]);
+    closeSheet();
+  };
+
   if (!mounted) return null;
 
   return createPortal(
@@ -703,6 +717,24 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
                 </span>
               </button>
               {(resolvingGpsLabel || gpsLabelError) && <p role="status" className="mx-5 mt-2 text-xs text-[color:var(--fg-muted)]">{resolvingGpsLabel ? "Ubicando dirección…" : gpsLabelError}</p>}
+
+              {(storedPosition !== null || recents.length > 0) && (
+                <button
+                  type="button"
+                  onClick={quitarUbicacion}
+                  className="mx-5 mt-3 flex min-h-[56px] w-[calc(100%-2.5rem)] items-center gap-3 rounded-2xl px-4 py-3 text-left transition-colors active:bg-[color:var(--card-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--brand-hi)]"
+                >
+                  <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-[color:var(--card-2)]">
+                    <MapPinOff size={18} aria-hidden="true" className="text-[color:var(--fg-muted)]" />
+                  </span>
+                  <span className="flex min-w-0 flex-col items-start">
+                    <span className="font-heading text-sm font-semibold text-[color:var(--fg)]">Quitar mi ubicación</span>
+                    <span role="status" className="text-xs text-[color:var(--fg-muted)]">
+                      {noSeQuito ? "No se pudo quitar tu ubicación. Intenta de nuevo." : "También borra tus ubicaciones recientes"}
+                    </span>
+                  </span>
+                </button>
+              )}
 
               {/* Recientes */}
               <div className="px-5 pt-5">

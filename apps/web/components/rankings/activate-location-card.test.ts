@@ -215,12 +215,12 @@ test("una tarjeta que se monta con la zona ya guardada no la pone en la URL", as
   assert.deepEqual(pagina.navegaciones, []);
 });
 
-test("la tarjeta dice que la ubicacion se guarda en este dispositivo y que se puede cambiar, y ya no que no se guarda", async () => {
+test("la tarjeta dice que se guarda la zona aproximada en este dispositivo y que se puede cambiar o quitar, y ya no que no se guarda", async () => {
   const pagina = await abrirRankings();
   const explicacion = pagina.explicacion();
   assert.ok(!explicacion.includes("No guardamos tus coordenadas"), explicacion);
   assert.ok(
-    explicacion.includes("Guardamos tu ubicación en este dispositivo para mostrarte lo que tienes cerca. Puedes cambiarla cuando quieras."),
+    explicacion.includes("Guardamos tu zona aproximada en este dispositivo, no tu ubicación exacta. Puedes cambiarla o quitarla cuando quieras."),
     explicacion,
   );
 });

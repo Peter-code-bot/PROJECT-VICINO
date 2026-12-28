@@ -21,6 +21,12 @@ export const RECENT_LOCATIONS_KEY = "vicino_recent_locations";
 export const COOKIE_LOCATION = "vicino_location";
 export const COOKIE_RADIUS = "vicino_radius";
 
+/** Accesible al servidor; un año, o cero para borrarla. En https solo viaja por https. */
+function ponerCookie(clave: string, valor: string | number, maxAge = 31536000): void {
+  const segura = typeof location !== "undefined" && location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${clave}=${valor}; path=/; max-age=${maxAge}; SameSite=Lax${segura}`;
+}
+
 /** Lo guardado: el punto redondeado y la marca de la elección que lo escribió. */
 type Espejo = GeoPosition & { marca?: string };
 
@@ -55,9 +61,11 @@ export function nombreDePunto(lat: number, lng: number): string {
 const nombreRedondeado = (nombre: unknown): unknown =>
   typeof nombre === "string" ? nombre.replace(/-?\d+\.\d{4,}/g, (numero) => Number(numero).toFixed(3)) : nombre;
 
-export function redondearPunto<T extends { lat: number; lng: number; name?: unknown; fullName?: unknown }>(punto: T): T {
+/** Lo que se guarda de un punto: sin la precisión del GPS, que solo sirve para el punto exacto. */
+export function redondearPunto<T extends { lat: number; lng: number; accuracy?: unknown; name?: unknown; fullName?: unknown }>(punto: T): T {
   return {
     ...punto,
+    accuracy: undefined,
     lat: Number(punto.lat.toFixed(3)),
     lng: Number(punto.lng.toFixed(3)),
     name: nombreRedondeado(punto.name),
@@ -107,7 +115,7 @@ export function readLocation(): GeoPosition | null {
       if (rawMirror) {
         const candidate = JSON.parse(rawMirror) as GeoPosition;
         if (candidate && Number.isFinite(candidate.lat) && Number.isFinite(candidate.lng) && Math.abs(candidate.lat) <= 90 && Math.abs(candidate.lng) <= 180) {
-          mirror = { lat: candidate.lat, lng: candidate.lng, accuracy: candidate.accuracy, name: typeof candidate.name === "string" ? candidate.name : undefined, fullName: typeof candidate.fullName === "string" ? candidate.fullName : undefined };
+          mirror = { lat: candidate.lat, lng: candidate.lng, name: typeof candidate.name === "string" ? candidate.name : undefined, fullName: typeof candidate.fullName === "string" ? candidate.fullName : undefined };
         }
       }
     } catch {
@@ -174,27 +182,28 @@ export function writeLocation(pos: GeoPosition): boolean {
   const lng3 = pos.lng.toFixed(3);
   const radius = pos.radius ?? 10000;
   if (!isValidRadius(radius)) return false;
-  const location = `${lat3},${lng3}`;
+  const punto = `${lat3},${lng3}`;
   let previousLocation: string | null, previousRadius: string | null;
   try {
     previousLocation = cookieValue(COOKIE_LOCATION);
     previousRadius = cookieValue(COOKIE_RADIUS);
   } catch { return false; }
-  const changed = previousLocation !== location || previousRadius !== String(radius);
+  const changed = previousLocation !== punto || previousRadius !== String(radius);
 
   const restore = () => {
-    for (const [key, value] of [[COOKIE_LOCATION, previousLocation], [COOKIE_RADIUS, previousRadius]]) {
-      document.cookie = `${key}=${value ?? ""}; path=/; max-age=${value === null ? 0 : 31536000}; SameSite=Lax`;
+    for (const [key, value] of [[COOKIE_LOCATION, previousLocation], [COOKIE_RADIUS, previousRadius]] as const) {
+      if (value === null) ponerCookie(key, "", 0);
+      else ponerCookie(key, value);
     }
   };
 
   try {
     // 1. Fuente de verdad: Cookie accesible al servidor (SameSite=Lax, 1 año)
     if (changed) {
-      document.cookie = `${COOKIE_LOCATION}=${location}; path=/; max-age=31536000; SameSite=Lax`;
-      document.cookie = `${COOKIE_RADIUS}=${radius}; path=/; max-age=31536000; SameSite=Lax`;
+      ponerCookie(COOKIE_LOCATION, punto);
+      ponerCookie(COOKIE_RADIUS, radius);
     }
-    if (cookieValue(COOKIE_LOCATION) !== location || cookieValue(COOKIE_RADIUS) !== String(radius)) {
+    if (cookieValue(COOKIE_LOCATION) !== punto || cookieValue(COOKIE_RADIUS) !== String(radius)) {
       restore();
       return false;
     }
@@ -208,7 +217,6 @@ export function writeLocation(pos: GeoPosition): boolean {
     lat: pos.lat,
     lng: pos.lng,
     radius,
-    accuracy: pos.accuracy,
     name: pos.name,
     fullName: pos.fullName,
   });
@@ -251,18 +259,19 @@ export function updateLocationLabel(
 }
 
 /**
- * Limpia la ubicación de cookies y almacenamiento local.
+ * Limpia la ubicación de cookies y almacenamiento local. Dice si de verdad se quitó.
  */
-export function clearLocation(): void {
-  if (typeof document === "undefined") return;
+export function clearLocation(): boolean {
+  if (typeof document === "undefined") return false;
   try {
-    document.cookie = `${COOKIE_LOCATION}=; path=/; max-age=0; SameSite=Lax`;
-    document.cookie = `${COOKIE_RADIUS}=; path=/; max-age=0; SameSite=Lax`;
-    if (cookieValue(COOKIE_LOCATION) !== null || cookieValue(COOKIE_RADIUS) !== null) return;
+    ponerCookie(COOKIE_LOCATION, "", 0);
+    ponerCookie(COOKIE_RADIUS, "", 0);
+    if (cookieValue(COOKIE_LOCATION) !== null || cookieValue(COOKIE_RADIUS) !== null) return false;
   } catch {
-    // ignore
-    return;
+    return false;
   }
+  ultimaEleccion = null;
   try { localStorage.removeItem(STORAGE_KEY); } catch { /* mirror only */ }
   window.dispatchEvent(new CustomEvent("vicino_location_updated", { detail: null }));
+  return true;
 }
