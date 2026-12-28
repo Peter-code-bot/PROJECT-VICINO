@@ -10,13 +10,13 @@
  * Entre Chrome y la app hay un servidor de paso que apunta que se pidio y cuanto peso, corta la red
  * cuando se le dice y puede hacer de cuenta que hubo otra publicacion.
  *
- * Inicio y Entrar tienen un tope de peso: esta, y como se sube, en helpers/tope-de-peso.ts.
+ * Inicio y Entrar tienen un tope de peso: esta, y como se sube, en lib/pruebas/tope-de-peso.ts.
  */
 import { readFileSync } from "node:fs";
 import { createServer, request as pedir, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
-import { revisarPeso } from "./helpers/tope-de-peso";
+import { revisarPeso } from "../lib/pruebas/tope-de-peso";
 
 const APP = 4555;
 const PUBLICACION = "dpl_uno";

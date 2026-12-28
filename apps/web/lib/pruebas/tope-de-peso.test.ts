@@ -15,7 +15,7 @@ test("hasta 10 % más pasa, y si adelgaza también", () => {
 
 test("arriba del tope dice la pantalla, cuánto era, cuánto es y cómo subirlo a propósito", () => {
   assert.throws(() => revisarPeso("Inicio", 1_101, con(1_000)), ({ message }: Error) => {
-    for (const parte of ["Inicio", "su código", "pesaba 1000 kB", "pesa 1101 kB", "tope es 1100 kB", "MEDIDAS.Inicio.pesaba = 1101", "tests/helpers/tope-de-peso.ts"]) {
+    for (const parte of ["Inicio", "su código", "pesaba 1000 kB", "pesa 1101 kB", "tope es 1100 kB", "MEDIDAS.Inicio.pesaba = 1101", "lib/pruebas/tope-de-peso.ts"]) {
       assert.ok(message.includes(parte), `falta «${parte}» en: ${message}`);
     }
     return true;
@@ -33,7 +33,7 @@ test("sin cifra no hay verde: dice cuál hay que anotar", () => {
 });
 
 test("la prueba de Chrome revisa todas las pantallas que tienen tope", () => {
-  const prueba = readFileSync(new URL("../primera-visita.spec.ts", import.meta.url), "utf8");
+  const prueba = readFileSync(new URL("../../tests/primera-visita.spec.ts", import.meta.url), "utf8");
   for (const pantalla of Object.keys(MEDIDAS)) {
     assert.match(prueba, new RegExp(`^ {2}revisarPeso\\("${pantalla}", `, "m"), pantalla);
   }
