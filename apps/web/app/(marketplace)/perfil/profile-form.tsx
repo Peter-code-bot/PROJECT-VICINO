@@ -94,7 +94,8 @@ function SettingSwitch({ label, help, checked, onChange }: {
 
 export function ProfileForm({ profile, activeProductCount, vieneAVender = false, tieneConfirmacionVisibilidad }: {
   profile: ProfileForEdit | null;
-  activeProductCount: number;
+  /** Null si no se pudieron contar. */
+  activeProductCount: number | null;
   vieneAVender?: boolean;
   tieneConfirmacionVisibilidad: boolean;
 }) {
@@ -495,7 +496,9 @@ export function ProfileForm({ profile, activeProductCount, vieneAVender = false,
           className="space-y-3 rounded-2xl border border-destructive/45 bg-card p-4 text-sm">
           <h2 id="disable-seller-title" className="font-semibold">¿Desactivar Modo Vendedor?</h2>
           <div id="disable-seller-description" className="space-y-2 text-muted-foreground">
-            {activeProductCount > 0 && <p>{activeProductCount === 1
+            {activeProductCount !== 0 && <p>{activeProductCount === null
+              ? "Si tienes publicaciones activas, se pausarán y dejarán de verse; se conservarán."
+              : activeProductCount === 1
               ? "Tu publicación activa se pausará y dejará de verse; se conservará."
               : `Tus ${activeProductCount} publicaciones activas se pausarán y dejarán de verse; se conservarán.`}</p>}
             <p>Tus enlaces de contacto y redes se quitarán de tu perfil público.</p>

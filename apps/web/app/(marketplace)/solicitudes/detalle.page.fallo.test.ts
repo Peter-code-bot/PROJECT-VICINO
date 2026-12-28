@@ -44,12 +44,12 @@ const OFERTA: Fila = {
   created_at: "2026-12-21T18:00:00Z", profiles: { nombre: "Beto", avatar_url: null, average_rating: 5, reviews_count: 2, es_vendedor: true, seller_type: null, nombre_negocio: null },
 };
 
-async function abrir(opciones: { solicitud?: RespuestaFalsa; ofertas?: RespuestaFalsa; quien?: string; lee?: Fila[]; conteo?: RespuestaFalsa } = {}) {
+async function abrir(opciones: { solicitud?: RespuestaFalsa; categorias?: RespuestaFalsa; ofertas?: RespuestaFalsa; quien?: string; lee?: Fila[]; conteo?: RespuestaFalsa } = {}) {
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: opciones.quien ? { id: opciones.quien } : null,
     tablas: { purchase_requests: [SOLICITUD], purchase_request_categories: [], request_responses: opciones.lee ?? [OFERTA] },
     rpc: { contar_ofertas: () => opciones.conteo ?? { status: 200, body: 1 } },
-    errores: { ...(opciones.solicitud ? { purchase_requests: opciones.solicitud } : {}), ...(opciones.ofertas ? { request_responses: opciones.ofertas } : {}) },
+    errores: { ...(opciones.solicitud ? { purchase_requests: opciones.solicitud } : {}), ...(opciones.categorias ? { purchase_request_categories: opciones.categorias } : {}), ...(opciones.ofertas ? { request_responses: opciones.ofertas } : {}) },
   });
   const sentry = sentryEspia();
   const { default: Solicitud } = await cargarReal<Pagina>("app/(marketplace)/solicitudes/[id]/page.tsx", {
@@ -122,6 +122,11 @@ test("si la base no contesta no se dice que la solicitud no existe: es un fallo 
     assert.match(String((error as Error).message), /No se pudo cargar la solicitud/);
     return true;
   });
+});
+
+test("si no llegan sus categorias no se pinta como si no tuviera: quien la publico la volveria a pedir sin ellas", async () => {
+  const { pintar } = await abrir({ quien: DUENA, categorias: { status: 503, body: { code: "PGRST000", message: "sin conexion con la base" } } });
+  await assert.rejects(pintar(), /No se pudo cargar la solicitud/);
 });
 
 test("si las ofertas no cargan, la solicitud se ve y se dice que las ofertas no cargaron", async () => {

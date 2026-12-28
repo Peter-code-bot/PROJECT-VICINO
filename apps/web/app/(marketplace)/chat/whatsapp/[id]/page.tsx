@@ -1,3 +1,4 @@
+import { PostgrestError } from "@supabase/supabase-js";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 
@@ -38,7 +39,9 @@ export default async function ConversacionWhatsAppPage({ params, searchParams }:
   // La RLS solo devuelve conversaciones del negocio con sesion: una ajena es un 404.
   // Todas las columnas, aqui y en el numero: pedir por su nombre las de 20261227000700,
   // 20261228000000 y 20261231001100 fallaria en la base de antes.
-  const { data: conversacion } = await supabase.from("conversaciones_whatsapp").select("*").eq("id", id).maybeSingle();
+  const { data: conversacion, error } = await supabase.from("conversaciones_whatsapp").select("*").eq("id", id).maybeSingle();
+  // Un fallo no es que no exista: va a la pantalla que deja reintentar.
+  if (error) throw new PostgrestError(error);
   if (!conversacion) notFound();
   // Era de la misma persona que otra y se juntaron: sus mensajes estan en la que quedo.
   if (conversacion.unida_a) redirect(`/chat/whatsapp/${conversacion.unida_a}`);

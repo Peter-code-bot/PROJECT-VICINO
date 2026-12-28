@@ -117,7 +117,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
   }
 
   // Fetch categories for this request
-  const { data: categories } = await supabase
+  const { data: categories, error: errorCategorias } = await supabase
     .from("purchase_request_categories")
     .select(
       `
@@ -128,6 +128,8 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
     `
     )
     .eq("request_id", id);
+  // Sin ellas pareceria que no tiene, y «Volver a pedir» la publicaria asi.
+  if (errorCategorias) throw new Error("No se pudo cargar la solicitud. Intenta de nuevo.");
 
   // Las ofertas y cuántas son. La base le entrega todas a quien publicó la solicitud, y a
   // los demás solo la suya: ellos ven el número.
