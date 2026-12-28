@@ -157,17 +157,29 @@ async function main() {
       const recortador = page.getByRole("dialog", { name: "Ajustar foto o video" });
       const cajon = page.getByRole("dialog", { name: "Fundar comunidad" });
       // Con el recortador encima, Escape y el Atras de Android son para el: lo escrito en el cajon se queda.
-      for (const cancelar of [
-        () => page.keyboard.press("Escape"),
-        () => page.evaluate(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }),
-      ]) {
-        await elegirFoto();
-        await expect(recortador).toBeVisible();
-        await cancelar();
+      const soloSeFueElRecortador = async () => {
         await expect(recortador).toHaveCount(0);
         await expect(cajon).toBeVisible();
         await expect(page.getByLabel("Nombre", { exact: true })).toHaveValue("Grupo nuevo");
-      }
+      };
+      await elegirFoto();
+      await expect(recortador).toBeVisible();
+      await page.keyboard.press("Escape");
+      await soloSeFueElRecortador();
+      // El Atras, en el instante en que la ventana entra a la pagina: si ya se ve, ya escucha.
+      await page.evaluate(() => {
+        const fixture = (window as any).fixture;
+        fixture.atras = false;
+        new MutationObserver((_, mira) => {
+          if (!document.querySelector('[role="dialog"][aria-label="Ajustar foto o video"]')) return;
+          mira.disconnect();
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          fixture.atras = true;
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      await elegirFoto();
+      await page.waitForFunction(() => (window as any).fixture.atras);
+      await soloSeFueElRecortador();
       pass(`${width}px_escape_and_back_cancel_only_the_cropper`);
       // Select and crop a real PNG with the existing cropper, then fail only storage.
       await elegirFoto();
