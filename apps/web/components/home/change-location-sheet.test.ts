@@ -123,7 +123,10 @@ test("si el teléfono no deja quitarla, la hoja sigue abierta y lo dice", async 
   (hoja.quitar()?.onClick as () => void)();
   assert.equal(hoja.cerrada(), 0);
   assert.ok(hoja.locales.has("vicino_recent_locations"));
-  assert.match(textoDe(hoja.pintar()), /No se pudo quitar tu ubicación\. Intenta de nuevo\./);
+  // Fuera del botón: un lector de pantalla no lee los avisos que van dentro de uno.
+  assert.deepEqual(buscarPorProp(hoja.pintar(), "role", "alert").map(({ children }) => textoDe(children)), ["No se pudo quitar tu ubicación. Intenta de nuevo."]);
+  assert.deepEqual(buscarPorProp(hoja.quitar()?.children, "role", "status"), []);
+  assert.equal(textoDe(hoja.quitar()?.children), "Quitar mi ubicaciónTambién borra tus ubicaciones recientes");
 });
 
 test("sin zona ni recientes no hay nada que quitar; con recientes, sí", async () => {

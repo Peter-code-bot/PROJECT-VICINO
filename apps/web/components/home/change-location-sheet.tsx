@@ -734,12 +734,11 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
                   </span>
                   <span className="flex min-w-0 flex-col items-start">
                     <span className="font-heading text-sm font-semibold text-[color:var(--fg)]">Quitar mi ubicación</span>
-                    <span role="status" className="text-xs text-[color:var(--fg-muted)]">
-                      {noSeQuito ? "No se pudo quitar tu ubicación. Intenta de nuevo." : "También borra tus ubicaciones recientes"}
-                    </span>
+                    <span className="text-xs text-[color:var(--fg-muted)]">También borra tus ubicaciones recientes</span>
                   </span>
                 </button>
               )}
+              {noSeQuito && <p role="alert" className="mx-5 mt-2 text-xs text-[color:var(--fg-muted)]">No se pudo quitar tu ubicación. Intenta de nuevo.</p>}
 
               {/* Recientes */}
               <div className="px-5 pt-5">
