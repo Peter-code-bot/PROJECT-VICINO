@@ -1,7 +1,10 @@
 # Tasks — Comunidades hiperlocales
 
-> Marcado `[x]` = **escrito y entregado en este change**. No significa aplicado en producción.
-> La fase 4 (aplicación) y todo lo que va después siguen pendientes.
+> **Estado al 28-dic-2026.** Comunidades está en vivo. Las secciones 5 a 12 se revisaron contra el
+> código de `master`: `[x]` = está en el repo y en uso. Lo que sigue en `[ ]` es una comprobación
+> contra la base que no dejó constancia, o algo que no se construyó. Las preguntas de la sección 10
+> las contestó lo construido; se marcan las que se pueden leer en el código. En las secciones 0 a 4,
+> `[x]` conserva su sentido de entonces: escrito y entregado en este change.
 
 - [x] **0. PASO 0 — comprobaciones previas contra producción**
   - [x] Leer el DDL real de `profiles`, `user_blocks`, `reports`, `notifications` contra la base (no contra notas viejas)
@@ -97,44 +100,44 @@
 ---
 
 - [ ] **5. Aplicación en producción** — `supabase db push` está bloqueado (ledger desincronizado); va por la Management API
-  - [ ] Aplicar `20260912200000_comunidades_base.sql` completo
+  - [x] Aplicar `20260912200000_comunidades_base.sql` completo
   - [ ] Correr su VERIFY entero: privilegios (`has_*_privilege`, nunca leyendo la ACL), policies (rol **real**, no el nombre), los ataques de la sección C, la deriva de contadores y los `EXPLAIN`
   - [ ] Tener listas **dos** cuentas de prueba antes de empezar, no una: el índice único `(celda, nombre_norm)` solo se puede ejercitar con dos fundadores distintos, porque con uno solo la cuota de 24 h dispara antes y la prueba nunca llega al índice que dice probar
   - [ ] Ejercitar los ataques nuevos de la revisión: publicar 10 → borrar las 10 → la 11.ª sigue dando `23514`; fundar → soltar el mando → fundar da `23514`; comentar la publicación de quien te bloqueó da `P0002`; salir de una comunidad archivada **funciona** y entrar sigue dando `P0002`
   - [ ] Aplicar `20260912210000_comunidades_report_target.sql` **en su propia transacción** y confirmar que commiteó antes de seguir
   - [ ] Aplicar `20260912220000_comunidades_moderacion.sql` y correr su VERIFY (las cuatro funciones conocen `community_posts`; `handle_child_safety_report` **no** menciona `public.communities`; en C9 `fundador_id` acaba en **NULL**, que es la prueba de que el congelador de `comunidad_normaliza` no revierte la acción referencial, **y** toda comunidad tocada queda archivada o con exactamente un `owner` vivo)
   - [ ] Comprobar las tres aserciones que salieron de la segunda vuelta y que no cuestan nada: `SELECT count(*) FROM cron.job WHERE jobname = 'purga_community_post_quota'` → 1; `has_sequence_privilege('authenticated','public.community_post_quota_id_seq','SELECT')` → false; y la de referencias colgantes, `SELECT count(*) FROM communities c WHERE c.fundador_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM profiles p WHERE p.id = c.fundador_id)` → 0, que hay que poder correr **siempre**, no solo hoy
-  - [ ] `NOTIFY pgrst, 'reload schema'` — sin esto PostgREST sigue sirviendo el esquema viejo y los grants nuevos no existen para la API
-  - [ ] `node scripts/gen-types.mjs` y commitear el `database.types.ts` regenerado junto a las migraciones
+  - [x] `NOTIFY pgrst, 'reload schema'` — sin esto PostgREST sigue sirviendo el esquema viejo y los grants nuevos no existen para la API
+  - [x] `node scripts/gen-types.mjs` y commitear el `database.types.ts` regenerado junto a las migraciones
   - [ ] Confirmar en el codegen que los argumentos con `DEFAULT` salen con `?` y que **no hay ninguna sobrecarga**
 
-- [ ] **6. Espejos de TypeScript** — un reporte de tipo `community_post` es **invisible** hasta que se toquen los cinco, y **ninguno lo detecta el build**
-  - [ ] `packages/shared/src/validators/moderation.ts` — `REPORT_TARGET_TYPES`
-  - [ ] `packages/shared/src/validators/moderation.ts` — `REPORT_REASONS_BY_TARGET` (`report-modal.tsx` hace `REPORT_REASONS_BY_TARGET[targetType]` **sin guardia**: si falta la clave es `undefined.map`)
-  - [ ] `packages/shared/src/validators/moderation.ts` — `REPORT_TARGET_LABELS`
-  - [ ] `apps/web/app/admin/moderation/actions.ts` — `MODERATION_TARGET`
-  - [ ] `apps/web/app/api/reports/route.ts` — rama de `checkSelfReport` (sin ella cae en el `return "ok"` final y se acepta cualquier uuid inventado: basura en `reports` **más un correo por Resend por cada uno**)
-  - [ ] `packages/shared/src/validators/community.ts` **y su alta en el barril** `src/index.ts` — un archivo que no está en el barril no existe para la app. Los límites que se declaren ahí son **cosméticos**: los de verdad están en la base
+- [x] **6. Espejos de TypeScript** — un reporte de tipo `community_post` es **invisible** hasta que se toquen los cinco, y **ninguno lo detecta el build**
+  - [x] `packages/shared/src/validators/moderation.ts` — `REPORT_TARGET_TYPES`
+  - [x] `packages/shared/src/validators/moderation.ts` — `REPORT_REASONS_BY_TARGET` (`report-modal.tsx` hace `REPORT_REASONS_BY_TARGET[targetType]` **sin guardia**: si falta la clave es `undefined.map`)
+  - [x] `packages/shared/src/validators/moderation.ts` — `REPORT_TARGET_LABELS`
+  - [x] `apps/web/app/admin/moderation/actions.ts` — `MODERATION_TARGET`
+  - [x] **Resuelto de otra forma:** desde `20261222160000` la base comprueba que lo reportado exista y sea de otra persona; `checkSelfReport` ya no existe. Texto original: `apps/web/app/api/reports/route.ts` — rama de `checkSelfReport` (sin ella cae en el `return "ok"` final y se acepta cualquier uuid inventado: basura en `reports` **más un correo por Resend por cada uno**)
+  - [x] `packages/shared/src/validators/community.ts` **y su alta en el barril** `src/index.ts` — un archivo que no está en el barril no existe para la app. Los límites que se declaren ahí son **cosméticos**: los de verdad están en la base
 
 - [ ] **7. Panel de admin** — hoy `apps/web/app/admin/moderation/page.tsx` cuenta con un objeto de **cuatro claves fijas**, así que un `target_type` nuevo no se cuenta en ningún lado y el reporte se vuelve invisible en silencio
-  - [ ] Card nueva de `community_post` en el resumen
-  - [ ] Subpágina `/admin/moderation/comunidades` con `ReportRowActions`
-  - [ ] Botón "Restaurar", análogo a `unhideListing`
+  - [x] Card nueva de `community_post` en el resumen
+  - [x] Subpágina con `ReportRowActions` (quedó en `/admin/moderation/community-posts`)
+  - [x] Botón "Restaurar", análogo a `unhideListing`
   - [ ] Probar el ciclo completo: reportar → 3 reportes → auto-ocultado → ocultar/restaurar a mano desde el panel
 
 - [ ] **8. Frontend** — **bloqueado por las preguntas de la sección 10.** Nada de esto se empieza antes de contestarlas
   - [ ] Decidir la navegación (rutas reales vs `?feed=`) y, si son rutas, `apps/web/app/(marketplace)/comunidades/page.tsx` + `loading.tsx` y `comunidades/[id]/page.tsx` + `loading.tsx` — los `loading.tsx` son **obligatorios**: la latencia de navegación del 5-sep se debió a **cero** `loading.tsx` en toda la app
-  - [ ] `home-tabs.tsx`: `overflow-x-auto` o etiqueta más corta (a 375 px, "Comunidades" desborda)
+  - [x] `home-tabs.tsx`: `overflow-x-auto` o etiqueta más corta (a 375 px, "Comunidades" desborda)
   - [ ] Las tres sub-pestañas: Explorar, Tus comunidades, Otras comunidades
   - [ ] Muro por **Server Component** (patrón A, el de "Para ti"), **no** por isla cliente con `useEffect` (patrón B, el de "Solicitudes"): ese es el defecto que hizo salir tarde "Cerca de ti"
   - [ ] Tarjeta de publicación única para Explorar y para el muro (las dos RPC devuelven la misma forma de fila a propósito)
-  - [ ] Hoja de comentarios, ascendente, con su cursor propio
-  - [ ] Botón "+" de fundar, con el aviso de que el nombre es inmutable
+  - [x] Hoja de comentarios, ascendente, con su cursor propio
+  - [x] Botón "+" de fundar, con el aviso de que el nombre es inmutable
   - [ ] Toggle de membresía y de like reconciliando contra el estado autoritativo que devuelven las RPC, no contra el optimista
-  - [ ] Confirmación de borrado que **advierte de la cascada** sobre comentarios ajenos
+  - [x] Confirmación de borrado que **advierte de la cascada** sobre comentarios ajenos
   - [ ] Estados vacíos de las tres sub-pestañas, incluido el arranque en frío del descubrimiento
   - [ ] Estado sin ubicación: enlazar a `change-location-sheet.tsx`, que ya existe
-  - [ ] Deep link de la notificación: `/comunidades/<id>?post=<uuid>`
+  - [x] Deep link de la notificación: `/comunidades/<id>?post=<uuid>` (quedó en `/comunidades/<id>/publicacion/<uuid>`)
   - [ ] `pnpm build` local antes de cada push (`check-rutas.mjs` rompe el build ante un `href` a ruta inexistente)
 
 - [ ] **9. Verificación de cierre**
@@ -146,10 +149,10 @@
 
 - [ ] **10. Preguntas abiertas de UX — BLOQUEANTES de la fase 8**
   - [ ] ¿Las cuatro pestañas del home pasan a rutas reales o "Comunidades" se queda como `?feed=`? (`check-rutas.mjs` corre dentro de `pnpm build`)
-  - [ ] ¿`overflow-x-auto` en `home-tabs.tsx` o una etiqueta más corta que "Comunidades"?
+  - [x] ¿`overflow-x-auto` en `home-tabs.tsx` o una etiqueta más corta que "Comunidades"?
   - [ ] ¿Qué se pinta en "Otras comunidades" el primer día, cuando no hay ninguna a 5 km de nadie? ¿Se invita a fundar, y con qué copy?
   - [ ] ¿Las tres sub-pestañas son tabs anidados o un selector distinto?
-  - [ ] Copy exacto de la confirmación de borrado (tiene que advertir de la cascada sobre comentarios ajenos)
+  - [x] Copy exacto de la confirmación de borrado (tiene que advertir de la cascada sobre comentarios ajenos)
   - [ ] ¿La tarjeta de descubrimiento muestra "Fundada por X"?
   - [ ] ¿El centro crudo **se hereda con el mando** o se queda con quien fundó? Hoy `centro_de_mi_comunidad` autoriza por `role = 'owner'`, así que quien hereda el mando —relevo automático y no consentido— ve el punto que otra persona eligió desde su propia ubicación. Es la única salida de coordenadas crudas del diseño, así que es una decisión de privacidad. Si la respuesta es "no se hereda", el cambio es una línea: `and c.fundador_id = (select auth.uid())`
   - [ ] Cuando la cuota de 1 fundación cada 24 h muerde, ¿botón deshabilitado con explicación o fallo con toast?
@@ -157,15 +160,15 @@
   - [ ] ¿El deep link de la notificación abre el hilo directamente?
   - [ ] Sin push (fase 2), ¿basta el badge de notificaciones para que un comentario se entere?
 
-- [ ] **11. Migraciones aparte, que esta entrega destapa pero NO incluye**
-  - [ ] **R-01** — pasar las policies de `profiles`, `reviews`, `products_services` y `messages` a `NOT public.autor_vetado_para_mi(...)`. Hoy, si A bloquea a B, **B sigue viendo a A**: el `NOT EXISTS` bidireccional escrito dentro de una policy solo ve la mitad en la que yo bloqueo. Comprobarlo primero con `SET LOCAL ROLE authenticated` y el `sub` del **bloqueado**
-  - [ ] **R-04** — `feed_nearby_requests` devuelve la distancia **al metro** con `(CEIL(ST_Distance(...)))::INT`: la pestaña Solicitudes es hoy un trilaterador de domicilios de compradores. El arreglo es una línea
-  - [ ] **R-05** — la suspensión (`profiles.is_hidden`) sigue sin impedir publicar en `products_services` y `purchase_requests`. Comunidades lo cierra solo para sí misma
+- [x] **11. Migraciones aparte, que esta entrega destapa pero NO incluye** — las tres están aplicadas; el texto de cada una es el de septiembre, antes del arreglo
+  - [x] **R-01** — **resuelto** en `20260912100000_bloqueo_bidireccional_desde_helper.sql`, con `vicino_guard.bloqueados_conmigo()`. Texto original: pasar las policies de `profiles`, `reviews`, `products_services` y `messages` a `NOT public.autor_vetado_para_mi(...)`. Hoy, si A bloquea a B, **B sigue viendo a A**: el `NOT EXISTS` bidireccional escrito dentro de una policy solo ve la mitad en la que yo bloqueo. Comprobarlo primero con `SET LOCAL ROLE authenticated` y el `sub` del **bloqueado**
+  - [x] **R-04** — **resuelto** en `20260912110000`, y desde `20261206233000` la distancia se mide a la celda pública. Texto original: `feed_nearby_requests` devuelve la distancia **al metro** con `(CEIL(ST_Distance(...)))::INT`: la pestaña Solicitudes es hoy un trilaterador de domicilios de compradores. El arreglo es una línea
+  - [x] **R-05** — **resuelto** en `20260912120000_suspension_impide_escribir.sql`. Texto original: la suspensión (`profiles.is_hidden`) sigue sin impedir publicar en `products_services` y `purchase_requests`. Comunidades lo cierra solo para sí misma
   - [x] ~~**Purga del ledger de cuotas**~~ — ya **no** es una migración aparte. La segunda revisión encontró que "va en el cron de mantenimiento" era prosa que no ejecuta nadie: ninguna migración del repo programaba ese trabajo. El `cron.schedule('purga_community_post_quota', ...)` y el índice que ese `DELETE` necesita entran en `20260912200000`, y el VERIFY falla si el job no está
 
 - [ ] **12. Fase 2 — fuera de alcance, con el camino ya escrito**
-  - [ ] Imágenes en publicaciones (`media_assets` con `owner_type = 'community_post'`, bucket **privado propio**; `product-media` no sirve: su policy de DELETE deja a cualquier autenticado borrar cualquier objeto)
+  - [x] Imágenes en publicaciones (quedaron en el bucket privado `community-media`, desde `20260916140000`; la regla de borrado de `product-media` se cerró en `20260714000003`). Texto original: (`media_assets` con `owner_type = 'community_post'`, bucket **privado propio**; `product-media` no sirve: su policy de DELETE deja a cualquier autenticado borrar cualquier objeto)
   - [ ] Push por comentario
-  - [ ] `nombrar_moderador_comunidad` (aditivo: la columna `role` ya existe, no hay backfill)
+  - [x] `nombrar_moderador_comunidad` (aditivo: la columna `role` ya existe, no hay backfill)
   - [ ] Badge de no leídos (`ultima_visita_at` en `community_members`)
   - [ ] Reportar la comunidad entera — y con ella la decisión explícita de que **una comunidad no se auto-oculta por umbral**: apagar el barrio de 500 personas por tres denuncias es un arma

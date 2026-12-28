@@ -1,5 +1,10 @@
 # Tasks — Android APK release pipeline
 
+> **Estado al 28-dic-2026: sin empezar, y hay que decidir si sigue.** La app de Android se publica a mano con
+> `docs/PUBLICAR-APPS-2026-12-21.md`, y no hay ningún flujo de GitHub que la construya (el que existe,
+> `.github/workflows/testflight.yml`, es del iPhone). Nada de esta lista bloquea una publicación. Si Pedro
+> prefiere seguir a mano, este change se archiva sin completar.
+
 > Checklist ejecutable para `/opsx:apply`. Cada item enlaza el archivo concreto que se tocará en la implementación.
 > Las tareas en `[NEEDS D-CI]` cambian de archivo dependiendo de qué tool de CI se elija (ver `design.md` §1).
 > No se empieza la ejecución hasta que `[NEEDS CLARIFICATION: D-CI]` esté firmado por Pedro.

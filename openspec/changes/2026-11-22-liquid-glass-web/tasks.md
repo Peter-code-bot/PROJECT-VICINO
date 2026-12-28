@@ -48,6 +48,6 @@
 - [x] Revisión a 375 px en claro y oscuro con el conteo de capas, en el
       Preview (capturas en `capturas/`).
 - [x] Loop de revisión con Codex.
-- [ ] Merge y producción, con el OK de Pedro.
+- [x] Merge y producción, con el OK de Pedro (en `master` desde el 15-dic, `4788cfa3`).
 - [ ] Decidir aparte el vidrio del feed «Siguiendo» (`StorePost` y
       `FavoriteButton`) y el de la tira de rankings si se llena.

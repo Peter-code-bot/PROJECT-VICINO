@@ -1,6 +1,8 @@
 # Contrato: `iniciar_conversacion` (contacto / intención de compra)
 
-Rama: `feat/chat-intencion-idempotente`. Nada de esto está en producción ni cambia pantallas; se comparte primero para coordinar la integración (Alejandro) y después se aplica.
+> **En producción.** Las dos migraciones (`20260912300000` y `20260912310000`) están aplicadas y la app usa el contrato (`apps/web/lib/chat/iniciar-conversacion.ts`). Lo que sigue es el acuerdo como se escribió en septiembre de 2026; donde dice «hoy» o «cuando se aplique», describe ese momento.
+
+Rama de origen: `feat/chat-intencion-idempotente`.
 
 ## Qué resuelve
 

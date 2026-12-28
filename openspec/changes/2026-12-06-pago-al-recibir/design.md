@@ -28,8 +28,9 @@ El codigo que mueve dinero vive en Supabase Edge Functions, como `delete-account
 privilegio: las llaves de Stripe y las llamadas al proveedor solo existen ahi. No es porque
 Vercel no tenga la llave de servicio: `master` aun llama `createAdminClient()` en
 `apps/web/app/admin/users/actions.ts`, `apps/web/app/(auth)/actions.ts` y
-`apps/web/app/api/cron/*`, y el change `2026-07-09-eradicate-vercel-service-role-key` sigue
-abierto. `/admin/pagos` usa ese cliente solo para las RPC de admin, como el panel de roles (seccion 6).
+`apps/web/app/api/cron/*`, y el change que buscaba sacarla de Vercel se archivo sin completar
+(`openspec/changes/archive/2026-07-09-eradicate-vercel-service-role-key/`). `/admin/pagos`
+usa ese cliente solo para las RPC de admin, como el panel de roles (seccion 6).
 
 ```
 Next.js (Vercel)                 Supabase Edge Functions (Deno)          Proveedor (Stripe)

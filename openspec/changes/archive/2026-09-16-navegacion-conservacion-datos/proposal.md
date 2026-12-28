@@ -1,5 +1,9 @@
 # Proposal — Navegación y conservación de datos (Fase 3)
 
+> **Archivado el 28-dic-2026.** Terminado con `315157fe` (16-sep-2026), que está en `master`. No traía
+> deltas, así que no hubo nada que fusionar en `openspec/specs/`. De T-18 no consta la revisión en
+> `vicinomarket.com` de aquel día.
+
 ## Why
 
 Referencia: plan de optimización del 15-sep-2026, sección 7 / solicitud 4

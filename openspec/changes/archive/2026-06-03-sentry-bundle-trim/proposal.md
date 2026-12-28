@@ -1,5 +1,11 @@
 # Proposal — Sentry Bundle Trim (drop replayIntegration)
 
+> **Archivado sin completar el 28-dic-2026.** El problema se resolvió por otro camino con `af2a825f`
+> (3-oct-2026): la grabación de pantalla no se quitó, se carga aparte después del arranque
+> (`cargarReplay`, en `apps/web/instrumentation-client.ts`), y un teléfono modesto no la carga. Por eso las
+> casillas de `tasks.md` se quedan sin marcar y `specs/observability/spec.md`, que pide quitarla, **no** se
+> fusionó en `openspec/specs/`: se queda aquí como registro.
+
 > Status: FASE 1 draft (spec only; implementation deferred until
 > feat/perf-quickwins is merged)
 > Capability: observability (new)

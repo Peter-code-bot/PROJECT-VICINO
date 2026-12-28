@@ -72,4 +72,5 @@
 - [x] T-17b — `navigation-return.spec.ts` en escritorio y móvil contra el
       servidor real con sesión: 20 regresos, cero esqueletos de pantalla
       completa. Playwright `phases`: 64/64 (escritorio y móvil).
-- [ ] T-18 — Avance de master, push y smoke en `vicinomarket.com`.
+- [ ] T-18 — Avance de master, push y smoke en `vicinomarket.com`. El avance está hecho
+      (`315157fe`); del smoke no quedó constancia.

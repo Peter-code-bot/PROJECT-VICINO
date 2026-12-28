@@ -1,5 +1,8 @@
 # Tasks — Sentry Bundle Trim
 
+> **Archivado sin completar el 28-dic-2026: sustituido, no pendiente.** Ver la nota del principio de
+> `proposal.md`.
+
 > Companion to proposal.md and design.md. Each task gets ticked off
 > during FASE 2 implementation. Branch: feat/sentry-bundle-trim from
 > master HEAD (post-quick-wins merge).

@@ -4,6 +4,10 @@
 > `startup-marketplace-enlaces`, base `ebc09e2`, actualizada sobre `4c8e56b` = PR #88).
 > Lo que necesita a Meta, a produccion o una decision queda marcado como pendiente de
 > Pedro o de Alejandro.
+>
+> **Al 28-dic-2026:** el PR #98 esta en `master` desde el 17-dic (`844de963`) y la migracion
+> `20261217100000`, aplicada. Lo que falta es configurar Meta, el Vault y Vercel, y probarla con un
+> telefono: los pasos vigentes estan en `docs/BANDEJA-WHATSAPP-2026-11-08.md`.
 
 ## FASE 0 — GATE 0
 
@@ -32,7 +36,7 @@
 - [x] T-11 `database.types.ts` editado a mano (5 tablas, 9 funciones, FK compuestas).
 - [x] T-12 Arnes `scripts/sql/arnes-bandeja-whatsapp/` (PostgreSQL embebido con pgcrypto
       imitando Supabase): 120 comprobaciones bajo roles reales en verde.
-- [ ] T-13 **Pedro**: `node scripts/apply-migration.mjs supabase/migrations/20261217100000_bandeja_whatsapp.sql`
+- [x] T-13 **Pedro**: `node scripts/apply-migration.mjs supabase/migrations/20261217100000_bandeja_whatsapp.sql`
       (antes `--dry-run`), luego `node scripts/gen-types.mjs` y el bloque VERIFY.
 - [ ] T-14 **Pedro**: crear el secreto `whatsapp_app_secret` en el Vault desde el SQL
       Editor con el App Secret de la app de Meta (docs, paso 10).
@@ -93,7 +97,7 @@
 
 - [ ] T-50 **Alejandro**: revision visual de la bandeja y del hilo; firmar D1, D2, D4, D8,
       D10 y D11.
-- [ ] T-51 PR #98 a `master`, abierto el 8-nov. Tras T-13: `node scripts/gen-types.mjs`, commit al
+- [x] T-51 PR #98 a `master`, abierto el 8-nov. Tras T-13: `node scripts/gen-types.mjs`, commit al
       PR (la CI de tipos pasa a verde) y merge con el OK de Pedro (sin merge hasta que T-13/T-14 y
       T-43 esten hechos: el codigo
       selecciona tablas nuevas solo detras de la bandera, pero el webhook responderia 503
