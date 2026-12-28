@@ -61,6 +61,7 @@ pnpm dev
 
 Antes de `pnpm dev`, llena en `apps/web/.env.local` la dirección y la llave pública de tu Supabase. Abre <http://localhost:3000>.
 
+- Un proyecto de Supabase recién creado está vacío y no basta: le falta el esquema de `supabase/migrations`. El equipo lo prepara con `scripts/staging/crear.mjs` y `scripts/staging/replicar-esquema.mjs`; lee su encabezado antes, porque piden permisos del equipo y el proyecto cuesta mientras exista.
 - Las demás variables son opcionales: sin ellas, su función se queda apagada o avisa que no está disponible.
 - Crear una cuenta desde la pantalla de registro también pide las dos variables de Upstash y la llave de servicio de tu Supabase de desarrollo. Las tres están en el [`.env.example` de la raíz](.env.example).
 - Los archivos `.env.local` no se suben al repositorio.
