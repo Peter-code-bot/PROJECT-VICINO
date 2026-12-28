@@ -89,7 +89,7 @@ const PAGINAS: Record<string, Pagina> = {
     stubs: (cliente) => ({
       "@/lib/auth/require-admin-or-moderator-page": { requireAdminOrModeratorPage: async () => ({ supabase: cliente, isAdmin: false }) },
       "@/lib/admin/reporteros": { reporterosPorId: async () => new Map(), nombreDeReportero: () => "Ana" },
-      "@/lib/admin/seguridad-infantil": { reportadosPorSeguridadInfantil: async () => new Set() },
+      "@/lib/admin/seguridad-infantil": { reportadosPorSeguridadInfantil: async () => new Map() },
     }),
     reales: ["@/lib/precio/unidad-del-precio"],
     llega: enSuTexto,

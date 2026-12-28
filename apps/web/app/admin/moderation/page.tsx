@@ -74,8 +74,11 @@ export default async function ModerationIndexPage() {
       .select("id", { count: "exact" })
       .is("authority_notified_at", null)
       .limit(1);
-    if (error) Sentry.captureException(error, { tags: { action: "critical_reports@moderation" } });
-    falloCritico = error !== null;
+    // Sin el total tampoco se sabe si hay: un cero esconderia el aviso.
+    falloCritico = error !== null || count === null;
+    if (falloCritico) {
+      Sentry.captureException(error ?? new Error("La respuesta llego sin el total"), { tags: { action: "critical_reports@moderation" } });
+    }
     criticalCount = count ?? 0;
   }
 
