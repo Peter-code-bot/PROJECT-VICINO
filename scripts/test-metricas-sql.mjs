@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
+import { revisarCaptura } from './lib/captura-de-metricas.mjs';
 process.on('uncaughtException',error=>{console.error(JSON.stringify({message:error.message,code:error.code,where:error.where,detail:error.detail}));process.exit(1);});
 const db=new PGlite(); let tests=0; let contract;
 // Everything run before the first test, as one script: test-metricas-dos-conexiones.mjs builds the same base on a real server.
@@ -185,6 +186,14 @@ await test('analytics failure cannot roll back a domain message and creates aggr
  assert.equal(await scalar('SELECT count(*)::int FROM messages WHERE id=$1',[id(404)]),1);
  assert.equal(await scalar("SELECT sum(fallos)::int FROM metricas_privadas.salud WHERE metrica='mensaje'"),1);
  await db.exec('DROP TRIGGER fixture_failure ON metricas_privadas.hechos; DROP FUNCTION metricas_privadas.fixture_failure();');
+});
+await test('the hourly alarm reads that evidence: today, yesterday as already over, and nothing older',async()=>{
+ const alarm=()=>revisarCaptura(async sql=>(await db.query(sql)).rows);
+ const daysAgo=n=>db.query("UPDATE metricas_privadas.salud SET dia=(now() AT TIME ZONE 'America/Mexico_City')::date-$1::int WHERE metrica='mensaje'",[n]);
+ assert.deepEqual(await alarm(),[{metrica:'mensaje',deHoy:true}]);
+ await daysAgo(1);assert.deepEqual(await alarm(),[{metrica:'mensaje',deHoy:false}]);
+ await daysAgo(2);assert.deepEqual(await alarm(),[]);
+ await daysAgo(0);
 });
 await test('persisted queries survive a listing switch; repeated texts, ambiguous or explicit replies and reversed roles',async()=>{
  const open=(shopper,listing)=>role(shopper,'SELECT crear_contexto_consulta_metricas($1,$2)',[chat,listing]);

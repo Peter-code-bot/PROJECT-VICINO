@@ -5,7 +5,7 @@
  * diseno (sin credenciales, o con credenciales muertas, deja pasar todo y
  * solo avisa a Sentry una vez).
  *
- *   node scripts/verificar-rate-limit.mjs                 # contra vicinomarket.com
+ *   node scripts/verificar-rate-limit.mjs https://vicinomarket.com
  *   node scripts/verificar-rate-limit.mjs https://otro    # contra un preview
  *
  * Dispara 48 peticiones seguidas a /auth/callback-server, cuyo limite declarado
@@ -19,7 +19,11 @@
  * freno, porque Vercel no tiene UPSTASH_REDIS_REST_URL/TOKEN.
  */
 
-const base = (process.argv[2] || "https://vicinomarket.com").replace(/\/$/, "");
+const base = process.argv[2]?.replace(/\/$/, "");
+if (!base) {
+  console.error("Falta la direccion: node scripts/verificar-rate-limit.mjs https://...");
+  process.exit(2);
+}
 const TOTAL = 48;
 const LIMITE = 20;
 const url = `${base}/auth/callback-server`;

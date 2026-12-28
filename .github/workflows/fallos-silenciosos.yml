@@ -117,6 +117,17 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node scripts/check-limpieza-de-redes.mjs
 
+      # La captura de metricas nunca detiene un mensaje ni una venta: si falla, solo
+      # suma uno en metricas_privadas.salud, y se notaba semanas despues, cuando el
+      # reporte no salia. Aqui solo salen los nombres de lo que fallo, sin cifras.
+      - name: Comprobar que las metricas se estan capturando
+        id: captura
+        if: ${{ steps.token.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node scripts/check-captura-de-metricas.mjs
+
       - name: Avisar solo de lo nuevo
         env:
           PASOS: ${{ toJSON(steps) }}

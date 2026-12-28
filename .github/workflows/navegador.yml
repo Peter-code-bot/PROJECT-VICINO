@@ -68,7 +68,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # Corren todas aunque falle una, para ver todos los rojos de una vez.
+      # Si se cuelgan, se corta el paso y no el trabajo: cancelado no guarda capturas.
       - name: Pintar y probar
+        timeout-minutes: 5
         working-directory: apps/web
         env:
           CONFIGURACIONES: ${{ matrix.configuraciones }}
@@ -78,6 +80,10 @@ jobs:
           while read -r configuracion pruebas; do
             [ -n "$configuracion" ] || continue
             echo "##### $configuracion $pruebas"
+            # Playwright da verde si encuentra una de dos.
+            for prueba in $pruebas; do
+              if [ ! -f "tests/$prueba.spec.ts" ]; then echo "::error title=Falta una prueba::$prueba"; rojo=1; fi
+            done
             pnpm exec playwright test -c "$configuracion" $pruebas --forbid-only --workers=3 --reporter=list,github \
               --output "$CAPTURAS/$(basename "$configuracion" .config.ts)" < /dev/null || rojo=1
           done <<< "$CONFIGURACIONES"
@@ -90,7 +96,7 @@ jobs:
         with:
           name: capturas-${{ matrix.carpeta }}
           path: ${{ runner.temp }}/capturas
-          if-no-files-found: ignore
+          if-no-files-found: warn
           retention-days: 3
 
   # Los guiones que arman su propia pagina con componentes reales. No usan el
