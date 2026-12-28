@@ -5,6 +5,7 @@ import { CommunityBackButton } from "./community-back-button";
 import Link from "next/link";
 import { Settings, Users, MessageSquare, BadgeCheck } from "lucide-react";
 import { formatRelativeTime, communityCategoryName } from "@vicino/shared";
+import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { CommunityPhoto } from "./community-photo";
 import type { DetalleComunidad, IdentidadOrganizador } from "@/lib/comunidades/tipos";
 import { esMando } from "@/lib/comunidades/tipos";
@@ -116,6 +117,17 @@ export function DetalleCabecera({
               // Salir cambia lo que se ve del muro; la accion hace
               // revalidatePath de esta ruta y Next vuelve a pedir el RSC solo.
               onEstado={setRelacion}
+            />
+          )}
+
+          {/* Su nombre, su foto o su propósito. Quien la dirige los cambia. */}
+          {!mando && detalle.disponible && (
+            <ReportMenuButton
+              targetType="community"
+              targetId={detalle.id}
+              targetLabel={detalle.nombre}
+              ariaLabel="Reportar comunidad"
+              className="flex min-h-11 min-w-11 items-center justify-center"
             />
           )}
         </div>

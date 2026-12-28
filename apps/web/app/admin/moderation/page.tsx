@@ -1,7 +1,7 @@
 import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
-import { Star, ShoppingBag, User, MessageSquare, AlertOctagon, CalendarDays, EyeOff, Users } from "lucide-react";
+import { Star, ShoppingBag, User, MessageSquare, AlertOctagon, CalendarDays, EyeOff, HandHelping, House, Users } from "lucide-react";
 import type { ReportTargetType } from "@vicino/shared";
 
 export const metadata = { title: "Admin — Moderación" };
@@ -27,6 +27,8 @@ export default async function ModerationIndexPage() {
     review: 0,
     community_post: 0,
     community_event: 0,
+    community: 0,
+    purchase_request: 0,
   };
   (pendingRows ?? []).forEach((r) => {
     const key = r.target_type as ReportTargetType;
@@ -119,6 +121,18 @@ export default async function ModerationIndexPage() {
           label="Eventos reportados"
           icon={<CalendarDays className="w-5 h-5" />}
           count={cuantos("community_event")}
+        />
+        <ModerationCard
+          href="/admin/moderation/communities"
+          label="Comunidades reportadas"
+          icon={<House className="w-5 h-5" />}
+          count={cuantos("community")}
+        />
+        <ModerationCard
+          href="/admin/moderation/requests"
+          label="Solicitudes reportadas"
+          icon={<HandHelping className="w-5 h-5" />}
+          count={cuantos("purchase_request")}
         />
       </div>
 

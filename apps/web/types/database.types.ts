@@ -8538,6 +8538,8 @@ export type Database = {
         | "review"
         | "community_post"
         | "community_event"
+        | "community"
+        | "purchase_request"
       request_status: "open" | "closed" | "expired"
       review_type: "buyer_to_seller" | "seller_to_buyer"
       sale_status:
@@ -8722,6 +8724,8 @@ export const Constants = {
         "review",
         "community_post",
         "community_event",
+        "community",
+        "purchase_request",
       ],
       request_status: ["open", "closed", "expired"],
       review_type: ["buyer_to_seller", "seller_to_buyer"],

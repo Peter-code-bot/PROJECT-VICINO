@@ -16,6 +16,7 @@ import {
   unhideMessage,
   unhideCommunityPost,
   unhideCommunityEvent,
+  unhideCommunity,
 } from "./actions";
 import { ConfirmarDialog } from "@/components/comunidades/confirmar-dialog";
 import { sinLanzar } from "@/lib/sin-lanzar";
@@ -25,7 +26,7 @@ interface ReportRowActionsProps {
   reportId: string;
   targetType: ReportTargetType;
   targetId: string;
-  /** Si el target ya está oculto, se muestra "Restaurar" en lugar de "Ocultar" */
+  /** Si el target ya está oculto, se muestra "Restaurar" en lugar de "Ocultar". De una solicitud: si ya no está abierta */
   targetHidden?: boolean;
   /** Solo se muestra cuando targetType === 'user' y el actor es admin */
   isAdmin?: boolean;
@@ -48,9 +49,10 @@ interface Restaurable {
  * Como se devuelve cada contenido que un reporte puede ocultar, cuando ya no le
  * queda ninguno abierto. Desde la fila de un reporte se usa restoreReport, que
  * antes comprueba que siga abierto. Las cuentas no estan: restaurarlas es de admin
- * y pide la clave («Restaurar autor»). Un tipo nuevo sin su linea no compila.
+ * y pide la clave («Restaurar autor»). Las solicitudes tampoco: se cierran, y no
+ * se vuelven a abrir. Un tipo nuevo sin su linea no compila.
  */
-export const RESTAURAR: Record<Exclude<ReportTargetType, "user">, Restaurable> = {
+export const RESTAURAR: Record<Exclude<ReportTargetType, "user" | "purchase_request">, Restaurable> = {
   listing: { boton: "Restaurar producto", aviso: "Producto restaurado", restaurar: unhideListing },
   review: { boton: "Restaurar reseña", aviso: "Reseña restaurada", restaurar: unhideReview },
   message: { boton: "Restaurar mensaje", aviso: "Mensaje restaurado", restaurar: unhideMessage },
@@ -60,6 +62,21 @@ export const RESTAURAR: Record<Exclude<ReportTargetType, "user">, Restaurable> =
     restaurar: unhideCommunityPost,
   },
   community_event: { boton: "Restaurar evento", aviso: "Evento restaurado", restaurar: unhideCommunityEvent },
+  community: { boton: "Restaurar comunidad", aviso: "Comunidad restaurada", restaurar: unhideCommunity },
+};
+
+/** Lo que se pregunta antes de resolver: alcanza a mucha gente, o no se deshace. */
+const PREGUNTA_AL_RESOLVER: Partial<Record<ReportTargetType, { titulo: string; cuerpo: string; confirmar: string }>> = {
+  community: {
+    titulo: "¿Ocultar la comunidad entera?",
+    cuerpo: "Nadie podrá verla, ni sus miembros, con todo y sus publicaciones y eventos. Se puede restaurar después.",
+    confirmar: "Ocultar",
+  },
+  purchase_request: {
+    titulo: "¿Cerrar la solicitud?",
+    cuerpo: "Sale de las listas y ya nadie puede ofertar en ella. La siguen viendo quien la hizo y quien ofertó, y no se puede volver a abrir.",
+    confirmar: "Cerrar",
+  },
 };
 
 export function ReportRowActions({
@@ -75,6 +92,7 @@ export function ReportRowActions({
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [confirmando, setConfirmando] = useState(false);
+  const [preguntando, setPreguntando] = useState(false);
   const [modalAccion, setModalAccion] = useState<AccionSeguridad>(null);
   const [clave, setClave] = useState("");
   const [claveError, setClaveError] = useState<string | null>(null);
@@ -137,13 +155,18 @@ export function ReportRowActions({
   const puedeOcultarAlResolver = !targetHidden && targetType !== "user";
   // Cerrado el reporte, su fila se va, y con ella «Suspender autor»: el boton lo dice antes.
   const cuentaActiva = targetType === "user" && !targetHidden;
-  const [resolver, resuelto] = puedeOcultarAlResolver
-    ? ["Resolver y ocultar", "Resuelto y ocultado"]
+  const esSolicitud = targetType === "purchase_request";
+  const [botonResolver, resuelto] = puedeOcultarAlResolver
+    ? esSolicitud
+      ? ["Resolver y cerrar la solicitud", "Reporte resuelto y solicitud cerrada"]
+      : ["Resolver y ocultar", "Resuelto y ocultado"]
     : cuentaActiva
       ? ["Resolver sin suspender", "Reporte resuelto sin suspender la cuenta."]
       : ["Marcar resuelto", "Reporte marcado como resuelto"];
+  const pregunta = puedeOcultarAlResolver ? PREGUNTA_AL_RESOLVER[targetType] : undefined;
+  const resolver = () => handle(() => resolveReport(reportId, { hideTarget: puedeOcultarAlResolver }), resuelto);
 
-  const oculto = targetType !== "user" && targetHidden ? RESTAURAR[targetType] : null;
+  const oculto = targetType !== "user" && !esSolicitud && targetHidden ? RESTAURAR[targetType] : null;
   // Lo de seguridad infantil lo decide un admin. Quien no lo es solo puede ocultar
   // lo que sigue a la vista: oculto, ni lo restaura ni lo cierra, porque quedaria
   // oculto algo que ya nadie va a revisar.
@@ -154,17 +177,25 @@ export function ReportRowActions({
   return (
     <div className="flex flex-wrap gap-2 text-xs">
       <button
-        onClick={() =>
-          handle(
-            () => resolveReport(reportId, { hideTarget: puedeOcultarAlResolver }),
-            resuelto,
-          )
-        }
+        onClick={() => (pregunta ? setPreguntando(true) : resolver())}
         disabled={busy || pending || (loDecideUnAdmin && targetHidden)}
         className="px-2 py-1 rounded-md text-red-600 hover:bg-red-500/10 disabled:opacity-50"
       >
-        {resolver}
+        {botonResolver}
       </button>
+
+      {pregunta && (
+        <ConfirmarDialog
+          open={preguntando}
+          onOpenChange={setPreguntando}
+          {...pregunta}
+          peligroso
+          onConfirmar={() => {
+            setPreguntando(false);
+            resolver();
+          }}
+        />
+      )}
 
       {/* Los reportes ocultan contenido solos (a los 3, o al primero de
           seguridad infantil); sin estos botones no se podria deshacer. */}
@@ -191,7 +222,7 @@ export function ReportRowActions({
         <span className="px-2 py-1 text-muted-foreground">
           {targetHidden
             ? "Reportado por seguridad infantil: lo decide un admin."
-            : "Reportado por seguridad infantil: puedes ocultarlo; lo demás lo decide un admin."}
+            : `Reportado por seguridad infantil: puedes ${esSolicitud ? "cerrarla" : "ocultarlo"}; lo demás lo decide un admin.`}
         </span>
       ) : (
         <button

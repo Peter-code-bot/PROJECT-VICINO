@@ -78,6 +78,12 @@ por email y flujo CSAM.
   hasta que se desestima el último de esos reportes; entonces se borra y queda en
   `audit_log` como `delete_community_post`, sin lo que decía. Lo que se reportó por
   seguridad infantil lo lee solo un admin.
+- `supabase/migrations/20261231003300_reports_tipos_comunidad_y_solicitud.sql` y
+  `supabase/migrations/20261231003400_reportar_comunidad_y_solicitud.sql`
+  Se reporta una comunidad entera (`community`: su nombre, su foto o su propósito) y
+  una solicitud (`purchase_request`). Ninguna se oculta ni se cierra sola. El equipo
+  oculta o restaura la comunidad; la solicitud se cierra, y ya no se vuelve a abrir.
+  Quien administra o modera la comunidad, o hizo la solicitud, no decide sobre ella.
 
 ### 1.2 API routes
 - `apps/web/app/api/reports/route.ts` (POST) — crea reportes con validación zod y
@@ -101,11 +107,13 @@ por email y flujo CSAM.
   - `app/(marketplace)/perfil/profile-tabs.tsx` (reseñas en perfil)
   - `app/(marketplace)/chat/[id]/chat-window.tsx` (mensajes ajenos)
   - `components/comunidades/eventos/evento-detalle.tsx` (evento, con sesión)
+  - `components/comunidades/detalle-cabecera.tsx` (la comunidad entera, a quien no la dirige)
+  - `app/(marketplace)/solicitudes/[id]/page.tsx` (solicitud ajena, con sesión)
 
 ### 1.4 Admin panel
 - Índice `/admin/moderation` con una card por tipo de contenido + banner CSAM.
 - Sub-páginas: `/reviews`, `/listings`, `/users`, `/messages`,
-  `/community-posts`, `/community-events`, `/critical`.
+  `/community-posts`, `/community-events`, `/communities`, `/requests`, `/critical`.
 - Componente compartido `report-row-actions.tsx` con acciones Resolver,
   Restaurar, Desestimar (o las dos a la vez), Suspender (admin-only). Lo que se
   reportó por seguridad infantil lo decide un admin, y la fila lo dice: un moderador
@@ -289,6 +297,14 @@ infantil`:
 2. En `/admin/moderation` → «Contenido oculto»: ahí está, con su motivo.
    "Restaurar producto": vuelve a verse y sale de esa lista.
 
+### 4.11 Reportar una comunidad y una solicitud
+1. Como A, en la comunidad de B: "⋯" → "Reportar comunidad" → motivo → enviar. Con tres
+   cuentas o más, la comunidad sigue a la vista.
+2. Como moderador, en `/admin/moderation/communities`: "Resolver y ocultar" pregunta antes.
+   A partir de ahí ni sus miembros la ven. "Restaurar comunidad" la devuelve.
+3. Como A, en una solicitud de B: "⋯" → "Reportar solicitud". En `/admin/moderation/requests`,
+   "Resolver y cerrar la solicitud": sale de las listas y B no la puede volver a abrir.
+
 ---
 
 ## 5. Limitaciones conocidas
@@ -304,11 +320,13 @@ Se compara en tiempo constante (`timingSafeEqual`), pero el secreto no firma el
 cuerpo: no es un HMAC. Suficiente para esta etapa, con un secreto de 256 bits.
 **TODO post-MVP:** migrar a HMAC del payload.
 
-### 5.3 Auto-hide a los 3 reportes: no en `user` ni en `message`
+### 5.3 Auto-hide a los 3 reportes: no en `user`, `message`, `community` ni `purchase_request`
 `listing`, `review`, `community_post` y `community_event` se ocultan solos.
 Para `user` y `message`, el threshold de 3 reportes NO oculta automáticamente
 (riesgo de abuso > beneficio). A un mensaje lo oculta un reporte de seguridad
 infantil; una cuenta no se oculta sola con ningún motivo, la suspende un admin.
+Una comunidad entera y una solicitud tampoco, ni por seguridad infantil: ese reporte
+sale en `/critical` y lo decide una persona.
 
 ### 5.4 Sin push notifications
 El admin se entera por email. Latencia depende del check de inbox. En el

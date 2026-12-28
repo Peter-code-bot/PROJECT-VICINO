@@ -8,7 +8,7 @@ import test from "node:test";
 import { inspect } from "node:util";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ReportTargetType } from "@vicino/shared";
+import type { TipoQueSeOculta } from "../../../../lib/admin/contenido-oculto";
 import { cargarReal, sentryEspia } from "../../../../lib/pruebas/cargar-real";
 import { crearSupabaseFalso, type Fila, type RespuestaFalsa } from "../../../../lib/pruebas/supabase-falso";
 
@@ -19,6 +19,7 @@ const TRES = "00000000-0000-4000-8000-00000000000d";
 const COMUNIDAD = "00000000-0000-4000-8000-00000000000c";
 const AUTOR = "00000000-0000-4000-8000-00000000000e";
 const RUTA = `${COMUNIDAD}/00000000-0000-4000-8000-000000000002/foto.webp`;
+const FOTO_DE_GRUPO = `${UNO}/00000000-0000-4000-8000-000000000002/00000000-0000-4000-8000-000000000003.webp`;
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://supabase-falso.invalid";
 const FOTO_DE_RESENA = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/review-media/u1/v1/1-0.jpg`;
 const FALLO: RespuestaFalsa = { status: 500, body: { code: "XX000", message: "fallo sintetico" } };
@@ -32,7 +33,8 @@ interface Caso {
   soloAdmin?: boolean;
 }
 
-const CASOS: Record<ReportTargetType, Caso> = {
+/** Una solicitud no esta: no se oculta, se cierra. */
+const CASOS: Record<TipoQueSeOculta, Caso> = {
   listing: {
     tabla: "products_services",
     fila: {
@@ -78,8 +80,16 @@ const CASOS: Record<ReportTargetType, Caso> = {
     },
     dice: ["Carrera nocturna", "Cinco kilometros", "Ana Ruiz", "Cholula corre", `https://firmadas.invalid/${RUTA}`],
   },
+  community: {
+    tabla: "communities",
+    fila: {
+      id: UNO, nombre: "Cholula corre", descripcion: "Salimos los domingos", foto_path: FOTO_DE_GRUPO, owner_id: AUTOR,
+      administra: ANA, archived_at: null,
+    },
+    dice: ["Cholula corre", "Salimos los domingos", "Ana Ruiz", `https://firmadas.invalid/${FOTO_DE_GRUPO}`],
+  },
 };
-const TIPOS = Object.keys(CASOS) as ReportTargetType[];
+const TIPOS = Object.keys(CASOS) as TipoQueSeOculta[];
 
 const reporte = (target_id: string, cambios: Fila = {}): Fila => ({
   target_id, reason: "spam", status: "resolved", reviewed_at: "2026-12-21T18:00:00Z", ...cambios,
@@ -128,13 +138,13 @@ async function abrir({
     };
     return { cliente: { ...falso.cliente, storage }, peticiones: falso.peticiones, firmadas };
   };
-  // community_events no se puede leer con ninguna sesion: solo lo tiene el servidor.
+  // community_events no se puede leer con ninguna sesion, y communities solo lo suyo: los tiene el servidor.
   const sesion = cliente({ id: QUIEN_MODERA }, {
-    user_roles: [{ role: rol }], reports: reportes, ...ocultos, community_events: [],
+    user_roles: [{ role: rol }], reports: reportes, ...ocultos, community_events: [], communities: [],
   });
   const servidor = cliente(null, {
     reports: infantiles.map((target_id) => ({ target_id })), community_events: ocultos.community_events ?? [],
-    cuentas_internas: internas.map((user_id) => ({ user_id, tipo: "sintetica" })),
+    communities: ocultos.communities ?? [], cuentas_internas: internas.map((user_id) => ({ user_id, tipo: "sintetica" })),
   }, [...fallan, ...fallanEnElServidor]);
   if (sinSaberSiHayAbiertos) {
     const roto = crearSupabaseFalso({ usuario: null, errores: { reports: FALLO } }).cliente;

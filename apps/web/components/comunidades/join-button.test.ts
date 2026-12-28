@@ -1,6 +1,7 @@
 /** Lo que dice el botón de relación en el buscador, en una tarjeta y antes de salir. */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { buscarPorProp } from "../../lib/pruebas/cargar-real";
 import { COMUNIDAD, pantalla } from "../../lib/pruebas/pantalla-de-comunidad";
 import { textoDe } from "../../lib/pruebas/pintar-cliente";
 
@@ -42,6 +43,24 @@ test("a quien la administra se le dice quién se la queda y cómo elegirlo, si l
   assert.match(noSabe.alSalir(), /pasa a otra persona/);
   assert.doesNotMatch(noSabe.alSalir(), /«Administrar»/);
   assert.doesNotMatch((await boton(DENTRO, { puedoPasarla: true })).alSalir(), /administr/i);
+});
+
+test("la comunidad entera se puede reportar, salvo que yo la dirija o ya no esté disponible", async () => {
+  const reportar = async (relacion: object, disponible = true) => {
+    const cabecera = await pantalla(
+      "detalle-cabecera.tsx",
+      "DetalleCabecera",
+      { detalle: { id: COMUNIDAD, nombre: "Vecinos", descripcion: null, disponible, publicaciones_count: 0, ...relacion } },
+      {},
+      { stubs: { "@/lib/comunidades/tipos": { esMando: (rol: unknown) => rol === "owner" || rol === "moderator" } } },
+    );
+    return buscarPorProp(cabecera.arbol(), "targetType", "community").map(({ targetId, targetLabel, ariaLabel }) => ({ targetId, targetLabel, ariaLabel }));
+  };
+  const elBoton = [{ targetId: COMUNIDAD, targetLabel: "Vecinos", ariaLabel: "Reportar comunidad" }];
+  assert.deepEqual(await reportar(FUERA), elBoton);
+  assert.deepEqual(await reportar(DENTRO), elBoton);
+  for (const mi_rol of ["owner", "moderator"]) assert.deepEqual(await reportar({ ...DENTRO, mi_rol }), [], mi_rol);
+  assert.deepEqual(await reportar(DENTRO, false), []);
 });
 
 test("la cabecera de la comunidad le pasa al botón de salir si ya se puede pasar", async () => {

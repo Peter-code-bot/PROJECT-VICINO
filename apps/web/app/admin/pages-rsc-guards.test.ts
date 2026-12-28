@@ -169,6 +169,8 @@ const MODERATION_PAGES = [
   "app/admin/moderation/messages/page.tsx",
   "app/admin/moderation/community-posts/page.tsx",
   "app/admin/moderation/community-events/page.tsx",
+  "app/admin/moderation/communities/page.tsx",
+  "app/admin/moderation/requests/page.tsx",
   "app/admin/moderation/hidden/page.tsx",
 ] as const;
 
@@ -275,7 +277,7 @@ test("moderator en /admin/moderation nunca consulta critical_reports ni recibe b
   assert.ok(JSON.stringify(arbolAdmin).includes("/admin/moderation/critical"));
 });
 
-test("las 6 colas de moderacion pasan isAdmin=false al renderizar para un moderador", async () => {
+test("las 8 colas de moderacion pasan isAdmin=false al renderizar para un moderador", async () => {
   const queues = [
     ["app/admin/moderation/listings/page.tsx", "listing"],
     ["app/admin/moderation/reviews/page.tsx", "review"],
@@ -283,6 +285,8 @@ test("las 6 colas de moderacion pasan isAdmin=false al renderizar para un modera
     ["app/admin/moderation/messages/page.tsx", "message"],
     ["app/admin/moderation/community-posts/page.tsx", "community_post"],
     ["app/admin/moderation/community-events/page.tsx", "community_event"],
+    ["app/admin/moderation/communities/page.tsx", "community"],
+    ["app/admin/moderation/requests/page.tsx", "purchase_request"],
   ] as const;
 
   for (const [ruta, targetType] of queues) {

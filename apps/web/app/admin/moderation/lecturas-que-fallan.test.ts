@@ -14,6 +14,8 @@ const QUIEN_MODERA = "00000000-0000-4000-8000-000000000001";
 const REPORTADO = "00000000-0000-4000-8000-00000000000a";
 const COMUNIDAD = "00000000-0000-4000-8000-00000000000c";
 const FOTO = `${COMUNIDAD}/00000000-0000-4000-8000-000000000002/foto.webp`;
+/** La de una comunidad, en la carpeta de esa comunidad. */
+const FOTO_DE_GRUPO = `${REPORTADO}/00000000-0000-4000-8000-000000000002/00000000-0000-4000-8000-000000000003.webp`;
 const FALLO: RespuestaFalsa = { status: 500, body: { code: "XX000", message: "fallo sintetico" } };
 /** Lo que contesta PostgREST mientras no conoce una tabla. */
 const SIN_TABLA: RespuestaFalsa = { status: 404, body: { code: "PGRST205", message: "fallo sintetico" } };
@@ -26,6 +28,8 @@ const COLAS = [
   { cola: "users", tabla: "profiles", yaNoExiste: "Usuario no encontrado" },
   { cola: "community-posts", tabla: "community_posts", yaNoExiste: "Publicación no encontrada" },
   { cola: "community-events", tabla: "community_events", yaNoExiste: "Evento no encontrado" },
+  { cola: "communities", tabla: "communities", yaNoExiste: "Comunidad no encontrada" },
+  { cola: "requests", tabla: "purchase_requests", yaNoExiste: "Solicitud no encontrada" },
 ];
 
 const REPORTE: Fila = {
@@ -98,6 +102,7 @@ async function abrir(
           "@/lib/admin/seguridad-infantil",
           "@/lib/chat/attachments",
           "@/lib/comunidades/media",
+          "@/lib/comunidades/group-photo",
           "@/lib/comunidades/eventos/leer-eventos",
           "@/lib/comunidades/eventos/vista-evento",
         ],
@@ -162,6 +167,10 @@ const CON_FOTO: Record<string, Fila> = {
     inicia_at: "2026-12-25T01:30:00Z", termina_at: null, lugar_nombre: "Parque", lugar_direccion: null,
     cancelado_at: null, comunidad: null, creador: null,
   },
+  communities: {
+    nombre: "Comunidad de prueba", descripcion: null, foto_path: FOTO_DE_GRUPO, es_privada: true, is_hidden: true,
+    archived_at: null, miembros_count: 3, administra: null,
+  },
 };
 
 for (const [cola, fila] of Object.entries(CON_FOTO)) {
@@ -176,7 +185,8 @@ for (const [cola, fila] of Object.entries(CON_FOTO)) {
     }
 
     const bien = await abrir(`${cola}/page.tsx`, { contenido });
-    assert.equal(cuantas(bien.html, `src="https://fotos.invalid/${FOTO}"`), 1);
+    const foto = cola === "communities" ? FOTO_DE_GRUPO : FOTO;
+    assert.equal(cuantas(bien.html, `src="https://fotos.invalid/${foto}"`), 1);
     assert.equal(cuantas(bien.html, "Foto no disponible"), 0);
     assert.deepEqual(bien.avisados, []);
   });

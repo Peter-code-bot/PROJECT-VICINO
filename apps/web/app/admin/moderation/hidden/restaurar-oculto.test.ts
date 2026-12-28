@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ReportTargetType } from "@vicino/shared";
+import type { TipoQueSeOculta } from "../../../../lib/admin/contenido-oculto";
 import { MENSAJE_SIN_RESPUESTA } from "../../../../lib/sin-lanzar";
 import { buscarElementos, cargarReal } from "../../../../lib/pruebas/cargar-real";
 import { pintorDeCliente } from "../../../../lib/pruebas/pintar-cliente";
@@ -20,9 +20,10 @@ const RESTAURABLES = [
   ["message", "Restaurar mensaje", "unhideMessage"],
   ["community_post", "Restaurar publicación", "unhideCommunityPost"],
   ["community_event", "Restaurar evento", "unhideCommunityEvent"],
-] as const satisfies ReadonlyArray<readonly [ReportTargetType, string, keyof Acciones]>;
+  ["community", "Restaurar comunidad", "unhideCommunity"],
+] as const satisfies ReadonlyArray<readonly [TipoQueSeOculta, string, keyof Acciones]>;
 
-async function pintar(tipo: ReportTargetType, respuesta: { error?: string; success?: boolean } | Error = { success: true }) {
+async function pintar(tipo: TipoQueSeOculta, respuesta: { error?: string; success?: boolean } | Error = { success: true }) {
   const llamadas: unknown[][] = [];
   const avisos: Array<["bien" | "mal", string]> = [];
   const refrescos: true[] = [];

@@ -201,18 +201,20 @@ export async function borrarImagenesComunidad(
  *
  * `alFallar` recibe el error si no se pudo firmar ninguna. Es para las colas de
  * moderacion, que lo mandan a Sentry; en el navegador no se pasa, porque sin red
- * fallaria en cada tarjeta.
+ * fallaria en cada tarjeta. `bucket` cambia para la foto de la comunidad misma, que
+ * vive en el suyo (group-photo.ts).
  */
 export async function firmarImagenesComunidad(
   supabase: SupabaseClient,
   rutas: string[],
   alFallar?: (error: unknown) => void,
+  bucket = COMMUNITY_BUCKET,
 ): Promise<Map<string, string>> {
   const firmadas = new Map<string, string>();
   if (rutas.length === 0) return firmadas;
 
   const { data, error } = await supabase.storage
-    .from(COMMUNITY_BUCKET)
+    .from(bucket)
     .createSignedUrls(rutas, FIRMA_TTL_SEGUNDOS);
   if (error || !data) {
     alFallar?.(error);

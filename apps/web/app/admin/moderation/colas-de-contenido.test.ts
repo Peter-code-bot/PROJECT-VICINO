@@ -1,5 +1,5 @@
 /**
- * Las cinco colas de contenido le dicen a cada fila si eso se reporto por
+ * Las colas de contenido le dicen a cada fila si eso se reporto por
  * seguridad infantil, en ese reporte o en otro sobre lo mismo, abierto o
  * cerrado. Con eso la fila no le ofrece a un moderador restaurar algo que la
  * base solo deja a un admin.
@@ -9,6 +9,7 @@ import test from "node:test";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { buscarElementos, cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
+import { textoDe } from "../../../lib/pruebas/pintar-cliente";
 import { crearSupabaseFalso, type Fila } from "../../../lib/pruebas/supabase-falso";
 
 const MODERADOR = "00000000-0000-4000-8000-000000000001";
@@ -21,6 +22,8 @@ const COLAS = {
   messages: "messages",
   "community-posts": "community_posts",
   "community-events": "community_events",
+  communities: "communities",
+  requests: "purchase_requests",
 };
 
 const PAREJA = "00000000-0000-4000-8000-00000000000c";
@@ -79,6 +82,55 @@ for (const [cola, tabla] of Object.entries(COLAS)) {
     assert.deepEqual(await marcas(cola, tabla, { community_events: [], reports: [{ target_id: UNO }] }), [true, true, false]);
   });
 }
+
+/** Lo que la fila de una cola recibe de lo reportado. */
+async function filas(cola: string, tabla: string, contenido: Fila) {
+  const sesion = crearSupabaseFalso({
+    usuario: { id: MODERADOR }, tablas: { user_roles: [{ role: "moderator" }], reports: [reporte(1, UNO)], profiles: [] },
+  });
+  const servidor = crearSupabaseFalso({ usuario: null, tablas: { reports: [], community_events: [], [tabla]: [{ id: UNO, ...contenido }] } });
+  const ReportRowActions = () => null;
+  const { default: Pagina } = await cargarReal<{ default: () => Promise<ReactElement> }>(`app/admin/moderation/${cola}/page.tsx`, {
+    aislarEntrada: {
+      reales: ["@vicino/shared", "@/lib/auth/require-admin-or-moderator-page", "@/lib/admin/reporteros", "@/lib/admin/seguridad-infantil"],
+    },
+    stubs: {
+      "@sentry/nextjs": sentryEspia(),
+      "@/lib/supabase/server": { createClient: async () => sesion.cliente },
+      "@/lib/supabase/admin": { createAdminClient: () => servidor.cliente },
+      "../report-row-actions": { ReportRowActions },
+      "@/lib/comunidades/media": { firmarImagenesComunidad: async () => new Map() },
+      "@/lib/comunidades/group-photo": { COMMUNITY_PHOTO_BUCKET: "", readCommunityPhotoPath: () => null },
+    },
+  });
+  const arbol = await Pagina();
+  return { texto: textoDe(arbol), oculto: buscarElementos(arbol, ReportRowActions)[0]?.props?.targetHidden };
+}
+
+const ANA = { nombre: "Ana Ruiz", es_vendedor: false, seller_type: null, nombre_negocio: null };
+
+test("una comunidad reportada enseña su nombre, su propósito y quién la administra, y si ya está oculta", async () => {
+  const comunidad = {
+    nombre: "Corredores de Cholula", descripcion: "Salimos los domingos", foto_path: null, es_privada: true,
+    is_hidden: false, archived_at: null, miembros_count: 12, administra: ANA,
+  };
+  const { texto, oculto } = await filas("communities", "communities", comunidad);
+  for (const dice of ["Corredores de Cholula", "Salimos los domingos", "Ana Ruiz", "12 personas", "Privada", "Visible"]) {
+    assert.ok(texto.includes(dice), `falta «${dice}» en ${texto}`);
+  }
+  assert.equal(oculto, false);
+  assert.equal((await filas("communities", "communities", { ...comunidad, is_hidden: true })).oculto, true);
+});
+
+test("una solicitud reportada enseña lo que pide y de quién es; cerrada o vencida, ya no hay qué cerrar", async () => {
+  const solicitud = { title: "Busco una silla", description: "De madera", image_url: null, status: "open", expires_at: "2099-01-01T00:00:00Z", pide: ANA };
+  const { texto, oculto } = await filas("requests", "purchase_requests", solicitud);
+  for (const dice of ["Busco una silla", "De madera", "Ana Ruiz", "Abierta"]) assert.ok(texto.includes(dice), `falta «${dice}» en ${texto}`);
+  assert.equal(oculto, false);
+  for (const status of ["closed", "expired"]) {
+    assert.equal((await filas("requests", "purchase_requests", { ...solicitud, status })).oculto, true, status);
+  }
+});
 
 test("una reseña reportada enseña sus fotos, y las de seguridad infantil solo a un admin", async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://supabase-falso.invalid";

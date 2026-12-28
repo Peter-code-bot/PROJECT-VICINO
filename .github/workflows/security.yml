@@ -545,7 +545,9 @@ jobs:
 
       # Moderacion desde el panel (20261221201500, 20261221203500,
       # 20261221203600, 20261221220500, 20261222160000, 20261222170000,
-      # 20261223235930, 20261226000200, 20261226000300 y 20261228000600): quien
+      # 20261223235930, 20261226000200, 20261226000300, 20261228000600 y
+      # 20261231003400: una comunidad entera y una solicitud, que nunca se
+      # ocultan ni se cierran solas): quien
       # modera no decide sobre su propio contenido, los reportes cambian de estado
       # solo por los RPC, una verificacion se decide una vez y con lo que se enseno,
       # cada cambio de su estado y cada aviso a la autoridad deja una sola fila en
@@ -567,6 +569,7 @@ jobs:
           pnpm exec tsx scripts/test-seguridad-infantil-lo-decide-un-admin-sql.ts
           pnpm exec tsx scripts/test-reportes-ritmo-por-motivo-sql.ts
           pnpm exec tsx scripts/test-reportes-otra-vez-sql.ts
+          pnpm exec tsx scripts/test-reportar-comunidad-y-solicitud-sql.ts
 
       # Al eliminar una publicacion o un comentario de comunidad, lo que esta en
       # revision por seguridad infantil se conserva oculto, y se termina de
