@@ -25,7 +25,7 @@ export function VisitasPorCanalDeMisEnlaces({ visitas, recarga }: { visitas: Vis
         <p className="text-xs text-destructive" role="status">No pudimos cargar de dónde llegaron ahora. {recarga}.</p>
       ) : visitas.publicaciones.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Nadie ha llegado por tus enlaces. En cada publicación, «Enlace y QR» te da uno para Instagram, Facebook, WhatsApp o para imprimir.
+          Todavía no contamos visitas por tus enlaces. En cada publicación, «Enlace y QR» te da uno para Instagram, Facebook, WhatsApp o para imprimir.
         </p>
       ) : (
         <>

@@ -289,7 +289,7 @@ test("dice de dónde llegó la gente en palabras de todos los días, de los mism
     const dicho = texto(html).replaceAll("|", "");
     assert.match(dicho, /De Instagram: 12De lo impreso: 1De otro lugar: 3/);
     assert.match(dicho, /Pan de muerto: Instagram 9, Impreso 1Flores: Instagram 3, Otro 3/);
-    assert.doesNotMatch(dicho, /De Facebook|De WhatsApp|Nadie ha llegado|utm|canal/);
+    assert.doesNotMatch(dicho, /De Facebook|De WhatsApp|Todavía no contamos|utm|canal/);
     assert.deepEqual(peticiones.find(({ recurso }) => recurso === "rpc/mis_visitas_por_canal")?.cuerpo, { p_desde: "2026-11-22" });
     assert.deepEqual(reportes, []);
   } finally {
@@ -297,11 +297,11 @@ test("dice de dónde llegó la gente en palabras de todos los días, de los mism
   }
 });
 
-test("sin visitas por enlace dice dónde sacar uno; si no se pueden leer, lo dice y lo reporta", async () => {
-  assert.match((await estadisticas({ estado: "desactivado" }, [])).html, /Nadie ha llegado por tus enlaces[^<]*«Enlace y QR»/);
+test("sin visitas por enlace no dice que nadie vino, y sí dónde sacar uno; si no se pueden leer, lo dice y lo reporta", async () => {
+  assert.match((await estadisticas({ estado: "desactivado" }, [])).html, /Todavía no contamos visitas por tus enlaces[^<]*«Enlace y QR»/);
   for (const [fallos, visitas] of [[{ mis_visitas_por_canal: FALLO }, undefined], [{}, { canales: null }]] as const) {
     const { html, reportes } = await estadisticas({ estado: "desactivado" }, [], fallos, { visitas });
-    assert.doesNotMatch(html, /Nadie ha llegado/);
+    assert.doesNotMatch(html, /Todavía no contamos/);
     assert.match(html, /role="status"[^>]*>No pudimos cargar de dónde llegaron ahora\. Recarga la página en un momento\.</);
     assert.deepEqual(reportes, [{ surface: "seller-analytics", query: "mis_visitas_por_canal" }]);
   }
