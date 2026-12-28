@@ -59,8 +59,13 @@ async function abrir(
   pagina: string,
   { rol = "moderator", reportes = [REPORTE], contenido = {}, fallan = [], fallo = FALLO, sinFirmas }: Escena = {},
 ) {
+  /** Los de ese tipo, si la consulta lo pide y el reporte lo dice. */
+  const delTipo = (url: URL) => {
+    const tipo = url.searchParams.get("target_type")?.replace("eq.", "");
+    return reportes.filter(({ target_type }) => !tipo || !target_type || target_type === tipo);
+  };
   const base = {
-    tablas: { user_roles: [{ role: rol }], reports: reportes, ...contenido },
+    tablas: { user_roles: [{ role: rol }], reports: delTipo, ...contenido },
     errores: Object.fromEntries(fallan.map((tabla) => [tabla, fallo])),
   };
   const storage = {
@@ -82,10 +87,14 @@ async function abrir(
   // De los reportes, el servidor solo pide los de seguridad infantil.
   const infantiles = reportes.filter(({ reason }) => reason === "child_safety");
   const servidor = { ...base, tablas: { ...base.tablas, reports: infantiles } };
-  const conFotos = (usuario: { id: string } | null) => ({
-    ...crearSupabaseFalso({ usuario, ...(usuario ? base : servidor) }).cliente,
-    storage,
-  });
+  const conteos: string[] = [];
+  const conFotos = (usuario: { id: string } | null) => {
+    const { cliente } = crearSupabaseFalso({
+      usuario, ...(usuario ? base : servidor),
+      alPedir: ({ recurso, url }) => { if (usuario && recurso === "reports") conteos.push(url); return undefined; },
+    });
+    return { ...cliente, storage };
+  };
   const sentry = sentryEspia();
   const { default: Pagina } = await cargarReal<{ default: () => Promise<ReactNode> }>(
     `app/admin/moderation/${pagina}`,
@@ -122,6 +131,8 @@ async function abrir(
     html: renderToStaticMarkup(await Pagina()),
     avisados: sentry.captureException.llamadas.map(([, contexto]) => (contexto?.tags as { action: string }).action),
     errores: sentry.captureException.llamadas.map(([error]) => (error as { message?: string } | null)?.message),
+    /** Lo que se pidio de los reportes con la sesion. */
+    pedidos: conteos.map((url) => new URL(url).searchParams),
   };
 }
 
@@ -231,6 +242,25 @@ test("indice: si no se pudieron contar, ninguna tarjeta dice «Sin pendientes»"
   assert.equal(cuantas(normal.html, "1 pendiente"), 1);
   assert.equal(cuantas(normal.html, "Sin pendientes"), COLAS.length - 1);
   assert.deepEqual(normal.avisados, []);
+});
+
+test("indice: cuenta la base, sin traer los reportes, y si falla un tipo los demas se siguen contando", async () => {
+  const muchos = Array.from({ length: 1200 }, () => ({ target_type: "listing" }));
+  const { html, pedidos } = await abrir("page.tsx", { reportes: [...muchos, { target_type: "review" }] });
+  assert.match(html, /1200 pendientes/);
+  assert.match(html, /1 pendiente</);
+  assert.equal(pedidos.length, COLAS.length);
+  for (const pedido of pedidos) {
+    assert.equal(pedido.get("limit"), "1", "a las 1000 filas PostgREST corta sin avisar");
+    assert.equal(pedido.get("status"), "eq.pending");
+  }
+
+  const una = await abrir("page.tsx", {
+    reportes: muchos, fallan: ["reports"], fallo: (url) => (url.searchParams.get("target_type") === "eq.review" ? FALLO : undefined),
+  });
+  assert.equal(cuantas(una.html, "No se pudo contar"), 1);
+  assert.match(una.html, /1200 pendientes/);
+  assert.deepEqual(una.avisados, ["reports@moderation"]);
 });
 
 test("indice: si no se pudieron contar los criticos, el admin ve que falta revisarlos", async () => {

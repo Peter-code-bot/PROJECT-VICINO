@@ -38,6 +38,10 @@ function crearClienteConRolesFiltrados(
       }
     }
 
+    if (recurso === "reports" && url.searchParams.has("target_type")) {
+      filas = filas.filter(({ target_type }) => target_type === undefined || `eq.${String(target_type)}` === url.searchParams.get("target_type"));
+    }
+
     const rango = { "Content-Range": `0-${Math.max(filas.length - 1, 0)}/${filas.length}` };
     if (metodo === "HEAD") {
       return new Response(null, { status: 200, headers: { "Content-Type": "application/json", ...rango } });

@@ -6,36 +6,63 @@ import type { ReportTargetType } from "@vicino/shared";
 
 export const metadata = { title: "Admin — Moderación" };
 
+// Tipadas contra el enum compartido: un target_type nuevo sin su cola aqui es un
+// error de type-check, no un reporte que nadie ve.
+const COLAS: Record<ReportTargetType, { href: string; label: string; icon: React.ReactNode }> = {
+  listing: {
+    href: "/admin/moderation/listings",
+    label: "Productos reportados",
+    icon: <ShoppingBag className="w-5 h-5" />,
+  },
+  user: { href: "/admin/moderation/users", label: "Usuarios reportados", icon: <User className="w-5 h-5" /> },
+  message: {
+    href: "/admin/moderation/messages",
+    label: "Mensajes reportados",
+    icon: <MessageSquare className="w-5 h-5" />,
+  },
+  review: { href: "/admin/moderation/reviews", label: "Reseñas reportadas", icon: <Star className="w-5 h-5" /> },
+  community_post: {
+    href: "/admin/moderation/community-posts",
+    label: "Publicaciones de comunidad reportadas",
+    icon: <Users className="w-5 h-5" />,
+  },
+  community_event: {
+    href: "/admin/moderation/community-events",
+    label: "Eventos reportados",
+    icon: <CalendarDays className="w-5 h-5" />,
+  },
+  community: {
+    href: "/admin/moderation/communities",
+    label: "Comunidades reportadas",
+    icon: <House className="w-5 h-5" />,
+  },
+  purchase_request: {
+    href: "/admin/moderation/requests",
+    label: "Solicitudes reportadas",
+    icon: <HandHelping className="w-5 h-5" />,
+  },
+};
+const TIPOS = Object.keys(COLAS) as ReportTargetType[];
+
 export default async function ModerationIndexPage() {
   const { supabase, isAdmin } = await requireAdminOrModeratorPage();
 
-  // Conteos de pending por target_type
-  const { data: pendingRows, error: errorConteo } = await supabase
-    .from("reports")
-    .select("target_type")
-    .eq("status", "pending");
+  // Cada tipo lo cuenta la base: traer las filas y sumarlas aqui se queda corto a las
+  // 1000, que es donde PostgREST corta sin avisar. Sin head: true, por lo de abajo.
+  const conteos = await Promise.all(
+    TIPOS.map((tipo) =>
+      supabase
+        .from("reports")
+        .select("id", { count: "exact" })
+        .eq("status", "pending")
+        .eq("target_type", tipo)
+        .limit(1),
+    ),
+  );
+  const errorConteo = conteos.find(({ error }) => error)?.error;
   if (errorConteo) {
     Sentry.captureException(errorConteo, { tags: { action: "reports@moderation" } });
   }
-
-  // Claves fijas tipadas contra el enum compartido: un target_type nuevo sin su
-  // card aqui es un error de type-check, no un reporte que nadie ve.
-  const counts: Record<ReportTargetType, number> = {
-    listing: 0,
-    user: 0,
-    message: 0,
-    review: 0,
-    community_post: 0,
-    community_event: 0,
-    community: 0,
-    purchase_request: 0,
-  };
-  (pendingRows ?? []).forEach((r) => {
-    const key = r.target_type as ReportTargetType;
-    if (key in counts) counts[key] += 1;
-  });
-  // null: no se pudo contar. Un cero diria que no hay nada por revisar.
-  const cuantos = (tipo: ReportTargetType) => (errorConteo ? null : counts[tipo]);
 
   // Conteo de critical_reports pendientes de denuncia: exclusivo para admin (D-SEC-ADM-02).
   let criticalCount = 0;
@@ -86,54 +113,17 @@ export default async function ModerationIndexPage() {
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <ModerationCard
-          href="/admin/moderation/listings"
-          label="Productos reportados"
-          icon={<ShoppingBag className="w-5 h-5" />}
-          count={cuantos("listing")}
-        />
-        <ModerationCard
-          href="/admin/moderation/users"
-          label="Usuarios reportados"
-          icon={<User className="w-5 h-5" />}
-          count={cuantos("user")}
-        />
-        <ModerationCard
-          href="/admin/moderation/messages"
-          label="Mensajes reportados"
-          icon={<MessageSquare className="w-5 h-5" />}
-          count={cuantos("message")}
-        />
-        <ModerationCard
-          href="/admin/moderation/reviews"
-          label="Reseñas reportadas"
-          icon={<Star className="w-5 h-5" />}
-          count={cuantos("review")}
-        />
-        <ModerationCard
-          href="/admin/moderation/community-posts"
-          label="Publicaciones de comunidad reportadas"
-          icon={<Users className="w-5 h-5" />}
-          count={cuantos("community_post")}
-        />
-        <ModerationCard
-          href="/admin/moderation/community-events"
-          label="Eventos reportados"
-          icon={<CalendarDays className="w-5 h-5" />}
-          count={cuantos("community_event")}
-        />
-        <ModerationCard
-          href="/admin/moderation/communities"
-          label="Comunidades reportadas"
-          icon={<House className="w-5 h-5" />}
-          count={cuantos("community")}
-        />
-        <ModerationCard
-          href="/admin/moderation/requests"
-          label="Solicitudes reportadas"
-          icon={<HandHelping className="w-5 h-5" />}
-          count={cuantos("purchase_request")}
-        />
+        {TIPOS.map((tipo, i) => {
+          const conteo = conteos[i];
+          return (
+            <ModerationCard
+              key={tipo}
+              {...COLAS[tipo]}
+              // null: no se pudo contar. Un cero diria que no hay nada por revisar.
+              count={!conteo || conteo.error ? null : conteo.count}
+            />
+          );
+        })}
       </div>
 
       <Link
