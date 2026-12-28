@@ -127,9 +127,11 @@ async function cargarAcciones(options: {
   };
 
   const sentry = sentryEspia();
+  const despues: Array<() => Promise<void>> = [];
   const mod = await cargarReal<ModerationActions>("app/admin/moderation/actions.ts", {
     stubs: {
       "@sentry/nextjs": sentry,
+      "next/server": { after: (tarea: () => Promise<void>) => void despues.push(tarea) },
       "@/lib/revalidate-session": { revalidatePath: async () => {} },
       "@/lib/supabase/server": { createClient: async () => supabaseFalso },
       "@/lib/rate-limit": {
@@ -140,7 +142,9 @@ async function cargarAcciones(options: {
     },
   });
 
-  return { mod, rpcCalls, escrituras, lecturas, sentry };
+  /** Lo que se deja para despues de contestar. */
+  const acabar = async () => { for (const tarea of despues.splice(0)) await tarea(); };
+  return { mod, rpcCalls, escrituras, lecturas, sentry, acabar };
 }
 
 test("suspendUser, unsuspendUser y markAuthorityNotified rechazan moderadores sin lanzar excepcion y exigen clave a admins", async (t) => {
@@ -363,10 +367,12 @@ const CIERRAN_UNO: Array<[string, (mod: ModerationActions) => Promise<object>]> 
 
 test("al cerrar un reporte, quien lo mando recibe un aviso que dice lo mismo se haya decidido lo que sea", async () => {
   for (const [como, cerrar] of CIERRAN_UNO) {
-    const { mod, rpcCalls, lecturas } = await cargarAcciones({
+    const { mod, rpcCalls, lecturas, acabar } = await cargarAcciones({
       roles: [{ role: "moderator" }], reportes: [{ target_type: "listing", reporter_id: ANA, reason: "spam" }],
     });
     assert.deepEqual(await cerrar(mod), { success: true }, como);
+    assert.equal(rpcCalls.length, 1, `${como}: quien modera no espera al aviso`);
+    await acabar();
     assert.equal(rpcCalls.length, 2, como);
     assert.deepEqual(rpcCalls[1], avisoPara(ANA), `${como}: primero se cierra y despues se avisa`);
     assert.equal(lecturas.at(-1)?.get("id"), `eq.${REPORTE}`, como);
@@ -377,14 +383,16 @@ test("si el reporte sigue abierto o no se cerro ahora, no se avisa a nadie", asy
   const reportes = [{ target_type: "listing", reporter_id: ANA, reason: "spam" }];
   const abierto = await cargarAcciones({ roles: [{ role: "moderator" }], reportes });
   assert.deepEqual(await abierto.mod.restoreReport(REPORTE, false), { success: true });
+  await abierto.acabar();
   assert.deepEqual(soloAvisos(abierto.rpcCalls), [], "restaurar sin desestimar lo deja abierto");
 
   for (const [status, code] of [[409, "PT409"], [500, "57014"]] as const) {
     for (const [como, cerrar] of CIERRAN_UNO) {
-      const { mod, rpcCalls } = await cargarAcciones({
+      const { mod, rpcCalls, acabar } = await cargarAcciones({
         roles: [{ role: "moderator" }], reportes, rpcHandler: () => ({ status, body: { code, message: "no" } }),
       });
       assert.ok("error" in (await cerrar(mod)), como);
+      await acabar();
       assert.deepEqual(soloAvisos(rpcCalls), [], `${como} con ${code}`);
     }
   }
@@ -393,10 +401,11 @@ test("si el reporte sigue abierto o no se cerro ahora, no se avisa a nadie", asy
 test("una cuenta que ya no existe y un reporte de seguridad infantil no llevan aviso, y no es un fallo", async () => {
   for (const reporte of [{ reporter_id: null, reason: "spam" }, { reporter_id: ANA, reason: "child_safety" }]) {
     for (const [como, cerrar] of CIERRAN_UNO) {
-      const { mod, rpcCalls, sentry } = await cargarAcciones({
+      const { mod, rpcCalls, sentry, acabar } = await cargarAcciones({
         roles: [{ role: "admin" }], reportes: [{ target_type: "listing", ...reporte }],
       });
       assert.deepEqual(await cerrar(mod), { success: true }, como);
+      await acabar();
       assert.deepEqual(soloAvisos(rpcCalls), [], `${como}, ${reporte.reason}`);
       assert.equal(sentry.captureException.llamadas.length, 0);
     }
@@ -410,10 +419,12 @@ test("al desestimar todos los de un contenido se avisa a quien mando cada uno de
     // Este ya lo habia cerrado la misma persona del equipo hace un mes.
     { reporter_id: "00000000-0000-4000-8000-0000000000c3", reason: "spam" },
   ];
-  const { mod, rpcCalls, lecturas } = await cargarAcciones({
+  const { mod, rpcCalls, lecturas, acabar } = await cargarAcciones({
     roles: [{ role: "admin" }], cerrados, rpcHandler: (name) => ({ status: 200, body: name === AVISO ? null : 4 }),
   });
   assert.deepEqual(await mod.dismissReportsForTarget("listing", REPORTE), { success: true });
+  assert.deepEqual(soloAvisos(rpcCalls), [], "quien modera no espera a los avisos");
+  await acabar();
   // Salen a la vez: cual llega antes da igual.
   const enOrden = (llamadas: object[]) => llamadas.map((llamada) => JSON.stringify(llamada)).sort();
   assert.deepEqual(enOrden(soloAvisos(rpcCalls)), enOrden([avisoPara(ANA), avisoPara(BETO)]));
@@ -425,6 +436,7 @@ test("al desestimar todos los de un contenido se avisa a quien mando cada uno de
 
   const ninguno = await cargarAcciones({ roles: [{ role: "admin" }], cerrados, rpcHandler: () => ({ status: 200, body: 0 }) });
   assert.deepEqual(await ninguno.mod.dismissReportsForTarget("listing", REPORTE), { success: true });
+  await ninguno.acabar();
   assert.deepEqual(soloAvisos(ninguno.rpcCalls), [], "ya no quedaba ninguno abierto");
 });
 
@@ -440,10 +452,11 @@ test("si el aviso falla, el reporte queda cerrado igual y el fallo se reporta si
     ] as const) {
       // Ocultar lee antes el reporte: esa lectura, si falla, si detiene el cierre.
       if (como === "resolver y ocultar" && datos.reportes === null) continue;
-      const { mod, sentry } = await cargarAcciones({
+      const { mod, sentry, acabar } = await cargarAcciones({
         roles: [{ role: "admin" }], ...datos, reportes: datos.reportes && [...datos.reportes], cerrados: datos.cerrados && [...datos.cerrados],
       });
       assert.deepEqual(await cerrar(mod), { success: true }, `${como}: falla ${roto}`);
+      await acabar();
       assert.equal(sentry.captureException.llamadas.length, 1, `${como}: falla ${roto}`);
       const reportado = JSON.stringify(sentry.captureException.llamadas[0]?.[1]);
       assert.match(reportado, /avisar_a_quien_reporto/);
