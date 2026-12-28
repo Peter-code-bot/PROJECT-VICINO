@@ -49,6 +49,9 @@ export function getNotificationHref(
       return esUuid(data.chat_id) ? `/chat/${data.chat_id}` : "/chat";
     case "alerta_de_pago":
       return "/admin/pagos";
+    // Solo a cada admin (20261231006800): a quien nada más modera, esa página no le abre.
+    case "moderacion_urgente":
+      return "/admin/moderation/critical";
     // A quien reportó: solo que ya se revisó. No abre lo reportado ni dice qué se decidió.
     case "reporte_revisado":
       return null;

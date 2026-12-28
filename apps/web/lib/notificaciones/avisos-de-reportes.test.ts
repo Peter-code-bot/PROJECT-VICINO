@@ -1,6 +1,6 @@
 /**
  * Los avisos de reportes en la campana. A quien reportó se le dice que ya se revisó, con su icono y sin abrir nada: ni
- * lo que reportó ni lo que se decidió.
+ * lo que reportó ni lo que se decidió. A administración, que hay algo urgente (20261231006800): abre donde se atiende.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -30,6 +30,17 @@ async function abrir(aviso: object) {
   const pantalla = pintor.montar(NotificationList, { notifications: [{ id: "n1", leida: true, created_at: null, ...aviso }], esVendedor: false });
   return { ...pantalla, navegar };
 }
+
+test("lo urgente de moderación dice que es de administración y abre la cola crítica", async () => {
+  const pantalla = await abrir({
+    tipo: "moderacion_urgente", titulo: "Hay algo urgente por revisar", mensaje: "Ábrelo para ver qué es y qué hacer.", data: {},
+  });
+  const arbol = pantalla.arbol();
+  assert.equal(buscarElementos(arbol, ShieldAlert).length, 1);
+  assert.equal(textoDe(arbol), "Hay algo urgente por revisarAdministraciónÁbrelo para ver qué es y qué hacer.");
+  await pantalla.tocar(pantalla.botones()[0]!);
+  assert.deepEqual(pantalla.navegar.llamadas, [["/admin/moderation/critical"]]);
+});
 
 test("«Ya revisamos tu reporte» sale con una bandera y al tocarlo no abre nada", async () => {
   const pantalla = await abrir({

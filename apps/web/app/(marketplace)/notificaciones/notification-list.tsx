@@ -164,6 +164,16 @@ const TIPO_CONFIG: Record<string, TipoConfig> = {
     tagColor: "text-brand-texto",
     accent: false,
   },
+  // Entró algo a la cola crítica de moderación, solo para administración (20261231006800). No dice de qué se trata.
+  moderacion_urgente: {
+    icon: ShieldAlert,
+    iconBg: "bg-[color:var(--fg)]",
+    iconColor: "text-[color:var(--bg)]",
+    tag: "Administración",
+    tagBg: "bg-[color:var(--brand-tint)]",
+    tagColor: "text-brand-texto",
+    accent: false,
+  },
   // Se cerró un reporte que mandaste (admin/moderation/actions.ts).
   reporte_revisado: {
     icon: Flag,
