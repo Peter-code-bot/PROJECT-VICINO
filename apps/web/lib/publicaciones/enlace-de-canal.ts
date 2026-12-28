@@ -1,6 +1,3 @@
-/** El mismo origen que los enlaces de invitacion: un QR impreso tiene que abrir siempre el sitio publico. */
-const ORIGEN_PUBLICO = process.env.NEXT_PUBLIC_SITE_URL ?? "https://vicinomarket.com";
-
 /** Donde va a poner quien vende el enlace o el QR de su publicacion. */
 export const CANALES = [
   { id: "instagram", nombre: "Instagram" },
@@ -24,7 +21,9 @@ export function esCanal(valor: string | null): valor is Canal {
 export function enlaceDeCanal(ruta: string, canal: Canal): string {
   // Solo el camino: ni otro sitio (//ajeno.com), ni parametros de quien esta viendo su publicacion.
   const { pathname } = new URL(ruta, "https://vicino.invalid");
-  const enlace = new URL(ORIGEN_PUBLICO);
+  // El mismo origen que los enlaces de invitacion: un QR impreso tiene que abrir siempre el sitio publico.
+  // Se lee aqui y no al cargar el archivo, porque cada ficha lo carga solo para reconocer el canal.
+  const enlace = new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://vicinomarket.com");
   enlace.pathname = pathname;
   enlace.search = `utm_source=${canal}`;
   return enlace.href;
