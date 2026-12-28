@@ -5610,6 +5610,25 @@ export type Database = {
           ultima_publicacion_at: string
         }[]
       }
+      descubrir_mas_comunidades: {
+        Args: { p_desde: number; p_lat: number; p_lng: number }
+        Returns: {
+          categoria_id: string
+          descripcion: string
+          distancia_m: number
+          es_privada: boolean
+          foto_path: string
+          id: string
+          mi_rol: string
+          miembros_count: number
+          nombre: string
+          publicaciones_count: number
+          puedo_entrar: boolean
+          solicitud_pendiente: boolean
+          soy_miembro: boolean
+          ultima_publicacion_at: string
+        }[]
+      }
       detalle_comunidad: {
         Args: { p_community_id: string }
         Returns: {

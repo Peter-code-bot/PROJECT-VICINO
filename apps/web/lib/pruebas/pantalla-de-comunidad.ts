@@ -33,6 +33,7 @@ const REALES = [
   "@/lib/comunidades/invitaciones",
   "@/lib/comunidades/miembros",
   "@/lib/comunidades/muro-al-dia",
+  "@/lib/comunidades/relacion",
   "@vicino/shared",
 ];
 

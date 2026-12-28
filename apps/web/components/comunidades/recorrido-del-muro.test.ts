@@ -281,6 +281,7 @@ test("un nombre sin espacios y un enlace largo se parten o se recortan", async (
 
 // --- «Mis comunidades» y Descubrir ------------------------------------------------------------
 
+const textoDeProps = (props: Record<string, unknown>) => textoDe(props.children);
 async function inicio(props: object, acciones: Record<string, unknown>) {
   return pantalla("comunidades-feed.tsx", "ComunidadesFeed", {
     user: YO, userLat: 19, userLng: -98, initialTab: "mias", muro: { posts: [], cursor: null }, mias: [], misSolicitudes: [], cercanas: null,
@@ -331,6 +332,43 @@ for (const [cuantas, dice] of [[30, /las 30 comunidades más cercanas/], [29, /a
     assert.match(textoDe((await inicio({ initialTab: "descubrir", cercanas }, {})).arbol()), dice);
   });
 }
+
+test("con mas de 30 cerca, «Ver más» trae las que siguen sin repetir ninguna, y al acabar lo dice", async () => {
+  const cercana = (i: number) => ({ id: `c${i}`, soy_miembro: false });
+  const pedidas: unknown[] = [];
+  const paginas: Array<() => object> = [
+    () => { throw new TypeError("Failed to fetch"); },
+    () => ({ items: [], error: "Vas muy rápido." }),
+    () => ({ items: Array.from({ length: 30 }, (_, i) => cercana(i + 29)) }),
+    () => ({ items: [cercana(90)] }),
+  ];
+  const m = await inicio({ initialTab: "descubrir", cercanas: Array.from({ length: 30 }, (_, i) => cercana(i)) }, {
+    cargarDescubrir: async (pedido: unknown) => {
+      pedidas.push(pedido);
+      return paginas[pedidas.length - 1]!();
+    },
+  });
+  const lista = () => (buscarPorProp(m.arbol(), "conBoton", true)[0]?.items as Array<{ id: string }>).map((c) => c.id);
+  const aviso = () => buscarPorProp(m.arbol(), "role", "alert").map(textoDeProps);
+  await m.tocar("Ver más");
+  assert.deepEqual(aviso(), ["Sin conexión. Revisa tu red e inténtalo de nuevo."]);
+  assert.equal(lista().length, 30);
+  await m.tocar("Reintentar");
+  assert.deepEqual(aviso(), ["Vas muy rápido."]);
+  await m.tocar("Reintentar");
+  assert.deepEqual(aviso(), []);
+  assert.deepEqual(lista(), Array.from({ length: 59 }, (_, i) => `c${i}`), "la que venia en las dos sale una vez");
+  assert.match(textoDe(m.arbol()), /las 59 comunidades más cercanas/);
+
+  // En la que entre ya no la cuenta la base entre las que siguen.
+  const { onEstado } = m.uno("conBoton", true) as unknown as { onEstado: (id: string, estado: object) => void };
+  onEstado("c3", { soy_miembro: true, mi_rol: "member", solicitud_pendiente: false, miembros_count: 2 });
+  await m.tocar("Ver más");
+  assert.equal(lista().length, 60);
+  assert.ok(!m.botones().includes("Ver más"));
+  assert.match(textoDe(m.arbol()), /a menos de 5 km de tu zona/);
+  assert.deepEqual(pedidas, [30, 30, 30, 58].map((desde) => ({ lat: 19, lng: -98, desde })));
+});
 
 test("a quien va a fundar la primera se le dice quien la vera ahi, no que solo la veran de cerca", async () => {
   const vacio = await inicio({ initialTab: "descubrir", cercanas: [] }, {});

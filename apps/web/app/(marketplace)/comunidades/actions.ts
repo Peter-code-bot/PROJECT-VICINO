@@ -930,13 +930,15 @@ export async function cargarComentarios(input: {
   };
 }
 
+/** `desde`: cuantas ya se tienen, para pedir las que siguen; sin el, las primeras. */
 export async function cargarDescubrir(input: {
   lat: number;
   lng: number;
+  desde?: number;
 }): Promise<{ items: ComunidadCercana[]; error?: string }> {
   const freno = await frenoDeLectura();
   if (!freno.ok) return { items: [], error: freno.error };
-  const { lat, lng } = input;
+  const { lat, lng, desde = 0 } = input;
   const supabase = await createClient();
   if (
     !Number.isFinite(lat) ||
@@ -946,13 +948,12 @@ export async function cargarDescubrir(input: {
   ) {
     return { items: [], error: "Ubicación inválida." };
   }
-  const { data, error } = await supabase.rpc("descubrir_comunidades", {
-    p_lat: lat,
-    p_lng: lng,
-    result_limit: 30,
-  });
+  if (!Number.isInteger(desde) || desde < 0) return { items: [], error: "Cursor inválido." };
+  const { data, error } = desde > 0
+    ? await supabase.rpc("descubrir_mas_comunidades", { p_lat: lat, p_lng: lng, p_desde: Math.min(desde, 1000) })
+    : await supabase.rpc("descubrir_comunidades", { p_lat: lat, p_lng: lng, result_limit: 30 });
   if (error) {
-    reportarSiInesperado(error, "descubrir_comunidades");
+    reportarSiInesperado(error, desde > 0 ? "descubrir_mas_comunidades" : "descubrir_comunidades");
     return { items: [], error: traducirErrorComunidad(error) };
   }
   return { items: await withCommunityPhotos(supabase, data ?? []) };

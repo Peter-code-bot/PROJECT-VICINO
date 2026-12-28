@@ -56,6 +56,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "comunidades_limite",
   "crear_invitacion_comunidad",
   "descubrir_comunidades",
+  "descubrir_mas_comunidades",
   "detalle_comunidad",
   "detalle_evento",
   "editar_centro_comunidad",

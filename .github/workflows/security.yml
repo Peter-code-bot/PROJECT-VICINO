@@ -509,7 +509,9 @@ jobs:
       # scripts/test-comunidades-buscar-y-mando-sql.ts (20261229001500: buscarlas
       # por su nombre, pasarselas a alguien y quien las hereda), y
       # scripts/test-comunidades-como-tiene-que-quedar-sql.ts (20261231003500:
-      # repetir «Unete» o «Me gusta» no lo deshace).
+      # repetir «Unete» o «Me gusta» no lo deshace) y
+      # scripts/test-comunidades-descubrir-mas-sql.ts (20261231003600: lo que
+      # sigue en Descubrir despues de las primeras 30).
       # La de contratos importa modulos de apps/web que usan su alias @/: sin
       # --tsconfig apps/web/tsconfig.json no los resuelve.
       - name: Comunidades para organizadores
