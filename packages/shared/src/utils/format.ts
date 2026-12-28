@@ -39,6 +39,7 @@ const relativeFormatter = new Intl.RelativeTimeFormat("es-MX", {
  * medias, el servidor y el telefono escriben textos distintos. En pantalla va
  * directo en un elemento con suppressHydrationWarning; sin eso, React repinta
  * la pagina entera. Lo vigila apps/web/lib/textos-del-reloj.test.ts.
+ * Es para lo que ya paso: si el reloj del servidor va adelantado, dice «ahora».
  */
 export function formatRelativeTime(date: string | Date): string {
   const now = new Date();
@@ -49,7 +50,7 @@ export function formatRelativeTime(date: string | Date): string {
   const diffHours = Math.round(diffMinutes / 60);
   const diffDays = Math.round(diffHours / 24);
 
-  if (Math.abs(diffMinutes) < 1) return "ahora";
+  if (diffMinutes > -1) return "ahora";
   if (Math.abs(diffMinutes) < 60) return relativeFormatter.format(diffMinutes, "minute");
   if (Math.abs(diffHours) < 24) return relativeFormatter.format(diffHours, "hour");
   if (Math.abs(diffDays) < 30) return relativeFormatter.format(diffDays, "day");
