@@ -256,6 +256,40 @@ test("en un hilo largo, los ultimos y el recien escrito van despues de lo que fa
   assert.ok(!h.botones().includes("Ver los más recientes"));
 });
 
+test("si los comentarios no llegaron no se dice que nadie ha comentado, ni al escribir uno", async () => {
+  const h = await hilo({ comentarios: [], cursor: null, falloComentarios: true }, { comentarPublicacion: async () => ({ data: { id: "c9", created_at: HOY } }) });
+  assert.doesNotMatch(textoDe(h.arbol()), /Nadie ha comentado/);
+  h.uno("error", "No pudimos cargar los comentarios.");
+  const { onEnviar } = h.uno("accionInteraccion", "comentar_comunidad") as unknown as { onEnviar: (e: EnvioDeMuro) => Promise<unknown> };
+  await onEnviar({ texto: "Comentario 9", imagenes: [], clave: "k" });
+  assert.deepEqual(orden(h), ["Comentario 9"]);
+  h.uno("error", "No pudimos cargar los comentarios.");
+  assert.match(textoDe((await hilo({ comentarios: [], cursor: null })).arbol()), /Nadie ha comentado/);
+});
+
+test("los comentarios que llegan al reintentar abren el hilo de nuevo, y los ya vistos se quedan aunque otra lectura falle", async () => {
+  /** Con la misma clave React conserva lo que hay adentro; con otra, empieza de nuevo. */
+  const claves = async (fallos: boolean[]) => {
+    const pintor = pintorDeCliente();
+    const { HiloConservado } = await cargarReal<{ HiloConservado: (props: { fallo: boolean; children: string }) => unknown }>("components/comunidades/hilo-conservado.tsx", { stubs: { react: pintor.react } });
+    const props = { fallo: fallos[0]!, children: "hilo" };
+    const h = pintor.montar(HiloConservado, props);
+    return fallos.map((fallo) => {
+      props.fallo = fallo;
+      h.arbol();
+      return (h.arbol() as { key: string }).key;
+    });
+  };
+  const [sin, con, despues] = await claves([true, false, true]);
+  assert.notEqual(sin, con);
+  assert.equal(despues, con);
+  assert.equal(new Set(await claves([false, true, false])).size, 1);
+
+  const h = await hilo({ falloComentarios: true });
+  assert.deepEqual(orden(h), ["Comentario 1", "Comentario 2", "Cargar más"]);
+  assert.equal(buscarPorProp(h.arbol(), "error", "No pudimos cargar los comentarios.").length, 0);
+});
+
 test("el hilo de un evento enseña su tarjeta, y cada comentario se puede enlazar", async () => {
   const evento = { id: "e1" };
   const h = await hilo({ evento });
@@ -282,12 +316,35 @@ test("un nombre sin espacios y un enlace largo se parten o se recortan", async (
 // --- «Mis comunidades» y Descubrir ------------------------------------------------------------
 
 const textoDeProps = (props: Record<string, unknown>) => textoDe(props.children);
-async function inicio(props: object, acciones: Record<string, unknown>) {
+async function inicio(props: object, acciones: Record<string, unknown>, stubs: Record<string, object> = {}) {
   return pantalla("comunidades-feed.tsx", "ComunidadesFeed", {
     user: YO, userLat: 19, userLng: -98, initialTab: "mias", muro: { posts: [], cursor: null }, mias: [], misSolicitudes: [], cercanas: null,
     cuota: { puede_fundar: true, siguiente_en: null, motivo: null }, ...props,
-  }, acciones, { primerEfecto: true, stubs: { "@/hooks/useGeolocation": { useGeolocation: () => ({ state: { status: "idle" }, request() {} }) } } });
+  }, acciones, { primerEfecto: true, stubs: { "@/hooks/useGeolocation": { useGeolocation: () => ({ state: { status: "idle" }, request() {} }) }, ...stubs } });
 }
+
+test("lo que la pestaña no pudo leer se dice en cada parte, y «Reintentar» lo vuelve a pedir", async () => {
+  const sinLeer = async (initialTab: string, errores: object, props: object = {}) => {
+    const pedidos: unknown[] = [];
+    const m = await inicio({ initialTab, errores, ...props }, {}, { "@/lib/session-events": { invalidateSessionData: (ruta: string) => void pedidos.push(ruta) } });
+    return { m, pedidos };
+  };
+  const NO_HAY = ["Aún no perteneces a ninguna comunidad", "Todavía no estás en ninguna comunidad", "Nadie ha fundado una comunidad por aquí"];
+  const casos: Array<[string, object, string, object?]> = [
+    ["muro", { mias: "No llegaron las mías." }, "No llegaron las mías."],
+    ["muro", { mias: "No llegaron las mías.", muro: "No llegó el muro." }, "No llegaron las mías."],
+    ["muro", { muro: "No llegó el muro." }, "No llegó el muro.", { mias: [{ id: "c1", disponible: true }] }],
+    ["mias", { mias: "No llegaron las mías." }, "No llegaron las mías."],
+    ["mias", { solicitudes: "No llegaron las solicitudes." }, "No llegaron las solicitudes.", { mias: [{ id: "c1", disponible: true }] }],
+    ["descubrir", { mias: "No llegaron las mías." }, "No llegaron las mías.", { cercanas: [] }],
+  ];
+  for (const [tab, errores, dice, props] of casos) {
+    const { m, pedidos } = await sinLeer(tab, errores, props);
+    for (const titulo of NO_HAY) assert.equal(buscarPorProp(m.arbol(), "titulo", titulo).length, 0, `${tab}: ${titulo}`);
+    (m.uno("error", dice) as unknown as { onReintentar: () => void }).onReintentar();
+    assert.deepEqual(pedidos, ["/api/session/home"]);
+  }
+});
 
 test("sin conexion, el aviso va con acentos", async () => {
   const mias = await inicio({ misSolicitudes: [{ id: "s1", community_id: COMUNIDAD, community_nombre: "Vecinos", status: "pendiente", created_at: HOY }] }, { cancelarSolicitud: cortada });

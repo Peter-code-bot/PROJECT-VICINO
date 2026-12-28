@@ -31,14 +31,14 @@ import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 
 /**
- * Un fallo de la consulta del perfil (no un perfil inexistente: eso llega como
+ * Una de las lecturas del marco fallo (no un perfil inexistente: eso llega como
  * data null sin error). Con `extra` para no perder el `details` de Postgres,
  * que es donde nombra la columna o la policy que rechazo.
  */
-function reportarFalloPerfil(error: unknown): void {
+function reportarFallo(query: string, error: unknown): void {
   const { code, details, hint } = (error ?? {}) as { code?: unknown; details?: unknown; hint?: unknown };
   Sentry.captureException(error, {
-    tags: { layout: "marketplace", query: "mi_perfil" },
+    tags: { layout: "marketplace", query },
     extra: { code, details, hint },
   });
 }
@@ -65,7 +65,8 @@ export default async function MarketplaceLayout({
   let isAdmin = false;
   let unreadNotifications = 0;
   let unreadChatMessages = 0;
-  let favoriteIds: string[] = [];
+  /** null: no se pudieron leer, que no es lo mismo que no tener. */
+  let favoriteIds: string[] | null = [];
 
   if (user) {
     // F3 + fault-isolation (optimize-auth-session-hydration): the 5 DB queries
@@ -113,9 +114,13 @@ export default async function MarketplaceLayout({
     if (profileResult.status === "fulfilled") {
       const { data, error } = profileResult.value;
       profile = data;
-      if (error) reportarFalloPerfil(error);
+      if (error) reportarFallo("mi_perfil", error);
     } else {
-      reportarFalloPerfil(profileResult.reason);
+      reportarFallo("mi_perfil", profileResult.reason);
+    }
+    for (const [query, resultado] of [["user_roles", rolesResult], ["notifications", notifResult], ["favorites", favoritesResult]] as const) {
+      const error = resultado.status === "fulfilled" ? resultado.value.error : resultado.reason;
+      if (error) reportarFallo(query, error);
     }
     isAdmin =
       rolesResult.status === "fulfilled" &&
@@ -126,8 +131,8 @@ export default async function MarketplaceLayout({
       chatsResult.status === "fulfilled" ? chatsResult.value.count : 0;
     favoriteIds =
       favoritesResult.status === "fulfilled"
-        ? (favoritesResult.value.data ?? []).map((f) => f.producto_id)
-        : [];
+        ? favoritesResult.value.data?.map((f) => f.producto_id) ?? null
+        : null;
   }
 
   // Avisos del §18: versiones sustanciales publicadas que aun no entran en

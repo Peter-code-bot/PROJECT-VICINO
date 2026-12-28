@@ -14,6 +14,7 @@ import { sinLanzar } from "@/lib/sin-lanzar";
 export function CerrarSolicitud({ requestId }: { requestId: string }) {
   const router = useRouter();
   const botonRef = useRef<HTMLButtonElement>(null);
+  const yaCerrada = useRef(false);
   const [preguntando, setPreguntando] = useState(false);
   const [cerrando, setCerrando] = useState(false);
   const [actualizando, startTransition] = useTransition();
@@ -31,6 +32,7 @@ export function CerrarSolicitud({ requestId }: { requestId: string }) {
       avisarError(resultado.error);
       return;
     }
+    yaCerrada.current = true;
     if (resultado.status === "closed") toast.success("Solicitud cerrada.");
     else toast.info(resultado.message);
     invalidateSessionData();
@@ -58,7 +60,8 @@ export function CerrarSolicitud({ requestId }: { requestId: string }) {
         botones="lg"
         pendiente={cerrando}
         onConfirmar={cerrar}
-        restaurarFoco={() => botonRef.current?.focus()}
+        // Ya cerrada, este botón se va al actualizar la página: el foco pasa al título que tiene al lado.
+        restaurarFoco={() => (yaCerrada.current ? document.getElementById("ofertas-titulo") : botonRef.current)?.focus()}
       />
     </>
   );

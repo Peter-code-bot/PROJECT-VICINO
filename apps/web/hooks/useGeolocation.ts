@@ -8,6 +8,7 @@ import {
   STORAGE_KEY,
   type GeoPosition,
 } from "@/lib/geo/location-storage";
+import { SIN_PERMISO_DE_UBICACION } from "@/lib/textos-de-error";
 
 export { STORAGE_KEY };
 export type { GeoPosition };
@@ -79,7 +80,6 @@ export function useGeolocation() {
         const position: GeoPosition = {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
           radius: cached?.radius ?? 10000,
         };
         if (writeLocation(position)) setState({ status: "success", position: { ...position, lat: Number(position.lat.toFixed(3)), lng: Number(position.lng.toFixed(3)) } });
@@ -89,7 +89,7 @@ export function useGeolocation() {
         if (sequence !== generation.current) return;
         const message =
           err.code === 1
-            ? "Permiso de ubicación denegado"
+            ? SIN_PERMISO_DE_UBICACION
             : err.code === 2
               ? "Ubicación no disponible"
               : "Tiempo de espera agotado";
@@ -116,7 +116,6 @@ export function useGeolocation() {
       radius: pos.radius ?? cached?.radius ?? 10000,
       name: pos.name,
       fullName: pos.fullName,
-      accuracy: pos.accuracy,
     };
     if (!writeLocation(position)) return false;
     setState({ status: "success", position: { ...position, lat: Number(position.lat.toFixed(3)), lng: Number(position.lng.toFixed(3)) } });

@@ -24,6 +24,7 @@ async function abrirHoja({ conZona = true, recientes = [] as object[], sinCookie
     set cookie(texto: string) { if (!sinCookies && texto.includes("max-age=0")) cookies.delete(texto.split("=")[0]!); },
   };
   let llegaElGps: (posicion: { coords: { latitude: number; longitude: number; accuracy: number } }) => void = () => {};
+  let fallaElGps: (error: { code: number }) => void = () => {};
   const memoria: unknown[] = [];
   let turno = 0;
   let efectos: Array<() => unknown> = [];
@@ -67,7 +68,7 @@ async function abrirHoja({ conZona = true, recientes = [] as object[], sinCookie
         setItem: (clave: string, valor: string) => { locales.set(clave, valor); },
         removeItem: (clave: string) => { locales.delete(clave); },
       },
-      navigator: { geolocation: { getCurrentPosition: (llega: typeof llegaElGps) => { llegaElGps = llega; } } },
+      navigator: { geolocation: { getCurrentPosition: (llega: typeof llegaElGps, falla: typeof fallaElGps) => { llegaElGps = llega; fallaElGps = falla; } } },
     },
   });
   let cerrada = 0;
@@ -86,6 +87,7 @@ async function abrirHoja({ conZona = true, recientes = [] as object[], sinCookie
     quitar: () => buscarPorProp(pintar(), "type", "button").find(({ children }) => textoDe(children).startsWith("Quitar mi ubicación")),
     listo: () => buscarPorProp(pintar(), "aria-label", "Listo")[0],
     cerrada: () => cerrada,
+    fallaElGps: (code: number) => fallaElGps({ code }),
     llegaElGps: (latitude: number, longitude: number) => llegaElGps({ coords: { latitude, longitude, accuracy: 50 } }),
   };
 }
@@ -96,6 +98,14 @@ test("«Listo» se puede tocar aunque otra pagina venga en camino", async () => 
   assert.equal(listo?.disabled, false);
   (listo?.onClick as () => void)();
   assert.equal(hoja.cerrada(), 1);
+});
+
+test("sin permiso de ubicación dice cómo activarlo y que la zona se puede elegir a mano", async () => {
+  const hoja = await abrirHoja();
+  const usarLaMia = buscarPorProp(hoja.pintar(), "type", "button").find(({ children }) => textoDe(children).includes("Usar mi ubicación actual"));
+  (usarLaMia?.onClick as () => void)();
+  hoja.fallaElGps(1);
+  assert.match(textoDe(hoja.pintar()), /No tenemos permiso para usar tu ubicación\. Actívalo en los ajustes de tu teléfono o elige tu zona a mano\./);
 });
 
 test("«Quitar mi ubicación» borra la zona, sus dos cookies y las recientes, avisa a la pantalla y cierra", async () => {

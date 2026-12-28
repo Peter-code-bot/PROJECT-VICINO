@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import { citaPasada } from "@/lib/citas/pasada";
 import { publicacionesDeCitas } from "@/lib/citas/publicaciones";
 import { diaAnterior, partesEnPuebla } from "@/lib/comunidades/eventos/hora-puebla";
+import { reportarError } from "@/lib/observability/reportar";
 import Link from "next/link";
 
 interface Appointment {
@@ -24,6 +25,7 @@ const DIAS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 export function WeeklyAppointmentsWidget() {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fallo, setFallo] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -35,7 +37,7 @@ export function WeeklyAppointmentsWidget() {
       const ahora = partesEnPuebla(now.toISOString());
       const weekLater = partesEnPuebla(new Date(now.getTime() + 7 * 86400000).toISOString()).fecha;
 
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("appointments")
         .select("id, appointment_date, appointment_start, appointment_end, buyer_id, seller_id, products_services(titulo), buyer:profiles!buyer_id(nombre, es_vendedor, seller_type, nombre_negocio), seller:profiles!seller_id(nombre, es_vendedor, seller_type, nombre_negocio)")
         .or(`buyer_id.eq.${user.id},seller_id.eq.${user.id}`)
@@ -46,6 +48,10 @@ export function WeeklyAppointmentsWidget() {
         .order("appointment_date", { ascending: true })
         .order("appointment_start", { ascending: true });
 
+      if (error) {
+        reportarError(error, { tags: { action: "citas_de_la_semana" } });
+        setFallo(true);
+      }
       if (data) {
         // El tope va despues de quitar las de ayer que ya terminaron: van primero y lo llenarian.
         const citas = data.filter((a) => a.appointment_date >= ahora.fecha || !citaPasada(a, ahora)).slice(0, 8);
@@ -70,7 +76,7 @@ export function WeeklyAppointmentsWidget() {
     })();
   }, []);
 
-  if (loading || appointments.length === 0) return null;
+  if (loading || (appointments.length === 0 && !fallo)) return null;
 
   return (
     <aside className="hidden xl:block w-72 sticky top-20 self-start">
@@ -79,8 +85,8 @@ export function WeeklyAppointmentsWidget() {
           <Calendar className="w-4 h-4 text-muted-foreground" />
           <h3 className="text-sm font-semibold text-foreground">Citas esta semana</h3>
         </div>
-        {appointments.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No tienes citas esta semana.</p>
+        {fallo ? (
+          <p className="text-xs text-muted-foreground">No pudimos cargar tus citas.</p>
         ) : (
           <ul className="space-y-2">
             {appointments.map((a) => {

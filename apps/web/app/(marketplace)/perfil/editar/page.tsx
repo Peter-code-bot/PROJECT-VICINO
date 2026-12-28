@@ -62,7 +62,7 @@ export default async function EditarPerfilPage({
   // Phase 9: count active (disponible) products so the form can warn the user
   // before turning seller mode off — those products will be auto-paused. Una en
   // revision no es activa: hoy no sale en las busquedas.
-  const [{ count: activeProductCount }, confirmacion] = await Promise.all([
+  const [{ count: activeProductCount, error: errorActivas }, confirmacion] = await Promise.all([
     supabase.from("products_services")
       .select("id", { count: "exact", head: true })
       .eq("creador_id", user.id)
@@ -70,6 +70,11 @@ export default async function EditarPerfilPage({
       .eq("is_hidden", false),
     profile ? supabase.rpc("tiene_confirmacion_visibilidad_vendedor") : null,
   ]);
+
+  // Sin el numero no se dice que sean cero: el formulario lo avisa sin contarlas.
+  if (errorActivas) {
+    Sentry.captureException(errorActivas, { tags: { action: "editar_perfil_activas" } });
+  }
 
   if (confirmacion?.error) {
     console.error("[EditarPerfilPage] No se pudo consultar la confirmación de visibilidad", confirmacion.error.code);
@@ -79,7 +84,7 @@ export default async function EditarPerfilPage({
     <div className="mx-auto max-w-lg px-4 py-6 pb-8">
       <ProfileForm
         profile={profile}
-        activeProductCount={activeProductCount ?? 0}
+        activeProductCount={activeProductCount}
         vieneAVender={vieneAVender}
         tieneConfirmacionVisibilidad={confirmacion?.data === true}
       />

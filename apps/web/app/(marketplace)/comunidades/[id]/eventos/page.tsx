@@ -5,6 +5,7 @@ import { Lock } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { loginPara } from "@/lib/auth/acceso-invitado";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
+import { FalloDePagina } from "@/components/comunidades/fallo-de-pagina";
 import { ComunidadNoDisponible } from "@/components/comunidades/no-disponible";
 import { EventoTarjeta } from "@/components/comunidades/eventos/evento-tarjeta";
 import { EventosPasados } from "@/components/comunidades/eventos/eventos-pasados";
@@ -53,7 +54,7 @@ export default async function EventosPage({ params }: Props) {
 
   if (detalleR.error) {
     Sentry.captureException(detalleR.error, { tags: { action: "detalle_comunidad@eventos" } });
-    return <ComunidadNoDisponible titulo={traducirErrorComunidad(detalleR.error)} />;
+    return <ComunidadNoDisponible error={detalleR.error} />;
   }
   const detalle = detalleR.data?.[0];
   if (!detalle) return <ComunidadNoDisponible />;
@@ -91,7 +92,7 @@ export default async function EventosPage({ params }: Props) {
           Próximos
         </h2>
         {error ? (
-          <p className="py-6 text-center text-sm text-[color:var(--fg-muted)]">{error}</p>
+          <FalloDePagina error={error} />
         ) : eventos.length === 0 ? (
           <p className="py-6 text-center text-sm text-[color:var(--fg-muted)]">No hay eventos próximos.</p>
         ) : (

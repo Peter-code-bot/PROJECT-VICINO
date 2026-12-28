@@ -117,7 +117,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
   }
 
   // Fetch categories for this request
-  const { data: categories } = await supabase
+  const { data: categories, error: errorCategorias } = await supabase
     .from("purchase_request_categories")
     .select(
       `
@@ -128,6 +128,8 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
     `
     )
     .eq("request_id", id);
+  // Sin ellas pareceria que no tiene, y «Volver a pedir» la publicaria asi.
+  if (errorCategorias) throw new Error("No se pudo cargar la solicitud. Intenta de nuevo.");
 
   // Las ofertas y cuántas son. La base le entrega todas a quien publicó la solicitud, y a
   // los demás solo la suya: ellos ven el número.
@@ -324,7 +326,7 @@ export default async function SolicitudDetailPage({ params, searchParams }: Prop
 
         {/* ─── Offers section ─────────────────────────── */}
         <div className="mb-4 flex items-center justify-between">
-          <h3 className="font-heading text-lg font-bold text-foreground inline-flex items-center gap-2">
+          <h3 id="ofertas-titulo" tabIndex={-1} className="font-heading text-lg font-bold text-foreground inline-flex items-center gap-2">
             <MessageSquare className="h-5 w-5" />
             {responsesFailure || total === null ? "Ofertas" : `Ofertas (${total})`}
           </h3>

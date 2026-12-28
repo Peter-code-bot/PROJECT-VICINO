@@ -21,7 +21,7 @@ export function CatalogQueryState({ failure, section }: { failure: CatalogFailur
     <p>{failure.kind === "rate_limited"
       ? `Hay demasiadas solicitudes de ${section}. Intenta de nuevo más tarde.`
       : `No pudimos cargar ${section}. Revisa tu conexión e intenta de nuevo.`}</p>
-    <button type="button" disabled={pending || wait > 0} onClick={() => startTransition(() => router.refresh())}>
+    <button type="button" className="min-h-11 underline underline-offset-4" disabled={pending || wait > 0} onClick={() => startTransition(() => router.refresh())}>
       {wait > 0 ? `Reintentar en ${wait} s` : pending ? "Reintentando…" : "Reintentar"}
     </button>
   </div>;

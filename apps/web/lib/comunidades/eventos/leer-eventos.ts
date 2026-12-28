@@ -3,7 +3,7 @@ import * as Sentry from "@sentry/nextjs";
 import type { PostgrestError } from "@supabase/supabase-js";
 import type { createClient } from "@/lib/supabase/server";
 import { conAutoresVerificados } from "../autores-verificados";
-import { esErrorDePermiso, esErrorNoDisponible } from "../errores";
+import { esErrorDePermiso, esErrorNoDisponible, esFalloDeLectura } from "../errores";
 import { leerComentarios, type ComentariosDelHilo } from "../leer-comentarios";
 import { firmarImagenesComunidad } from "../media";
 import type { PostComunidad } from "../tipos";
@@ -20,6 +20,7 @@ const UUID_MAXIMO = "ffffffff-ffff-ffff-ffff-ffffffffffff";
 /** Lo que HiloPublicacion necesita para pintar los comentarios de un evento. */
 export interface HiloDeEvento extends ComentariosDelHilo {
   post: PostComunidad;
+  falloComentarios: boolean;
 }
 
 /**
@@ -78,13 +79,14 @@ export async function leerEventosConFoto(
  * (publicacion/[postId]/page.tsx): la fila cruda solo por su created_at, y la
  * publicacion por feed_muro_comunidad, que aplica las reglas del muro
  * (privada, oculta, bloqueo). null si el evento no tiene hilo (se borro) o si
- * el hilo no se ve: la pagina del evento se queda sin comentarios.
+ * el hilo no se ve: la pagina del evento se queda sin comentarios. "fallo" si
+ * no se pudo leer: la pagina lo dice.
  */
 export async function leerHiloDeEvento(
   supabase: ClienteServidor,
   communityId: string,
   postId: string | null,
-): Promise<HiloDeEvento | null> {
+): Promise<HiloDeEvento | "fallo" | null> {
   if (!postId) return null;
 
   const { data: fila, error } = await supabase
@@ -95,7 +97,7 @@ export async function leerHiloDeEvento(
     .maybeSingle();
   if (error) {
     Sentry.captureException(error, { tags: { action: "community_posts@evento" } });
-    return null;
+    return "fallo";
   }
   // Un hilo es una publicacion raiz; un comentario no es hilo de nada.
   if (!fila || fila.parent_post_id) return null;
@@ -111,15 +113,16 @@ export async function leerHiloDeEvento(
   ]);
   // P0002 (comunidad archivada u oculta entre una lectura y otra) y 42501
   // (dejo de poder verla) son estados esperados, no incidentes.
-  if (postR.error && !esErrorNoDisponible(postR.error) && !esErrorDePermiso(postR.error)) {
+  if (esFalloDeLectura(postR.error)) {
     Sentry.captureException(postR.error, { tags: { action: "feed_muro_comunidad@evento" } });
+    return "fallo";
   }
-  if (errorComentarios && !esErrorNoDisponible(errorComentarios) && !esErrorDePermiso(errorComentarios)) {
+  if (esFalloDeLectura(errorComentarios)) {
     Sentry.captureException(errorComentarios, { tags: { action: "comentarios_de_publicacion@evento" } });
   }
 
   const [post] = await conAutoresVerificados(supabase, postR.data ?? []);
   if (!post || post.id !== postId) return null;
 
-  return { post, ...hilo };
+  return { post, ...hilo, falloComentarios: errorComentarios !== null };
 }

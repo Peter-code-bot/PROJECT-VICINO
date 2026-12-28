@@ -9,29 +9,13 @@ import {
   type CanalEnlaceNegocio,
 } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
-import dynamic from "next/dynamic";
-import { SkeletonPanel } from "@/components/shared/loading-skeletons";
 import { loadBehaviorReport } from "@/lib/metricas/read-report.server";
 import { metricsPeriod, reporteTraeVentas } from "@/lib/metricas/read-report";
 import { diaEnCdmx } from "@/lib/actividad/marcar-visto";
 import { BehaviorPanel } from "@/components/metricas/behavior-panel";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
+import { GraficasDiferidas } from "./graficas-diferidas";
 import { clicsDesde, ventasDesde } from "./lecturas";
-
-/**
- * recharts pesa 379.377 B sin comprimir (112.827 B gzip) y es el 43 % de los
- * bytes de esta ruta. Con el import estatico viajaba en el chunk de la pagina,
- * asi que el vendedor no veia NADA —ni los numeros, que ya vienen resueltos del
- * servidor— hasta que terminaba de bajarse la libreria de graficas.
- *
- * Cargandolo asi, las cifras y las tablas se pintan de inmediato y la grafica
- * aterriza despues, sobre su esqueleto. Es el unico sitio del repo que importa
- * recharts, comprobado con grep, asi que el chunk sale limpio.
- */
-const AnalyticsCharts = dynamic(
-  () => import("./analytics-charts").then((m) => m.AnalyticsCharts),
-  { loading: () => <SkeletonPanel etiqueta="Cargando las graficas" /> },
-);
 
 export const metadata = { title: "Estadísticas" };
 
@@ -133,7 +117,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         </p>
       ) : null}
       {conGraficas && !errorVentas ? <div className="w-full min-w-0">
-        <AnalyticsCharts dailyData={dailyData} topProducts={topProducts} />
+        <GraficasDiferidas dailyData={dailyData} topProducts={topProducts} />
       </div> : null}
       <section className="space-y-3">
         <h2 className="text-sm font-medium">Clics a tus enlaces (últimos 30 días)</h2>

@@ -195,6 +195,11 @@ export function esErrorNoDisponible(error: unknown): boolean {
   return normalizar(error)?.code === CODIGO_NO_EXISTE;
 }
 
+/** true si la base no contesto. Los otros dos si son respuesta: que ya no esta, o que no se puede ver. */
+export function esFalloDeLectura(error: unknown): boolean {
+  return !!error && !esErrorNoDisponible(error) && !esErrorDePermiso(error);
+}
+
 /**
  * Tiempo que falta hasta `hasta` en palabras cortas ("en 3 h", "en 25 min").
  * Para el boton de fundar deshabilitado (decision 10) y para las cuotas con

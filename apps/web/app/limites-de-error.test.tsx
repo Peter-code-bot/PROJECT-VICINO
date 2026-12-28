@@ -1,5 +1,5 @@
 /**
- * El botón «Reintentar» de los límites de error: app/error.tsx,
+ * El botón «Reintentar» de los límites de error: app/error.tsx, app/global-error.tsx,
  * app/(account)/historial/review/error.tsx y app/(marketplace)/pagar/[orden]/error.tsx.
  *
  * Desde apps/web:
@@ -28,6 +28,7 @@ import { ErrorBoundaryHandler } from "next/dist/client/components/error-boundary
 import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import ErrorDePagina from "@/app/error";
+import ErrorDeTodo from "@/app/global-error";
 import ReviewError from "@/app/(account)/historial/review/error";
 import PagarError from "@/app/(marketplace)/pagar/[orden]/error";
 
@@ -55,6 +56,7 @@ const ROUTER: AppRouterInstance = {
 
 const LIMITES: ReadonlyArray<readonly [string, LimiteDeError]> = [
   ["app/error.tsx", ErrorDePagina],
+  ["app/global-error.tsx", ErrorDeTodo],
   ["app/(account)/historial/review/error.tsx", ReviewError],
   ["app/(marketplace)/pagar/[orden]/error.tsx", PagarError],
 ];
@@ -144,7 +146,7 @@ for (const [ruta, componente] of LIMITES) {
   });
 }
 
-for (const [ruta, componente] of LIMITES.slice(0, 2)) {
+for (const [ruta, componente] of LIMITES.slice(0, 3)) {
   test(`${ruta}: mientras vuelve a pedir la página dice «Reintentando…» y no se puede tocar otra vez`, () => {
     const { props, efectos } = caerEnElLimite(componente);
     const boton = (reintentando: boolean) => buscar(pintar(componente, props, reintentando), (elemento) => elemento.type === "button")!.props;
@@ -161,6 +163,19 @@ for (const [ruta, componente] of LIMITES.slice(0, 2)) {
     assert.doesNotMatch(String(className), /opacity/);
   });
 }
+
+// Sale cuando falló el marco entero: ahí no hay proveedores, ni hojas de estilo, ni el enrutador que mueve los enlaces.
+test("app/global-error.tsx: pintada sola dice lo mismo que app/error.tsx, en español, y deja ir al inicio", () => {
+  const { props } = caerEnElLimite(ErrorDeTodo);
+  const html = renderToStaticMarkup(<ErrorDeTodo {...props} />);
+  assert.match(html, /^<html lang="es"/);
+  const dice = (marcado: string) => marcado.replace(/<title>.*?<\/title>/, "").replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
+  assert.deepEqual(dice(html), [...dice(renderToStaticMarkup(<ErrorDePagina {...props} />)), "Ir al inicio"]);
+  assert.match(html, /<a href="\/"[^>]*>Ir al inicio<\/a>/);
+  assert.match(html, /<meta name="viewport" content="width=device-width/, "sin él, el teléfono la pinta como en una computadora");
+  assert.doesNotMatch(html, /class=|var\(--/, "las clases y los colores de la app viven en hojas que quizá no cargaron");
+  assert.equal(html.match(/min-height:48px/g)?.length, 2, "los dos se pueden tocar");
+});
 
 // React monta otra vez el error.tsx cada vez que el límite vuelve a caer, así que lo que recordaba se pierde: lo que
 // dice que ya se había reintentado es el `retry`, que es el mismo mientras siga el mismo límite.

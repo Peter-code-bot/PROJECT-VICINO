@@ -118,6 +118,26 @@ test("los dos conteos salen de una llamada; a quién sigue cada quien no se pide
   }
 });
 
+test("si no se sabe si ya la sigue, no se ofrece «Seguir»; el resto de la tienda sale", async () => {
+  const usuario = { id: "22222222-2222-4222-8222-222222222222" };
+  const caida = await tienda({ usuario, errores: { store_follows: CAIDA } });
+  assert.equal(caida.cabecera.isFollowing, null);
+  assert.equal(caida.cabecera.productCount, 1);
+  assert.deepEqual(caida.reportados, ["store_follows"]);
+
+  const sinSeguir = await tienda({ usuario, tablas: { profiles: [PERFIL] } });
+  assert.deepEqual([sinSeguir.cabecera.isFollowing, sinSeguir.reportados], [false, []]);
+});
+
+test("si no se puede contar si ya le compró, se reporta", async () => {
+  const caida = await tienda({
+    usuario: { id: "22222222-2222-4222-8222-222222222222" },
+    perfiles: [{ ...PERFIL, google_resenas_url: "https://g.page/r/ejemplo/review" }],
+    errores: { sale_confirmations: CAIDA },
+  });
+  assert.deepEqual(caida.reportados, ["sale_confirmations"]);
+});
+
 test("solo es 404 la tienda que no existe; si la base falla, se puede reintentar", async () => {
   await assert.rejects(tienda({ perfiles: [] }), /^Error: 404$/);
   const sinId = { status: 400, body: { code: "22P02", message: "invalid input syntax for type uuid", details: null, hint: null } };

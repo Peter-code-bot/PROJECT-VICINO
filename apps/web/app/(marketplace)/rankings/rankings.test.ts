@@ -50,7 +50,7 @@ async function pintar(galletas: Record<string, string>, url: Record<string, stri
       "@/components/rankings/podio-ranking": { PodioRanking: Podio },
       "@/components/rankings/ranking-header": { RankingHeader: Cabecera },
     },
-    aislarEntrada: { reales: ["react", "@/lib/geo/radius", "@/lib/catalogo/estado-consulta"] },
+    aislarEntrada: { reales: ["react", "@/lib/geo/location-storage", "@/lib/geo/radius", "@/lib/catalogo/estado-consulta"] },
   });
   // La pagina devuelve su contenido dentro de un Suspense, sin pintarlo.
   const contenido = (await RankingsPage({ searchParams: Promise.resolve(url) })).props.children as Elemento;
@@ -93,8 +93,11 @@ test("con las coordenadas por defecto en la URL (el enlace de la tira del inicio
   assert.deepEqual(await abrir({}, { category: "c1", lat: "19.0414", lng: "-98.2063" }), { ensena: "el podio", desde: [19.0414, -98.2063], zona: "Puebla centro", reportes: 0 });
 });
 
-test("una cookie de zona que no se puede leer deja el podio del punto por defecto, y tambien se dice de donde es", async () => {
-  assert.deepEqual(await abrir({ vicino_location: "abc" }, { category: "c1" }), { ensena: "el podio", desde: [19.0414, -98.2063], zona: "Puebla centro", reportes: 0 });
+test("una cookie de zona que no se puede leer es como no tener zona: pide activarla en vez de usar otra sin decirlo", async () => {
+  for (const danada of ["abc", "", "19.07", "19.07,", "x,-98.2", "95,-98.2", "19.07,-181"]) {
+    const { ensena, zona } = await abrir({ vicino_location: danada }, { category: "c1" });
+    assert.deepEqual([ensena, zona], ["activar ubicacion", "sin zona"], danada);
+  }
 });
 
 test("mientras pide activar la ubicacion, /rankings no nombra ninguna zona: no hay podio", async () => {
@@ -107,7 +110,6 @@ test("si el entorno cambia las coordenadas por defecto, su podio no se nombra: l
   Object.assign(process.env, entorno);
   try {
     assert.deepEqual(await abrir({}, { category: "c1", lat: "20.5000", lng: "-99.2500" }), { ensena: "el podio", desde: [20.5, -99.25], zona: "sin zona", reportes: 0 });
-    assert.deepEqual(await abrir({ vicino_location: "abc" }, { category: "c1" }), { ensena: "el podio", desde: [20.5, -99.25], zona: "sin zona", reportes: 0 });
   } finally {
     for (const [clave, valor] of Object.entries(antes)) {
       if (valor === undefined) delete process.env[clave];

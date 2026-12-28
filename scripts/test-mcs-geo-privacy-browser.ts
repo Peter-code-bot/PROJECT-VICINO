@@ -15,6 +15,7 @@ const web = fileURLToPath(new URL("../apps/web", import.meta.url));
 async function main() {
   const mocks: Record<string, string> = {
     "next/dynamic": `import React from 'react';export default ()=>props=><button onClick={()=>props.onMapClick(...window.geo.point)}>Mover punto</button>;`,
+    "@/lib/observability/reportar": `export const reportarError=()=>{};export const reportarMensaje=()=>{};`,
     "@/hooks/use-mapkit": `export const useMapKit=()=>({isReady:true,isAvailable:true});`,
     "@/lib/geo/cobertura": `export const useReglaCobertura=()=>({modo:'pais'});`,
     "@/lib/geo/apple-geocoder": `export const reverseGeocodeWithApple=(lat,lng,signal)=>new Promise((resolve,reject)=>window.geo.lookups.push({lat,lng,signal,resolve,reject}));`,

@@ -11,6 +11,7 @@ import {
 import { useReglaCobertura } from "@/lib/geo/cobertura";
 import { dentroDeCobertura } from "@/lib/geo/cobertura-regla";
 import { useMapKit } from "@/hooks/use-mapkit";
+import { bajarPestana } from "@/components/home/pestana-diferida";
 import { reverseGeocodeWithApple } from "@/lib/geo/apple-geocoder";
 import { publicLocationLabel, PUBLIC_LOCATION_FALLBACK } from "@vicino/shared";
 import {
@@ -21,7 +22,11 @@ import {
   type PrecisionUbicacion,
 } from "@/lib/geo/ubicacion-publica";
 
-const AppleMapContainer = dynamic(() => import("./apple-map-container"), {
+const bajarMapa = bajarPestana(() => import("./apple-map-container").then((m) => m.default), {
+  aviso: "No pudimos cargar el mapa. Revisa tu conexión e intenta de nuevo, o busca tu dirección arriba.",
+  action: "elegir_ubicacion",
+});
+const AppleMapContainer = dynamic(() => bajarMapa().then((Mapa) => ({ default: Mapa })), {
   ssr: false,
   loading: () => (
     <div className="flex h-[250px] items-center justify-center rounded-xl bg-[color:var(--card-2)]">

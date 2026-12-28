@@ -174,6 +174,26 @@ async function semana(momento: string, filas = [DE_LA_TARDE, cita("2026-12-22", 
   return { dias, pasadas: textos.map((texto) => texto.includes("(Pasada)")) };
 }
 
+test("«Citas esta semana» no desaparece si no se pudieron leer: lo dice y se reporta", async () => {
+  const { cliente } = crearSupabaseFalso({ usuario: { id: COMPRA }, errores: { appointments: { status: 500, body: { code: "57014", message: "corte" } } } });
+  const pintor = pintorDeCliente();
+  const reportadas: unknown[] = [];
+  let alMontar: (() => void) | undefined;
+  const { WeeklyAppointmentsWidget } = await cargarReal<{ WeeklyAppointmentsWidget: (props: object) => unknown }>("components/appointments/weekly-widget.tsx", {
+    stubs: {
+      react: { ...pintor.react, useEffect: (efecto: () => void) => { alMontar ??= efecto; } },
+      "@/lib/supabase/client": { createClient: () => cliente },
+      "@/lib/observability/reportar": { reportarError: (_: unknown, contexto: { tags: object }) => void reportadas.push(contexto.tags) },
+    },
+  });
+  const pintado = pintor.montar(WeeklyAppointmentsWidget, {});
+  pintado.arbol();
+  alMontar?.();
+  for (let i = 0; i < 20 && pintado.arbol() === null; i++) await new Promise((listo) => setImmediate(listo));
+  assert.match(textoDe(pintado.arbol()), /No pudimos cargar tus citas\..*Ver todas mis citas/);
+  assert.deepEqual(reportadas, [{ action: "citas_de_la_semana" }]);
+});
+
 test("«Citas esta semana» dice que cita es aunque la publicacion este en pausa", async () => {
   const oculta = { cita_id: DE_LA_TARDE.id, titulo: "Corte de prueba", ubicacion: null };
   const { textos } = await textosDeLaSemana("2026-12-22 09:00", [DE_LA_TARDE], { publicaciones_de_mis_citas: () => ({ status: 200, body: [oculta] }) });

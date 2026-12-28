@@ -14,6 +14,7 @@ import {
   getActiveCategoryIdsForPeriod,
 } from "@/lib/rankings/queries";
 import type { RankedSeller } from "@/lib/rankings/types";
+import { parseCoordinates } from "@/lib/geo/location-storage";
 import { parseRadiusCookie } from "@/lib/geo/radius";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
@@ -98,28 +99,19 @@ async function RankingsContent({
   const locationCookie = cookieStore.get("vicino_location")?.value;
   const radiusCookie = cookieStore.get("vicino_radius")?.value;
   
-  let cookieLat: number | undefined;
-  let cookieLng: number | undefined;
-  if (locationCookie) {
-    const [latStr, lngStr] = locationCookie.split(",");
-    const parsedLat = parseFloat(latStr || "");
-    const parsedLng = parseFloat(lngStr || "");
-    if (!Number.isNaN(parsedLat) && !Number.isNaN(parsedLng)) {
-      cookieLat = parsedLat;
-      cookieLng = parsedLng;
-    }
-  }
+  // Dañada es como no tenerla: con otro punto en su lugar no se diría de dónde es el podio.
+  const guardada = locationCookie ? parseCoordinates(locationCookie) : null;
 
   // Antes tomaba el valor de la cookie tal cual, sin acotarlo a [1000, 50000].
   const searchRadius = parseRadiusCookie(radiusCookie);
   
-  const isLocationActive = !!geo || !!locationCookie;
+  const isLocationActive = !!geo || !!guardada;
 
   // Fallback to default coords if geo and cookie are not provided (this matches what we do in the Home widget)
   const defaultLat = Number.parseFloat(process.env.NEXT_PUBLIC_DEFAULT_COORDS_LAT ?? "19.0414");
   const defaultLng = Number.parseFloat(process.env.NEXT_PUBLIC_DEFAULT_COORDS_LNG ?? "-98.2063");
-  const searchLat = geo?.lat ?? cookieLat ?? defaultLat;
-  const searchLng = geo?.lng ?? cookieLng ?? defaultLng;
+  const searchLat = geo?.lat ?? guardada?.lat ?? defaultLat;
+  const searchLng = geo?.lng ?? guardada?.lng ?? defaultLng;
   // El podio de las coordenadas por defecto no es el de «cerca de ti»: la
   // cabecera dice de que zona es. El nombre va por el punto y no por «es el de
   // por defecto»: si el entorno las cambia, aqui no hay nombre que poner.

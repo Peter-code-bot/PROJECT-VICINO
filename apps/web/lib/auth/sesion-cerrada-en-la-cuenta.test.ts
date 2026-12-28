@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buscarPorProp, cargarReal, espia } from "../pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal, espia } from "../pruebas/cargar-real";
 import { pintorDeCliente } from "../pruebas/pintar-cliente";
 
 type Componente = (props: object) => unknown;
@@ -74,11 +74,15 @@ const PANTALLAS: Record<string, (accion: () => Promise<unknown>, cerrada: boolea
       {
         "next/navigation": { useRouter: () => ({ refresh: () => assert.fail("no se guardó") }) },
         "next/dynamic": { default: () => "recortador" },
+        "@/components/home/pestana-diferida": { bajarPestana: () => Object.assign(async () => null, { yaLlego: () => true }) },
+        "@/lib/crop-image": { fileToDataURL: async () => "data:image/jpeg;base64,AA==" },
         "@/lib/observability/reportar": { reportarError },
         "@/lib/supabase/client": {
           createClient: () => ({ storage: { from: () => ({ upload: async () => { await accion(); return { error: new Error("sin permiso") }; } }) } }),
         },
       }, cerrada);
+    const elegir = buscarElementos(abierta.pantalla.arbol(), "input")[0]!.props!.onChange as (evento: object) => Promise<void>;
+    await elegir({ target: { files: [new File(["x"], "foto.jpg", { type: "image/jpeg" })] } });
     const recortador = buscarPorProp(abierta.pantalla.arbol(), "saving", false)[0]!;
     await (recortador.onSave as (foto: Blob) => Promise<void>)(new Blob(["x"]));
     assert.equal(reportarError.llamadas.length, 1);

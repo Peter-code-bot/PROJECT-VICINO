@@ -1,7 +1,7 @@
 /** «Cerrar solicitud» solo le sale a su dueño, y solo mientras sigue abierta. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cargarReal, buscarElementos, sentryEspia } from "../../../lib/pruebas/cargar-real";
+import { cargarReal, buscarElementos, buscarPorProp, sentryEspia } from "../../../lib/pruebas/cargar-real";
 import { textoDe } from "../../../lib/pruebas/pintar-cliente";
 import { crearSupabaseFalso, type Fila } from "../../../lib/pruebas/supabase-falso";
 
@@ -33,11 +33,16 @@ async function abrir(quien: string | null, solicitud: Fila = {}) {
     aislarEntrada: { reales: ["@vicino/shared", "@/lib/catalogo/estado-consulta", "@/lib/solicitudes/mis-solicitudes", "@/lib/solicitudes/request-navigation", "@/lib/perfil/inicial-de-nombre"] },
   });
   const arbol = await Solicitud({ params: Promise.resolve({ id: ID }), searchParams: Promise.resolve({}) });
-  return { boton: buscarElementos(arbol, CerrarSolicitud).map(({ props }) => props), texto: textoDe(arbol) };
+  return { boton: buscarElementos(arbol, CerrarSolicitud).map(({ props }) => props), texto: textoDe(arbol), titulo: buscarPorProp(arbol, "id", "ofertas-titulo") };
 }
 
 test("a su dueño, abierta, le sale para cerrar esa solicitud", async () => {
   assert.deepEqual((await abrir(DUENA)).boton, [{ requestId: ID }]);
+});
+
+test("el título de las ofertas recibe el foco cuando «Cerrar solicitud» se va", async () => {
+  const { titulo } = await abrir(DUENA);
+  assert.deepEqual(titulo.map((props) => [props.tabIndex, textoDe(props.children)]), [[-1, "Ofertas (0)"]]);
 });
 
 for (const [caso, quien] of [["a otra persona", OTRA], ["sin sesión", null]] as const) {

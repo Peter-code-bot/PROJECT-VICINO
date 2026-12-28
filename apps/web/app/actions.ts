@@ -35,7 +35,8 @@ export async function toggleFollowStore(storeId: string, currentFollowingState: 
     const { error } = await supabase
       .from("store_follows")
       .insert({ follower_id: user.id, store_id: storeId });
-    if (error) return { error: traducirError(error, "No se pudo seguir a la tienda. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "toggleFollowStore", step: "follow" } })) };
+    // 23505: ya la seguía, que es lo que pidió.
+    if (error && error.code !== "23505") return { error: traducirError(error, "No se pudo seguir a la tienda. Intenta de nuevo.", (e) => Sentry.captureException(e, { tags: { action: "toggleFollowStore", step: "follow" } })) };
   }
 
   await revalidatePath(`/vendedor/${storeId}`);

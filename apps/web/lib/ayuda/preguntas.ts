@@ -250,7 +250,7 @@ const TEMAS: readonly TemaSegunElPago[] = [
           "En «Radio de búsqueda general», elige de 1 a 50 km.",
           "Toca la palomita para guardar.",
         ],
-        texto: "Si no quieres dar permiso de ubicación, basta con escribir tu colonia.",
+        texto: "Si no quieres dar permiso de ubicación, basta con escribir tu colonia. Para quitar la que guardaste, toca «Quitar mi ubicación» ahí mismo.",
         enlace: { href: "/", texto: "Ir al inicio" },
       },
       {

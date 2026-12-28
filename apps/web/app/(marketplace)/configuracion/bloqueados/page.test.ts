@@ -40,6 +40,8 @@ test("enseña a quién bloqueaste", async () => {
   const arbol = await pintar();
   assert.match(textoDe(arbol), /Personas bloqueadas/);
   assert.deepEqual(lista(arbol), { personas: [{ id: ANA, nombre: "Ana Torres", foto: null }] });
+  // Aquí queda el foco al desbloquear a la última.
+  assert.deepEqual(buscarPorProp(arbol, "id", "bloqueados-titulo").map(({ tabIndex }) => tabIndex), [-1]);
 });
 
 test("sin sesión manda a entrar y vuelve aquí, sin leer nada", async () => {

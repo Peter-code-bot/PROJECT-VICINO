@@ -113,7 +113,7 @@ async function main() {
     console.log('PASS late labels after recent, map selection and closing cannot overwrite state');
     await reset();await open();await page.evaluate(()=>{(window as any).f.labels='pending'});await gps();await expect.poll(cookie).toContain('19.072,-98.224');
     await expect(dialog().getByRole('textbox')).toHaveValue('Mi ubicación');await dialog().getByRole('textbox').fill('Texto conservado');await page.evaluate(()=>{for(const item of (window as any).f.labelsPending)item.resolve({name:'Nuevo nombre',fullName:'Nuevo nombre'})});await expect(dialog().getByRole('textbox')).toHaveValue('Texto conservado');
-    await reset();await open();await dialog().getByRole('button',{name:/Usar mi ubicación actual/}).click();await page.evaluate(()=>{(window as any).f.gps.at(-1).fail({code:1})});await expect(dialog().getByText('Permiso de ubicación denegado')).toBeVisible();assert.ok((await cookie()).includes('19.040,-98.200'));
+    await reset();await open();await dialog().getByRole('button',{name:/Usar mi ubicación actual/}).click();await page.evaluate(()=>{(window as any).f.gps.at(-1).fail({code:1})});await expect(dialog().getByText('No tenemos permiso para usar tu ubicación')).toBeVisible();assert.ok((await cookie()).includes('19.040,-98.200'));
     console.log('PASS typed search survives enrichment; denied GPS preserves previous zone');
     for(const code of [2,3]){
       await reset();await open();await dialog().getByRole('button',{name:/Usar mi ubicación actual/}).click();await page.evaluate((code: number)=>{(window as any).f.gps.at(-1).fail({code})},code);

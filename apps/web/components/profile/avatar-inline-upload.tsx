@@ -9,6 +9,7 @@ import { SIN_SESION } from "@/lib/perfil/sin-sesion";
 import { CACHE_INMUTABLE } from "@/lib/storage/cache";
 import { AVATAR_MAX_BYTES, AVATAR_MAX_SIDE } from "@/lib/perfil/avatar-limits";
 import { fileToDataURL } from "@/lib/crop-image";
+import { bajarPestana } from "@/components/home/pestana-diferida";
 import type { CropResult } from "@/components/product/product-media-cropper";
 
 /**
@@ -16,8 +17,12 @@ import type { CropResult } from "@/components/product/product-media-cropper";
  * la mayoria de las visitas a un perfil no tocan la foto; es el mismo criterio
  * que ya sigue el formulario de publicar.
  */
-const ProductMediaCropper = dynamic(
+const bajarRecortador = bajarPestana(
   () => import("@/components/product/product-media-cropper").then((m) => m.ProductMediaCropper),
+  { action: "recortar_avatar" },
+);
+const ProductMediaCropper = dynamic(
+  bajarRecortador,
   { ssr: false, loading: () => <p role="status" className="mt-3 text-sm text-muted-foreground">Abriendo el recortador…</p> },
 );
 
@@ -247,7 +252,10 @@ export function AvatarInlineUpload({
               busy.current = true;
               setPreparing(true);
               try {
-                setRecorteSrc(await fileToDataURL(file));
+                const [foto] = await Promise.all([fileToDataURL(file), bajarRecortador()]);
+                // Sin recortador no se abre nada: con la foto puesta la pantalla se quedaría ocupada.
+                if (bajarRecortador.yaLlego()) setRecorteSrc(foto);
+                else if (mounted.current) onError("No pudimos abrir el editor de fotos. Revisa tu conexión y elige tu foto otra vez.");
               } catch {
                 onError("No pudimos abrir esa foto. Prueba con otra.");
               } finally {

@@ -230,6 +230,9 @@ export async function getHomeSession(
 
   const { cuentas: cuentasDelFeed, ...feedLeido } = feedSettled.status === "fulfilled"
     ? feedSettled.value : { products: null, failure: catalogFailure(feedSettled.reason), cuentas: undefined };
+  // Sin saberlo el inicio abre igual, pero sin el boton de vender o el acceso a tu universidad.
+  if (perfilSettled.status === "rejected") Sentry.captureException(perfilSettled.reason, { tags: { action: "inicio_perfil" } });
+  if (verificacionSettled.status === "rejected") Sentry.captureException(verificacionSettled.reason, { tags: { action: "inicio_universidad" } });
   const perfilResultado = perfilSettled.status === "fulfilled" ? perfilSettled.value : null;
   const verificacionResultado = verificacionSettled.status === "fulfilled" ? verificacionSettled.value : null;
   const cercanas: ConsultaCercanosResult = cercanasSettled.status === "fulfilled"
@@ -505,6 +508,8 @@ export async function getHomeSession(
       ["feed_comunidades_explorar", muroData],
       ["mis_comunidades", miasData],
       ["descubrir_comunidades", cercanasData],
+      ["mis_solicitudes_union", solicitudesData],
+      ["estado_cuota_fundacion", cuotaData],
     ] as const) {
       if (r?.error) Sentry.captureException(r.error, { tags: { action: nombre, section: "comunidades" } });
     }
@@ -525,6 +530,7 @@ export async function getHomeSession(
         muro: muroData?.error ? traducirErrorComunidad(muroData.error) : undefined,
         mias: miasData?.error ? traducirErrorComunidad(miasData.error) : undefined,
         cercanas: cercanasData?.error ? traducirErrorComunidad(cercanasData.error) : undefined,
+        solicitudes: solicitudesData?.error ? "No pudimos cargar tus solicitudes para unirte." : undefined,
       },
     };
   })();
