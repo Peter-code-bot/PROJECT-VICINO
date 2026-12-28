@@ -49,6 +49,34 @@ test("sin vendedores cerca, el aviso deja cambiar la zona o la distancia ahí mi
   assert.doesNotMatch(html, /<a /, "ninguna otra salida lleva a la misma zona vacía");
 });
 
+test("sin cuenta, lo primero bajo las pestañas dice qué es VICINO en un renglón; con cuenta no sale", async () => {
+  const pintar = async (feed: string, userId: string, llego = true) => {
+    const { HomeSession } = await cargarReal<{ HomeSession: ComponentType<{ ranking: ReactNode }> }>("app/(marketplace)/home-session.tsx", {
+      stubs: {
+        ...SIN_PESTANAS,
+        "next/navigation": { useSearchParams: () => new URLSearchParams({ feed }) },
+        "@/components/layout/session-data-provider": {
+          SessionScroll: () => null,
+          DataRetry: () => null,
+          useLocationScope: () => null,
+          useSessionData: () => ({ data: llego ? { ...datos, feed, user: userId ? { id: userId } : null } : null, error: null, retry: () => undefined, updatedAt: 0, userId }),
+        },
+        "@/components/home/home-tabs": { HomeTabs: () => createElement("nav") },
+        "@/components/map/location-map-preview": { LocationMapPreview: () => createElement("img") },
+      },
+      aislarEntrada: { reales: ["react", "@vicino/shared", "@/lib/utils", "@/lib/session-scope", "@/lib/university", "@/lib/catalogo/estado-consulta"] },
+    });
+    return renderToStaticMarkup(createElement(HomeSession, { ranking: null }));
+  };
+  // El margen le devuelve a lo de abajo lo que ocupa el relleno: el primer producto baja un renglón (leading-5), no más.
+  const renglon = /<nav><\/nav><p class="px-4 pt-2 -mb-2 [^"]*leading-5[^"]*">VICINO: compra, vende y conoce gente de tu zona<\/p>/;
+  for (const feed of ["parati", "solicitudes", "comunidades"]) {
+    assert.match(await pintar(feed, ""), renglon, feed);
+    assert.doesNotMatch(await pintar(feed, "u1"), /conoce gente/, feed);
+  }
+  assert.match(await pintar("parati", "", false), renglon, "y no brinca al llegar los datos");
+});
+
 test("«Ver más» de «Recientes» abre el buscador en el mismo orden, por fecha", async () => {
   const { HomeSession } = await cargarReal<{ HomeSession: ComponentType<{ ranking: ReactNode }> }>("app/(marketplace)/home-session.tsx", {
     stubs: {

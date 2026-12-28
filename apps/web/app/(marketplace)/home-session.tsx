@@ -81,6 +81,10 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
   // Keep the location controls at a stable keyed position while data is
   // invalidated/refetched. Auto-applying a zone must not unmount its open sheet.
   const tabs = <HomeTabs key="home-tabs" active={activeFeed} onSelect={(feed) => void (userId ? conCuenta : sinCuenta)[feed]?.()} />;
+  // El margen de abajo compensa el relleno de arriba: lo que sigue baja un renglón, no más. A 13 px cabe en uno solo desde 360 px.
+  const queEsVicino = userId ? null : (
+    <p key="home-que-es" className="px-4 pt-2 -mb-2 text-[13px] leading-5 text-fg-muted">VICINO: compra, vende y conoce gente de tu zona</p>
+  );
   const locationPreview = activeFeed === "parati" ? (
     <section key="home-location" className="px-4 pt-4 pb-4"><div className="mx-auto max-w-7xl">
       <LocationMapPreview initialPosition={initial?.userLat != null && initial?.userLng != null ? { lat: initial.userLat, lng: initial.userLng } : null} viewerScope={initial?.user?.id ?? "guest"} conLaPagina={!!seed} />
@@ -94,6 +98,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
     return (
       <div className="w-full min-w-0 min-h-screen">
         {tabs}
+        {queEsVicino}
         {locationPreview}
         {error ? <div className="px-4 py-6"><DataRetry error={error} retry={retry} /></div> : esqueleto}
       </div>
@@ -137,6 +142,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
     <div {...(feed === "parati" ? marca : null)} className="w-full min-w-0 min-h-screen">
       <SessionScroll key="home-scroll" route="/" scope={`${key}:${search.toString()}`} />
       {tabs}
+      {queEsVicino}
       {locationPreview}
       <DataRetry error={error} retry={retry} />
 
