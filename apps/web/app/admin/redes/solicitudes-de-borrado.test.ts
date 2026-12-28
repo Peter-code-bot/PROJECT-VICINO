@@ -244,6 +244,23 @@ test("cerrar pregunta antes y pide la clave", async () => {
   assert.deepEqual([mandadas.llamadas, avisos.llamadas, abierto(boton)], [[["cerrar", CODIGO, "la clave"]], [["Hecho."]], false]);
 });
 
+test("al buscar otra vez se quita lo de la búsqueda anterior: lo que se puede vaciar es siempre de la última palabra", async () => {
+  const { BuscarYVaciar, pintor, contesta } = await cargarPantalla();
+  const pantalla = pintor.montar(BuscarYVaciar, {});
+  abrir(pantalla);
+  Object.assign(contesta, { conversaciones: [CLARA] });
+  escribir(pantalla, "jacaranda", "la clave");
+  await enviar(pantalla);
+  assert.match(textoDe(pantalla.arbol()), /Clara/);
+
+  abrir(pantalla);
+  Object.assign(contesta, { ok: false, mensaje: "No salió ninguna.", conversaciones: undefined });
+  escribir(pantalla, "bugambilia", "la clave");
+  await enviar(pantalla);
+  assert.match(textoDe(pantalla.arbol()), /No salió ninguna/);
+  assert.doesNotMatch(textoDe(pantalla.arbol()), /Clara/);
+});
+
 test("de la palabra a la conversación, y de ahí a vaciarla: qué se borra, que no se puede deshacer, y la clave cada vez", async () => {
   const { BuscarYVaciar, pintor, mandadas, avisos, contesta } = await cargarPantalla();
   const pantalla = pintor.montar(BuscarYVaciar, {});

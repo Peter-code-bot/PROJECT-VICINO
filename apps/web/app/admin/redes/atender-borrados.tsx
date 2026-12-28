@@ -75,7 +75,11 @@ export function BuscarYVaciar() {
         titulo="Buscar su conversación"
         cuerpo="Escribe la palabra tal como se la pediste. Queda anotado que buscaste, no qué."
         confirmar="Buscar"
-        alAbrir={() => setPalabra("")}
+        alAbrir={() => {
+          setPalabra("");
+          // Lo de la palabra anterior es de otra persona: no se queda ahí, con su botón de vaciar.
+          setEncontradas([]);
+        }}
         hacer={async (clave) => {
           const { conversaciones, ...resultado } = await buscarConversacion(palabra, clave);
           if (conversaciones) setEncontradas(conversaciones);
@@ -84,7 +88,7 @@ export function BuscarYVaciar() {
       >
         <label className="block space-y-2 text-xs">
           <span className="block font-medium">Palabra inventada, de 8 a 40 letras</span>
-          <input type="text" required maxLength={64} value={palabra} onChange={(evento) => setPalabra(evento.target.value)} autoComplete="off" autoCapitalize="none" className={`${CAMPO} min-h-11`} />
+          <input type="text" required maxLength={64} value={palabra} onChange={(evento) => setPalabra(evento.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} className={`${CAMPO} min-h-11`} />
         </label>
       </ConfirmarConClave>
       {encontradas.length > 0 ? (
