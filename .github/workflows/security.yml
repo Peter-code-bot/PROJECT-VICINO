@@ -291,6 +291,11 @@ jobs:
       - name: Las categorias de una publicacion cambian de una vez
         run: pnpm exec tsx scripts/test-categorias-de-publicacion-sql.ts
 
+      # El ranking de una categoria cuenta lo que hoy esta en ella (20261231005700): una venta sigue a la categoria principal de
+      # su publicacion.
+      - name: El ranking sigue a la categoria de la publicacion
+        run: pnpm exec tsx scripts/test-ranking-sigue-a-la-categoria-sql.ts
+
       # La copia de la galeria de una publicacion (20261231005300) se escribe de una vez y sale de lo que
       # ya se guardo: quien puede y quien no, un fallo a la mitad, la web sin la funcion, y su reversion.
       - name: La copia de la galeria de una publicacion
