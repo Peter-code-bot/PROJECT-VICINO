@@ -33,7 +33,7 @@ test("cualquier otro fallo al seguir se dice", async () => {
 });
 
 test("la cabecera de la tienda no pinta «Seguir» si no se sabe si ya la sigue", async () => {
-  const { ProfileHeader } = await cargarReal<{ ProfileHeader: (props: object) => null }>("app/(marketplace)/perfil/profile-header.tsx", {
+  const { ProfileHeader } = await cargarReal<{ ProfileHeader: (props: { profile: object; productCount: number; isPublic: boolean; currentUserId: string; isFollowing: boolean | null }) => null }>("app/(marketplace)/perfil/profile-header.tsx", {
     stubs: {
       "@/components/shared/follow-button": { FollowButton: ({ following }: { following: boolean }) => (following ? "SIGUIENDO" : "SEGUIR") },
       "@/components/profile/avatar-with-upload": { AvatarWithUpload: () => null },

@@ -11,7 +11,7 @@ async function sugerir(errores: OpcionesSupabaseFalso["errores"], publicaciones:
   const reportarError = espia<[unknown, { tags?: { action?: string } }]>();
   const pintor = pintorDeCliente();
   const { react, correr } = conEfectos(pintor.react);
-  const { cliente } = crearSupabaseFalso({ tablas: { products_services: publicaciones, profiles: [] }, errores });
+  const { cliente } = crearSupabaseFalso({ usuario: null, tablas: { products_services: publicaciones, profiles: [] }, errores });
   const { useSearchSuggestions } = await cargarReal<typeof import("./use-search-suggestions")>("hooks/use-search-suggestions.ts", {
     stubs: { react, "@/lib/supabase/client": { createClient: () => cliente }, "@/lib/observability/reportar": { reportarError } },
   });

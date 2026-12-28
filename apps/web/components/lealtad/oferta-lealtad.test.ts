@@ -8,7 +8,7 @@ import { cargarReal } from "../../lib/pruebas/cargar-real";
 const PROGRAMA = { id: "p1", seller_id: "t1", nombre: "Sellos", premio: "un café", meta_sellos: 10, condiciones: null, color: "#4A7970", plantilla: "sellos", status: "activo" };
 
 async function oferta(membresia: object | null) {
-  const { OfertaLealtad } = await cargarReal<{ OfertaLealtad: (props: object) => ReactElement }>("components/lealtad/oferta-lealtad.tsx", {
+  const { OfertaLealtad } = await cargarReal<{ OfertaLealtad: (props: { programa: object; sellerId: string; sesion: boolean; esDueno: boolean; membresia: object | null }) => ReactElement }>("components/lealtad/oferta-lealtad.tsx", {
     stubs: { "./unirme-boton": { UnirmeBoton: () => "Unirme" } },
   });
   return renderToStaticMarkup(createElement(OfertaLealtad, { programa: PROGRAMA, sellerId: "t1", sesion: true, esDueno: false, membresia }))
