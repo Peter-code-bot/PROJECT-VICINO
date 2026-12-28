@@ -8,6 +8,7 @@ import { GuestAuthCta } from "@/components/home/guest-auth-cta";
 
 import { universitySearchUrl } from "@/lib/university";
 import Link from "@/components/auth/auth-link";
+import { FueraDeTuZona } from "@/components/home/fuera-de-tu-zona";
 import { ElegirZona } from "@/components/home/hoja-de-zona";
 import { ProductCarousel } from "@/components/home/product-carousel";
 import { MasProductos } from "@/components/home/mas-productos";
@@ -104,7 +105,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
       </div>
     );
   }
-  const { feed, userLat, userLng, validRadius, hasLocation, viewerIsVendedor, viewerUniversity, universityProducts, universityFailure, universityCarousels, universityPoolTruncated, all, categoryCarousels, masProductosInitialCursor, feedRpcFailed, feedResultado, cercaDeTiResultado, showGeoEmptyState, comunidades, guestPreview, user } = data;
+  const { feed, userLat, userLng, validRadius, hasLocation, viewerIsVendedor, viewerUniversity, universityProducts, universityFailure, universityCarousels, universityPoolTruncated, all, categoryCarousels, masProductosInitialCursor, feedRpcFailed, feedResultado, cercaDeTiResultado, fueraDeTuZona, showGeoEmptyState, comunidades, guestPreview, user } = data;
   const subTabComunidades = search.get("tab") === "mias" ? "mias" : search.get("tab") === "descubrir" ? "descubrir" : "muro";
   const firstSelectedCategory = (search.get("cats") ?? "").split(",").find(slug => categoryCarousels.some(([available]) => available === slug));
   // Con esta marca se mide cuanto tarda en verse: la de una pestaña que baja aparte va con ella, no con su esqueleto.
@@ -305,8 +306,9 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
               <section className="px-4 pb-8"><CatalogQueryState failure={feedResultado.failure} section="los productos" /></section>
             ) : showGeoEmptyState ? (
             /* ─── EMPTY STATE GEO ─────────────────────────────── */
+            <>
             <section className="px-4 pb-8">
-              <div className="px-4 py-20 text-center">
+              <div className={`px-4 text-center ${fueraDeTuZona?.products.length ? "py-6" : "py-20"}`}>
                 <div className="mx-auto max-w-sm">
                   <div className="relative mx-auto mb-6 h-24 w-24">
                     <div className="absolute inset-0 rotate-6 rounded-3xl bg-muted" />
@@ -325,6 +327,9 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                 </div>
               </div>
             </section>
+            {/* Lo guardado por una versión anterior no lo trae. */}
+            <FueraDeTuZona resultado={fueraDeTuZona} />
+            </>
           ) : (
             /* ─── EMPTY STATE ─────────────────────────────── */
             <section className="px-4 pb-8">

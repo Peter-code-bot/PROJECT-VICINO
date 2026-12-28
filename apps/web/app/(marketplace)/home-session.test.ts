@@ -36,16 +36,17 @@ test("sin vendedores cerca, el aviso deja cambiar la zona o la distancia ahí mi
         SessionScroll: () => null,
         DataRetry: () => null,
         useLocationScope: () => null,
-        useSessionData: () => ({ data: datos, error: null, retry: () => undefined, updatedAt: 0 }),
+        useSessionData: () => ({ data: { ...datos, fueraDeTuZona: { products: ["una"] } }, error: null, retry: () => undefined, updatedAt: 0 }),
       },
       "@/components/auth/auth-link": { default: (props: object) => createElement("a", props) },
+      "@/components/home/fuera-de-tu-zona": { FueraDeTuZona: ({ resultado }: { resultado: { products: string[] } }) => createElement("ul", null, resultado.products) },
       "@/components/home/hoja-de-zona": { ElegirZona: ({ children }: { children: ReactNode }) => createElement("button", null, children) },
       "@/components/home/home-category-order": { HomeCategoryOrder: ({ empty }: { empty: ReactNode }) => empty },
     },
     aislarEntrada: { reales: ["react", "@vicino/shared", "@/lib/utils", "@/lib/session-scope", "@/lib/university", "@/lib/catalogo/estado-consulta"] },
   });
   const html = renderToStaticMarkup(createElement(HomeSession, { ranking: null }));
-  assert.match(html, /<button>Cambiar zona o distancia<\/button>/);
+  assert.match(html, /<button>Cambiar zona o distancia<\/button>.*<ul>una<\/ul>/, "y debajo, lo más cercano fuera de ella");
   assert.doesNotMatch(html, /<a /, "ninguna otra salida lleva a la misma zona vacía");
 });
 

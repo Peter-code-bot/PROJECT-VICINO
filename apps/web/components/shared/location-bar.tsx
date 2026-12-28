@@ -33,6 +33,28 @@ interface LocationBarProps {
   initialFailure?: CatalogFailure | null;
 }
 
+/** Una publicación de la búsqueda por distancia, como la pinta el carrusel. */
+export function tarjetaCercana(p: NearbyProduct) {
+  return {
+    id: p.id,
+    titulo: p.titulo,
+    precio: p.precio,
+    modo_precio: p.modo_precio,
+    unidad_precio: p.unidad_precio,
+    imagen_principal: p.imagen_principal,
+    categoria: p.categoria,
+    slug: p.slug,
+    product_categories: p.product_categories,
+    profiles: {
+      nombre: p.vendedor_nombre,
+      trust_level: p.vendedor_trust,
+      is_verified: p.vendedor_verificado,
+      average_rating: p.vendedor_rating,
+      reviews_count: p.vendedor_reviews,
+    },
+  };
+}
+
 export function LocationBar({
   productosIniciales = [],
   hayUbicacionEnServidor = false,
@@ -102,26 +124,7 @@ export function LocationBar({
           // O sea que los badges no faltaban por falta de datos: los datos
           // llegaban y se tiraban en el mapeo. Se pagaba el agregado en la
           // base y se descartaba antes de la pantalla.
-          <ProductCarousel
-            products={visibles.map((p) => ({
-              id: p.id,
-              titulo: p.titulo,
-              precio: p.precio,
-              modo_precio: p.modo_precio,
-              unidad_precio: p.unidad_precio,
-              imagen_principal: p.imagen_principal,
-              categoria: p.categoria,
-              slug: p.slug,
-              product_categories: p.product_categories,
-              profiles: {
-                nombre: p.vendedor_nombre,
-                trust_level: p.vendedor_trust,
-                is_verified: p.vendedor_verificado,
-                average_rating: p.vendedor_rating,
-                reviews_count: p.vendedor_reviews,
-              },
-            }))}
-          />
+          <ProductCarousel products={visibles.map(tarjetaCercana)} />
         ) : !loading && !failure ? (
           <div className="py-4">
             <p className="mb-3 text-sm text-[color:var(--fg-muted)]">
