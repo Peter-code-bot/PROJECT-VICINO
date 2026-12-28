@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, type ReactNode, useState, useMemo, useCallback } from "react";
+import { Fragment, type ReactNode, useState, useMemo, useCallback, useSyncExternalStore } from "react";
 import Link from "@/components/auth/auth-link";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, GraduationCap } from "lucide-react";
@@ -10,6 +10,14 @@ import { hapticSelection } from "@/lib/haptics";
 import { useMuroSesion } from "@/components/auth/muro-sesion";
 
 type CategoryRow = { slug: string; name: string; content: ReactNode };
+
+/**
+ * La fila no se dibuja hasta que se acerca; mientras, el navegador le guarda el alto que tiene (y el de verdad, en
+ * cuanto la dibujó una vez). Va en este contenedor y no en la <section> de adentro: el carrusel se sale de ella a los
+ * lados y se cortaría. Un navegador que no lo conoce lo ignora.
+ */
+const ESPERA_A_ACERCARSE = "[content-visibility:auto] [contain-intrinsic-size:auto_330px] sm:[contain-intrinsic-size:auto_362px]";
+const sinCambios = () => () => {};
 
 /** Only reorders server-rendered slots. No router.push, fetching or data cache. */
 export function HomeCategoryOrder({ rows, intro, afterIntro, university, universityRows = [], universityState = null, universityTruncated = false, recent, tail, empty, viewerUniversity }: {
@@ -34,6 +42,9 @@ export function HomeCategoryOrder({ rows, intro, afterIntro, university, univers
 }) {
   const params = useSearchParams();
   const { pedirSesion } = useMuroSesion();
+  // Solo las filas que venían en la página. Al regresar de una publicación, SessionScroll baja en el acto al punto donde
+  // estaba la persona, y con altos guardados en vez de los de verdad caería en otro.
+  const [veniaEnLaPagina] = useState(useSyncExternalStore(sinCambios, () => false, () => true));
   const available = useMemo(() => {
     const s = new Set(rows.map(row => row.slug));
     if (viewerUniversity) s.add(UNIVERSITY_CATEGORY);
@@ -75,7 +86,7 @@ export function HomeCategoryOrder({ rows, intro, afterIntro, university, univers
     void hapticSelection();
   }
   type Slot = { key: string; content: ReactNode };
-  const rowSlot = (row: CategoryRow): Slot => ({ key: `category:${row.slug}`, content: <div className="px-4 pb-8">{row.content}</div> });
+  const rowSlot = (row: CategoryRow): Slot => ({ key: `category:${row.slug}`, content: <div className={veniaEnLaPagina ? `px-4 pb-8 ${ESPERA_A_ACERCARSE}` : "px-4 pb-8"}>{row.content}</div> });
   // All slots stay under one parent with stable keys: moving a row preserves
   // its mounted carousel instead of creating a second copy at the top.
   // Modo Campus: al seleccionar el chip universitario SOLO se ven publicaciones
