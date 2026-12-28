@@ -143,7 +143,7 @@ async function main() {
     assert.deepEqual(await campana(db, ANA), [{
       tipo: "cita_agendada",
       titulo: "Quitaron la publicación de tu cita",
-      mensaje: '"Corte de prueba" ya no está publicado, pero tu cita del 30/12 a las 04:00 PM sigue en pie. Si ya no te sirve, cancélala desde aquí.',
+      mensaje: '"Corte de prueba" ya no está publicado, pero tu cita del 30/12 a las 4:00 PM sigue en pie. Si ya no te sirve, cancélala desde aquí.',
       data: { appointment_id: deAna, appointment_date: "2026-12-30", appointment_start: "16:00:00" },
     }]);
     assert.deepEqual((await campana(db, BETO)).map(({ data }) => data.appointment_id), [deBeto, otraDeBeto]);
@@ -190,7 +190,7 @@ async function main() {
     await db.exec("UPDATE products_services SET is_hidden = true");
     await cambiar(db, "eliminado");
     assert.equal((await campana(db, ANA))[0]?.mensaje,
-      "Esa publicación ya no está, pero tu cita del 30/12 a las 04:00 PM sigue en pie. Si ya no te sirve, cancélala desde aquí.");
+      "Esa publicación ya no está, pero tu cita del 30/12 a las 4:00 PM sigue en pie. Si ya no te sirve, cancélala desde aquí.");
   });
 
   await check("si el aviso falla, la publicacion se quita igual", async () => {

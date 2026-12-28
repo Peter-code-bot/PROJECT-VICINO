@@ -4,7 +4,8 @@
 -- lee al confirmar; ahora también se entera quien agendó, con un aviso por cita que abre esa cita.
 --
 --   * Solo las confirmadas que todavía no empiezan, en hora de Puebla.
---   * Solo al pasar a 'eliminado'. Pausar, agotar o editar no avisa, y quitarla otra vez tampoco.
+--   * Solo al pasar a 'eliminado'. Pausar, agotar o editar no avisa. Si el equipo la restaura y se quita de nuevo,
+--     avisa otra vez de las citas que sigan en pie.
 --   * Va con el tipo 'cita_agendada', que la campana ya sabe pintar y abrir. En el teléfono no suena: ese tipo suena desde
 --     appointments, no desde la campana (20261222224103).
 --   * La baja de una cuenta no pasa por aquí: no cambia el estado de sus publicaciones.
@@ -24,7 +25,7 @@ DECLARE
   v_md5 TEXT := (SELECT md5(replace(p.prosrc, chr(13), '')) FROM pg_catalog.pg_proc p
                   WHERE p.oid = to_regprocedure('public.avisar_citas_de_publicacion_quitada()'));
 BEGIN
-  IF v_md5 IS NOT NULL AND v_md5 <> 'b0766b7bec589e7f969a5aa81aaf11fa' THEN
+  IF v_md5 IS NOT NULL AND v_md5 <> 'f387bf6b400505b9df0a2245314ad6f8' THEN
     RAISE EXCEPTION 'avisar_citas_de_publicacion_quitada no es la revisada (md5 %). No se aplica nada.', v_md5;
   END IF;
 END
@@ -46,7 +47,7 @@ BEGIN
          -- Lo oculto por moderación no dice qué era.
          CASE WHEN NEW.is_hidden THEN 'Esa publicación ya no está' ELSE '"' || NEW.titulo || '" ya no está publicado' END
            || ', pero tu cita del ' || to_char(a.appointment_date, 'DD/MM') || ' a las '
-           || to_char(a.appointment_start, 'HH12:MI AM')
+           || to_char(a.appointment_start, 'FMHH12:MI AM')
            || ' sigue en pie. Si ya no te sirve, cancélala desde aquí.',
          jsonb_build_object('appointment_id', a.id,
                             'appointment_date', a.appointment_date,
@@ -84,7 +85,7 @@ DECLARE
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p
                   WHERE p.oid = to_regprocedure('public.avisar_citas_de_publicacion_quitada()') AND p.prosecdef
-                    AND md5(replace(p.prosrc, chr(13), '')) = 'b0766b7bec589e7f969a5aa81aaf11fa'
+                    AND md5(replace(p.prosrc, chr(13), '')) = 'f387bf6b400505b9df0a2245314ad6f8'
                     AND p.proconfig @> ARRAY['search_path=""']) THEN
     RAISE EXCEPTION 'avisar_citas_de_publicacion_quitada: no quedó como se esperaba';
   END IF;

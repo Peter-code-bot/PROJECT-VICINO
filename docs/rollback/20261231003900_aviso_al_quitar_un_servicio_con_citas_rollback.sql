@@ -15,7 +15,7 @@ DECLARE
   v_md5 TEXT := (SELECT md5(replace(p.prosrc, chr(13), '')) FROM pg_catalog.pg_proc p
                   WHERE p.oid = to_regprocedure('public.avisar_citas_de_publicacion_quitada()'));
 BEGIN
-  IF v_md5 IS NOT NULL AND v_md5 <> 'b0766b7bec589e7f969a5aa81aaf11fa' THEN
+  IF v_md5 IS NOT NULL AND v_md5 <> 'f387bf6b400505b9df0a2245314ad6f8' THEN
     RAISE EXCEPTION 'avisar_citas_de_publicacion_quitada no es la que dejó la migración (md5 %). No se revierte nada.', v_md5;
   END IF;
 END
