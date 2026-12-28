@@ -10,9 +10,10 @@ import { useRouter } from "next/navigation";
 import { ImageOff, Play, Pencil, Save, X, ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { conTope, esTope } from "@/lib/auth/con-tope";
+import { guardarDisenoDeGaleria } from "@/app/(marketplace)/vender/guardar-galeria";
+import { conTope } from "@/lib/auth/con-tope";
 import { fotoYaVista } from "@/lib/navigation/tarjeta-tocada";
-import { createClient } from "@/lib/supabase/client";
+import { sinLanzar } from "@/lib/sin-lanzar";
 import { derivedThumbnailUrl, isVideoUrl as isVideo } from "@/lib/video-thumbnail";
 import { ANCHO_FOTO_FICHA, FotoYaVista } from "./foto-ya-vista";
 
@@ -175,16 +176,21 @@ export function ProductGallery({
     setGuardando(true);
     try {
       if (productId) {
-        const supabase = createClient();
-        const { error } = await conTope(Promise.resolve(supabase.from("products_services").update({
-          gallery_sizes: sizes,
-          galeria_imagenes: editImages,
-          imagen_principal: editImages[0] ?? null,
-        }).eq("id", productId)));
+        // Si la respuesta no llega, pudo guardarse. Repetir manda lo mismo, así que
+        // no hace daño; y sin refresh, que sin red recarga la página y borra lo acomodado.
+        const { error } = await sinLanzar(
+          conTope(guardarDisenoDeGaleria({
+            id: productId,
+            fotos: editImages,
+            antes: originalImages,
+            tamanos: editImages.map((_, i) => sizes[i] ?? { colSpan: 1, rowSpan: 1 }),
+          })),
+          "No sabemos si se guardó el diseño de la galería. Toca Guardar otra vez.",
+        );
         if (error) {
           // No salimos de edit mode: el reacomodo y la portada siguen vivos en
           // `editImages`/`sizes` y el vendedor puede reintentar Guardar.
-          toast.error("No se pudo guardar el diseño de la galería. Intenta de nuevo.");
+          toast.error(error);
           return;
         }
         // Fuera de edit mode el grid pinta la prop `images` (server), no
@@ -192,11 +198,6 @@ export function ProductGallery({
         router.refresh();
       }
       setEditMode(false);
-    } catch (error: unknown) {
-      if (!esTope(error)) throw error;
-      // La respuesta no llegó, pero pudo guardarse. Repetir manda lo mismo, así que
-      // no hace daño; y sin refresh, que sin red recarga la página y borra lo acomodado.
-      toast.error("No sabemos si se guardó el diseño de la galería. Toca Guardar otra vez.");
     } finally {
       enCurso.current = false;
       setGuardando(false);
@@ -226,34 +227,38 @@ export function ProductGallery({
               )}
               {editMode && (
                 <>
-                  <div className="absolute inset-0 flex items-center justify-center bg-black/50">
-                    <div className="flex gap-1.5">
-                      {SIZE_PRESETS.map((p) => (
-                        <button key={p.label} type="button" disabled={guardando}
-                          onClick={(e) => { e.stopPropagation(); const u = [...sizes]; u[i] = { colSpan: p.colSpan, rowSpan: p.rowSpan }; setSizes(u); }}
-                          className={cn("w-8 h-8 rounded-md text-xs font-bold transition-all disabled:opacity-50",
-                            size.colSpan === p.colSpan && size.rowSpan === p.rowSpan ? "bg-primary text-primary-foreground scale-110" : "bg-white/20 text-white hover:bg-white/40")}>
-                          {p.label}
-                        </button>
-                      ))}
+                  {/* En una columna de un teléfono caben justo un renglón de flechas y dos de tamaños, de 44 px cada uno. */}
+                  <div className="absolute inset-0 flex items-end justify-center bg-black/50">
+                    <div role="group" aria-label={`Tamaño de la foto ${i + 1}`} className="flex flex-wrap justify-center gap-x-1">
+                      {SIZE_PRESETS.map((p) => {
+                        const elegido = size.colSpan === p.colSpan && size.rowSpan === p.rowSpan;
+                        return (
+                          <button key={p.label} type="button" disabled={guardando} aria-pressed={elegido}
+                            onClick={(e) => { e.stopPropagation(); const u = [...sizes]; u[i] = { colSpan: p.colSpan, rowSpan: p.rowSpan }; setSizes(u); }}
+                            className={cn("h-11 w-11 shrink-0 rounded-md text-xs font-bold transition-colors disabled:opacity-50",
+                              elegido ? "bg-primary text-primary-foreground" : "bg-white/20 text-white hover:bg-white/40")}>
+                            {p.label}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                   {/* Position number */}
-                  <div className="absolute top-1.5 right-1.5 z-10 w-5 h-5 rounded-full bg-black/70 text-white text-[10px] flex items-center justify-center font-bold">
+                  <div className="pointer-events-none absolute top-1 right-1 z-20 w-5 h-5 rounded-full bg-black/70 text-white text-[10px] flex items-center justify-center font-bold">
                     {i + 1}
                   </div>
                   {/* Reorder arrows */}
-                  <div className="absolute top-1.5 left-1.5 z-10 flex gap-1">
+                  <div className="absolute top-0 left-0 z-10 flex">
                     {i > 0 && (
-                      <button type="button" disabled={guardando} onClick={(e) => { e.stopPropagation(); swapImages(i, i - 1); }}
-                        className="w-6 h-6 rounded-md bg-black/70 text-white flex items-center justify-center hover:bg-black/90 disabled:opacity-50">
-                        <ChevronLeft className="w-3.5 h-3.5" />
+                      <button type="button" disabled={guardando} aria-label={`Mover la foto ${i + 1} a la izquierda`} onClick={(e) => { e.stopPropagation(); swapImages(i, i - 1); }}
+                        className="h-11 w-11 shrink-0 rounded-md bg-black/70 text-white flex items-center justify-center hover:bg-black/90 disabled:opacity-50">
+                        <ChevronLeft className="w-4 h-4" aria-hidden />
                       </button>
                     )}
                     {i < editImages.length - 1 && (
-                      <button type="button" disabled={guardando} onClick={(e) => { e.stopPropagation(); swapImages(i, i + 1); }}
-                        className="w-6 h-6 rounded-md bg-black/70 text-white flex items-center justify-center hover:bg-black/90 disabled:opacity-50">
-                        <ChevronRight className="w-3.5 h-3.5" />
+                      <button type="button" disabled={guardando} aria-label={`Mover la foto ${i + 1} a la derecha`} onClick={(e) => { e.stopPropagation(); swapImages(i, i + 1); }}
+                        className="h-11 w-11 shrink-0 rounded-md bg-black/70 text-white flex items-center justify-center hover:bg-black/90 disabled:opacity-50">
+                        <ChevronRight className="w-4 h-4" aria-hidden />
                       </button>
                     )}
                   </div>
