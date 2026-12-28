@@ -31,9 +31,10 @@ const PASOS = FLUJO.split(/^ {6}- /m).slice(1).map((texto) => ({
 /**
  * Lo que contesta la base a esa hora, de todo lo que ha fallado hasta entonces. Las horas y el LIMIT son los de la consulta;
  * que junte bien lo guardado con lo de ahora lo prueba scripts/test-respuestas-que-fallaron-sql.ts, contra Postgres. `limpieza` es
- * como va la de «Mis redes», nada si su migracion no esta aplicada; `rota`, un trozo de la consulta que la base no acepta.
+ * como va la de «Mis redes», nada si su migracion no esta aplicada; `captura`, lo que fallo de las metricas; `rota`, un trozo de la consulta que la base no acepta.
  */
-const contesta = (query, { ahora, fallos, corruptas, hayTabla, parada, callada, huecos, limpieza, atrasadas }) => {
+const contesta = (query, { ahora, fallos, corruptas, hayTabla, parada, callada, huecos, limpieza, atrasadas, captura }) => {
+  if (query.includes('metricas_privadas.salud')) return captura;
   if (query.includes('job_run_details')) return limpieza ? [limpieza] : [];
   if (query.includes('solicitudes_de_borrado')) return [{ atrasadas }];
   if (query.includes('to_regclass')) return [{ hay_tabla: hayTabla }];
@@ -51,9 +52,9 @@ const contesta = (query, { ahora, fallos, corruptas, hayTabla, parada, callada, 
   }
   return query.includes('FFFD') ? [{ donde: 'tabla.columna', filas: corruptas }] : [{ ok: 1 }];
 };
-const base = ({ ahora, token = 200, fallos = [], corruptas = 0, hayTabla = true, parada = !hayTabla, callada = false, huecos = [], limpieza = null, atrasadas = false, rota = null }) => `
+const base = ({ ahora, token = 200, fallos = [], corruptas = 0, hayTabla = true, parada = !hayTabla, callada = false, huecos = [], limpieza = null, atrasadas = false, captura = [], rota = null }) => `
   const contesta = ${contesta};
-  const datos = ${JSON.stringify({ ahora, token, fallos, corruptas, hayTabla, parada, callada, huecos, limpieza, atrasadas, rota })};
+  const datos = ${JSON.stringify({ ahora, token, fallos, corruptas, hayTabla, parada, callada, huecos, limpieza, atrasadas, captura, rota })};
   Date.now = () => datos.ahora;
   globalThis.fetch = async (_url, { body }) => {
     const { query } = JSON.parse(body);
@@ -286,6 +287,26 @@ test('la limpieza de «Mis redes» avisa una vez por cada cosa que le pasa; sin 
     assert.equal(avisa({ limpieza: bien }), false);
     assert.equal(avisa({ limpieza: bien, rota }), true, `no se pudo preguntar por ${rota}`);
   }
+}));
+
+test('la captura de metricas avisa una vez por cada cosa que deja de contar', () => enCarpeta((carpeta) => {
+  const avisa = (a, captura, datos = {}) => corrida(carpeta, { a, captura, ...datos });
+  const mensaje = { metrica: 'mensaje', de_hoy: true };
+  const venta = { metrica: 'venta', de_hoy: true };
+  assert.equal(avisa('1 01:17', []).rojo, false);
+  const primera = avisa('1 02:17', [mensaje]);
+  assert.equal(primera.rojo, true);
+  assert.match(primera.salida, /^::error title=Falla nueva::captura:/m);
+  assert.match(primera.salida, /^ {2}mensaje: hoy$/m);
+  assert.equal(avisa('1 03:17', [mensaje]).rojo, false, 'ya se dijo');
+  assert.equal(avisa('1 04:17', [mensaje, venta]).rojo, true, 'ademas, las ventas');
+  // Al dia siguiente ya no ha fallado: no es que siga.
+  const ayer = [{ ...mensaje, de_hoy: false }, { ...venta, de_hoy: false }];
+  assert.equal(avisa('2 05:17', ayer).rojo, false);
+  assert.equal(avisa('2 06:17', [mensaje]).rojo, true, 'un dia despues volvio a fallar');
+  assert.equal(avisa('3 01:17', []).rojo, false);
+  assert.equal(avisa('3 02:17', [{ ...venta, de_hoy: false }]).rojo, true, 'fallo anoche y nadie lo habia visto');
+  assert.equal(avisa('3 03:17', [], { rota: 'metricas_privadas.salud' }).rojo, true, 'no se pudo preguntar');
 }));
 
 test('sin poder mirar tambien avisa una vez, y no olvida lo que ya se habia avisado', () => enCarpeta((carpeta) => {
