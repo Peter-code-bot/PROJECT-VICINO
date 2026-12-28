@@ -53,7 +53,7 @@ async function cargarComunidad(supabase: AdminClient) {
   return {
     usuarios: todos.error ? null : todos.count,
     vendedores: vendedores.error ? null : vendedores.count,
-    nota: todos.error ? "No se pudo contar la comunidad." : "Incluye las cuentas internas. El filtro no está disponible.",
+    nota: todos.error || todos.count === null ? "No se pudo contar la comunidad." : "Incluye las cuentas internas. El filtro no está disponible.",
     avisoSinMarcar: null,
     aviso: true,
   };

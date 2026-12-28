@@ -82,6 +82,15 @@ test("sin nada en revisión, ni el panel ni la lista lo mencionan", async () => 
   assert.doesNotMatch((await lista(filas)).texto, /revisión/);
 });
 
+test("si no se pudieron contar las publicaciones, el panel no enseña un cero", async () => {
+  // Un conteo puede llegar sin error y sin número.
+  const sinNumero = (filtro: string, valor: string) => (url: URL) =>
+    url.searchParams.get(filtro)?.includes(valor) ? { status: 404, body: null } : undefined;
+  for (const [caso, fallo] of [["las activas", sinNumero("estatus", "(disponible)")], ["las que están en revisión", sinNumero("is_hidden", "true")]] as const) {
+    await assert.rejects(panel([publicacion("a")], { errores: { products_services: fallo } }), /contar/, caso);
+  }
+});
+
 test("con la cuenta entera en revisión, el panel lo dice una vez, no cuenta activas ni propone un siguiente paso", async () => {
   const { texto } = await panel([publicacion("a"), publicacion("b"), oculta("c")], { cuenta: { is_hidden: true } });
   assert.ok(texto.includes(`Tu cuenta ${UNA}`), texto);
