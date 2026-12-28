@@ -17,14 +17,16 @@ const SE_CORTA = async () => { throw new TypeError("Failed to fetch"); };
 const rechaza = (code: string) => async () => ({ status: 409, body: { code, message: "rechazada" } });
 
 interface Caso {
+  /** Los bloqueos que hay guardados cuando se quita uno. */
+  bloqueos?: Array<{ blocked_id: string }>;
   alPedir?: (peticion: Peticion) => Promise<RespuestaFalsa | undefined>;
   getUser?: () => Promise<unknown>;
 }
 
-async function abrir({ alPedir, getUser }: Caso = {}) {
+async function abrir({ alPedir, getUser, bloqueos = [{ blocked_id: ANA }] }: Caso = {}) {
   const avisos: string[] = [];
   const avisa = (tipo: string) => (texto: string) => { avisos.push(`${tipo}: ${texto}`); };
-  const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: YO }, alPedir });
+  const { cliente, peticiones } = crearSupabaseFalso({ usuario: { id: YO }, alPedir, tablas: { user_blocks: bloqueos } });
   const modulo = await cargarReal<Ganchos>("lib/moderation/use-block-user.ts", {
     stubs: {
       react: { useCallback: (accion: unknown) => accion },
@@ -69,6 +71,12 @@ test("desbloquear quita solo ese bloqueo, el de quien tiene la sesión", async (
   assert.equal(peticiones[0]?.recurso, "user_blocks");
   assert.deepEqual(filtros(peticiones[0]!), { blocker_id: `eq.${YO}`, blocked_id: `eq.${ANA}` });
   assert.deepEqual(avisos, ["se vuelve a pedir lo guardado", "bien: Persona desbloqueada."]);
+});
+
+test("si ya no estaba bloqueada, lo dice en vez de darlo por recién hecho", async () => {
+  const { desbloquear, avisos } = await abrir({ bloqueos: [] });
+  assert.equal(await desbloquear(ANA), true);
+  assert.deepEqual(avisos, ["se vuelve a pedir lo guardado", "dato: Esta persona ya no estaba bloqueada."]);
 });
 
 test("si la base dice que no, el aviso lo dice y no se da por hecho", async () => {
