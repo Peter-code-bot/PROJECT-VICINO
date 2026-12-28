@@ -7,6 +7,7 @@ import type { Stripe, StripeElements, StripeError } from "@stripe/stripe-js";
 import { loadStripe } from "@stripe/stripe-js/pure";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { CheckCircle2, Loader2, Lock } from "lucide-react";
+import { TOPE_ACCION_MS } from "@/lib/auth/con-tope";
 import { reportarError } from "@/lib/observability/reportar";
 import { createClient } from "@/lib/supabase/client";
 import { crearClientePagos } from "@/lib/pagos/cliente";
@@ -265,10 +266,20 @@ function Formulario(p: FormularioProps) {
   const [error, setError] = useState<string | null>(null);
   // Un doble toque no confirma dos veces: el estado de React llega tarde.
   const enCurso = useRef(false);
+  const [aparecio, setAparecio] = useState(false);
+  const { alNoCargar } = p;
+
+  // El recuadro puede no aparecer nunca sin decir por que: se espera lo mismo que a Stripe.js. Mientras, no se puede pagar:
+  // asi este plazo nunca corre con un pago en camino.
+  useEffect(() => {
+    if (aparecio) return;
+    const reloj = setTimeout(() => void alNoCargar(new Error("payment_element no_aparecio")), TOPE_ACCION_MS);
+    return () => clearTimeout(reloj);
+  }, [aparecio, alNoCargar]);
 
   async function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    if (!stripe || !elements || enCurso.current) return;
+    if (!stripe || !elements || !aparecio || enCurso.current) return;
     enCurso.current = true;
     setEnviando(true);
     setError(null);
@@ -288,6 +299,7 @@ function Formulario(p: FormularioProps) {
       <PaymentElement
         // Solo la tarjeta: sin el bloque de Link, el boton de pagar queda a la vista en un telefono.
         options={{ layout: "tabs", wallets: { link: "never" } }}
+        onReady={() => setAparecio(true)}
         // Solo el tipo y el codigo: el error completo puede traer el PaymentIntent con su secreto.
         onLoadError={({ error: causa }) => void p.alNoCargar(new Error(`payment_element ${causa.type} ${causa.code ?? "sin_codigo"}`))}
       />
@@ -296,7 +308,7 @@ function Formulario(p: FormularioProps) {
           {error}
         </p>
       )}
-      <button type="submit" disabled={!stripe || !elements || enviando} className={cn(boton, "bg-brand text-white")}>
+      <button type="submit" disabled={!stripe || !elements || !aparecio || enviando} className={cn(boton, "bg-brand text-white")}>
         {enviando ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Lock className="h-4 w-4" aria-hidden />}
         Apartar el pago
       </button>

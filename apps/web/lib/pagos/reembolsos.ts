@@ -1,4 +1,4 @@
-import type { OrdenPagoVista } from "./tipos";
+import type { OrdenPagoVista, ReclamoVista } from "./tipos";
 
 /**
  * Lo devuelto de una venta que se cobro con Pago al recibir. La venta no cambia por un reembolso: en la base sigue
@@ -19,6 +19,16 @@ type Venta = { id: string; status: string; modo_cobro: string };
 export function reembolsoDe(orden: Pick<OrdenPagoVista, "monto_capturado" | "monto_reembolsado"> | null | undefined): Reembolso | null {
   if (!orden || orden.monto_reembolsado === 0) return null;
   return { devuelto: orden.monto_reembolsado, queda: orden.monto_capturado - orden.monto_reembolsado };
+}
+
+/**
+ * Lo que lleva devuelto la orden, si no es lo que se decidio en su reclamo: una disputa del banco pudo regresar parte o
+ * todo. Es de toda la orden, no solo de ese reclamo. `null` si coincide, si aun no se mueve el dinero o si no se sabe.
+ */
+export function regresoOtro(orden: OrdenPagoVista, reclamo: ReclamoVista | null): number | null {
+  if (orden.estado === "en_disputa" || orden.monto_reembolsado === 0) return null;
+  const decidido = reclamo?.resultado === "reembolso_total" ? orden.monto_capturado : reclamo?.resultado === "reembolso_parcial" ? reclamo.monto_reembolso : null;
+  return decidido === null || decidido === orden.monto_reembolsado ? null : orden.monto_reembolsado;
 }
 
 /** Si alguna pudo devolverse y no se sabe: solo las cobradas con tarjeta tienen orden. `null` es que no se pudo leer. */

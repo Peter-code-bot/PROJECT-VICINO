@@ -1,5 +1,7 @@
 // Production-mode component benchmark against a local fixture server, no Auth or remote data.
 // node scripts/test-onboarding-performance.mjs <fixture-url> <baseline|candidate>
+// La pagina la sirve: node scripts/test-onboarding-ui.mjs serve
+// VUELTAS=10 para solo ver que cada paso responde, como en la CI.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -11,6 +13,8 @@ const base = process.argv[2] ?? "http://127.0.0.1:4179";
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
 const label = process.argv[3] ?? "candidate";
 assert.match(label, /^(baseline|candidate)$/);
+const vueltas = Number(process.env.VUELTAS ?? 100);
+assert.ok(Number.isInteger(vueltas) && vueltas > 0, "VUELTAS es un entero mayor que cero");
 const browser = await abrir(chromium);
 const output = resolve("apps/web/test-results/onboarding-performance");
 await mkdir(output, { recursive: true });
@@ -28,7 +32,7 @@ try {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: scenario.cpu });
     const samples = [];
-    for (let index = 0; index < 100; index++) {
+    for (let index = 0; index < vueltas; index++) {
       await page.goto(`${base}/completar-perfil/nombre?ackDelay=${scenario.ackDelay}`);
       await page.getByRole("heading", { name: "¿Cómo te llamas?", exact: true }).waitFor();
       // Wait for restoration/hydration; timing starts at the actual click.

@@ -1,7 +1,13 @@
-/** Actual Next server. Optional existing-email check; never creates test accounts. */
+/**
+ * Actual Next server. Optional existing-email check; never creates test accounts.
+ * REGISTRO_SIN_CATALOGO=1, para una base sin publicaciones (la CI): que pide cuenta
+ * y que no, y el formulario antes de responder. Lo de Inicio necesita publicaciones.
+ */
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { mkdir } from "node:fs/promises";
+import type { Browser } from "@playwright/test";
+import { abrir, motor } from "./lib/navegador.mjs";
 import { MAP_AREA } from "../packages/shared/src";
 
 const require = createRequire(new URL("../apps/web/package.json", import.meta.url));
@@ -16,6 +22,29 @@ function contrast(a: string, b: string) {
   }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
   const values = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (values[0] + 0.05) / (values[1] + 0.05);
+}
+
+async function revisarHidratacion(browser: Browser) {
+  // Hold application JS to exercise the initial HTML, then let React hydrate.
+  // Text must only become editable once its change handlers are installed.
+  const inicio = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  inicio.setDefaultTimeout(30_000);
+  let habilitar!: () => void;
+  const listo = new Promise<void>(resolve => { habilitar = resolve; });
+  await inicio.route(/\/_next\/.*\.js(\?|$)/, async route => { await listo; await route.continue(); });
+  try {
+    await inicio.goto(new URL("/register", base).href, { waitUntil: "commit" });
+    for (const nombre of ["Nombre completo", "Email", "Contraseña"]) {
+      await expect(inicio.getByLabel(nombre, { exact: true })).toBeDisabled();
+    }
+    habilitar();
+    await expect(inicio.getByLabel("Nombre completo")).toBeEnabled();
+    await inicio.getByLabel("Nombre completo").fill("Nombre conservado");
+    await inicio.getByLabel("Email", { exact: true }).fill("qa@example.invalid");
+    await inicio.getByLabel("Contraseña", { exact: true }).fill("synthetic-unused-password");
+    await expect(inicio.getByLabel("Nombre completo")).toHaveValue("Nombre conservado");
+    console.log(`PASA hidratación ${process.env.TEST_BROWSER ?? "chromium"}: campos iniciales protegidos y nombre conservado al habilitarse; sin enviar registro.`);
+  } finally { habilitar(); await inicio.close(); }
 }
 
 async function main() {
@@ -43,10 +72,10 @@ async function main() {
   assert.equal((await fetch(new URL("/api/mapkit/token", base))).status, 401); passed++;
   console.log(`PASA HTTP ${passed}/${passed}: Next real, sin sesión; rutas, legales y API privadas.`);
   await mkdir("apps/web/test-results/registro-http", { recursive: true });
-  const engine = process.env.TEST_BROWSER === "webkit" ? webkit : chromium;
-  const browser = await engine.launch({ headless: true });
+  const browser = await abrir(motor({ chromium, webkit }));
   let huboError = false;
   try {
+    if (process.env.REGISTRO_SIN_CATALOGO === "1") return await revisarHidratacion(browser);
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(30_000);
     await page.goto(base.href);
@@ -149,26 +178,7 @@ async function main() {
     await page.waitForTimeout(1000);
     assert.equal(await page.evaluate(() => window.scrollY), homeY, "Home restoration must remain stable after Next handles scroll/focus");
     console.log(`PASA Home real: producto → login → Home restaura scroll ${homeY}px.`);
-    // Hold application JS to exercise the initial HTML, then let React hydrate.
-    // Text must only become editable once its change handlers are installed.
-    const inicio = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    inicio.setDefaultTimeout(30_000);
-    let habilitar!: () => void;
-    const listo = new Promise<void>(resolve => { habilitar = resolve; });
-    await inicio.route("**/_next/**/*.js", async route => { await listo; await route.continue(); });
-    try {
-      await inicio.goto(new URL("/register", base).href, { waitUntil: "commit" });
-      for (const nombre of ["Nombre completo", "Email", "Contraseña"]) {
-        await expect(inicio.getByLabel(nombre, { exact: true })).toBeDisabled();
-      }
-      habilitar();
-      await expect(inicio.getByLabel("Nombre completo")).toBeEnabled();
-      await inicio.getByLabel("Nombre completo").fill("Nombre conservado");
-      await inicio.getByLabel("Email", { exact: true }).fill("qa@example.invalid");
-      await inicio.getByLabel("Contraseña", { exact: true }).fill("synthetic-unused-password");
-      await expect(inicio.getByLabel("Nombre completo")).toHaveValue("Nombre conservado");
-      console.log(`PASA hidratación ${process.env.TEST_BROWSER ?? "chromium"}: campos iniciales protegidos y nombre conservado al habilitarse; sin enviar registro.`);
-    } finally { habilitar(); await inicio.close(); }
+    await revisarHidratacion(browser);
     if (process.env.REGISTRO_TEST_EMAIL) {
       const { createClient } = require("@supabase/supabase-js");
       const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
