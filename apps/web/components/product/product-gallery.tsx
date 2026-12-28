@@ -299,7 +299,7 @@ export function ProductGallery({
           aria-modal="true"
           aria-label="Visor de fotos"
         >
-          <button className="absolute top-4 right-4 text-white/70 hover:text-white" onClick={() => setLightbox(null)}>
+          <button type="button" aria-label="Cerrar" className="absolute top-4 right-4 text-white/70 hover:text-white after:absolute after:-inset-1.5 after:content-['']" onClick={() => setLightbox(null)}>
             <X className="w-8 h-8" />
           </button>
           {isVideo(images[lightbox]!) ? (

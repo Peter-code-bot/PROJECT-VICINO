@@ -280,7 +280,7 @@ export function CreateRequestDrawer({
               type="button"
               onClick={closeDrawer}
               aria-label="Cerrar"
-              className="h-8 w-8 rounded-full flex items-center justify-center bg-muted hover:bg-muted/80 transition-colors"
+              className="relative h-8 w-8 rounded-full flex items-center justify-center bg-muted hover:bg-muted/80 transition-colors after:absolute after:-inset-1.5 after:content-['']"
             >
               <X className="h-4 w-4 text-muted-foreground" />
             </button>
@@ -335,7 +335,7 @@ export function CreateRequestDrawer({
 
             {/* Selected chips */}
             {categories.length > 0 && (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-x-2 gap-y-3">
                 {categories.map((cat) => (
                   <div
                     key={cat.slug}
@@ -350,7 +350,8 @@ export function CreateRequestDrawer({
                           prev.filter((c) => c.slug !== cat.slug)
                         )
                       }
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-full transition-colors hover:bg-destructive/15"
+                      // Se ve de 24 px y se toca en 44, hacia el nombre de su propia categoría.
+                      className="relative inline-flex h-6 w-6 items-center justify-center rounded-full transition-colors hover:bg-destructive/15 after:absolute after:-left-3 after:-right-2 after:-inset-y-2.5 after:content-['']"
                     >
                       <X className="h-3 w-3" strokeWidth={2.5} />
                     </button>

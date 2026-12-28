@@ -254,7 +254,7 @@ export function FundarDrawer({ userId, onClose, lat, lng, cuotaInicial }: Fundar
               onClick={onClose}
               disabled={enviando}
               aria-label="Cerrar"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/80"
+              className="relative flex h-8 w-8 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/80 after:absolute after:-inset-1.5 after:content-['']"
             >
               <X className="h-4 w-4 text-muted-foreground" />
             </button>
