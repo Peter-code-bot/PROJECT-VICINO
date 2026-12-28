@@ -770,7 +770,7 @@ jobs:
 
       # Lo guardado que se pauso, se agoto o se elimino dice que era y que paso (20261229001600):
       # solo a quien lo guardo, y nada de borradores, de lo oculto por moderacion, de cuentas
-      # suspendidas ni entre bloqueados.
+      # suspendidas ni entre bloqueados. El titulo es el que tenia al salir de la venta (20261231006500).
       - name: Lo guardado dice que era aunque ya no se pueda ver
         run: pnpm exec tsx scripts/test-que-era-lo-guardado-sql.ts
 

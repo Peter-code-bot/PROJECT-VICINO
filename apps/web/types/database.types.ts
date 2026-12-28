@@ -3393,6 +3393,7 @@ export type Database = {
           tipo: Database["public"]["Enums"]["listing_type"]
           tipo_entrega: string | null
           titulo: string
+          titulo_al_salir: string | null
           titulo_en: string | null
           ubicacion: string | null
           ubicacion_exacta: unknown
@@ -3439,6 +3440,7 @@ export type Database = {
           tipo?: Database["public"]["Enums"]["listing_type"]
           tipo_entrega?: string | null
           titulo: string
+          titulo_al_salir?: string | null
           titulo_en?: string | null
           ubicacion?: string | null
           ubicacion_exacta?: never
@@ -3484,6 +3486,7 @@ export type Database = {
           tipo?: Database["public"]["Enums"]["listing_type"]
           tipo_entrega?: string | null
           titulo?: string
+          titulo_al_salir?: string | null
           titulo_en?: string | null
           ubicacion?: string | null
           ubicacion_exacta?: never
