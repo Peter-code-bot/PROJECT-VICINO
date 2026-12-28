@@ -4,12 +4,12 @@
 --    ninguna; check_max_3_categories() y expire_stale_confirmations() nombran las suyas a secas y llevan public, pg_temp.
 -- 2. Las funciones que solo corre su disparador dejan de poder pedirse por su nombre. Un disparador no necesita ese permiso: lo
 --    mira la base al crearlo, no cada vez que corre.
--- 3. Doce reglas de acceso preguntan quien es la persona una vez por consulta, y no una vez por fila: auth.uid() pasa a
---    (SELECT auth.uid()). Dicen lo mismo.
+-- 3. Once reglas de acceso preguntan quien es la persona una vez por consulta, y no una vez por fila: auth.uid() pasa a
+--    (SELECT auth.uid()). Dicen lo mismo. purchase_requests_update no esta en la lista: ya la dejo asi 20261231002100.
 --
 -- ORDEN CON LA WEB: da igual.
 --
--- FRENO. El cuerpo de las doce funciones y la expresion de las doce reglas tienen que ser los revisados. Las reglas se comparan
+-- FRENO. El cuerpo de las doce funciones y la expresion de las once reglas tienen que ser los revisados. Las reglas se comparan
 -- como las escribe pg_get_expr, sin contar saltos de renglon. Las que no traen nombre en la lista se buscan por su tabla, su orden
 -- y su expresion.
 --
@@ -37,13 +37,14 @@ BEGIN
       ('loyalty_nombre_corto',                    '7e5e45eb63f971d7d31add1ade665222', ''''''),
       ('loyalty_versiones_inmutables',            'b433a12c763ec7447122ae47bec5791b', ''''''),
       ('prevent_frozen_update',                   'e79228c5dde671767e64cabd393657ab', ''''''),
-      ('protect_critical_reports_audit_trail',    '5e0df1f282f792550d5b881dfd24a302', '''''')
+      -- Dos: el del repo, y el mismo sin sus dos comentarios, como se aplico en produccion.
+      ('protect_critical_reports_audit_trail',    '5e0df1f282f792550d5b881dfd24a302 d9c2c81a33b9f6468a14c44ee5d47f04', '''''')
     ) t(funcion, cuerpo, ruta)
   LOOP
     -- STRICT: una, ni ninguna ni dos.
     SELECT p.oid, md5(replace(p.prosrc, chr(13), '')) INTO STRICT v_oid, v_md5
       FROM pg_catalog.pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE v.funcion;
-    IF v_md5 <> v.cuerpo THEN
+    IF v_md5 <> ALL (string_to_array(v.cuerpo, ' ')) THEN
       RAISE EXCEPTION 'rutas: el cuerpo vivo de % no es el revisado (md5 %). No se cambia nada.', v_oid::regprocedure, v_md5;
     END IF;
     EXECUTE format('ALTER FUNCTION %s SET search_path = %s', v_oid::regprocedure, v.ruta);
@@ -112,9 +113,6 @@ BEGIN
       ('public.purchase_requests', 'purchase_requests_insert', 'a',
        NULL,
        $$((auth.uid() IS NOT NULL) AND (buyer_id = auth.uid()) AND (NOT ( SELECT vicino_guard.cuenta_suspendida() AS cuenta_suspendida)))$$),
-      ('public.purchase_requests', 'purchase_requests_update', 'w',
-       $$(buyer_id = auth.uid())$$,
-       $$((buyer_id = auth.uid()) AND (NOT ( SELECT vicino_guard.cuenta_suspendida() AS cuenta_suspendida)))$$),
       ('public.request_responses', NULL, 'd',
        $$(seller_id = auth.uid())$$,
        NULL),

@@ -1,5 +1,5 @@
 /**
- * 20261231002600: doce funciones con su ruta de búsqueda fija, las de disparador sin permiso para pedirse por su nombre y doce
+ * 20261231002600: doce funciones con su ruta de búsqueda fija, las de disparador sin permiso para pedirse por su nombre y once
  * reglas de acceso que preguntan quién es una vez por consulta. En PGlite: sin red, cuentas ni llaves reales.
  *
  * Nada de eso cambia lo que alguien ve o puede hacer. Aquí se comprueba así: con filas de varias personas, cada quien lee e
@@ -260,9 +260,9 @@ test("se aplica dos veces y nadie ve ni puede hacer algo distinto", async () => 
   assert.deepEqual((await reglas()).map(({ r }) => r), reglasDeAntes.map(({ r }) => r));
 });
 
-test("ninguna de las doce reglas vuelve a preguntar quién es por cada fila", async () => {
+test("ninguna de las once reglas vuelve a preguntar quién es por cada fila", async () => {
   const cambiaron = (await reglas()).filter(({ e }, i) => e !== reglasDeAntes[i]?.e);
-  assert.equal(cambiaron.length, 12);
+  assert.equal(cambiaron.length, 11);
   for (const [i, { r, e }] of (await reglas()).entries()) {
     if (!cambiaron.some((c) => c.r === r)) continue;
     assert.doesNotMatch(e.replaceAll("( SELECT auth.uid() AS uid)", ""), /auth\.uid\(\)/, r);
@@ -354,10 +354,21 @@ const seDetiene = (etiqueta: string, cambio: string, motivo: RegExp) => sinDejar
   await assert.rejects(async () => db.exec(await bloque(MIGRACION, etiqueta)), motivo);
 });
 
+test("la que protege los reportes críticos vale también sin sus comentarios, como está en producción", async () => {
+  const nombre = "protect_critical_reports_audit_trail";
+  const delRepo = await politica(escriben.get(`public.${nombre}`) as string, new RegExp(String.raw`^CREATE OR REPLACE FUNCTION ${nombre}\(\)[\s\S]*?LANGUAGE plpgsql;`, "m"));
+  await sinDejarHuella(db, async () => {
+    await db.exec(delRepo.replace(/^ *--.*\n/gm, ""));
+    const { rows } = await db.query<{ h: string }>("select md5(replace(prosrc, chr(13), '')) as h from pg_proc where proname = $1", [nombre]);
+    assert.equal(rows[0]?.h, "d9c2c81a33b9f6468a14c44ee5d47f04");
+    await db.exec(await bloque(MIGRACION, "rutas"));
+  });
+});
+
 test("no toca una función ni una regla que no sea la revisada", async () => {
   await seDetiene("rutas", `create or replace function public.handle_updated_at() returns trigger language plpgsql as $f$ begin return new; end $f$`,
     /handle_updated_at\(\) no es el revisado/);
-  await seDetiene("reglas", `alter policy purchase_requests_update on public.purchase_requests using (true)`, /purchase_requests_update.*no es la revisada/);
+  await seDetiene("reglas", `alter policy purchase_requests_insert on public.purchase_requests with check (true)`, /purchase_requests_insert.*no es la revisada/);
   await seDetiene("reglas", `alter policy prc_delete on public.purchase_request_categories using (false)`, /purchase_request_categories.*no es la revisada/);
 });
 

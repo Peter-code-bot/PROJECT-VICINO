@@ -1,6 +1,6 @@
 -- Reversión de 20261231002600_ruta_y_permisos_de_disparadores_y_reglas.sql.
 --
--- Las doce funciones se quedan sin ruta fija, las de disparador vuelven a tener el permiso que Supabase da por defecto y las doce
+-- Las doce funciones se quedan sin ruta fija, las de disparador vuelven a tener el permiso que Supabase da por defecto y las once
 -- reglas se escriben como estaban. No cambia lo que ve o puede hacer nadie.
 --
 -- Se corre a mano como postgres, entera: el BEGIN y el COMMIT la hacen una sola transacción. Se puede correr dos veces.
@@ -71,9 +71,6 @@ BEGIN
       ('public.purchase_requests', 'purchase_requests_insert', 'a',
        NULL,
        $$((auth.uid() IS NOT NULL) AND (buyer_id = auth.uid()) AND (NOT ( SELECT vicino_guard.cuenta_suspendida() AS cuenta_suspendida)))$$),
-      ('public.purchase_requests', 'purchase_requests_update', 'w',
-       $$(buyer_id = auth.uid())$$,
-       $$((buyer_id = auth.uid()) AND (NOT ( SELECT vicino_guard.cuenta_suspendida() AS cuenta_suspendida)))$$),
       ('public.request_responses', NULL, 'd',
        $$(seller_id = auth.uid())$$,
        NULL),
