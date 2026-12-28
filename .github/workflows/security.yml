@@ -621,6 +621,11 @@ jobs:
       - name: Consentimiento, nivel de confianza y bitacora al verificar
         run: pnpm exec tsx scripts/test-verificacion-consentimiento-y-nivel-sql.ts
 
+      # El nivel del sello llega al perfil tambien la primera vez, perder puntos no baja de el mientras siga puesto, y una sesion
+      # entrega sus pruebas en su ficha sin escribir el nivel (20261231005130).
+      - name: Nivel de confianza al aprobar y al perder puntos
+        run: pnpm exec tsx scripts/test-nivel-al-aprobar-y-al-perder-puntos-sql.ts
+
       # Al eliminar una publicacion o un comentario de comunidad, lo que esta en
       # revision por seguridad infantil se conserva oculto, y se termina de
       # quitar al desestimar el ultimo de esos reportes. Corre sobre las
