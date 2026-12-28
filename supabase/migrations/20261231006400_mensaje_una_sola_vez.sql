@@ -14,6 +14,8 @@
 --
 -- FRENO. La regla tiene que ser la revisada, o esta; el índice, único y por autor; y la columna, poderse leer.
 --
+-- Requiere 20261231002600, que dejó la regla escrita como aquí se revisa. Para deshacer aquella, primero se deshace esta.
+--
 -- Sin BEGIN/COMMIT: la transacción la pone quien la aplica. Se puede repetir.
 -- Reversión: docs/rollback/20261231006400_mensaje_una_sola_vez_rollback.sql.
 -- Prueba: scripts/test-mensaje-una-sola-vez-sql.ts.
