@@ -33,7 +33,7 @@
 
 ## 6. Después
 
-- [ ] 6.1 Que `/api/cron/whatsapp-latido` mire también estas cuentas.
+- [x] 6.1 Que `/api/cron/whatsapp-latido` mire también estas cuentas.
 - [ ] 6.2 Que cada negocio conecte su cuenta sin pasar por el equipo (Facebook Login for Business).
 
 Antes de abrirla a negocios de verdad:
