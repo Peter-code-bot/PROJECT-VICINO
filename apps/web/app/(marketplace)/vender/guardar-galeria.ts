@@ -74,6 +74,12 @@ export async function guardarDisenoDeGaleria(entrada: z.input<typeof pedido>): P
   if (error) return fallo(error, "guardar");
   if (!guardada) return { error: CAMBIO };
 
+  // La copia de la galería (media_assets) lleva el mismo orden. No decide lo que se ve: si falla, el diseño ya quedó.
+  const { error: errorDeCopia } = await supabase.rpc("copiar_galeria_de_publicacion", { p_publicacion: id });
+  if (errorDeCopia && errorDeCopia.code !== "PGRST202") {
+    Sentry.captureException(errorDeCopia, { tags: { action: "guardarDisenoDeGaleria", step: "copiar" }, contexts: { supabase: { code: errorDeCopia.code } } });
+  }
+
   // La portada también sale en el inicio y en las listas de quien vende.
   await revalidatePath("/perfil");
   await revalidatePath("/");

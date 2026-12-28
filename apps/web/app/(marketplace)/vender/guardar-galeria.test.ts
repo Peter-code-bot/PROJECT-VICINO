@@ -22,15 +22,18 @@ interface Caso {
   pedido?: object;
   sinSesion?: boolean;
   alPedir?: OpcionesSupabaseFalso["alPedir"];
+  /** Lo que contesta la copia de la galería. Sin nada, quedó. */
+  copia?: { status: number; body: unknown };
 }
 
-async function guardar({ guardadas = [UNO, DOS], pedido = {}, sinSesion = false, alPedir }: Caso = {}) {
+async function guardar({ guardadas = [UNO, DOS], pedido = {}, sinSesion = false, alPedir, copia = { status: 204, body: undefined } }: Caso = {}) {
   const revalidadas: string[] = [];
   const sentry = sentryEspia();
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario: sinSesion ? null : { id: UID },
     tablas: { products_services: guardadas ? [{ id: PID, galeria_imagenes: guardadas, updated_at: CUANDO }] : [] },
     alPedir,
+    rpc: { copiar_galeria_de_publicacion: () => copia },
   });
   const { guardarDisenoDeGaleria } = await cargarReal<{ guardarDisenoDeGaleria: (pedido: object) => Promise<object> }>("app/(marketplace)/vender/guardar-galeria.ts", {
     stubs: {
@@ -44,6 +47,7 @@ async function guardar({ guardadas = [UNO, DOS], pedido = {}, sinSesion = false,
   return {
     fin, revalidadas,
     avisos: sentry.captureException.llamadas.length,
+    copias: peticiones.filter(({ recurso }) => recurso.includes("copiar_galeria_de_publicacion")).map(({ cuerpo }) => cuerpo),
     escrituras: peticiones.filter(({ metodo }) => metodo === "PATCH")
       .map(({ url, cuerpo }) => ({ filtros: Object.fromEntries(new URL(url).searchParams), cuerpo })),
     lecturas: peticiones.filter(({ metodo, recurso }) => metodo === "GET" && recurso === "products_services").map(({ url }) => Object.fromEntries(new URL(url).searchParams)),
@@ -88,6 +92,20 @@ test("si las fotos cambiaron desde que se abrió, avisa y no escribe encima", as
   // Y si cambian entre que se lee y se escribe, tampoco.
   const enMedio = await guardar({ alPedir: ({ metodo }) => (metodo === "PATCH" ? { status: 406, body: errorNoEsUnaFila(0) } : undefined) });
   assert.deepEqual([enMedio.fin, enMedio.revalidadas], [CAMBIO, []]);
+});
+
+test("la copia de la galería queda en el orden nuevo; si falla, el diseño ya está guardado", async () => {
+  const bien = await guardar();
+  assert.deepEqual([bien.fin, bien.copias, bien.avisos], [{}, [{ p_publicacion: PID }], 0]);
+  const sinEscribir = await guardar({ guardadas: [TRES, UNO] });
+  assert.deepEqual([sinEscribir.fin, sinEscribir.copias], [CAMBIO, []]);
+  // Sin la función en la base no hay nada que apuntar: la copia se pone al día la próxima vez que se edite.
+  for (const [copia, avisos] of [
+    [{ status: 404, body: { code: "PGRST202", message: "no está" } }, 0], [{ status: 500, body: { code: "57014", message: "canceling statement" } }, 1],
+  ] as const) {
+    const mal = await guardar({ copia });
+    assert.deepEqual([mal.fin, mal.avisos, mal.revalidadas.length], [{}, avisos, 3]);
+  }
 });
 
 test("el segundo toque de un guardado que sí había quedado sale bien", async () => {

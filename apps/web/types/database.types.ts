@@ -5561,6 +5561,10 @@ export type Database = {
         Args: { p_canal?: string; p_publicacion: string; p_visitante?: string }
         Returns: boolean
       }
+      copiar_galeria_de_publicacion: {
+        Args: { p_publicacion: string }
+        Returns: undefined
+      }
       count_nearby_vendors: {
         Args: { radius_meters?: number; user_lat: number; user_lng: number }
         Returns: number

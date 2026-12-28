@@ -27,7 +27,7 @@ const REVERSION_SEGUNDA = path.join(RAIZ, "docs", "rollback", "20261223235800_re
 const SIGUIENTES = [
   "20261228000000_redes_del_vendedor.sql", "20261228001000_redes_soltar_una_cuenta.sql", "20261229000300_avisos_de_meta.sql",
   "20261231000600_redes_whatsapp_al_dia.sql", "20261231001100_borrar_en_las_redes.sql",
-  "20261231004500_redes_respuestas_automaticas.sql",
+  "20261231004500_redes_respuestas_automaticas.sql", "20261231006000_bitacora_al_desconectar_una_cuenta.sql",
 ];
 // La de borrar cambia tambien la bandeja de WhatsApp, y se detiene si no esta como la dejaron estas.
 const DE_WHATSAPP = [
@@ -148,6 +148,7 @@ async function principal() {
     CREATE TABLE public.profiles (id uuid primary key, nombre text not null default '', username text unique, nombre_negocio text, seller_type text,
       es_vendedor boolean default false, is_hidden boolean not null default false, created_at timestamptz default now());
     CREATE TABLE public.user_roles (user_id uuid not null references public.profiles(id) on delete cascade, role public.app_role not null);
+    CREATE TABLE public.audit_log (id uuid primary key default gen_random_uuid(), actor_id uuid, action text not null, target_type text, target_id text, metadata jsonb);
     CREATE FUNCTION public.has_role(_user_id uuid, _role public.app_role) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER AS $f$
       BEGIN RETURN EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _user_id AND role = _role); END $f$;
     CREATE PUBLICATION supabase_realtime;
@@ -626,13 +627,15 @@ async function principal() {
   r = (await como("authenticated", D, quitar, [canalMs]))[0].r;
   ok(r.quedan === false && (await q(`SELECT count(*)::int n FROM public.mensajes_meta`))[0].n === 0, "quitar el ultimo dice que la pagina ya no se usa", r);
   ok((await como("authenticated", D, quitar, [canalMs]))[0].r === null, "quitarlo otra vez no hace nada");
+  const anotadas = await q(`SELECT actor_id, target_id FROM public.audit_log WHERE action = 'disconnect_meta_channel' ORDER BY target_id`);
+  ok(JSON.stringify(anotadas) === JSON.stringify([canalIg, canalMs].sort().map((c) => ({ actor_id: D, target_id: c }))), "y cada una quedo anotada una vez", anotadas);
   await como("authenticated", D, conectar, [B, "messenger", PAGINA_B, PAGINA_B, "Taller"]);
   await ingerir(aviso("messenger", [mensaje("messenger", { mid: nuevoMid(), text: "hola taller" }, { cuenta: PAGINA_B })], PAGINA_B));
   await q(`DELETE FROM public.profiles WHERE id = $1`, [B]);
   ok((await q(`SELECT (SELECT count(*) FROM public.canales_meta) + (SELECT count(*) FROM public.conversaciones_meta) + (SELECT count(*) FROM public.mensajes_meta) AS n`))[0].n == 0, "al borrar la cuenta no queda nada suyo");
   await db.exec(`CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY);
     INSERT INTO supabase_migrations.schema_migrations VALUES ('20261222210000'), ('20261222235500'), ('20261223235800'),
-      ('20261228000000'), ('20261228001000'), ('20261229000300'), ('20261231000600'), ('20261231001100'), ('20261231004500');`);
+      ('20261228000000'), ('20261228001000'), ('20261229000300'), ('20261231000600'), ('20261231001100'), ('20261231004500'), ('20261231006000');`);
   // Primero las de las que siguieron, de la ultima a la primera.
   for (const archivo of [...SIGUIENTES].reverse()) await db.exec(fs.readFileSync(path.join(RAIZ, "docs", "rollback", `${sinExtension(archivo)}_rollback.sql`), "utf8"));
   const reversionSegunda = fs.readFileSync(REVERSION_SEGUNDA, "utf8");
