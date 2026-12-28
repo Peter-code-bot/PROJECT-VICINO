@@ -270,6 +270,10 @@ function SortableMediaItem({
           e.stopPropagation();
           onRemove();
         }}
+        // Con teclado, Enter y Espacio son de este botón: en la miniatura empiezan a moverla.
+        onKeyDown={(e) => e.stopPropagation()}
+        aria-label={item.isVideo ? "Quitar video" : "Quitar foto"}
+        // No se le agranda la zona de toque: la miniatura mide 80 px y taparía el centro, de donde se arrastra la foto.
         className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 flex items-center justify-center opacity-100 transition-opacity z-20 hover:bg-black/80 shadow-sm backdrop-blur-md cursor-pointer"
       >
         <X className="w-3.5 h-3.5 text-white" />

@@ -18,12 +18,14 @@ const RESENA = { rating: 4, comentario: "Llegó a tiempo.\nMuy amable.", fotos: 
 
 const DEL_HISTORIAL = { sale: "v1", type: "buyer_to_seller", tab: "compras", comprasPage: "2" };
 
-async function abrir(resena?: Fila, params: Record<string, string> = DEL_HISTORIAL, usuario = COMPRADOR, perfil?: RespuestaFalsa) {
+async function abrir(
+  resena?: Fila, params: Record<string, string> = DEL_HISTORIAL, usuario = COMPRADOR, perfil?: RespuestaFalsa, negocio: Fila = {},
+) {
   const sentry = sentryEspia();
   const { cliente, peticiones } = crearSupabaseFalso({
     usuario,
     errores: perfil ? { profiles: perfil } : {},
-    tablas: { sale_confirmations: [VENTA], reviews: resena ? [resena] : [], profiles: [{ nombre: "Vendedora de prueba" }] },
+    tablas: { sale_confirmations: [VENTA], reviews: resena ? [resena] : [], profiles: [{ nombre: "Vendedora de prueba", ...negocio }] },
   });
   const { default: Pagina } = await cargarReal<{
     default: (props: { searchParams: Promise<Record<string, string>> }) => Promise<ReactElement>;
@@ -33,13 +35,42 @@ async function abrir(resena?: Fila, params: Record<string, string> = DEL_HISTORI
       "next/link": { default: ({ href, className, children }: { href: string; className: string; children: ReactNode }) => createElement("a", { href, className }, children) },
       "@/lib/supabase/server": { createClient: async () => cliente },
       "@sentry/nextjs": sentry,
-      "./review-form": { ReviewForm: ({ reviewType, returnHref }: Record<string, string>) => `FORMULARIO ${reviewType} ${returnHref}` },
+      "./review-form": {
+        ReviewForm: ({ reviewType, returnHref, resenaGoogle }: Record<string, string | null>) =>
+          `FORMULARIO ${reviewType} ${returnHref} GOOGLE=${resenaGoogle}`,
+      },
     },
   });
   const html = renderToStaticMarkup(await Pagina({ searchParams: Promise.resolve(params) }));
   const lectura = new URL(peticiones.find(({ recurso }) => recurso === "reviews")!.url).searchParams;
-  return { html, lectura, reportes: sentry.captureException.llamadas.length };
+  const columnas = new URL(peticiones.find(({ recurso }) => recurso === "profiles")!.url).searchParams.get("select") ?? "";
+  return { html, lectura, columnas: columnas.split(","), reportes: sentry.captureException.llamadas.length };
 }
+
+const EN_GOOGLE = "https://g.page/r/ejemplo/review";
+
+test("a quien compró se le pasa el enlace de reseñas de Google del negocio, solo si es de los que la app acepta", async () => {
+  const pasa = async (negocio: Fila) => {
+    const { html, columnas } = await abrir(undefined, DEL_HISTORIAL, COMPRADOR, undefined, negocio);
+    assert.ok(columnas.includes("google_resenas_url"), columnas.join());
+    return /GOOGLE=(\S+?)</.exec(html)?.[1];
+  };
+  assert.equal(await pasa({ es_vendedor: true, google_resenas_url: EN_GOOGLE }), EN_GOOGLE);
+  for (const google_resenas_url of [null, "", "https://ejemplo.invalid/review", "javascript:alert(1)", "https://g.page/r/ejemplo"]) {
+    assert.equal(await pasa({ es_vendedor: true, google_resenas_url }), "null", String(google_resenas_url));
+  }
+  assert.equal(await pasa({ es_vendedor: false, google_resenas_url: EN_GOOGLE }), "null", "como en su ficha, sin modo vendedor no hay enlaces");
+});
+
+test("a quien vendió no se le ofrece Google, aunque la otra persona también venda", async () => {
+  const { html } = await abrir(undefined, { sale: "v1" }, { id: VENTA.seller_id }, undefined, { es_vendedor: true, google_resenas_url: EN_GOOGLE });
+  assert.match(html, /FORMULARIO seller_to_buyer \S+ GOOGLE=null/);
+});
+
+test("si no se pudo leer el perfil, el formulario abre sin ofrecer Google", async () => {
+  const { html } = await abrir(undefined, DEL_HISTORIAL, COMPRADOR, { status: 500, body: { code: "57014", message: "corte" } }, { es_vendedor: true, google_resenas_url: EN_GOOGLE });
+  assert.match(html, /FORMULARIO \S+ \S+ GOOGLE=null/);
+});
 
 test("sin poder leer el nombre de la otra persona la reseña se escribe igual, y el fallo se reporta", async () => {
   for (const [perfil, reportes] of [

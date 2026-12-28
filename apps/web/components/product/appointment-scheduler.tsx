@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import { esFaltaDeSesion } from "@/lib/auth/falta-de-sesion";
 import { irAEntrar, seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
 import { createClient } from "@/lib/supabase/client";
@@ -419,6 +420,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   // esta abierto. Va antes del return temprano: es un hook.
   useBodyScrollLock(open);
   useCerrarConEscape(open, cerrar);
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(open, ventanaRef);
 
   if (!open) return null;
 
@@ -426,6 +429,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end justify-center" onClick={cerrar} data-modal-open="true">
       {/* Marca de modal: sin ella el cromo nativo de iOS (CromoNativo.swift) queda encima (P0 26-sep). */}
       <div
+        ref={ventanaRef}
         role="dialog"
         aria-modal="true"
         aria-label="Agendar cita"

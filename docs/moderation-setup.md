@@ -366,9 +366,10 @@ infantil; una cuenta no se oculta sola con ningún motivo, la suspende un admin.
 Una comunidad entera y una solicitud tampoco, ni por seguridad infantil: ese reporte
 sale en `/critical` y lo decide una persona.
 
-### 5.4 Sin push notifications
-El admin se entera por email. Latencia depende del check de inbox. En el
-futuro: integrar push o SMS para reportes CSAM.
+### 5.4 No suena en el teléfono
+El admin se entera por correo y por un aviso en la campana (`20261231006800`),
+que tampoco suena en el teléfono: qué tan pronto lo ve depende de que abra el
+correo o la app. En el futuro: integrar push o SMS para reportes CSAM.
 
 ### 5.5 Reporter de migración legacy
 Los reportes históricos de `reviews.reportada=true` quedaron asignados al

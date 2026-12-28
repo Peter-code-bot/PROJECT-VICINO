@@ -38,9 +38,9 @@ async function recortar({ tipo = "video", lienzo = true, sacar }: { tipo?: "vide
   const pantalla = pintor.montar(ProductMediaCropper, { open: true, mediaSrc: "blob:uno", mediaType: tipo, originalFile: VIDEO, onCancel: cancelo, onCropComplete: salio });
   pantalla.arbol();
   correr();
-  const encuadrar = buscarElementos(pantalla.arbol(), Recortador)[0]!.props!.onCropComplete as (porcentaje: object, pixeles: object) => void;
+  const encuadrar = buscarElementos(pantalla.arbol(), Recortador)[0]!.props!.onCropAreaChange as (porcentaje: object, pixeles: object) => void;
   encuadrar({}, { x: 0, y: 0, width: 100, height: 100 });
-  const caja = buscarElementos(pantalla.arbol(), "div").find((div) => div.props?.ref);
+  const caja = buscarElementos(pantalla.arbol(), "div").find((div) => div.props?.ref && div.props.role !== "dialog");
   if (caja) (caja.props!.ref as { current: unknown }).current = { querySelector: () => ({ videoWidth: 640, videoHeight: 480 }) };
   await pantalla.tocar("Recortar y usar");
   return {

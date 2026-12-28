@@ -4,7 +4,7 @@
 // de algo con capa propia, como una barra fija, se lleva a body con createPortal (product/gallery-top-bar.tsx).
 // `data-modal-open` y useCerrarConEscape van juntos: así la cierra también el botón Atrás de Android.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Loader2, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -15,6 +15,7 @@ import {
   type ReportReason,
 } from "@vicino/shared";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import { cortarTexto } from "@/lib/cortar-texto";
 
 interface ReportModalProps {
@@ -39,6 +40,8 @@ export function ReportModal({
   const [description, setDescription] = useState("");
   const [submitting, setSubmitting] = useState(false);
   useCerrarConEscape(open, handleClose);
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(open, ventanaRef);
 
   if (!open) return null;
 
@@ -113,6 +116,7 @@ export function ReportModal({
       className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={handleClose}
       data-modal-open="true"
+      ref={ventanaRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="report-modal-title"

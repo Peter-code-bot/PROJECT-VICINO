@@ -8,6 +8,7 @@ import Image from "next/image";
 import { Camera, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
+import { conTope } from "@/lib/auth/con-tope";
 import { avisarError } from "@/lib/avisar-error";
 import { fileToDataURL } from "@/lib/crop-image";
 import { reportarError } from "@/lib/observability/reportar";
@@ -19,6 +20,9 @@ const bajarRecortador = bajarPestana(
   { action: "recortar_avatar" },
 );
 const AvatarCropperModal = dynamic(bajarRecortador, { ssr: false });
+
+// Mientras guarda, la ventana del recorte no se puede cerrar. Es el tope de Publicar para una foto en una red lenta.
+const TOPE_FOTO_MS = 90_000;
 
 interface AvatarWithUploadProps {
   userId: string;
@@ -79,21 +83,21 @@ export function AvatarWithUpload({
       const supabase = createClient();
       const path = `${userId}/avatar-${Date.now()}.jpg`;
 
-      const { error: upErr } = await supabase.storage
-        .from("avatars")
-        .upload(path, blob, {
+      const { error: upErr } = await conTope(
+        supabase.storage.from("avatars").upload(path, blob, {
           contentType: "image/jpeg",
           upsert: true,
           cacheControl: CACHE_INMUTABLE,
-        });
+        }),
+        TOPE_FOTO_MS,
+      );
       if (upErr) throw upErr;
 
       const { data } = supabase.storage.from("avatars").getPublicUrl(path);
 
-      const { error: dbErr } = await supabase
-        .from("profiles")
-        .update({ foto: data.publicUrl })
-        .eq("id", userId);
+      const { error: dbErr } = await conTope(
+        Promise.resolve(supabase.from("profiles").update({ foto: data.publicUrl }).eq("id", userId)),
+      );
       if (dbErr) throw dbErr;
 
       setPreview(data.publicUrl);

@@ -119,15 +119,16 @@ for (const [caso, opciones, error] of [
   });
 }
 
-for (const [caso, suspendida, message] of [
-  ["una cuenta suspendida lee que lo está", true, "Tu cuenta está suspendida. Escríbenos a admin@vicinomarket.com."],
-  ["otro permiso que falte se dice como siempre", false, "Tu cuenta no puede publicar esta solicitud."],
+for (const [caso, suspendida, message, rechazo] of [
+  ["una cuenta suspendida lee que lo está", true, "Tu cuenta está suspendida. Escríbenos a admin@vicinomarket.com.", { status: 403, code: "42501" }],
+  ["otro permiso que falte se dice como siempre", false, "Tu cuenta no puede publicar esta solicitud.", { status: 403, code: "42501" }],
+  ["quien publicó muchas seguidas lee que espere", false, "Publicaste muchas solicitudes seguidas. Espera un minuto e intenta de nuevo.", { status: 429, code: "PT429" }],
 ] as const) {
   test(`al publicar una solicitud, ${caso}`, async () => {
     const { cliente } = crearSupabaseFalso({
       usuario: { id: YO },
       tablas: { profiles: [{ is_hidden: suspendida }] },
-      rpc: { create_purchase_request_v2: () => ({ status: 403, body: { code: "42501", message: "forbidden" } }) },
+      rpc: { create_purchase_request_v2: () => ({ status: rechazo.status, body: { code: rechazo.code, message: "forbidden" } }) },
     });
     const { createPurchaseRequest } = await cargarReal<Acciones>("app/actions/purchase-request.ts", {
       stubs: {

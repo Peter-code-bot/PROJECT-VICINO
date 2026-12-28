@@ -32,9 +32,12 @@ async function cargarAcciones(options: {
   avisos?: Array<{ id: string }>;
   /** La denuncia ya la habian registrado. */
   yaRegistrado?: boolean;
-  /** El reporte que se lee antes de ocultar; con null, la lectura falla. */
-  reportes?: Array<{ target_type: string }> | null;
+  /** El reporte que se lee por su id; con null, la lectura falla. */
+  reportes?: Array<{ target_type?: string; reporter_id?: string | null; reason?: string }> | null;
+  /** Los que se acaban de cerrar juntos, del mas reciente al mas viejo; con null, la lectura falla. */
+  cerrados?: Array<{ reporter_id: string | null; reason: string }> | null;
 }) {
+  const lecturas: URLSearchParams[] = [];
   const rpcCalls: Array<{ name: string; cuerpo: unknown }> = [];
   const escrituras: Array<{ metodo: string; recurso: string; id: string | null; cuerpo: unknown }> = [];
   const fetchFalso: typeof fetch = async (entrada, init) => {
@@ -81,8 +84,13 @@ async function cargarAcciones(options: {
       }
     }
     if (recurso === "reports") {
-      // Hay reportes de otras cosas: quien no pida el suyo por id recibe el de un producto.
-      const { reportes = [{ target_type: "listing" }] } = url.searchParams.get("id") ? options : { reportes: undefined };
+      lecturas.push(url.searchParams);
+      const limite = Number(url.searchParams.get("limit") ?? Infinity);
+      const pedidos = url.searchParams.get("target_id")
+        ? options.cerrados && options.cerrados.slice(0, limite)
+        : url.searchParams.get("id") ? options.reportes : undefined;
+      // Hay reportes de otras cosas: quien no pida el suyo recibe el de un producto.
+      const reportes = pedidos === undefined ? [{ target_type: "listing" }] : pedidos;
       return new Response(JSON.stringify(reportes ?? { code: "57014", message: "se agoto el tiempo" }), {
         status: reportes ? 200 : 500,
         headers: { "Content-Type": "application/json" },
@@ -119,9 +127,11 @@ async function cargarAcciones(options: {
   };
 
   const sentry = sentryEspia();
+  const despues: Array<() => Promise<void>> = [];
   const mod = await cargarReal<ModerationActions>("app/admin/moderation/actions.ts", {
     stubs: {
       "@sentry/nextjs": sentry,
+      "next/server": { after: (tarea: () => Promise<void>) => void despues.push(tarea) },
       "@/lib/revalidate-session": { revalidatePath: async () => {} },
       "@/lib/supabase/server": { createClient: async () => supabaseFalso },
       "@/lib/rate-limit": {
@@ -132,7 +142,9 @@ async function cargarAcciones(options: {
     },
   });
 
-  return { mod, rpcCalls, escrituras, sentry };
+  /** Lo que se deja para despues de contestar. */
+  const acabar = async () => { for (const tarea of despues.splice(0)) await tarea(); };
+  return { mod, rpcCalls, escrituras, lecturas, sentry, acabar };
 }
 
 test("suspendUser, unsuspendUser y markAuthorityNotified rechazan moderadores sin lanzar excepcion y exigen clave a admins", async (t) => {
@@ -330,6 +342,127 @@ test("restaurar desde un reporte manda el reporte, no el contenido, y si ademas 
   const sinCupo = await cargarAcciones({ roles: [{ role: "admin" }], sinCupo: "Demasiados cambios" });
   assert.deepEqual(await sinCupo.mod.restoreReport(id, true), { error: "Demasiados cambios" });
   assert.equal(sinRol.rpcCalls.length + sinCupo.rpcCalls.length, 0);
+});
+
+const REPORTE = "00000000-0000-4000-8000-000000000077";
+const ANA = "00000000-0000-4000-8000-0000000000a1";
+const BETO = "00000000-0000-4000-8000-0000000000b2";
+const AVISO = "notify_user_as_staff";
+/** Lo que recibe quien reporto: ni que se decidio, ni sobre que, ni quien lo reviso. */
+const avisoPara = (quien: string) => ({
+  name: AVISO,
+  cuerpo: {
+    p_user_id: quien, p_tipo: "reporte_revisado", p_titulo: "Ya revisamos tu reporte", p_mensaje: "Gracias por avisar.", p_data: {},
+  },
+});
+const soloAvisos = (llamadas: Array<{ name: string }>) => llamadas.filter(({ name }) => name === AVISO);
+
+/** Las tres formas de cerrar un solo reporte. */
+const CIERRAN_UNO: Array<[string, (mod: ModerationActions) => Promise<object>]> = [
+  ["resolver y ocultar", (mod) => mod.resolveReport(REPORTE, { hideTarget: true, notes: "Lo vendía otra persona" })],
+  ["resolver", (mod) => mod.resolveReport(REPORTE)],
+  ["desestimar", (mod) => mod.dismissReport(REPORTE, "No es nada")],
+  ["restaurar y desestimar", (mod) => mod.restoreReport(REPORTE, true)],
+];
+
+test("al cerrar un reporte, quien lo mando recibe un aviso que dice lo mismo se haya decidido lo que sea", async () => {
+  for (const [como, cerrar] of CIERRAN_UNO) {
+    const { mod, rpcCalls, lecturas, acabar } = await cargarAcciones({
+      roles: [{ role: "moderator" }], reportes: [{ target_type: "listing", reporter_id: ANA, reason: "spam" }],
+    });
+    assert.deepEqual(await cerrar(mod), { success: true }, como);
+    assert.equal(rpcCalls.length, 1, `${como}: quien modera no espera al aviso`);
+    await acabar();
+    assert.equal(rpcCalls.length, 2, como);
+    assert.deepEqual(rpcCalls[1], avisoPara(ANA), `${como}: primero se cierra y despues se avisa`);
+    assert.equal(lecturas.at(-1)?.get("id"), `eq.${REPORTE}`, como);
+  }
+});
+
+test("si el reporte sigue abierto o no se cerro ahora, no se avisa a nadie", async () => {
+  const reportes = [{ target_type: "listing", reporter_id: ANA, reason: "spam" }];
+  const abierto = await cargarAcciones({ roles: [{ role: "moderator" }], reportes });
+  assert.deepEqual(await abierto.mod.restoreReport(REPORTE, false), { success: true });
+  await abierto.acabar();
+  assert.deepEqual(soloAvisos(abierto.rpcCalls), [], "restaurar sin desestimar lo deja abierto");
+
+  for (const [status, code] of [[409, "PT409"], [500, "57014"]] as const) {
+    for (const [como, cerrar] of CIERRAN_UNO) {
+      const { mod, rpcCalls, acabar } = await cargarAcciones({
+        roles: [{ role: "moderator" }], reportes, rpcHandler: () => ({ status, body: { code, message: "no" } }),
+      });
+      assert.ok("error" in (await cerrar(mod)), como);
+      await acabar();
+      assert.deepEqual(soloAvisos(rpcCalls), [], `${como} con ${code}`);
+    }
+  }
+});
+
+test("una cuenta que ya no existe y un reporte de seguridad infantil no llevan aviso, y no es un fallo", async () => {
+  for (const reporte of [{ reporter_id: null, reason: "spam" }, { reporter_id: ANA, reason: "child_safety" }]) {
+    for (const [como, cerrar] of CIERRAN_UNO) {
+      const { mod, rpcCalls, sentry, acabar } = await cargarAcciones({
+        roles: [{ role: "admin" }], reportes: [{ target_type: "listing", ...reporte }],
+      });
+      assert.deepEqual(await cerrar(mod), { success: true }, como);
+      await acabar();
+      assert.deepEqual(soloAvisos(rpcCalls), [], `${como}, ${reporte.reason}`);
+      assert.equal(sentry.captureException.llamadas.length, 0);
+    }
+  }
+});
+
+test("al desestimar todos los de un contenido se avisa a quien mando cada uno de los que se cerraron", async () => {
+  const cerrados = [
+    { reporter_id: ANA, reason: "spam" }, { reporter_id: null, reason: "spam" },
+    { reporter_id: BETO, reason: "child_safety" }, { reporter_id: BETO, reason: "scam_or_fraud" },
+    // Este ya lo habia cerrado la misma persona del equipo hace un mes.
+    { reporter_id: "00000000-0000-4000-8000-0000000000c3", reason: "spam" },
+  ];
+  const { mod, rpcCalls, lecturas, acabar } = await cargarAcciones({
+    roles: [{ role: "admin" }], cerrados, rpcHandler: (name) => ({ status: 200, body: name === AVISO ? null : 4 }),
+  });
+  assert.deepEqual(await mod.dismissReportsForTarget("listing", REPORTE), { success: true });
+  assert.deepEqual(soloAvisos(rpcCalls), [], "quien modera no espera a los avisos");
+  await acabar();
+  // Salen a la vez: cual llega antes da igual.
+  const enOrden = (llamadas: object[]) => llamadas.map((llamada) => JSON.stringify(llamada)).sort();
+  assert.deepEqual(enOrden(soloAvisos(rpcCalls)), enOrden([avisoPara(ANA), avisoPara(BETO)]));
+  const pedido = Object.fromEntries(lecturas.at(-1) ?? []);
+  assert.deepEqual(pedido, {
+    select: "reporter_id,reason", target_type: "eq.listing", target_id: `eq.${REPORTE}`, status: "eq.dismissed",
+    reviewed_by: "eq.00000000-0000-4000-8000-000000000001", order: "reviewed_at.desc", limit: "4",
+  });
+
+  const ninguno = await cargarAcciones({ roles: [{ role: "admin" }], cerrados, rpcHandler: () => ({ status: 200, body: 0 }) });
+  assert.deepEqual(await ninguno.mod.dismissReportsForTarget("listing", REPORTE), { success: true });
+  await ninguno.acabar();
+  assert.deepEqual(soloAvisos(ninguno.rpcCalls), [], "ya no quedaba ninguno abierto");
+});
+
+test("si el aviso falla, el reporte queda cerrado igual y el fallo se reporta sin datos de nadie", async () => {
+  const persona = { target_type: "listing", reporter_id: ANA, reason: "spam" };
+  const avisoRoto = (name: string) =>
+    name === AVISO ? { status: 500, body: { code: "57014", message: "se agoto el tiempo" } } : { status: 200, body: 1 };
+  const TODOS = [...CIERRAN_UNO, ["todos", (mod: ModerationActions) => mod.dismissReportsForTarget("listing", REPORTE)] as const];
+  for (const [como, cerrar] of TODOS) {
+    for (const [roto, datos] of [
+      ["el aviso", { reportes: [persona], cerrados: [persona], rpcHandler: avisoRoto }],
+      ["saber de quien es", { reportes: null, cerrados: null, rpcHandler: () => ({ status: 200, body: 1 }) }],
+    ] as const) {
+      // Ocultar lee antes el reporte: esa lectura, si falla, si detiene el cierre.
+      if (como === "resolver y ocultar" && datos.reportes === null) continue;
+      const { mod, sentry, acabar } = await cargarAcciones({
+        roles: [{ role: "admin" }], ...datos, reportes: datos.reportes && [...datos.reportes], cerrados: datos.cerrados && [...datos.cerrados],
+      });
+      assert.deepEqual(await cerrar(mod), { success: true }, `${como}: falla ${roto}`);
+      await acabar();
+      assert.equal(sentry.captureException.llamadas.length, 1, `${como}: falla ${roto}`);
+      const reportado = JSON.stringify(sentry.captureException.llamadas[0]?.[1]);
+      assert.match(reportado, /avisar_a_quien_reporto/);
+      assert.ok(!reportado.includes(ANA));
+    }
+  }
 });
 
 test("restaurar una publicacion que ya eliminaron se explica y no cuenta como fallo", async () => {

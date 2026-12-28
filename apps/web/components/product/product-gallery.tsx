@@ -6,6 +6,7 @@ import { VisibleVideo } from "@/components/product/visible-video";
 import { useRef, useState } from "react";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import { useRouter } from "next/navigation";
 import { ImageOff, Play, Pencil, Save, X, ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
@@ -123,6 +124,8 @@ export function ProductGallery({
   const [lightbox, setLightbox] = useState<number | null>(null);
   useBodyScrollLock(lightbox !== null);
   useCerrarConEscape(lightbox !== null, () => setLightbox(null));
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(lightbox !== null, ventanaRef);
   const router = useRouter();
 
   function swapImages(from: number, to: number) {
@@ -295,11 +298,12 @@ export function ProductGallery({
           onClick={() => setLightbox(null)}
           // Visor a pantalla completa: modal, para que el cromo nativo de iOS no quede encima.
           data-modal-open="true"
+          ref={ventanaRef}
           role="dialog"
           aria-modal="true"
           aria-label="Visor de fotos"
         >
-          <button className="absolute top-4 right-4 text-white/70 hover:text-white" onClick={() => setLightbox(null)}>
+          <button type="button" aria-label="Cerrar" className="absolute top-4 right-4 text-white/70 hover:text-white after:absolute after:-inset-1.5 after:content-['']" onClick={() => setLightbox(null)}>
             <X className="w-8 h-8" />
           </button>
           {isVideo(images[lightbox]!) ? (
