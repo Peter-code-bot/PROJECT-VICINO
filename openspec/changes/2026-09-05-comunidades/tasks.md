@@ -116,7 +116,7 @@
   - [x] `packages/shared/src/validators/moderation.ts` — `REPORT_REASONS_BY_TARGET` (`report-modal.tsx` hace `REPORT_REASONS_BY_TARGET[targetType]` **sin guardia**: si falta la clave es `undefined.map`)
   - [x] `packages/shared/src/validators/moderation.ts` — `REPORT_TARGET_LABELS`
   - [x] `apps/web/app/admin/moderation/actions.ts` — `MODERATION_TARGET`
-  - [ ] `apps/web/app/api/reports/route.ts` — rama de `checkSelfReport` (sin ella cae en el `return "ok"` final y se acepta cualquier uuid inventado: basura en `reports` **más un correo por Resend por cada uno**)
+  - [x] **Resuelto de otra forma:** desde `20261222160000` la base comprueba que lo reportado exista y sea de otra persona; `checkSelfReport` ya no existe. Texto original: `apps/web/app/api/reports/route.ts` — rama de `checkSelfReport` (sin ella cae en el `return "ok"` final y se acepta cualquier uuid inventado: basura en `reports` **más un correo por Resend por cada uno**)
   - [x] `packages/shared/src/validators/community.ts` **y su alta en el barril** `src/index.ts` — un archivo que no está en el barril no existe para la app. Los límites que se declaren ahí son **cosméticos**: los de verdad están en la base
 
 - [ ] **7. Panel de admin** — hoy `apps/web/app/admin/moderation/page.tsx` cuenta con un objeto de **cuatro claves fijas**, así que un `target_type` nuevo no se cuenta en ningún lado y el reporte se vuelve invisible en silencio
@@ -137,7 +137,7 @@
   - [x] Confirmación de borrado que **advierte de la cascada** sobre comentarios ajenos
   - [ ] Estados vacíos de las tres sub-pestañas, incluido el arranque en frío del descubrimiento
   - [ ] Estado sin ubicación: enlazar a `change-location-sheet.tsx`, que ya existe
-  - [x] Deep link de la notificación: `/comunidades/<id>?post=<uuid>`
+  - [x] Deep link de la notificación: `/comunidades/<id>?post=<uuid>` (quedó en `/comunidades/<id>/publicacion/<uuid>`)
   - [ ] `pnpm build` local antes de cada push (`check-rutas.mjs` rompe el build ante un `href` a ruta inexistente)
 
 - [ ] **9. Verificación de cierre**
@@ -160,14 +160,14 @@
   - [ ] ¿El deep link de la notificación abre el hilo directamente?
   - [ ] Sin push (fase 2), ¿basta el badge de notificaciones para que un comentario se entere?
 
-- [ ] **11. Migraciones aparte, que esta entrega destapa pero NO incluye**
-  - [x] **R-01** — pasar las policies de `profiles`, `reviews`, `products_services` y `messages` a `NOT public.autor_vetado_para_mi(...)`. Hoy, si A bloquea a B, **B sigue viendo a A**: el `NOT EXISTS` bidireccional escrito dentro de una policy solo ve la mitad en la que yo bloqueo. Comprobarlo primero con `SET LOCAL ROLE authenticated` y el `sub` del **bloqueado**
-  - [x] **R-04** — `feed_nearby_requests` devuelve la distancia **al metro** con `(CEIL(ST_Distance(...)))::INT`: la pestaña Solicitudes es hoy un trilaterador de domicilios de compradores. El arreglo es una línea
-  - [x] **R-05** — la suspensión (`profiles.is_hidden`) sigue sin impedir publicar en `products_services` y `purchase_requests`. Comunidades lo cierra solo para sí misma
+- [x] **11. Migraciones aparte, que esta entrega destapa pero NO incluye** — las tres están aplicadas; el texto de cada una es el de septiembre, antes del arreglo
+  - [x] **R-01** — **resuelto** en `20260912100000_bloqueo_bidireccional_desde_helper.sql`, con `vicino_guard.bloqueados_conmigo()`. Texto original: pasar las policies de `profiles`, `reviews`, `products_services` y `messages` a `NOT public.autor_vetado_para_mi(...)`. Hoy, si A bloquea a B, **B sigue viendo a A**: el `NOT EXISTS` bidireccional escrito dentro de una policy solo ve la mitad en la que yo bloqueo. Comprobarlo primero con `SET LOCAL ROLE authenticated` y el `sub` del **bloqueado**
+  - [x] **R-04** — **resuelto** en `20260912110000`, y desde `20261206233000` la distancia se mide a la celda pública. Texto original: `feed_nearby_requests` devuelve la distancia **al metro** con `(CEIL(ST_Distance(...)))::INT`: la pestaña Solicitudes es hoy un trilaterador de domicilios de compradores. El arreglo es una línea
+  - [x] **R-05** — **resuelto** en `20260912120000_suspension_impide_escribir.sql`. Texto original: la suspensión (`profiles.is_hidden`) sigue sin impedir publicar en `products_services` y `purchase_requests`. Comunidades lo cierra solo para sí misma
   - [x] ~~**Purga del ledger de cuotas**~~ — ya **no** es una migración aparte. La segunda revisión encontró que "va en el cron de mantenimiento" era prosa que no ejecuta nadie: ninguna migración del repo programaba ese trabajo. El `cron.schedule('purga_community_post_quota', ...)` y el índice que ese `DELETE` necesita entran en `20260912200000`, y el VERIFY falla si el job no está
 
 - [ ] **12. Fase 2 — fuera de alcance, con el camino ya escrito**
-  - [x] Imágenes en publicaciones (`media_assets` con `owner_type = 'community_post'`, bucket **privado propio**; `product-media` no sirve: su policy de DELETE deja a cualquier autenticado borrar cualquier objeto)
+  - [x] Imágenes en publicaciones (quedaron en el bucket privado `community-media`, desde `20260916140000`; la regla de borrado de `product-media` se cerró en `20260714000003`). Texto original: (`media_assets` con `owner_type = 'community_post'`, bucket **privado propio**; `product-media` no sirve: su policy de DELETE deja a cualquier autenticado borrar cualquier objeto)
   - [ ] Push por comentario
   - [x] `nombrar_moderador_comunidad` (aditivo: la columna `role` ya existe, no hay backfill)
   - [ ] Badge de no leídos (`ultima_visita_at` en `community_members`)
