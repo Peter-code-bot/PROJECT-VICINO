@@ -1,7 +1,7 @@
 // PostgreSQL en WASM, sin red, cuentas ni claves reales.
 //
-// Comprueba 20261231004100_subir_archivos_con_cuenta_viva: solo sube archivos quien tiene su cuenta. Una sesion dura hasta
-// una hora mas que la cuenta, y lo que delete-account ya barrio no se vuelve a llenar. Las reglas de cada bucket siguen mandando.
+// Comprueba 20261231004100_subir_archivos_con_cuenta_viva: solo sube archivos quien tiene su cuenta en ese momento, y lo que
+// delete-account ya barrio se queda barrido. Las reglas de cada bucket siguen mandando.
 //
 //   pnpm exec tsx scripts/test-subir-con-cuenta-viva-sql.ts
 import assert from "node:assert/strict";
