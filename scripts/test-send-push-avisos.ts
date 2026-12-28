@@ -17,6 +17,7 @@ import { nombreSinCorreo } from "../packages/shared/src/validators/profile.ts";
 import {
   AVISOS_DE_LA_CAMPANA,
   CITA_EN_EL_CHAT,
+  CITA_EN_EL_CHAT_ANTES,
   avisarTelefonos,
   construirAps,
   contarNoLeidos,
@@ -301,11 +302,12 @@ const SUENAN: Record<string, [interruptor: string, abre: string]> = {
   recordatorio_cita_1d: ["ventas", uuid(7)],
   recordatorio_cita_1h: ["ventas", uuid(7)],
   solicitud_oferta: ["ventas", uuid(8)],
+  recordatorio_cliente: ["ventas", uuid(5)],
   comunidad_evento_recordatorio: ["comunidades", `${uuid(10)}/eventos/${uuid(11)}`],
 };
 
 test("la campana suena en el telefono con su texto y abre lo mismo que al tocarla", async () => {
-  const datos = { appointment_id: uuid(7), request_id: uuid(8), seller_id: uuid(9), community_id: uuid(10), event_id: uuid(11) };
+  const datos = { chat_id: uuid(5), appointment_id: uuid(7), request_id: uuid(8), seller_id: uuid(9), community_id: uuid(10), event_id: uuid(11) };
   assert.deepEqual([...AVISOS_DE_LA_CAMPANA.keys()].sort(), Object.keys(SUENAN).sort());
   for (const [tipo, [interruptor, abre]] of Object.entries(SUENAN)) {
     const { status, avisos, llamadas, preguntas } = await mensajeNuevo(unTelefono, bien, campana(tipo, datos));
@@ -473,9 +475,11 @@ const HECHOS: Array<[hecho: string, filas: object[], aviso: [quien: string, inte
   ["venta vencida", [mensajeDe("vendedor", { message_type: "venta_vencida", es_aviso_automatico: true })], ["comprador", "ventas", "/chat/c1"]],
   ["pago apartado", [deLaBase("comprador", "pago_apartado")], ["vendedor", "ventas", "/chat/c1"]],
   ["pago cobrado", [deLaBase("vendedor", "pago_cobrado")], ["comprador", "ventas", "/chat/c1"]],
-  ["cita nueva", [CITA, constancia("comprador", 'Agende una cita para "Corte de cabello" el 26/12 a las 16:00.')], ["vendedor", "ventas", "/citas"]],
+  ["cita nueva", [CITA, constancia("comprador", 'Agendé una cita para "Corte de cabello" el 26/12 a las 4:00 PM.')], ["vendedor", "ventas", "/citas"]],
+  ["cita nueva, con la app de antes", [CITA, constancia("comprador", 'Agende una cita para "Corte de cabello" el 26/12 a las 16:00.')], ["vendedor", "ventas", "/citas"]],
   ["cita cancelada", [constancia("vendedor", 'Cancelé la cita para "Corte de cabello" del sáb 26 dic a las 4:00 p. m..')], ["comprador", "ventas", "/chat/c1"]],
   ["recordatorio de una cita", [campana("recordatorio_cita_1h", {})], ["clara", "ventas", "/citas"]],
+  ["recordatorio de un cliente", [campana("recordatorio_cliente", { chat_id: uuid(5) })], ["clara", "ventas", `/chat/${uuid(5)}`]],
   ["oferta a una solicitud", [campana("solicitud_oferta", {})], ["clara", "ventas", "/?feed=solicitudes"]],
   ["recordatorio de un evento", [campana("comunidad_evento_recordatorio", { community_id: uuid(10), event_id: uuid(11) })], ["clara", "comunidades", `/comunidades/${uuid(10)}/eventos/${uuid(11)}`]],
 ];
@@ -547,9 +551,11 @@ test("solo lo que escribe una persona es «Mensajes de chat»", () => {
 });
 
 test("en el chat solo se calla lo que ya suena con su propia fila", () => {
-  const texto = `${CITA_EN_EL_CHAT}Corte" el 26/12 a las 16:00.`;
+  const texto = `${CITA_EN_EL_CHAT}Corte" el 26/12 a las 4:00 PM.`;
   assert.equal(yaSuenaPorOtroLado({ message_type: "sale_proposed" }), true);
   assert.equal(yaSuenaPorOtroLado({ message_type: "user_text", es_aviso_automatico: true, texto }), true);
+  // send-push se publica antes que la app: una pestaña abierta sigue mandando el de antes.
+  assert.equal(yaSuenaPorOtroLado({ message_type: "user_text", es_aviso_automatico: true, texto: `${CITA_EN_EL_CHAT_ANTES}Corte" el 26/12 a las 16:00.` }), true);
   for (const suena of [
     { message_type: "user_text", es_aviso_automatico: false, texto }, // lo tecleo alguien
     { message_type: "user_text", texto },

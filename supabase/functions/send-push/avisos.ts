@@ -8,6 +8,7 @@ const ruta = (base: string, id: unknown, lista: string): string =>
   typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id) ? `${base}/${id}` : lista;
 
 const abrirCita = (data: Datos): string => ruta("/citas", data.appointment_id, "/citas");
+const abrirChat = (data: Datos): string => ruta("/chat", data.chat_id, "/chat");
 const abrirSolicitud = (data: Datos): string => ruta("/solicitudes", data.request_id, "/?feed=solicitudes");
 
 /** La pagina del evento; si falta su id, la de su comunidad. */
@@ -34,6 +35,7 @@ export const AVISOS_DE_LA_CAMPANA: ReadonlyMap<string, AvisoDeLaCampana> = new M
   ["recordatorio_cita_1d", { interruptor: "ventas", abre: abrirCita }],
   ["recordatorio_cita_1h", { interruptor: "ventas", abre: abrirCita }],
   ["solicitud_oferta", { interruptor: "ventas", abre: abrirSolicitud }],
+  ["recordatorio_cliente", { interruptor: "ventas", abre: abrirChat }],
   ["comunidad_evento_recordatorio", { interruptor: "comunidades", abre: abrirEvento }],
 ]);
 
@@ -46,7 +48,9 @@ export const interruptorDelMensaje = (mensaje: Datos): "chat" | "ventas" =>
   mensaje.es_aviso_automatico !== true && (mensaje.message_type ?? "user_text") === "user_text" ? "chat" : "ventas";
 
 /** Como empieza el mensaje que deja una cita nueva: avisarCitaEnChat (apps/web/app/(marketplace)/chat/actions.ts). */
-export const CITA_EN_EL_CHAT = 'Agende una cita para "';
+export const CITA_EN_EL_CHAT = 'Agendé una cita para "';
+/** Como empezaba antes de 20261231002500: lo manda todavia quien no ha recargado la app. */
+export const CITA_EN_EL_CHAT_ANTES = 'Agende una cita para "';
 
 /**
  * Los mensajes de un hecho que ya suena con su propia fila, que dice mas: la venta por confirmar
@@ -56,7 +60,8 @@ export const CITA_EN_EL_CHAT = 'Agende una cita para "';
  */
 export const yaSuenaPorOtroLado = ({ message_type, es_aviso_automatico, texto }: Datos): boolean =>
   message_type === "sale_proposed" ||
-  (message_type === "user_text" && es_aviso_automatico === true && String(texto).startsWith(CITA_EN_EL_CHAT));
+  (message_type === "user_text" && es_aviso_automatico === true &&
+    [CITA_EN_EL_CHAT, CITA_EN_EL_CHAT_ANTES].some((inicio) => String(texto).startsWith(inicio)));
 
 // El cliente de supabase-js se usa solo por su forma: from().select()...
 // deno-lint-ignore no-explicit-any

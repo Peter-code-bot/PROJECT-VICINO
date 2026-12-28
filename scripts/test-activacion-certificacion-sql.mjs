@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
+import { diaYHora } from "../apps/web/lib/citas/dia-y-hora.ts";
 
 const db = new PGlite();
 const cuenta = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -12,7 +13,9 @@ const zona = "America/Mexico_City";
 const privada = "actividad_panel_privada";
 const nombre = "20261221210000_activacion_certificar_dias";
 const tarea = "vicino-certificar-activacion-panel";
-const AVISO = 'Agende una cita para "Corte 20% \\ «fino»" el 24/12 a las 10:30.';
+const frase = "20261231002500_aviso_de_cita_y_recordatorio_de_cliente";
+const AVISO = 'Agendé una cita para "Corte 20% \\ «fino»" el 24/12 a las 10:30 AM.';
+const AVISO_DE_ANTES = 'Agende una cita para "Corte 20% \\ «fino»" el 24/12 a las 10:30.';
 
 async function leer(ruta) {
   return readFile(new URL(ruta, import.meta.url), "utf8");
@@ -78,6 +81,19 @@ try {
   const cuerpoRpc = "SELECT prosrc AS valor FROM pg_proc WHERE oid = 'public.obtener_activacion_panel()'::regprocedure";
   const cuerpoOriginal = await valor(cuerpoRpc);
   await db.exec(await leer(`../supabase/migrations/${nombre}.sql`));
+  // La revisión del día, como la dejaron las dos migraciones que la cambiaron después. La segunda trae también el
+  // teléfono: aquí basta con que su tabla y su función existan (scripts/test-avisos-al-telefono-sql.ts lo prueba).
+  await db.exec(`CREATE TABLE ${privada}.interacciones_exclusiones (usuario_id uuid PRIMARY KEY);
+    CREATE TABLE notifications (tipo text);
+    CREATE FUNCTION call_send_push_on_notification() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';`);
+  const oposicion = (await leer("../supabase/migrations/20261222150000_oposicion_en_estadisticas.sql")).replaceAll("\r\n", "\n");
+  await db.exec(oposicion.match(/CREATE OR REPLACE FUNCTION actividad_panel_privada\.activacion_revisar_dia[\s\S]*?\n\$\$;/)[0]);
+  const cuerpoRevision = `SELECT prosrc AS valor FROM pg_proc WHERE oid = '${privada}.activacion_revisar_dia(date)'::regprocedure`;
+  const revisionDeAntes = await valor(cuerpoRevision);
+  const eventos = await leer("../supabase/migrations/20261229000200_recordatorios_de_eventos.sql");
+  await db.exec(eventos.match(/CREATE OR REPLACE TRIGGER push_on_notification_pgnet[^;]*;/)[0]);
+  // Dos veces: la segunda no cambia nada.
+  for (let i = 0; i < 2; i++) await db.exec(await leer(`../supabase/migrations/${frase}.sql`));
 
   const alta = async (n, momento, { perfil = true, anonima = false } = {}) => {
     await db.query(`INSERT INTO auth.users (id, created_at, email_confirmed_at, is_anonymous) SELECT $1, ${momento}, now(), $2`,
@@ -244,6 +260,10 @@ try {
       await mensaje(hora(3, "10:02"), copia);
     });
   }
+  // El aviso dice la hora de la cita: el de otra hora no es el suyo.
+  for (const otra of [AVISO.replace("AM", "PM"), AVISO_DE_ANTES.replace("10:30", "22:30"), AVISO.replace("Agendé", "Agenda")]) {
+    await conCita({}, hora(3, "10:00"), otra);
+  }
   await conCita({}, hora(3, "10:10"));
   await conCita({}, hora(3, "09:59"));
   await conCita({ quien: cuenta(91) }, hora(3, "10:00"));
@@ -299,17 +319,49 @@ try {
   const fuente = await leer("../apps/web/app/(marketplace)/chat/actions.ts");
   const plantilla = fuente.match(/export async function avisarCitaEnChat[\s\S]*?const texto =\s*`([^`]+)`/)?.[1];
   assert.ok(plantilla, "No se encontró el texto de avisarCitaEnChat");
-  const escrito = plantilla.replace("${params.tituloProducto}", "Corte").replace("${cuando}", "24/12").replace("${params.hora}", "10:30");
-  assert.equal(escrito.includes("${"), false, "El aviso tiene un dato que la prueba no conoce");
-  await aislado(async () => {
-    await cita(hora(3, "10:00"));
-    await mensaje(hora(3, "10:00"), escrito);
-    assert.deepEqual(await revisar(await dia(3)), ["avisos_sin_marca"]);
+  const escribir = (fecha, inicia) => {
+    const texto = plantilla.replace("${params.tituloProducto}", "Corte").replace("${diaYHora(params.fecha, params.hora)}", diaYHora(fecha, inicia));
+    assert.equal(texto.includes("${"), false, "El aviso tiene un dato que la prueba no conoce");
+    return texto;
+  };
+  const sinMarca = (opciones, texto) => aislado(async () => {
+    await cita(hora(3, "10:00"), opciones);
+    await mensaje(hora(3, "10:00"), texto);
+    assert.deepEqual(await revisar(await dia(3)), ["avisos_sin_marca"], texto);
   });
+  assert.equal(escribir("2026-12-24", "16:00"), 'Agendé una cita para "Corte" el 24/12 a las 4:00 PM.');
+  for (const inicia of ["00:15", "07:05", "10:30", "12:00", "16:00", "23:45"]) {
+    await sinMarca({ fecha: "2026-03-05", inicia }, escribir("2026-03-05", inicia));
+  }
+  // Quien tenía la app abierta sigue mandando el de antes.
+  await sinMarca({}, AVISO_DE_ANTES);
+  await sinMarca({ inicia: "16:00" }, AVISO_DE_ANTES.replace("10:30", "16:00"));
 
   // 10. No pisa una función que haya cambiado en la base.
   await assert.rejects(async () => db.exec(await leer(`../supabase/migrations/${nombre}.sql`)), /cambió en la base/);
   await db.exec("ROLLBACK");
+
+  // La del texto tampoco, y su reversión deja la revisión como estaba. Se puede correr dos veces.
+  await aislado(async () => {
+    await db.exec(`CREATE OR REPLACE FUNCTION ${privada}.activacion_revisar_dia(p_dia date) RETURNS text[] LANGUAGE sql AS 'SELECT NULL::text[]'`);
+    await assert.rejects(async () => db.exec(await leer(`../supabase/migrations/${frase}.sql`)), /no es el revisado/);
+  });
+  // Si el teléfono ya suena por algo que su lista no trae, se detiene en vez de callarlo.
+  await aislado(async () => {
+    await db.exec("CREATE OR REPLACE TRIGGER push_on_notification_pgnet AFTER INSERT ON notifications FOR EACH ROW WHEN (NEW.tipo IN ('solicitud_oferta', 'uno_de_despues')) EXECUTE FUNCTION call_send_push_on_notification()");
+    await assert.rejects(async () => db.exec(await leer(`../supabase/migrations/${frase}.sql`)), /uno_de_despues/);
+  });
+  const suenan = () => valor("SELECT pg_get_triggerdef(oid) AS valor FROM pg_trigger WHERE tgname = 'push_on_notification_pgnet'");
+  assert.match(await suenan(), /'recordatorio_cliente'/);
+  const regresoFrase = await leer(`../docs/rollback/${frase}_rollback.sql`);
+  await db.exec("CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations (version text)");
+  await db.query("INSERT INTO supabase_migrations.schema_migrations VALUES ($1)", [frase.slice(0, 14)]);
+  for (let i = 0; i < 2; i++) await db.exec(regresoFrase);
+  const sinRetorno = (texto) => texto.replaceAll("\r", "");
+  assert.equal(sinRetorno(await valor(cuerpoRevision)), sinRetorno(revisionDeAntes));
+  assert.doesNotMatch(await suenan(), /'recordatorio_cliente'/);
+  assert.match(await suenan(), /'comunidad_evento_recordatorio'/);
+  assert.equal(await valor("SELECT count(*)::integer AS valor FROM supabase_migrations.schema_migrations"), 0);
 
   // 11. La reversión devuelve la función original, quita la tarea y conserva lo certificado.
   await correr();
