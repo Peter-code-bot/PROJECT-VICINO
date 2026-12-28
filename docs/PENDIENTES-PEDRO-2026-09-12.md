@@ -15,9 +15,8 @@
 
 ## Correo propio, en este orden
 
-1. Pon primero la protección contra abusos en Supabase (*Authentication → Settings → Bot and Abuse
-   Protection*). Antes de encenderla, la web tiene que mandar su comprobante: si no, nadie puede entrar ni
-   crear una cuenta con correo.
+1. Sigue el orden de [PT04-SMTP](planes-2026-09-26/PT04-SMTP.md): primero el código, luego lo que se enciende
+   en Supabase. Al revés, nadie puede entrar ni crear una cuenta con correo.
 2. Decide el tope de correos por hora. No dejes el que aparezca solo.
 3. Entonces, el SMTP de Resend. El dominio tiene que estar verificado ahí.
 

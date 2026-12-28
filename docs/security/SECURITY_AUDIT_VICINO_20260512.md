@@ -146,16 +146,15 @@ Lo que existe HOY en `.env.local`:
 
 > **Corrección del 22-dic-2026 — la fila de `SUPABASE_SERVICE_ROLE_KEY` ya no es vigente.**
 > Era cierta el 12-may-2026 y para la rama `design`, que es lo que mira esta auditoría.
-> Dejó de serlo en julio de 2026: la clave sí llegó al historial de git y hubo que rotarla,
-> así que el «No» de «¿Rotar ahora?» y su motivo ya no aplican. Tampoco sirve el «Cómo
-> rotar» de esa fila: la clave tenía más consumidores que el entorno de Vercel y no se
+> Dejó de serlo después, y la clave se retiró: el «No» de «¿Rotar ahora?» y su motivo ya no
+> aplican. Tampoco sirve el «Cómo rotar» de esa fila: la clave tenía más consumidores que el entorno de Vercel y no se
 > puede anular por separado, de modo que «reset + actualizar Vercel + re-deploy» deja
 > consumidores sin atender.
 >
 > **Lo vigente es [`docs/RUNBOOK-claves-filtradas.md`](../RUNBOOK-claves-filtradas.md)**: trae
-> el inventario de consumidores, el orden de los pasos y el estado, que su encabezado da
-> por **cerrado en producción el 22-nov-2026**. Para cualquier rotación futura se sigue ese
-> runbook, no esta tabla.
+> el orden de los pasos y el estado, **cerrado en producción el 22-nov-2026**. El inventario de
+> consumidores está en el registro privado. Para cualquier rotación futura se sigue ese runbook,
+> no esta tabla.
 >
 > Lo mismo vale para las demás afirmaciones de «limpio» sobre secretos de este reporte
 > (§0, §1, §3 y §5): describen `design` al 12-may-2026, no el repo de hoy. El resto se
