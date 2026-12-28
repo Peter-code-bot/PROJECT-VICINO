@@ -858,6 +858,10 @@ jobs:
       - name: Una solicitud se publica con su funcion
         run: pnpm exec tsx scripts/test-publicar-solicitud-sql.ts
 
+      # Sus categorias tambien (20261231007100).
+      - name: Las categorias de una solicitud se guardan con su funcion
+        run: pnpm exec tsx scripts/test-categorias-de-solicitud-sql.ts
+
       # Las respuestas rapidas del chat (20261226000000): cada quien ve y cambia solo las suyas, hasta 20.
       - name: Respuestas rapidas del chat
         run: pnpm exec tsx scripts/test-respuestas-rapidas-sql.ts
