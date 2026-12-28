@@ -4,6 +4,16 @@ import { createRequire } from "node:module";
 import path from "node:path";
 const localRequire = createRequire(path.resolve(__dirname, "../package.json"));
 const esbuild = localRequire(localRequire.resolve("esbuild", { paths: [localRequire.resolve("tsx")] })) as { build: (options: object) => Promise<{ outputFiles: Array<{ text: string }> }> };
+/** Sentry no cabe en esta pagina: lo que la pantalla de error reporta queda anotado en window.reportes. */
+const reportesALaVista = {
+  name: "reportes-a-la-vista",
+  setup(build: { onResolve: (o: object, f: () => object) => void; onLoad: (o: object, f: () => object) => void }) {
+    build.onResolve({ filter: /^@\/lib\/observability\/reportar$/ }, () => ({ path: "reportar", namespace: "anotado" }));
+    build.onLoad({ filter: /.*/, namespace: "anotado" }, () => ({
+      contents: "export const reportarError=(error,contexto)=>{(window.reportes??=[]).push([error.message,contexto.tags.action]);};",
+    }));
+  },
+};
 let js: string;
 let css: string;
 
@@ -33,6 +43,7 @@ test.beforeAll(async () => {
       window.skeleton=()=>flushSync(()=>root.render(React.createElement(SkeletonLista,{n:3})));`, resolveDir: web, loader: "tsx" },
     bundle: true, write: false, format: "iife", platform: "browser", jsx: "automatic",
     tsconfig: path.join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [reportesALaVista],
   });
   js = result.outputFiles[0].text;
   // Usar CSS real; Tailwind se compila con los plugins ya instalados.
@@ -89,4 +100,5 @@ test('DOM accesible, reduced motion y animaciones desactivadas; reintento funcio
   await page.evaluate(() => (window as unknown as { errorPage: () => void }).errorPage());
   await page.getByRole('button', { name: 'Reintentar' }).click();
   expect(await page.evaluate(() => (window as unknown as { retried: boolean }).retried)).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { reportes: string[][] }).reportes)).toEqual([['synthetic', 'pantallaDeError']]);
 });
