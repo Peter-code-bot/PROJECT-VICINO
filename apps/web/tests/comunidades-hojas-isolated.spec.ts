@@ -1,6 +1,7 @@
 /**
- * Las hojas de Administrar y la foto ampliada del muro en un telefono, con la barra de abajo puesta: los componentes y
- * el CSS de verdad, y las acciones de servidor, el mapa y Next sustituidos. Sin servidor, sin cuentas y sin .env.
+ * Las hojas de Administrar, la foto ampliada del muro y el filtro de categorias en un telefono, con la barra de abajo
+ * puesta: los componentes y el CSS de verdad, y las acciones de servidor, el mapa y Next sustituidos. Sin servidor, sin
+ * cuentas y sin .env.
  *
  * La barra (BottomNav) va despues del contenido en la pagina: una hoja en su misma capa le queda debajo, y la barra
  * tapa los botones que la hoja tenga hasta abajo. A 375 px, «Crear evento» no se podia tocar.
@@ -71,19 +72,21 @@ const ENTRADA = `
   import { EventoFormSheet } from "./components/comunidades/eventos/evento-form-sheet";
   import { ImagenesPublicacion } from "./components/comunidades/post-card";
   import { BottomNav } from "./components/layout/bottom-nav";
+  import { FiltroCategoriasDrawer } from "./components/shared/filtro-categorias-drawer";
 
   const EVENTO = { id: "e1", titulo: "Limpieza del parque", asistentes_count: ${VAN}, cupo: null };
   const HOJAS = {
     evento: <EventoFormSheet communityId="00000000-0000-4000-8000-000000000001" evento={null} open onClose={() => {}} />,
     asistentes: <AsistentesSheet evento={EVENTO} open onClose={() => {}} />,
     foto: <ImagenesPublicacion rutas={["uno.jpg"]} autorNombre="Ana" />,
+    filtro: <FiltroCategoriasDrawer seleccionadas={[]} onAplicar={() => {}} />,
   };
   // La barra va despues del contenido, como en app/(marketplace)/layout.tsx.
   window.montar = (cual) =>
     createRoot(document.getElementById("root")).render(<><main>{HOJAS[cual]}</main><BottomNav isVendedor /></>);
 `;
 
-type Hoja = "evento" | "asistentes" | "foto";
+type Hoja = "evento" | "asistentes" | "foto" | "filtro";
 type Ventana = Window & { montar: (cual: Hoja) => void };
 
 let script: string;
@@ -137,6 +140,7 @@ test.beforeAll(async () => {
 @source "../components/comunidades/admin/asistentes-sheet.tsx";
 @source "../components/comunidades/eventos";
 @source "../components/comunidades/post-card.tsx";
+@source "../components/shared/filtro-categorias-drawer.tsx";
 @source "../components/ui";`,
   );
   const tailwind = requireLocal("@tailwindcss/postcss") as () => unknown;
@@ -218,4 +222,25 @@ test("Asistentes: «Cargar más» se toca aunque este la barra", async ({ page }
 
   await expect(hoja.getByRole("listitem")).toHaveCount(VAN);
   expect(await pestanasQueAsoman(page)).toEqual([]);
+});
+
+test("Filtro de categorías: con teclado, el foco se queda dentro, sin anillo, y al cerrar regresa", async ({ page }) => {
+  await abrir(page, "filtro");
+  const boton = page.getByTestId("filtro-categorias-trigger");
+  await boton.focus();
+  await page.keyboard.press("Enter");
+
+  const hoja = page.getByRole("dialog", { name: "Categorías" });
+  await expect(hoja).toBeFocused();
+  expect(await hoja.evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).borderRadius])).toEqual(["none", "0px"]);
+
+  // Hacia atrás desde la hoja va a su último botón; de ahí, hacia adelante, al primero.
+  await page.keyboard.press("Shift+Tab");
+  await expect(hoja.getByRole("button", { name: "Aplicar" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(hoja.getByRole("button", { name: "Cerrar" })).toBeFocused();
+
+  await page.keyboard.press("Escape");
+  await expect(hoja).toHaveCount(0);
+  await expect(boton).toBeFocused();
 });
