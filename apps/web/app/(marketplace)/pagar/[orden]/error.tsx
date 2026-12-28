@@ -5,6 +5,7 @@ import type { ErrorInfo } from "next/error";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { TOPE_ACCION_MS } from "@/lib/auth/con-tope";
+import { useReportarPantallaDeError } from "@/lib/observability/use-reportar-pantalla-de-error";
 import { cn } from "@/lib/utils";
 
 const accion =
@@ -18,7 +19,8 @@ const accion =
 const usados = new WeakSet<ErrorInfo["retry"]>();
 
 /** La orden no se pudo leer. Quien vuelve del banco no sabe si pago: puede reintentar o verlo en el chat. */
-export default function PagarError({ retry }: ErrorInfo) {
+export default function PagarError({ error, retry }: ErrorInfo) {
+  useReportarPantallaDeError(error);
   const [sigueSinCargar, setSigueSinCargar] = useState(() => usados.has(retry));
   const [reintentando, setReintentando] = useState(false);
 

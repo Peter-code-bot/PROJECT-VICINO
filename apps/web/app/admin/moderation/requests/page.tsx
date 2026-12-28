@@ -6,6 +6,7 @@ import { formatDate, publicProfileName, REPORT_REASON_LABELS, type ReportReason 
 import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
 import { nombreDeReportero, reporterosPorId } from "@/lib/admin/reporteros";
 import { reportadosPorSeguridadInfantil } from "@/lib/admin/seguridad-infantil";
+import { esPiezaInterna } from "@/lib/auth/destino-seguro";
 import { requireAdminOrModeratorPage } from "@/lib/auth/require-admin-or-moderator-page";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ReportRowActions } from "../report-row-actions";
@@ -102,7 +103,7 @@ export default async function RequestsModerationPage() {
                       <p className="text-sm whitespace-pre-wrap break-words">{una.description}</p>
                     )}
                     {una.image_url && (
-                      <a href={una.image_url} target="_blank" rel="noopener noreferrer" className="block w-fit">
+                      <a href={esPiezaInterna(una.image_url) ? undefined : una.image_url} target="_blank" rel="noopener noreferrer" className="block w-fit">
                         {/* La foto tal cual se subió, sin pasar por el optimizador. */}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img

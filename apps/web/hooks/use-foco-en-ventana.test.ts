@@ -219,6 +219,7 @@ const VENTANAS: Record<string, string> = {
   "components/profile/avatar-cropper-modal.tsx": "mounted && open && !!imageSrc",
   "app/(marketplace)/chat/[id]/message-photos.tsx": "abierta !== null",
   "components/solicitudes/create-request-drawer.tsx": "mounted",
+  "components/shared/filtro-categorias-drawer.tsx": "abierto",
 };
 
 for (const [archivo, cuando] of Object.entries(VENTANAS)) {

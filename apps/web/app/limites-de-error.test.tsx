@@ -31,6 +31,8 @@ import ErrorDePagina from "@/app/error";
 import ErrorDeTodo from "@/app/global-error";
 import ReviewError from "@/app/(account)/historial/review/error";
 import PagarError from "@/app/(marketplace)/pagar/[orden]/error";
+import { cargarReal, espia } from "@/lib/pruebas/cargar-real";
+import { conEfectos, pintorDeCliente } from "@/lib/pruebas/pintar-cliente";
 
 /** Un error.tsx: Next lo pinta con las props de su límite de error. */
 type LimiteDeError = (props: ErrorInfo) => ReactNode;
@@ -161,6 +163,31 @@ for (const [ruta, componente] of LIMITES.slice(0, 3)) {
     const { className, disabled } = buscar(pintar(componente, props, true), (elemento) => elemento.type === "button")!.props;
     assert.equal(disabled, undefined, "desactivado soltaria el foco");
     assert.doesNotMatch(String(className), /opacity/);
+  });
+}
+
+for (const [ruta] of LIMITES.filter(([, componente]) => componente !== ErrorDeTodo)) {
+  test(`${ruta}: lo que la tumbó en el teléfono se reporta una vez; lo que ya reportó el servidor y un corte de red, no`, async () => {
+    const reportarError = espia();
+    const pintor = pintorDeCliente();
+    const { react, correr } = conEfectos(pintor.react);
+    const { default: Pantalla } = await cargarReal<{ default: (props: ErrorInfo) => unknown }>(ruta, {
+      stubs: {
+        react,
+        "next/navigation": { useSearchParams: () => new URLSearchParams() },
+        "@/lib/observability/reportar": { reportarError },
+      },
+    });
+    const caer = (error: unknown) => {
+      pintor.montar(Pantalla, { error, reset() {}, retry() {} }).arbol();
+      correr();
+    };
+    const roto = new TypeError("x.map no es una función");
+    caer(roto);
+    caer(roto);
+    caer(Object.assign(new Error("An error occurred in the Server Components render."), { digest: "1234567" }));
+    caer(new TypeError("Failed to fetch"));
+    assert.deepEqual(reportarError.llamadas, [[roto, { tags: { action: "pantallaDeError" } }]]);
   });
 }
 

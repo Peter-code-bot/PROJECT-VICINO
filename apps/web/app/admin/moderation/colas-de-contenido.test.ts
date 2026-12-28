@@ -97,7 +97,7 @@ async function filas(cola: string, tabla: string, contenido: Fila) {
   const ReportRowActions = () => null;
   const { default: Pagina } = await cargarReal<{ default: () => Promise<ReactElement> }>(`app/admin/moderation/${cola}/page.tsx`, {
     aislarEntrada: {
-      reales: ["@vicino/shared", "@/lib/auth/require-admin-or-moderator-page", "@/lib/admin/reporteros", "@/lib/admin/seguridad-infantil"],
+      reales: ["@vicino/shared", "@/lib/auth/require-admin-or-moderator-page", "@/lib/auth/destino-seguro", "@/lib/admin/reporteros", "@/lib/admin/seguridad-infantil"],
     },
     stubs: {
       "@sentry/nextjs": sentryEspia(),
@@ -109,7 +109,12 @@ async function filas(cola: string, tabla: string, contenido: Fila) {
     },
   });
   const arbol = await Pagina();
-  return { texto: textoDe(arbol), oculto: buscarElementos(arbol, ReportRowActions)[0]?.props?.targetHidden };
+  return {
+    texto: textoDe(arbol),
+    oculto: buscarElementos(arbol, ReportRowActions)[0]?.props?.targetHidden,
+    fotos: buscarElementos(arbol, "img").map((foto) => foto.props?.src),
+    enlaces: buscarElementos(arbol, "a").map((enlace) => enlace.props?.href),
+  };
 }
 
 const ANA = { nombre: "Ana Ruiz", es_vendedor: false, seller_type: null, nombre_negocio: null };
@@ -135,6 +140,16 @@ test("una solicitud reportada enseña lo que pide y de quién es; cerrada o venc
   for (const status of ["closed", "expired"]) {
     assert.equal((await filas("requests", "purchase_requests", { ...solicitud, status })).oculto, true, status);
   }
+});
+
+test("la foto de una solicitud reportada se ve siempre, y se abre aparte solo si su dirección puede ser la de una foto", async () => {
+  const con = async (image_url: string) => {
+    const { fotos, enlaces } = await filas("requests", "purchase_requests", { title: "Busco una silla", description: null, image_url, status: "open", expires_at: "2099-01-01T00:00:00Z", pide: ANA });
+    assert.deepEqual(fotos, [image_url]);
+    return enlaces;
+  };
+  assert.deepEqual(await con("https://fotos.invalid/silla.jpg"), ["https://fotos.invalid/silla.jpg"]);
+  assert.deepEqual(await con("https://fotos.invalid/_interno"), [undefined]);
 });
 
 test("una reseña reportada enseña sus fotos, y las de seguridad infantil solo a un admin", async () => {

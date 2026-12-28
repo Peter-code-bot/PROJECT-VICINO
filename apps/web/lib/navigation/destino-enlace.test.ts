@@ -35,6 +35,17 @@ test("una ruta que el navegador leeria como otro host no navega", () => {
   assert.equal(destinoDeEnlace("https://www.vicinomarket.com/" + BARRA_INVERTIDA + "evil.example/x"), null);
 });
 
+test("un enlace a las piezas internas no navega, venga de donde venga", () => {
+  for (const url of [
+    "https://vicinomarket.com/_interno?q=1",
+    "https://www.vicinomarket.com/%5Finterno",
+    "https://vicinomarket.com/perfil/../_next/x",
+    "https://vicinomarket.com/%2F_interno",
+    "vicino://app/_interno?q=1",
+  ]) assert.equal(destinoDeEnlace(url), null, url);
+  assert.equal(destinoDeEnlace("https://vicinomarket.com/comida/_pan"), "/comida/_pan");
+});
+
 test("las barras codificadas siguen siendo una ruta interna", () => {
   assert.equal(destinoDeEnlace("https://vicinomarket.com/%2F%2Fevil.example"), "/%2F%2Fevil.example");
 });

@@ -5,8 +5,10 @@ import type { ErrorInfo } from "next/error";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { historialHref, parseHistorialLocation } from "@/lib/historial/navigation";
+import { useReportarPantallaDeError } from "@/lib/observability/use-reportar-pantalla-de-error";
 
-export default function ReviewError({ retry }: ErrorInfo) {
+export default function ReviewError({ error, retry }: ErrorInfo) {
+  useReportarPantallaDeError(error);
   const params = useSearchParams();
   // `retry` vuelve a pedir la página dentro de una transición: esta sigue pendiente hasta que la respuesta llega.
   const [reintentando, startTransition] = useTransition();

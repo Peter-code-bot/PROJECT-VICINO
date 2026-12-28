@@ -11,7 +11,8 @@ import { fileURLToPath } from "node:url";
 test("recuperación llega a contraseña y conserva siguiente ruta interna", () => {
   assert.equal(destinoCallbackSeguro("/reset-password?next=%2Fbuscar%3Fq%3Dmesa"), "/reset-password?next=%2Fbuscar%3Fq%3Dmesa");
   assert.equal(destinoCallbackSeguro("/reset-password?next=%2F%2Fevil.invalid"), "/reset-password?next=%2F");
-  for (const input of ["//evil.invalid", "https://evil.invalid", "/login", "/register"]) assert.equal(destinoCallbackSeguro(input), "/");
+  assert.equal(destinoCallbackSeguro("/reset-password?next=%2F_interno"), "/reset-password?next=%2F");
+  for (const input of ["//evil.invalid", "https://evil.invalid", "/login", "/register", "/_interno"]) assert.equal(destinoCallbackSeguro(input), "/");
 });
 test("lookup se detiene sin limitador, ante caída y ante exceso", async () => {
   assert.equal((await enforceStrict(null, "test")).ok, false);

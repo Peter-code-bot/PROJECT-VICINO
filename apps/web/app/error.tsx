@@ -2,9 +2,11 @@
 
 import { useTransition } from "react";
 import type { ErrorInfo } from "next/error";
+import { useReportarPantallaDeError } from "@/lib/observability/use-reportar-pantalla-de-error";
 import { PAGINA_NO_CARGO } from "@/lib/textos-de-error";
 
-export default function ErrorDePagina({ retry }: ErrorInfo) {
+export default function ErrorDePagina({ error, retry }: ErrorInfo) {
+  useReportarPantallaDeError(error);
   // `retry` vuelve a pedir la página dentro de una transición: esta sigue pendiente hasta que la respuesta llega.
   const [reintentando, startTransition] = useTransition();
   return (
