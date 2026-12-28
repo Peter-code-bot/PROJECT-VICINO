@@ -386,6 +386,12 @@ async function contar(limit: Ratelimit, identifier: string): Promise<{ success: 
   if (antes > 0) sinPreguntarHasta = Date.now() + PAUSA_MS;
   try {
     const respuesta = await limit.limit(identifier);
+    // Ya estaba al tope: lo recuerda el SDK sin preguntarle a Redis, asi que no dice si volvio.
+    // La pregunta le toca a la siguiente.
+    if (respuesta.reason === "cacheBlock") {
+      if (antes > 0) sinPreguntarHasta = 0;
+      return respuesta;
+    }
     if (respuesta.reason !== "timeout") {
       fallosSeguidos = 0;
       sinPreguntarHasta = 0;

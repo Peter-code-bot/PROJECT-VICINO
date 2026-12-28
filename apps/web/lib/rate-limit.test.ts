@@ -122,7 +122,7 @@ test("si Upstash rechaza la peticion, los logs dicen por que y no de quien era",
 async function conUpstashLocal(
   estado: (peticion: number) => number,
   fn: (rl: RateLimit) => Promise<void>,
-  quedan = 4,
+  quedan: number | (() => number) = 4,
   stubs: Record<string, object> = {},
 ) {
   const recibidas: string[][] = [];
@@ -134,7 +134,7 @@ async function conUpstashLocal(
       peticiones += 1;
       const ordenes = JSON.parse(cuerpo) as string[][];
       recibidas.push(...ordenes);
-      const bien = ordenes.map(([orden]) => ({ result: orden === "evalsha" ? [quedan, 5] : 1 }));
+      const bien = ordenes.map(([orden]) => ({ result: orden === "evalsha" ? [typeof quedan === "function" ? quedan() : quedan, 5] : 1 }));
       const codigo = estado(peticiones);
       if (codigo === 0) return;
       respuesta.writeHead(codigo, { "content-type": "application/json" });
@@ -329,6 +329,27 @@ test("el equipo se entera una vez por caida, sin nada de la persona, y un tropie
     assert.equal(sentry.captureMessage.llamadas.length, 2);
   }, 4, { "@sentry/nextjs": sentry });
   assert.doesNotMatch(JSON.stringify([sentry.captureMessage.llamadas, consola.map(({ mock }) => mock.calls.map((una) => una.arguments.map(String)))]), /ana/);
+});
+
+test("quien ya estaba al tope no cuenta como que Redis contesto: el equipo se entera igual", async (t) => {
+  callar(t);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 5, 18) });
+  const sentry = sentryEspia();
+  let codigo = 200;
+  let quedan = -1;
+  await conUpstashLocal(() => codigo, async (rl) => {
+    // Al tope con Redis bien: el SDK lo recuerda y ya no le pregunta por esta persona.
+    assert.equal((await rl.check(rl.authRateLimit, "auth:insiste")).success, false);
+    quedan = 4;
+    codigo = 503;
+    for (let vuelta = 0; vuelta < 3; vuelta += 1) {
+      assert.equal((await rl.enforce(rl.authRateLimit, "auth:insiste")).ok, false, "sigue al tope");
+      assert.equal((await rl.check(rl.paginaRateLimit, "pagina:otra")).success, true);
+      t.mock.timers.tick(31_000);
+    }
+    await new Promise((listo) => setTimeout(listo, 20));
+  }, () => quedan, { "@sentry/nextjs": sentry });
+  assert.equal(sentry.captureMessage.llamadas.length, 1);
 });
 
 test("lo que no se hace sin tope sigue cerrado aunque los demas ya cuenten en memoria, y al volver Redis abre de inmediato", async (t) => {
