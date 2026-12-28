@@ -37,6 +37,9 @@ export const REVERSION_DE_CON_CLAVE = "docs/rollback/20261231001300_lista_de_tie
 /** Y la de borrar: un mensaje, una conversacion, o una cuenta con todo lo suyo. */
 export const BORRAR = "supabase/migrations/20261231001100_borrar_en_las_redes.sql";
 export const REVERSION_DE_BORRAR = "docs/rollback/20261231001100_borrar_en_las_redes_rollback.sql";
+/** Y la de las respuestas automaticas: no dejan leida la conversacion. */
+export const AUTOMATICAS = "supabase/migrations/20261231004500_redes_respuestas_automaticas.sql";
+export const REVERSION_DE_AUTOMATICAS = "docs/rollback/20261231004500_redes_respuestas_automaticas_rollback.sql";
 
 export const PAPELES = ["anon", "authenticated", "service_role"] as const;
 export type Papel = (typeof PAPELES)[number];
@@ -196,7 +199,7 @@ export async function crearBaseDeRedes(): Promise<PGlite> {
  * Las de «Mis redes», en el orden en que se ponen en la base de verdad: con la ultima quedan las funciones de hoy. BORRAR lleva un
  * numero menor que CON_CLAVE, pero se pone despues. No escriben las mismas funciones.
  */
-const HASTA_HOY: readonly string[] = [MIGRACION, SOLTAR, AVISOS, AL_DIA, A_TODOS, CON_CLAVE, BORRAR];
+const HASTA_HOY: readonly string[] = [MIGRACION, SOLTAR, AVISOS, AL_DIA, A_TODOS, CON_CLAVE, BORRAR, AUTOMATICAS];
 
 /**
  * Las que le faltan a una base para tener las funciones de hoy: todas, o las que van despues de esa. Se detiene si otra migracion

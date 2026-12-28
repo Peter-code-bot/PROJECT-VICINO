@@ -14,7 +14,7 @@ import { CLIENTA, conversacionesEn, hace, nuevoId, tabla, unico, type Suceso, ty
 import { MOTIVOS, revisarLimpieza } from "./lib/limpieza-de-redes.mjs";
 import { aplicar, leerDelRepo, revertir } from "./lib/pglite-moderacion";
 import {
-  ADMIN, AL_DIA, AVISOS, A_TODOS, BORRAR, CON_CLAVE, MIGRACION, PAPELES, REVERSION_DE_AL_DIA, REVERSION_DE_AVISOS, REVERSION_DE_BORRAR, SOLTAR, TEXTOS,
+  ADMIN, AL_DIA, AVISOS, A_TODOS, BORRAR, CON_CLAVE, MIGRACION, PAPELES, REVERSION_DE_AL_DIA, REVERSION_DE_AUTOMATICAS, REVERSION_DE_AVISOS, REVERSION_DE_BORRAR, SOLTAR, TEXTOS,
   avisoDeCuentaDeWhatsApp, avisoDeWhatsApp, cargarCofre, crearBaseDeRedes, foto, idDeMeta, lasQueSiguen, llamar, nuevaLlave, nuevaTienda,
   rechaza, type Fila, type Papel, type Red,
 } from "./lib/pglite-redes";
@@ -1038,6 +1038,12 @@ const COLUMNAS = ["canales_whatsapp conectada_at", "conversaciones_meta borrada_
 type Foto = Awaited<ReturnType<typeof foto>>;
 const sinCuerpos = ({ funciones, ...resto }: Foto) => ({ ...resto, funciones: funciones.map(({ cuerpo: _, ...ficha }) => ficha) });
 const cuerpos = ({ funciones }: Foto) => new Map(funciones.map(({ firma, cuerpo }) => [firma, cuerpo]));
+
+// Desde aqui se mira solo lo de esta migracion: se quita la que vino despues.
+test("la que le sigue se revierte primero", async () => {
+  await rechaza(revertir(db, REVERSION_DE_BORRAR), "P0001");
+  await revertir(db, REVERSION_DE_AUTOMATICAS);
+});
 
 test("cambia once funciones por dentro y agrega tres; las columnas, y nada mas", async () => {
   const [de, a] = [await foto(deAntes), await foto(db)];

@@ -13,7 +13,8 @@ lista de chats de VICINO, junto a los de WhatsApp, y lo contesta desde ahí.
 - Contesta con texto dentro de las **24 horas** siguientes al último mensaje de la persona. Es la
   regla de Meta: fuera de ese plazo la pantalla lo dice antes de escribir y la base lo rechaza.
 - Lo que el negocio contesta desde su teléfono, en Instagram o en Facebook, también aparece, y deja
-  leída la conversación.
+  leída la conversación. Lo que sale en los primeros 15 segundos puede ser un saludo automático: se ve, pero
+  la conversación sigue sin leer (migración `20261231004500`).
 - Muestra entregado y leído (Instagram solo avisa de leído), las ediciones y los borrados: si la
   persona borra un mensaje, su texto se borra aquí también. Las ediciones de un Instagram que conectó
   su tienda desde «Mis redes» no llegan: con esa forma de entrar Meta no las avisa.
@@ -382,9 +383,10 @@ aviso que Meta repita no la llene otra vez, y la quita la tarea `limpiar-mis-red
 - `/eliminar-cuenta` y la página de cada solicitud ya dicen cómo se borra lo de las redes. La primera,
   con cualquiera de los tres interruptores prendido. Falta ensayarlo una vez con alguien que no tiene
   cuenta de VICINO y solo escribió por Instagram o Messenger.
-- Falta ver qué pasa con las respuestas automáticas de Instagram, de la página y de WhatsApp Business.
-  Meta no dice si contestó una persona: si las manda como las demás, también dejan leída la
-  conversación, y nadie la ha visto.
+- Meta no documenta cómo avisa de una respuesta automática (de Instagram, de la página o de WhatsApp
+  Business), ni dice si contestó una persona. Por eso se decide por la hora: lo de los primeros 15 segundos
+  no la deja leída. Una automática que tarde más sí la dejaría: al probar con una cuenta de verdad, ver a los
+  cuántos segundos llega el saludo.
 - `/api/cron/whatsapp-latido`, que avisa si una cuenta deja de recibir, solo mira WhatsApp, y
   `/api/cron/redes-revision` comprueba que Meta siga mandando los mensajes de las cuentas que conectó
   cada tienda desde «Mis redes» y de las de Instagram y Messenger que conectó el equipo. De las del

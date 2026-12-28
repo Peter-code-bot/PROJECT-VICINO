@@ -27,6 +27,7 @@ const REVERSION_SEGUNDA = path.join(RAIZ, "docs", "rollback", "20261223235800_re
 const SIGUIENTES = [
   "20261228000000_redes_del_vendedor.sql", "20261228001000_redes_soltar_una_cuenta.sql", "20261229000300_avisos_de_meta.sql",
   "20261231000600_redes_whatsapp_al_dia.sql", "20261231001100_borrar_en_las_redes.sql",
+  "20261231004500_redes_respuestas_automaticas.sql",
 ];
 // La de borrar cambia tambien la bandeja de WhatsApp, y se detiene si no esta como la dejaron estas.
 const DE_WHATSAPP = [
@@ -392,7 +393,7 @@ async function principal() {
   await q(`UPDATE public.profiles SET is_hidden = false WHERE id = $1`, [A]);
   await como("authenticated", D, `SELECT public.cambiar_estado_canal_meta($1, false)`, [canalIg]);
   await esperaError("authenticated", A, `SELECT public.preparar_envio_meta($1,$2)`, [cIg.id, "hola"], "55000", "con el canal en pausa tampoco");
-  r = await ingerir(aviso("instagram", [mensaje("instagram", { mid: nuevoMid("ig"), text: "sigues ahi?" }, { ts: Date.now() - 1000 })]));
+  r = await ingerir(aviso("instagram", [mensaje("instagram", { mid: nuevoMid("ig"), text: "sigues ahi?" }, { ts: Date.now() - 30_000 })]));
   ok(r.nuevos === 1, "pero lo que llega se guarda", r);
   await como("authenticated", D, `SELECT public.cambiar_estado_canal_meta($1, true)`, [canalIg]);
   await esperaError("authenticated", A, `SELECT public.cambiar_estado_canal_meta($1, true)`, [canalIg], "42501", "el negocio no quita la pausa");
@@ -403,7 +404,7 @@ async function principal() {
   fila = await porMid(desdeLaApp);
   cIg = await conv(CLIENTE_IG);
   ok(r.ecos === 1 && r.nuevos === 0 && fila.direccion === "saliente" && fila.estado === "enviado" && fila.enviado_por === null, "sale como suyo, no como del cliente", fila);
-  ok(cIg.no_leidos === 0 && cIg.ultimo_mensaje_texto === "Te contesto desde el telefono", "y la deja leida: contesto despues de lo ultimo que le escribieron", cIg);
+  ok(cIg.no_leidos === 0 && cIg.ultimo_mensaje_texto === "Te contesto desde el telefono", "y la deja leida: contesto un rato despues de lo ultimo que le escribieron", cIg);
   ok((await q(`SELECT count(*)::int n FROM public.conversaciones_meta WHERE contacto_id = $1`, [IG]))[0].n === 0, "ni abre una conversacion consigo mismo");
 
   console.log("== el aviso de Meta y nuestro cierre llegan en cualquier orden");
@@ -631,7 +632,7 @@ async function principal() {
   ok((await q(`SELECT (SELECT count(*) FROM public.canales_meta) + (SELECT count(*) FROM public.conversaciones_meta) + (SELECT count(*) FROM public.mensajes_meta) AS n`))[0].n == 0, "al borrar la cuenta no queda nada suyo");
   await db.exec(`CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY);
     INSERT INTO supabase_migrations.schema_migrations VALUES ('20261222210000'), ('20261222235500'), ('20261223235800'),
-      ('20261228000000'), ('20261228001000'), ('20261229000300'), ('20261231000600'), ('20261231001100');`);
+      ('20261228000000'), ('20261228001000'), ('20261229000300'), ('20261231000600'), ('20261231001100'), ('20261231004500');`);
   // Primero las de las que siguieron, de la ultima a la primera.
   for (const archivo of [...SIGUIENTES].reverse()) await db.exec(fs.readFileSync(path.join(RAIZ, "docs", "rollback", `${sinExtension(archivo)}_rollback.sql`), "utf8"));
   const reversionSegunda = fs.readFileSync(REVERSION_SEGUNDA, "utf8");

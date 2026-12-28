@@ -867,6 +867,11 @@ jobs:
       - name: Borrar los avisos guardados de WhatsApp
         run: pnpm exec tsx scripts/test-borrar-avisos-de-whatsapp-sql.ts
 
+      # Un saludo automatico no deja leida una conversacion (20261231004500): lo que sale de la cuenta en los primeros 15
+      # segundos se ve, pero sigue sin leer. Lo que se contesta despues, si la deja leida.
+      - name: Respuestas automaticas de las redes
+        run: pnpm exec tsx scripts/test-respuestas-automaticas-sql.ts
+
       # El viaje para dar el permiso, de punta a punta con un Meta fingido: el dominio
       # aparte, el boleto y la cookie de una sola vez, la vuelta, cancelar y confirmar.
       - name: Viaje para conectar una red
