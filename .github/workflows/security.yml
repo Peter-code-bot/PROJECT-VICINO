@@ -534,6 +534,8 @@ jobs:
       # por su nombre, pasarselas a alguien y quien las hereda),
       # scripts/test-comunidades-ver-y-nombrar-sql.ts (20261231002200: quien ve una
       # publicacion y quien nombra moderadores),
+      # scripts/test-comunidades-leer-con-la-misma-regla-sql.ts (20261231005100:
+      # leer publicaciones, fotos y videos sigue esa misma regla),
       # scripts/test-comunidades-como-tiene-que-quedar-sql.ts (20261231003500:
       # repetir «Unete» o «Me gusta» no lo deshace) y
       # scripts/test-comunidades-descubrir-mas-sql.ts (20261231003600: lo que
