@@ -18,7 +18,11 @@ import { REPO_ROOT, CONFIG_DIR } from './lib.mjs';
 
 const require = createRequire(path.join(REPO_ROOT, 'apps', 'web', 'package.json'));
 const { chromium } = require('@playwright/test');
-const BASE = process.env.E2E_BASE || 'https://vicinomarket.com';
+const BASE = process.env.E2E_BASE;
+if (!BASE) {
+  console.error('Falta E2E_BASE: el despliegue que se prueba. En localhost no hay claves de Apple y no saldria ninguna ciudad.');
+  process.exit(2);
+}
 const OUT = path.join(CONFIG_DIR, 'e2e');
 const CIUDADES = (process.env.E2E_CIUDADES || 'Villahermosa|Mérida|Monterrey').split('|');
 // La cookie guarda "lat,lng,..." y no el nombre: se comprueba que el punto
