@@ -45,7 +45,7 @@ GRANT UPDATE (status) ON public.purchase_requests TO authenticated;
 DO $despues$
 BEGIN
   IF (SELECT array_agg(a.attname::text) FROM pg_catalog.pg_attribute a
-       WHERE a.attrelid = 'public.purchase_requests'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+       WHERE a.attrelid = 'public.purchase_requests'::regclass AND a.attnum > 0
          AND has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE')) IS DISTINCT FROM ARRAY['status']
      OR has_any_column_privilege('anon', 'public.purchase_requests', 'UPDATE')
      OR NOT has_table_privilege('service_role', 'public.purchase_requests', 'UPDATE')

@@ -40,6 +40,13 @@ async function main() {
     const antes = { ...(await estado(db)), columnas: await escribe("authenticated") };
     const prueba = (nombre: string, fn: () => Promise<void>) => check(nombre, () => deshaciendo(db, fn));
 
+    await check("el texto no lleva ninguna orden de borrar, y una columna que ya no existe no la detiene", () => deshaciendo(db, async () => {
+      assert.doesNotMatch(await leerDelRepo(MIGRACION), /delete|drop|truncate/i);
+      await db.exec("alter table public.purchase_requests add column sobra int; alter table public.purchase_requests drop column sobra");
+      await db.exec(await leerDelRepo(MIGRACION));
+      assert.deepEqual(await escribe("authenticated"), ["status"]);
+    }));
+
     await check("se aplica, y otra vez encima; solo cambian su regla de escritura y las columnas que se escriben", async () => {
       await aplicar(db, MIGRACION);
       const despues = await estado(db);
