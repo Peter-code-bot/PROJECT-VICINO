@@ -146,6 +146,16 @@ async function main() {
       }
     });
 
+    await check("se niega si una de las de cada quien no dice con que se escribe", async () => {
+      await db.exec(`begin; drop policy "Users can update own verification" on public.seller_verification;
+        create policy "Users can update own verification" on public.seller_verification for update to authenticated using ((select auth.uid()) = user_id);`);
+      try {
+        await assert.rejects(db.exec(await leerDelRepo(MIGRACION)), /Users can update own verification.*No se aplica nada/s);
+      } finally {
+        await db.exec("rollback;");
+      }
+    });
+
     await check("la reversion deja todo como estaba, y se puede repetir", async () => {
       await revertir(db, REVERSION);
       await revertir(db, REVERSION);

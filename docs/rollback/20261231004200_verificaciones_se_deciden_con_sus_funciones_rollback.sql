@@ -1,5 +1,5 @@
 -- Reversion de 20261231004200_verificaciones_se_deciden_con_sus_funciones.sql.
--- Deja la politica del admin sin su WITH CHECK, como estaba. No toca ninguna solicitud. La web no cambia.
+-- Vuelve a la politica del admin de la version anterior. No toca ninguna solicitud. La web no cambia.
 -- Se corre a mano como postgres, entera; se puede repetir.
 
 BEGIN;

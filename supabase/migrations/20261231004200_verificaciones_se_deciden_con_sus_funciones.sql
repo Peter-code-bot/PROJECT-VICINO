@@ -32,7 +32,7 @@ BEGIN
      AND p.cmd IN ('INSERT', 'UPDATE', 'ALL')
      AND p.policyname <> 'Admin can manage verifications'
      AND NOT (p.policyname IN ('Users can submit verification', 'Users can update own verification')
-              AND p.with_check LIKE '%uid()%user_id%' AND p.with_check LIKE '%pending%');
+              AND coalesce(p.with_check, '') LIKE '%uid()%user_id%' AND coalesce(p.with_check, '') LIKE '%pending%');
   IF v_otras IS NOT NULL THEN
     RAISE EXCEPTION 'verificaciones: estas politicas no son las revisadas: %. No se aplica nada.', v_otras;
   END IF;
