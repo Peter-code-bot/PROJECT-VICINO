@@ -224,6 +224,9 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "quitar_mi_red",
   "borrar_conversacion_de_red",
   "borrar_mensaje_de_red",
+  // Atender a quien pide que se borre lo suyo: nada, y quien administra, la red y el id de la conversacion.
+  "solicitudes_de_borrado_abiertas",
+  "vaciar_conversacion_de_red",
   // Agregar o quitar una tienda, o abrirlas a todas: el id de quien administra, que se deja como en pagos, el de la tienda y una bandera.
   "habilitar_redes_de_vendedor",
   "abrir_redes_a_todos",

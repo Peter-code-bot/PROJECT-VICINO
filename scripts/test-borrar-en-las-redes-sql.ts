@@ -14,7 +14,8 @@ import { CLIENTA, conversacionesEn, hace, nuevoId, tabla, unico, type Suceso, ty
 import { MOTIVOS, revisarLimpieza } from "./lib/limpieza-de-redes.mjs";
 import { aplicar, leerDelRepo, revertir } from "./lib/pglite-moderacion";
 import {
-  ADMIN, AL_DIA, AUTOMATICAS, AVISOS, A_TODOS, BORRAR, CON_CLAVE, MIGRACION, PAPELES, REVERSION_DE_AL_DIA, REVERSION_DE_AUTOMATICAS, REVERSION_DE_AVISOS, REVERSION_DE_BORRAR, SOLTAR, TEXTOS,
+  ADMIN, AL_DIA, AUTOMATICAS, AVISOS, A_TODOS, BORRAR, CON_CLAVE, EN_EL_PANEL, MIGRACION, PAPELES, REVERSION_DE_AL_DIA, REVERSION_DE_AUTOMATICAS, REVERSION_DE_AVISOS, REVERSION_DE_BORRAR,
+  REVERSION_DE_EN_EL_PANEL, SOLTAR, TEXTOS,
   avisoDeCuentaDeWhatsApp, avisoDeWhatsApp, cargarCofre, crearBaseDeRedes, foto, idDeMeta, lasQueSiguen, llamar, nuevaLlave, nuevaTienda,
   rechaza, type Fila, type Papel, type Red,
 } from "./lib/pglite-redes";
@@ -52,10 +53,10 @@ before(async () => {
   const cofre = await cargarCofre();
   [db, deAntes] = [await crear(), await crear()];
   await aplicar(db, BORRAR);
-  // Las que siguieron van en las dos: asi, entre una y otra, lo que cambia es solo de esta. Menos la que se pone encima de esta,
-  // que en la base de antes no cabe: se revierte antes de comparar.
+  // Las que siguieron van en las dos: asi, entre una y otra, lo que cambia es solo de esta. Menos las que se ponen encima de esta,
+  // que en la base de antes no caben: se revierten antes de comparar.
   for (const siguiente of lasQueSiguen(BORRAR)) {
-    for (const base of siguiente === AUTOMATICAS ? [db] : [db, deAntes]) await aplicar(base, siguiente);
+    for (const base of siguiente === AUTOMATICAS || siguiente === EN_EL_PANEL ? [db] : [db, deAntes]) await aplicar(base, siguiente);
   }
   [r, antes] = [conversacionesEn(db, cofre, SECRETO), conversacionesEn(deAntes, cofre, SECRETO)];
 });
@@ -1044,8 +1045,9 @@ const sinCuerpos = ({ funciones, ...resto }: Foto) => ({ ...resto, funciones: fu
 const cuerpos = ({ funciones }: Foto) => new Map(funciones.map(({ firma, cuerpo }) => [firma, cuerpo]));
 
 // Desde aqui se mira solo lo de esta migracion: se quita la que vino despues.
-test("la que le sigue se revierte primero", async () => {
+test("las que le siguen se revierten primero", async () => {
   await rechaza(revertir(db, REVERSION_DE_BORRAR), "P0001");
+  await revertir(db, REVERSION_DE_EN_EL_PANEL);
   await revertir(db, REVERSION_DE_AUTOMATICAS);
 });
 

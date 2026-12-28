@@ -10,6 +10,7 @@ const CANAL = {
   estado: "activo", created_at: "2026-12-22T15:00:00Z", negocio: ANA,
 };
 
+const SOLICITUDES = { sinAnotar: 0, abiertas: [] };
 const ABIERTO = { abierto: true, sePuedeCambiar: true };
 
 interface Escena {
@@ -29,6 +30,7 @@ async function abrir({ activa = true, whatsapp = false, conectar = false, respue
   const AccionesCanal = () => null;
   const ConectarPaginaForm = () => null;
   const QuienPuedeConectar = () => null;
+  const AtenderBorrados = () => null;
   const acciones = { cambiarEstadoCanalMeta: async () => {}, eliminarCanalMeta: async () => {} };
   const { default: Pagina, metadata } = await cargarReal<{ default: () => Promise<unknown>; metadata: { title: string } }>("app/admin/redes/page.tsx", {
     aislarEntrada: {
@@ -47,6 +49,8 @@ async function abrir({ activa = true, whatsapp = false, conectar = false, respue
       },
       "./abierto-a-todas": { abiertoATodas: async () => (tablas.push("abierto a todas"), ABIERTO) },
       "./quien-puede-conectar": { QuienPuedeConectar },
+      "./solicitudes-de-borrado": { solicitudesDeBorrado: async () => (tablas.push("solicitudes"), SOLICITUDES) },
+      "./atender-borrados": { AtenderBorrados },
       "next/navigation": {
         notFound: () => {
           throw new Error("NEXT_NOT_FOUND");
@@ -64,14 +68,14 @@ async function abrir({ activa = true, whatsapp = false, conectar = false, respue
       "./actions": acciones,
     },
   });
-  return { arbol: await Pagina(), titulo: metadata.title, AccionesCanal, ConectarPaginaForm, QuienPuedeConectar, acciones, tablas };
+  return { arbol: await Pagina(), titulo: metadata.title, AccionesCanal, ConectarPaginaForm, QuienPuedeConectar, AtenderBorrados, acciones, tablas };
 }
 
 test("con la bandeja apagada la página no existe, tampoco para un admin; ni con «Mis redes» o la de WhatsApp solas", async () => {
   for (const encendida of [{}, { conectar: true }, { whatsapp: true }]) await assert.rejects(abrir({ activa: false, ...encendida }), /NEXT_NOT_FOUND/);
 });
 
-test("sin el rol la página no existe, y no se leyó nada: quién puede conectar lo lee el servidor, sin las reglas de la sesión", async () => {
+test("sin el rol la página no existe, y no se leyó nada: quién puede conectar y quién pide que se borre lo suyo lo lee el servidor, sin las reglas de la sesión", async () => {
   for (const encendida of [{ conectar: true }, { activa: false, whatsapp: true, conectar: true }]) {
     const tablas: string[] = [];
     await assert.rejects(abrir({ ...encendida, sinRol: true, tablas }), /NEXT_NOT_FOUND/);
@@ -79,17 +83,18 @@ test("sin el rol la página no existe, y no se leyó nada: quién puede conectar
   }
 });
 
-test("con WhatsApp y «Mis redes», sin esa bandeja, queda solo quién puede conectar: lo de Instagram y Messenger ni se pide", async () => {
+test("con WhatsApp y «Mis redes», sin esa bandeja, queda quién puede conectar y quién pide que se borre lo suyo: lo de Instagram y Messenger ni se pide", async () => {
   const p = await abrir({ activa: false, whatsapp: true, conectar: true, habilitadas: [ANA], respuesta: { data: [CANAL], error: null } });
-  assert.deepEqual([p.titulo, textoDe(p.arbol), p.tablas], ["Mis redes", "Mis redes", ["habilitadas", "abierto a todas"]]);
+  assert.deepEqual([p.titulo, textoDe(p.arbol), p.tablas], ["Mis redes", "Mis redes", ["habilitadas", "abierto a todas", "solicitudes"]]);
   assert.deepEqual(buscarElementos(p.arbol, p.QuienPuedeConectar).map(({ props }) => props), [{ tiendas: [ANA], aTodas: ABIERTO }]);
+  assert.deepEqual(buscarElementos(p.arbol, p.AtenderBorrados).map(({ props }) => props), [{ solicitudes: SOLICITUDES }]);
   assert.deepEqual(buscarElementos(p.arbol, p.ConectarPaginaForm), []);
 
   // Con esa bandeja es la página de siempre, esté o no la de WhatsApp.
   for (const whatsapp of [false, true]) {
     const conTodo = await abrir({ whatsapp, conectar: true, respuesta: { data: [CANAL], error: null } });
     assert.deepEqual([conTodo.titulo, buscarElementos(conTodo.arbol, "h1").map(textoDe)], ["Instagram y Messenger", ["Instagram y Messenger"]]);
-    for (const que of [conTodo.QuienPuedeConectar, conTodo.ConectarPaginaForm, conTodo.AccionesCanal]) assert.equal(buscarElementos(conTodo.arbol, que).length, 1);
+    for (const que of [conTodo.QuienPuedeConectar, conTodo.AtenderBorrados, conTodo.ConectarPaginaForm, conTodo.AccionesCanal]) assert.equal(buscarElementos(conTodo.arbol, que).length, 1);
   }
 });
 
@@ -97,7 +102,7 @@ test("cada cuenta dice de qué red es y de quién, y sus botones son los de su r
   const { arbol, AccionesCanal, acciones, tablas } = await abrir({
     respuesta: { data: [CANAL, { ...CANAL, id: "c2", plataforma: "messenger", nombre_mostrado: null, estado: "pausado" }], error: null },
   });
-  assert.deepEqual(tablas, ["canales_meta"]);
+  assert.deepEqual(tablas, ["canales_meta", "solicitudes"]);
   const texto = textoDe(arbol);
   for (const parte of ["Panaderia Ana", "@ana", "Instagram", "@panaderia.ana", "Messenger", "Conectado", "En pausa por el equipo de VICINO", "la conectó el equipo el 2026-12-22"]) assert.ok(texto.includes(parte), parte);
   const [instagram, messenger] = buscarElementos(arbol, AccionesCanal).map((e) => e.props as Record<string, unknown>);
@@ -140,9 +145,9 @@ test("quién puede conectar sus redes sale solo cuando se puede conectar, y si n
     const { arbol, QuienPuedeConectar, tablas } = await abrir(escena);
     return { tablas, ...buscarElementos(arbol, QuienPuedeConectar)[0]?.props as { tiendas?: unknown; aTodas?: unknown } };
   };
-  assert.deepEqual(await lista({}), { tablas: ["canales_meta"] });
+  assert.deepEqual(await lista({}), { tablas: ["canales_meta", "solicitudes"] });
   assert.deepEqual(await lista({ conectar: true, habilitadas: [ANA] }), {
-    tablas: ["canales_meta", "habilitadas", "abierto a todas"], tiendas: [ANA], aTodas: ABIERTO,
+    tablas: ["canales_meta", "habilitadas", "abierto a todas", "solicitudes"], tiendas: [ANA], aTodas: ABIERTO,
   });
   const conFallo = await abrir({ conectar: true, habilitadas: new Error("sin base"), respuesta: { data: [CANAL], error: null } });
   assert.equal((buscarElementos(conFallo.arbol, conFallo.QuienPuedeConectar)[0]!.props as { tiendas: unknown }).tiendas, null);

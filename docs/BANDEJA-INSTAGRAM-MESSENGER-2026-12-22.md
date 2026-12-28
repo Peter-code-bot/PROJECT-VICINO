@@ -274,7 +274,20 @@ lee la tienda. En corto:
 
 No es un fallo: es una solicitud, y hay que ver que se termine. Si se encontró algo suyo la termina la
 tarea `limpiar-mis-redes`, en la madrugada; si no, alguien del equipo. Mientras siga abierta, la página que
-Meta le dio a esa persona lo dice. En Supabase, las abiertas:
+Meta le dio a esa persona lo dice.
+
+**Desde el panel.** En `/admin/redes`, «Quien pide que se borre lo suyo» trae las abiertas, de la más vieja a
+la más nueva, con sus redes, su fecha, los días que lleva, qué le falta y su código. Solo las ve un
+administrador, y no dice de quién son. Según lo que diga:
+
+- «Lo que se guardó de ellas se borra solo, de madrugada»: no hay que hacer nada.
+- «Ya debió borrarse»: revisar la tarea, como se explica abajo en «Con `encontrada`».
+- «No queda nada que borrar»: «Cerrar», con la clave de seguridad del panel. Queda en la bitácora.
+- «Hay cuentas conectadas sin anotar de quién son»: ver cuáles y si alguna es suya, como se explica abajo en
+  «Sin `encontrada`». Mientras haya una, no se deja cerrar.
+- «Repite la solicitud»: ya se anotó una cuenta a su nombre, y falta la segunda consulta de ese mismo paso.
+
+Lo que sigue es para esos casos, y para cuando el panel no se pueda usar. En Supabase, las abiertas:
 
 ```sql
 SELECT codigo, encontrada, recibida_at, cortada_at
@@ -318,7 +331,7 @@ SELECT id, red, negocio_id, created_at
   FROM redes_privadas.llaves WHERE estado = 'activa' AND usuario_meta_id IS NULL;
 ```
 
-Si no sale ninguna, no queda nada que borrar: la solicitud se termina a mano, como dice abajo.
+Si no sale ninguna, no queda nada que borrar: la solicitud se cierra desde el panel, o a mano, como dice abajo.
 
 Si la persona escribe con su código y se comprueba que una es suya, se anota y se repite la solicitud.
 Con eso se desconecta y ya sale como `encontrada`: de ahí la termina la tarea.
@@ -330,7 +343,7 @@ SELECT public.pedir_borrado_de_meta(usuario_meta_id, now())
   FROM redes_privadas.solicitudes_de_borrado WHERE codigo = '<código>';
 ```
 
-**Si se acabó a mano**, se termina la solicitud. Su página lo dice, y la base quita de quién era, también
+**Si no se puede desde el panel**, se termina a mano. Su página lo dice, y la base quita de quién era, también
 de las llaves que se le tiraron:
 
 ```sql
@@ -342,7 +355,21 @@ UPDATE redes_privadas.solicitudes_de_borrado SET terminada_at = now(), usuario_m
 
 La borra la tienda, en el menú de esa conversación: «Borrar conversación». `/eliminar-cuenta` y la página de
 cada solicitud dicen que se le puede pedir a ella, o escribirnos a nosotros, aunque la persona no tenga cuenta
-de VICINO. Si nos escribe, la borra el equipo en Supabase, igual para las tres redes.
+de VICINO. Si nos escribe, la borra el equipo, igual para las tres redes.
+
+**Desde el panel**, en `/admin/redes`, «Quien pide que se borre lo suyo». Solo un administrador, y cada paso pide
+la clave de seguridad del panel:
+
+1. Se le pide que, desde su cuenta, le mande a esa tienda una palabra que se inventa en ese momento, de 8 a
+   40 letras y sin espacios. Una de todos los días saldría en conversaciones de otras personas.
+2. «Buscar su conversación», con esa palabra. Sale su nombre, la red, la tienda y, en WhatsApp, cómo termina su
+   número. Lo que escribió no se enseña. Se busca en lo que llegó en los últimos 7 días.
+3. «Vaciar», y confirmar. Se borran su nombre y todos sus mensajes con esa tienda. No se puede deshacer.
+4. Contestarle, como en el paso 3 de abajo.
+
+En la bitácora queda quién buscó y cuántas salieron, y quién vació cuál. La palabra no se guarda ahí.
+
+**A mano**, en Supabase, si el panel no se puede usar o si con la palabra no sale:
 
 **1. Comprobar que la cuenta es suya.** Se le pide que desde ella le mande a esa tienda una palabra que
 se inventa en ese momento. Con la palabra sale su conversación:
@@ -382,8 +409,9 @@ aviso que Meta repita no la llene otra vez, y la quita la tarea `limpiar-mis-red
 - El aviso de privacidad tiene que nombrar los datos que llegan de WhatsApp, Instagram y Messenger, y
   que se guardan 180 días. Va en el aviso nuevo que se está redactando.
 - `/eliminar-cuenta` y la página de cada solicitud ya dicen cómo se borra lo de las redes. La primera,
-  con cualquiera de los tres interruptores prendido. Falta ensayarlo una vez con alguien que no tiene
-  cuenta de VICINO y solo escribió por Instagram o Messenger.
+  con cualquiera de los tres interruptores prendido. Los pasos del panel y los de a mano se ensayan en cada
+  cambio con datos inventados (`scripts/test-panel-de-redes.ts`). Falta hacerlo una vez con alguien de verdad
+  que no tiene cuenta de VICINO y solo escribió por Instagram o Messenger.
 - Meta no documenta cómo avisa de una respuesta automática (de Instagram, de la página o de WhatsApp
   Business), ni dice si contestó una persona. Por eso se decide por la hora: lo de los primeros 15 segundos
   no la deja leída. Una automática que tarde más sí la dejaría: al probar con una cuenta de verdad, ver a los

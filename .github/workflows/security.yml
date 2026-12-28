@@ -934,6 +934,11 @@ jobs:
       - name: Borrar en las redes
         run: pnpm exec tsx scripts/test-borrar-en-las-redes-sql.ts
 
+      # Atender desde el panel a quien pide que se borre lo suyo: las abiertas sin decir de quien son, encontrar su conversacion
+      # sin leerla, vaciarla y cerrar. Solo el servidor, a nombre de un administrador, y queda en la bitacora.
+      - name: Solicitudes de borrado en el panel
+        run: pnpm exec tsx scripts/test-solicitudes-de-borrado-en-el-panel-sql.ts
+
       # Los avisos que se guardan de WhatsApp: al quitar un numero se vacian los suyos y los de nadie mas, lo quite su tienda,
       # el equipo, la tarea de la madrugada o la baja de la cuenta. Y la llamada con la que el equipo borra lo que alguien le
       # escribio a una tienda.
