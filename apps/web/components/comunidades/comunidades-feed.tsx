@@ -14,6 +14,7 @@ import { conRelacion } from "@/lib/comunidades/relacion";
 import { avisoDeRed, esFalloDeRed } from "@/lib/net/fallo-de-red";
 import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { replaceCommunityNavigationUrl } from "@/lib/navigation/retorno-comunidad";
+import { invalidateSessionData } from "@/lib/session-events";
 import type {
   PostComunidad,
   ComunidadMia,
@@ -33,6 +34,9 @@ import { toast } from "sonner";
 
 const cargarDescubrir = enSegundoPlano("cargarDescubrir");
 
+/** Vuelve a pedir la pestaña entera: lo que fallo llego junto con lo demas. */
+const pedirDeNuevo = () => invalidateSessionData("/api/session/home");
+
 /** Lo que da descubrir_comunidades de una vez: si llegan todas estas, puede haber mas. */
 const PAGINA_DESCUBRIR = 30;
 
@@ -50,7 +54,7 @@ interface ComunidadesFeedProps {
   /** null = el servidor no tenia ubicacion; se intenta con la del cliente. */
   cercanas: ComunidadCercana[] | null;
   cuota: EstadoCuotaFundacion;
-  errores?: { muro?: string; mias?: string; cercanas?: string };
+  errores?: { muro?: string; mias?: string; cercanas?: string; solicitudes?: string };
 }
 
 /**
@@ -294,7 +298,10 @@ export function ComunidadesFeed({
 
       <div className="px-4">
         {tab === "muro" && (
-          miasVivas.length === 0 ? (
+          // Primero las mias: sin ellas no se sabe si esta en alguna.
+          errores?.mias ? (
+            <Fallo error={errores.mias} onReintentar={pedirDeNuevo} />
+          ) : miasVivas.length === 0 ? (
             <EstadoVacio
               titulo="Aún no perteneces a ninguna comunidad"
               texto="Cuando te unas a una, sus publicaciones aparecerán aquí, todas juntas."
@@ -309,7 +316,7 @@ export function ComunidadesFeed({
               </button>
             </EstadoVacio>
           ) : errores?.muro ? (
-            <p className="py-10 text-center text-sm text-[color:var(--fg-muted)]">{errores.muro}</p>
+            <Fallo error={errores.muro} onReintentar={pedirDeNuevo} />
           ) : (
             <MuroComunidad
               communityId={null}
@@ -371,8 +378,10 @@ export function ComunidadesFeed({
               </section>
             )}
 
+            {errores?.solicitudes && <Fallo error={errores.solicitudes} onReintentar={pedirDeNuevo} />}
+
             {errores?.mias ? (
-              <p className="py-10 text-center text-sm text-[color:var(--fg-muted)]">{errores.mias}</p>
+              <Fallo error={errores.mias} onReintentar={pedirDeNuevo} />
             ) : miasVisibles.length === 0 ? (
               <EstadoVacio
                 titulo="Todavía no estás en ninguna comunidad"
@@ -420,6 +429,9 @@ export function ComunidadesFeed({
               </div>
             ) : errorCercanas ? (
               <Fallo error={errorCercanas} onReintentar={() => setErrorCercanas(null)} />
+            ) : errores?.mias && cercanas?.length === 0 ? (
+              // Faltan aquellas en las que ya esta: sin saber cuales son no se dice que no haya ninguna.
+              <Fallo error={errores.mias} onReintentar={pedirDeNuevo} />
             ) : cercanas && cercanas.length === 0 ? (
               // descubrir_comunidades excluye las comunidades donde ya soy
               // miembro: cero filas NO significa "no hay ninguna" si estoy

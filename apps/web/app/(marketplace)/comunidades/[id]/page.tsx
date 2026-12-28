@@ -12,6 +12,7 @@ import { DetalleCabecera } from "@/components/comunidades/detalle-cabecera";
 import type { SolicitudesIniciales } from "@/components/comunidades/comunidad-miembros-drawer";
 import { MuroComunidad } from "@/components/comunidades/muro-comunidad";
 import { MuroDifuminado } from "@/components/comunidades/muro-difuminado";
+import { FalloDePagina } from "@/components/comunidades/fallo-de-pagina";
 import { ComunidadNoDisponible } from "@/components/comunidades/no-disponible";
 import { ProximoEvento } from "@/components/comunidades/proximo-evento";
 import { EnlaceComercios } from "@/components/comunidades/directorio/enlace-comercios";
@@ -79,7 +80,7 @@ export default async function ComunidadPage({ params }: Props) {
 
   if (detalleR.error) {
     Sentry.captureException(detalleR.error, { tags: { action: "detalle_comunidad" } });
-    return <ComunidadNoDisponible titulo={traducirErrorComunidad(detalleR.error)} />;
+    return <ComunidadNoDisponible error={detalleR.error} />;
   }
   const detalle = (await withCommunityPhotos(supabase, detalleR.data ?? []))[0];
   if (!detalle) return <ComunidadNoDisponible />;
@@ -175,7 +176,7 @@ export default async function ComunidadPage({ params }: Props) {
         {!detalle.disponible ? null : muroBloqueado ? (
           <MuroDifuminado />
         ) : posts.error ? (
-          <p className="py-10 text-center text-sm text-[color:var(--fg-muted)]">{posts.error}</p>
+          <FalloDePagina error={posts.error} />
         ) : (
           <MuroComunidad
             communityId={detalle.id}

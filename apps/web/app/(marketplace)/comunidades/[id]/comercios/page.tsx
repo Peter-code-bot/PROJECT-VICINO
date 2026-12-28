@@ -6,6 +6,7 @@ import { Lock } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { loginPara } from "@/lib/auth/acceso-invitado";
 import { BotonRegresar } from "@/components/ui/boton-regresar";
+import { FalloDePagina } from "@/components/comunidades/fallo-de-pagina";
 import { ComunidadNoDisponible } from "@/components/comunidades/no-disponible";
 import { DirectorioComercios } from "@/components/comunidades/directorio/directorio-comercios";
 import { InterruptorDirectorio } from "@/components/comunidades/directorio/interruptor-directorio";
@@ -60,7 +61,7 @@ export default async function ComerciosPage({ params }: Props) {
 
   if (detalleR.error) {
     Sentry.captureException(detalleR.error, { tags: { action: "detalle_comunidad@comercios" } });
-    return <ComunidadNoDisponible titulo={traducirErrorComunidad(detalleR.error)} />;
+    return <ComunidadNoDisponible error={detalleR.error} />;
   }
   const detalle = detalleR.data?.[0];
   if (!detalle) return <ComunidadNoDisponible />;
@@ -76,7 +77,7 @@ export default async function ComerciosPage({ params }: Props) {
   }
   if ("excepcion" in paginaR) {
     Sentry.captureException(paginaR.excepcion, { tags: { action: "comercios_de_comunidad" } });
-    errorLista = "No se pudo cargar el directorio. Intenta de nuevo más tarde.";
+    errorLista = "No se pudo cargar el directorio.";
   } else if ("error" in paginaR) {
     reportar(paginaR.error, "comercios_de_comunidad");
     if (esErrorDePermiso(paginaR.error) || esErrorNoDisponible(paginaR.error)) aviso ??= traducirErrorComunidad(paginaR.error);
@@ -136,9 +137,7 @@ export default async function ComerciosPage({ params }: Props) {
               )}
             </div>
             {errorLista || !pagina ? (
-              <p className="py-6 text-center text-sm text-[color:var(--fg-muted)]">
-                {errorLista ?? "No se pudo cargar el directorio. Intenta de nuevo más tarde."}
-              </p>
+              <FalloDePagina error={errorLista ?? "No se pudo cargar el directorio."} />
             ) : (
               <DirectorioComercios
                 // Al encender o apagar el interruptor la pagina se vuelve a pedir:

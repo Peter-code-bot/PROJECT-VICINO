@@ -23,6 +23,7 @@ import { PostCard, ImagenesPublicacion } from "./post-card";
 import { PostComposer, type EnvioDeMuro } from "./post-composer";
 import { leerImagenes } from "@/lib/comunidades/media";
 import { ConfirmarDialog } from "./confirmar-dialog";
+import { FalloDePagina } from "./fallo-de-pagina";
 import { markCommunityNavigationReplace } from "@/lib/navigation/retorno-comunidad";
 
 const PAGINA = 30;
@@ -40,6 +41,8 @@ interface HiloPublicacionProps {
   cursor: CursorComunidad | null;
   /** Los ultimos de un hilo largo: van al final, despues de lo que falta por cargar. */
   recientes?: ComentarioComunidad[];
+  /** No se pudieron leer: que no haya ninguno no quiere decir que nadie comento. */
+  falloComentarios?: boolean;
   /** Si la publicacion es de un evento, su tarjeta en lugar del titulo. */
   evento?: EventoConFoto;
   currentUser: { id: string; nombre: string; foto: string | null };
@@ -69,6 +72,7 @@ export function HiloPublicacion({
   comentarios: iniciales,
   cursor,
   recientes,
+  falloComentarios = false,
   evento,
   currentUser,
   puedoComentar,
@@ -235,7 +239,8 @@ export function HiloPublicacion({
       )}
 
       <section className="mt-4 px-4" aria-label="Comentarios">
-        {comentarios.length + ultimos.length === 0 && !isLoading && (
+        {falloComentarios && <FalloDePagina error="No pudimos cargar los comentarios." />}
+        {!falloComentarios && comentarios.length + ultimos.length === 0 && !isLoading && (
           <p className="py-8 text-center text-sm text-[color:var(--fg-muted)]">
             {puedoComentar ? "Nadie ha comentado todavía. Sé la primera persona." : "Nadie ha comentado todavía."}
           </p>

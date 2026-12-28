@@ -493,6 +493,8 @@ export async function getHomeSession(
       ["feed_comunidades_explorar", muroData],
       ["mis_comunidades", miasData],
       ["descubrir_comunidades", cercanasData],
+      ["mis_solicitudes_union", solicitudesData],
+      ["estado_cuota_fundacion", cuotaData],
     ] as const) {
       if (r?.error) Sentry.captureException(r.error, { tags: { action: nombre, section: "comunidades" } });
     }
@@ -513,6 +515,7 @@ export async function getHomeSession(
         muro: muroData?.error ? traducirErrorComunidad(muroData.error) : undefined,
         mias: miasData?.error ? traducirErrorComunidad(miasData.error) : undefined,
         cercanas: cercanasData?.error ? traducirErrorComunidad(cercanasData.error) : undefined,
+        solicitudes: solicitudesData?.error ? "No pudimos cargar tus solicitudes para unirte." : undefined,
       },
     };
   })();

@@ -9,9 +9,9 @@ import { enforce, getClientIp, paginaRateLimit } from "@/lib/rate-limit";
 import { loginPara } from "@/lib/auth/acceso-invitado";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { HiloPublicacion } from "@/components/comunidades/hilo-publicacion";
+import { FalloDePagina } from "@/components/comunidades/fallo-de-pagina";
 import { ComunidadNoDisponible } from "@/components/comunidades/no-disponible";
 import { EventoDetalle } from "@/components/comunidades/eventos/evento-detalle";
-import { traducirErrorComunidad } from "@/lib/comunidades/errores";
 import { conFotosFirmadas, leerHiloDeEvento } from "@/lib/comunidades/eventos/leer-eventos";
 import { leerEventoPublico } from "@/lib/comunidades/eventos/leer-evento-publico";
 import {
@@ -110,10 +110,10 @@ export default async function EventoPage({ params }: Props) {
     const resultado = await leerEventoPublicoDelRequest(id, eventId);
     if (resultado.estado === "privada") redirect(loginPara(rutaEvento(id, eventId)));
     if (resultado.estado === "no_encontrado") notFound();
-    if (resultado.estado === "tope") return <ComunidadNoDisponible titulo={resultado.error} />;
+    if (resultado.estado === "tope") return <ComunidadNoDisponible titulo={resultado.error} error={resultado} />;
     if (resultado.estado === "error") {
       Sentry.captureException(resultado.error, { tags: { action: "leer_evento_publico", area: "comunidades" } });
-      return <ComunidadNoDisponible titulo={traducirErrorComunidad(resultado.error)} />;
+      return <ComunidadNoDisponible error={resultado.error} />;
     }
 
     const destino = destinoAutenticadoSeguro(rutaEvento(resultado.evento.community_id, resultado.evento.id));
@@ -141,7 +141,7 @@ export default async function EventoPage({ params }: Props) {
 
   if (eventoR.error) {
     Sentry.captureException(eventoR.error, { tags: { action: "detalle_evento" } });
-    return <ComunidadNoDisponible titulo={traducirErrorComunidad(eventoR.error)} />;
+    return <ComunidadNoDisponible error={eventoR.error} />;
   }
   const fila: DetalleEventoLeido | undefined = eventoR.data?.[0];
   // El uuid de la ruta puede venir en mayusculas; la base lo da en minusculas.
@@ -155,16 +155,24 @@ export default async function EventoPage({ params }: Props) {
   const organizadorNombre = !organizadorR.error ? (organizadorR.data?.[0]?.nombre?.trim() || null) : null;
   const detalle = <EventoDetalle evento={evento} ahora={new Date()} organizadorNombre={organizadorNombre} />;
 
-  if (!hilo) {
-    return <div className="mx-auto w-full max-w-lg pb-28">{detalle}</div>;
+  if (!hilo || hilo === "fallo") {
+    return (
+      <div className="mx-auto w-full max-w-lg pb-28">
+        {detalle}
+        {hilo && <FalloDePagina error="No pudimos cargar los comentarios." />}
+      </div>
+    );
   }
 
   return (
     <HiloPublicacion
+      // La lista se queda con lo que trajo al abrirse: si los comentarios llegan al reintentar, empieza de nuevo.
+      key={hilo.falloComentarios ? "sin comentarios" : "hilo"}
       post={hilo.post}
       comentarios={hilo.comentarios}
       cursor={hilo.cursor}
       recientes={hilo.recientes}
+      falloComentarios={hilo.falloComentarios}
       currentUser={{ id: user.id, nombre: publicProfileName(perfilR.data, "Tú"), foto: perfilR.data?.foto ?? null }}
       // detalle_evento ya exige la comunidad viva: basta con ser miembro.
       puedoComentar={evento.soy_miembro === true}
