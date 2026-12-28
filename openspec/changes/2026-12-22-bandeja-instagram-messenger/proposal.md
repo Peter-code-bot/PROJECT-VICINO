@@ -42,7 +42,7 @@ permisos, publicación de la app y su revisión.
 
 Adjuntos, plantillas, `HUMAN_AGENT`, comentarios de publicaciones, que cada negocio conecte solo su
 cuenta (Facebook Login for Business) y el aviso de cuentas que dejan de recibir
-(`/api/cron/whatsapp-latido` sigue mirando solo WhatsApp).
+(`/api/cron/whatsapp-latido` mira también estas dos redes desde el 28-dic-2026).
 
 ## Riesgos
 
