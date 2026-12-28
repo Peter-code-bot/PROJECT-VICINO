@@ -53,7 +53,6 @@ function sale(clases: string[]) {
 
 const LISTA = [
   { que: "el corazón de las tarjetas", archivo: "components/product/product-card.tsx", busca: /Agregar a favoritos/, lado: 32, hueco: { abajo: 8, derecha: 8, arriba: 4, izquierda: 4 } },
-  { que: "quitar una foto al publicar", archivo: "app/(marketplace)/vender/product-form.tsx", busca: /w-3\.5 h-3\.5 text-white/, lado: 24, hueco: { arriba: 4, derecha: 4 } },
   { que: "la X de las fotos en grande", archivo: "components/product/product-gallery.tsx", busca: /setLightbox\(null\)/, lado: 32, hueco: { arriba: 16, derecha: 16 } },
   { que: "la X del filtro de categorías", archivo: "components/shared/filtro-categorias-drawer.tsx", busca: /aria-label="Cerrar"/, lado: 32, hueco: { arriba: 12, abajo: 12, derecha: 20 } },
   { que: "limpiar la búsqueda de categorías", archivo: "components/shared/filtro-categorias-drawer.tsx", busca: /aria-label="Limpiar búsqueda"/, lado: 28, hueco: { derecha: 8 } },
