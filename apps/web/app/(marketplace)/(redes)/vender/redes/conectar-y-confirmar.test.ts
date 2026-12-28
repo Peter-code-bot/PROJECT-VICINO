@@ -19,6 +19,7 @@ const CONECTANDO: ConexionDeRed = { red: "instagram", estado: "conectando", cuen
 
 /** El aviso y las clases de los botones, que esta pantalla comparte con la fila. */
 const AvisoDeRed = () => null;
+const BotonActualizar = () => null;
 const DE_LA_FILA = { AvisoDeRed, BOTON: "", LLENO: "", DE_CONTORNO: "", GIRANDO: "" };
 
 const turno = () => new Promise<void>((seguir) => setImmediate(seguir));
@@ -92,7 +93,10 @@ type Acciones = typeof import("./actions");
 async function preguntar(vista: ConexionPorConfirmar, confirmarConexion: Acciones["confirmarConexion"] = sinTocar("confirmar")) {
   const pintor = pintorConEfectos();
   const { PreguntaConectar } = await cargarReal<typeof import("./pregunta-conectar")>(`${CARPETA}/pregunta-conectar.tsx`, {
-    stubs: { react: pintor.react, "./actions": { confirmarConexion }, "./fila-de-red": DE_LA_FILA },
+    stubs: {
+      react: pintor.react, "./actions": { confirmarConexion }, "./fila-de-red": DE_LA_FILA,
+      "@/components/shared/boton-actualizar": { BotonActualizar },
+    },
   });
   const confirmadas: ConexionDeRed[] = [];
   const pregunta = pintor.montar(PreguntaConectar, () => ({
@@ -101,6 +105,8 @@ async function preguntar(vista: ConexionPorConfirmar, confirmarConexion: Accione
   await pregunta.asentar();
   return {
     ...pregunta, confirmadas, focos: pintor.focos,
+    /** Lo que se le pasa al botón «Actualizar». */
+    actualizar: () => buscarElementos(pregunta.arbol(), BotonActualizar).map((boton) => boton.props?.mensaje),
     opciones: () => buscarElementos(pregunta.arbol(), "label").map((opcion) => textoDe(opcion).trim()),
     elegir: async (n: number) => {
       const marca = buscarPorProp(pregunta.arbol(), "type", "radio")[n] as { onChange: () => void };
@@ -166,6 +172,7 @@ test("No conectar no conecta nada, lo dice y quita la pregunta", async () => {
   // El botón que tenía el foco se fue: pasa a lo que quedó escrito.
   assert.equal(pregunta.focos.at(-1), "No se conectó nada. Puedes intentarlo cuando quieras.");
   assert.deepEqual(pregunta.confirmadas, []);
+  assert.deepEqual(pregunta.actualizar(), [], "sin duda no hay nada que volver a mirar");
 
   // Tampoco hay duda si antes el servidor dijo que no.
   const rechazada = await preguntar(UNA, async () => ({ error: "Ya tienes otra cuenta conectada. Quita esa primero." }));
@@ -228,6 +235,8 @@ test("si la respuesta se pierde al confirmar no dice que falló: no se sabe, tam
     await pregunta.tocar("Confirmar");
     await pregunta.tocar("No conectar");
     assert.equal(pregunta.texto(), "No sabemos si se conectó. Recarga la página para verlo.");
+    // En la app no hay barra del navegador: el botón va con el texto que lo pide.
+    assert.deepEqual(pregunta.actualizar(), [pregunta.texto()]);
   }
 });
 

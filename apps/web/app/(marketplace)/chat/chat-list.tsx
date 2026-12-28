@@ -16,7 +16,9 @@ import { sesionVencida } from "@/lib/chat/textos-de-cuenta";
 import { cuentasParaVivo } from "@/lib/chat/vivo-de-cuenta";
 import { useCuentas } from "@/lib/cuentas/use-cuentas";
 import { SessionScroll, useSessionData, DataRetry, type SessionSeed } from "@/components/layout/session-data-provider";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { SkeletonLista } from "@/components/shared/loading-skeletons";
+import { pideActualizar } from "@/lib/avisar-error";
 import type { getChatList } from "@/lib/chat-list-data";
 import { CHATS_POR_PAGINA, rutaDeChats, unirChats, type ChatDeLista } from "@/lib/chat/lista-core";
 import { mezclarPorFecha, yaToca } from "@/lib/chat/mezclar-whatsapp";
@@ -84,6 +86,8 @@ export function ChatList({ seed }: ChatListProps) {
   const filasVisibles = conEsaEtiqueta(filtro === null ? filas : conSusRedes(unirChats(buscados.chats, visibleChats)), filtro, etiquetasDe);
   // Lo que falta por traer: la pagina que sigue o, con un filtro, los chats de esa etiqueta.
   const porTraer = filtro === null ? siguiente && mas : (buscados.cargando || buscados.error) && buscados;
+  // Ahi pedirlos otra vez no sirve: hay que volver a cargar la pagina.
+  const hayQueActualizar = porTraer && porTraer.error && pideActualizar(porTraer.error) ? porTraer.error : null;
   const vacio = (
     <div className="rounded-3xl product-card-custom px-4 py-20 text-center">
       <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-3xl product-card-btn">
@@ -194,7 +198,12 @@ export function ChatList({ seed }: ChatListProps) {
         {filasVisibles.length === 0 && !porTraer && (
           <p role="status" className="py-8 text-center text-sm text-[color:var(--fg-muted)]">No tienes chats con esta etiqueta.</p>
         )}
-        {porTraer && <VerMasChats cargando={porTraer.cargando} error={porTraer.error} verMas={porTraer.verMas} />}
+        {hayQueActualizar ? (
+          <div role="alert" className="mt-4 text-center text-sm text-[color:var(--fg-muted)]">
+            <p className="mb-3">{hayQueActualizar}</p>
+            <BotonActualizar mensaje={hayQueActualizar} />
+          </div>
+        ) : porTraer && <VerMasChats cargando={porTraer.cargando} error={porTraer.error} verMas={porTraer.verMas} />}
         </>
       ) : (
         vacio
