@@ -11,7 +11,7 @@ interface Pieza { hidden: boolean; src?: string }
 interface Pedido { url: string; init: RequestInit; contestar: (respuesta: Response) => void }
 
 const PUEBLA = { lat: 19.043, lng: -98.198 };
-const png = (bytes = 4): Response => new Response(new Uint8Array(bytes).fill(1), { headers: { "Content-Type": "image/png" } });
+const png = (bytes = 4, tipo = "image/png"): Response => new Response(new Uint8Array(bytes).fill(1), { headers: { "Content-Type": tipo } });
 /** Deja correr las promesas encadenadas de fetch, blob y pintado. */
 const asentar = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); await new Promise(listo => setTimeout(listo, 5)); };
 
@@ -71,6 +71,7 @@ test("la pagina pide exactamente lo que pediria la cache al arrancar la app", as
     assert.equal(pedidos.length, 2);
     const [temprano, deSiempre] = pedidos.map(({ url, init }) => ({ url, method: init.method, headers: init.headers, body: init.body, cache: init.cache }));
     assert.deepEqual(temprano, deSiempre);
+    assert.equal(new Headers(temprano!.headers).get("Accept"), "image/webp,image/png", "sin decirlo, el servidor manda el PNG pesado");
     sinAdelanto.clear(); await assert.rejects(normal);
   }
 });
@@ -80,6 +81,15 @@ test("pinta el mapa en cuanto llega, sin esperar a la app", async () => {
   assert.equal(imagen.hidden, true); assert.equal(espera.hidden, false);
   pedidos[0]!.contestar(png()); await asentar();
   assert.equal(imagen.src, "blob:mapa-1"); assert.equal(imagen.hidden, false); assert.equal(espera.hidden, true);
+});
+
+test("el mapa ligero en WebP sirve igual, adelantado o pedido por la app", async () => {
+  leerPagina(PUEBLA); pedidos[0]!.contestar(png(4, "image/webp")); await asentar();
+  assert.equal(imagen.src, "blob:mapa-1"); assert.equal(imagen.hidden, false);
+  const mapas = cache(); await mapas.load("zona", cuerpo(PUEBLA));
+  const otra = mapas.load("mexico", cuerpo(null));
+  pedidos[1]!.contestar(png(4, "image/webp"));
+  assert.equal(await otra, "blob:mapa-2"); mapas.clear();
 });
 
 test("la app toma esa misma imagen y no paga otra", async () => {
@@ -140,6 +150,7 @@ test("una respuesta que no es el mapa cuenta como el fallo de siempre: ni se pin
   for (const mala of [
     () => new Response("espera", { status: 429, headers: { "Content-Type": "application/json" } }),
     () => new Response("<html>", { headers: { "Content-Type": "text/html" } }),
+    () => png(4, "image/svg+xml"),
     () => png(0),
     () => png(2 * 1024 * 1024 + 1),
   ]) {
@@ -153,7 +164,7 @@ test("una respuesta que no es el mapa cuenta como el fallo de siempre: ni se pin
     assert.equal(pedidos.length, 2, "el boton Reintentar si pide otra");
     pedidos[1]!.contestar(png()); await reintento; mapas.clear();
   }
-  assert.deepEqual(creadas.length, 4);
+  assert.deepEqual(creadas.length, 5);
 });
 
 test("cambiar de zona con la adelantada en camino la corta y no deja imagen", async () => {
@@ -172,8 +183,8 @@ test("la adelantada sirve una sola vez: la siguiente zona se pide normal", async
   assert.equal(await otra, "blob:mapa-2"); mapas.clear();
 });
 
-test("con una red lenta no se adelanta: la imagen le quitaria red al codigo de la app", async () => {
-  for (const lenta of ["slow-2g", "2g", "3g"]) {
+test("con una red muy lenta no se adelanta: la imagen le quitaria red al codigo de la app", async () => {
+  for (const lenta of ["slow-2g", "2g"]) {
     navegador = { connection: { effectiveType: lenta } }; pedidos = [];
     leerPagina(PUEBLA);
     assert.equal(pedidos.length, 0, lenta);
@@ -182,7 +193,7 @@ test("con una red lenta no se adelanta: la imagen le quitaria red al codigo de l
     pedidos[0]!.contestar(png()); await carga; mapas.clear();
   }
   // Safari no dice como es la red; Firefox dice el tipo, pero no la velocidad.
-  for (const connection of [{ effectiveType: "4g" }, {}, undefined]) {
+  for (const connection of [{ effectiveType: "4g" }, { effectiveType: "3g" }, {}, undefined]) {
     navegador = { connection }; ventana.vicinoMapa = undefined; pedidos = [];
     leerPagina(PUEBLA); assert.equal(pedidos.length, 1);
   }
@@ -194,10 +205,10 @@ test("Safari no dice como es la red: manda lo que tardo en llegar la pagina", ()
     leerPagina(PUEBLA);
     return pedidos.length === 1;
   };
-  // «Slow 4G» son 562 ms de ida y vuelta; 4G normal, 165, mas lo que tarde el servidor.
-  assert.deepEqual([165, 400, 562, 900].map((ms) => adelanta(ms)), [true, true, false, false]);
+  // 4G normal son 165 ms de ida y vuelta y «Slow 4G», 562, mas lo que tarde el servidor. Un «2g» empieza en 1,400.
+  assert.deepEqual([165, 562, 1400, 1401, 2000].map((ms) => adelanta(ms)), [true, true, true, false, false]);
   assert.equal(adelanta(null), true, "si tampoco lo dice, como antes");
-  assert.equal(adelanta(900, { effectiveType: "4g" }), true, "donde el navegador si dice la red, manda eso");
+  assert.equal(adelanta(2000, { effectiveType: "3g" }), true, "donde el navegador si dice la red, manda eso");
 });
 
 test("quien pidio ahorrar datos no baja el mapa por adelantado", () => {
