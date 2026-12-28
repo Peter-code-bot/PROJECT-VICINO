@@ -627,6 +627,10 @@ jobs:
       - name: Consentimiento, nivel de confianza y bitacora al verificar
         run: pnpm exec tsx scripts/test-verificacion-consentimiento-y-nivel-sql.ts
 
+      # Los documentos de una verificacion se suben con la constancia ya guardada; los demas buckets siguen igual (20261231007000).
+      - name: Los documentos se suben con la constancia guardada
+        run: pnpm exec tsx scripts/test-documentos-con-constancia-sql.ts
+
       # El nivel del sello llega al perfil tambien la primera vez, perder puntos no baja de el mientras siga puesto, y una sesion
       # entrega sus pruebas en su ficha sin escribir el nivel (20261231005130).
       - name: Nivel de confianza al aprobar y al perder puntos
@@ -853,6 +857,14 @@ jobs:
       # Y se publica con create_purchase_request_v2 (20261231005000).
       - name: Una solicitud se publica con su funcion
         run: pnpm exec tsx scripts/test-publicar-solicitud-sql.ts
+
+      # Sus categorias tambien (20261231007100).
+      - name: Las categorias de una solicitud se guardan con su funcion
+        run: pnpm exec tsx scripts/test-categorias-de-solicitud-sql.ts
+
+      # Y hasta 30 nuevas por minuto y cuenta; repetir la misma operacion no cuenta (20261231007200).
+      - name: Ritmo al publicar solicitudes
+        run: pnpm exec tsx scripts/test-ritmo-al-publicar-solicitudes-sql.ts
 
       # Las respuestas rapidas del chat (20261226000000): cada quien ve y cambia solo las suyas, hasta 20.
       - name: Respuestas rapidas del chat

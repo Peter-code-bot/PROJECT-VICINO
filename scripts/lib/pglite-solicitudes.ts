@@ -46,6 +46,30 @@ export async function crearBaseSolicitudes(): Promise<PGlite> {
   return db;
 }
 
+export const FIRMA_DE_PUBLICAR = "(uuid,text,float8,float8,text[],text,numeric,text,integer)";
+
+/** La de arriba como quedó después de 20261231002600, con la función que publica. */
+export async function crearBaseQuePublica(): Promise<PGlite> {
+  const db = await crearBaseSolicitudes();
+  await aplicar(db, "supabase/migrations/20261231000100_solicitudes_para_quien_oferto.sql");
+  await aplicar(db, "supabase/migrations/20261231002100_una_solicitud_solo_se_cierra.sql");
+  const publicar = await leerDelRepo("supabase/migrations/20261014054632_solicitudes_categorias_atomicas_feed.sql");
+  await db.exec(`
+    alter table public.categories add column if not exists slug text, add column if not exists nombre text, add column if not exists activo boolean default true;
+    insert into public.categories (id, slug, nombre, activo) values (gen_random_uuid(), 'hogar', 'Hogar', true);
+    ${tramo(publicar, "CREATE TABLE IF NOT EXISTS vicino_guard.request_creation_operations(",
+      `GRANT EXECUTE ON FUNCTION public.create_purchase_request_v2${FIRMA_DE_PUBLICAR} TO authenticated;`)}
+    alter policy purchase_requests_insert on public.purchase_requests with check (
+      (select auth.uid()) is not null and buyer_id = (select auth.uid()) and not (select vicino_guard.cuenta_suspendida()));
+    alter policy prc_insert on public.purchase_request_categories with check (
+      (select auth.uid()) is not null and exists (select 1 from public.purchase_requests pr
+        where pr.id = purchase_request_categories.request_id and pr.buyer_id = (select auth.uid())));`);
+  return db;
+}
+
+/** Lo que manda «Publicar solicitud»: el id de la operación y el título. */
+export const PUBLICAR = "select public.create_purchase_request_v2($1, $2, 19.04, -98.2, array['hogar'], 'De madera', 300, null, 72) as id";
+
 /** Una solicitud abierta, en el centro de Puebla. */
 export async function nuevaSolicitud(db: PGlite, dueno: string, titulo = "Busco silla"): Promise<string> {
   const id = randomUUID();

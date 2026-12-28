@@ -2,7 +2,7 @@
 
 import { useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { normalizarNumeroWhatsApp } from "@vicino/shared";
-import { desglosarWhatsApp, digitosWhatsApp, mostrarWhatsApp, PAISES_WHATSAPP, type TelefonoWhatsApp } from "@/lib/perfil/telefono-whatsapp";
+import { desglosarWhatsApp, digitosWhatsApp, existeEnMexico, mostrarWhatsApp, PAISES_WHATSAPP, type TelefonoWhatsApp } from "@/lib/perfil/telefono-whatsapp";
 
 const control = "min-h-11 rounded-lg border border-[color:var(--editar-perfil-borde-campo,var(--border))] bg-bg-elev-1 px-2 text-base text-foreground focus-visible:ring-2 focus-visible:ring-primary/40";
 const sinSuscripcion = () => () => {};
@@ -39,6 +39,7 @@ export function CampoWhatsApp({ inicial, activo, descritoPor, invalido, onDraftC
     if (digitos && digitos !== valorInicial) {
       if (requiereDiezDigitos) mensaje = "Escribe los 10 dígitos del número de México.";
       else if (!normalizarNumeroWhatsApp(digitos)) mensaje = "El número con lada debe tener entre 11 y 15 dígitos.";
+      else if (siguiente.pais === "MX" && !existeEnMexico(digitos)) mensaje = "Ese número de México no existe. Revísalo.";
     }
     input.setCustomValidity(mensaje);
     onDraftChange?.(digitos, mensaje);
