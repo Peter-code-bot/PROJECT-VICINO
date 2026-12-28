@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { Stamp } from "lucide-react";
-import type { ProgramaPublico } from "@/lib/lealtad/esquemas";
-import type { MembresiaPropia } from "@/types/loyalty.types";
+import { metaQueSeCobra, type ProgramaPublico, type TarjetaResumen } from "@/lib/lealtad/esquemas";
 import { UnirmeBoton } from "./unirme-boton";
 
 interface OfertaLealtadProps {
@@ -9,7 +8,7 @@ interface OfertaLealtadProps {
   sellerId: string;
   sesion: boolean;
   esDueno: boolean;
-  membresia: MembresiaPropia | null;
+  membresia: TarjetaResumen | null;
 }
 
 /**
@@ -18,6 +17,8 @@ interface OfertaLealtadProps {
  * vuelve al mismo perfil.
  */
 export function OfertaLealtad({ programa, sellerId, sesion, esDueno, membresia }: OfertaLealtadProps) {
+  // A quien ya es miembro se le cuenta con la meta que se le cobra, que puede no ser la de hoy.
+  const meta = membresia ? metaQueSeCobra(membresia) : programa.meta_sellos;
   return (
     <section
       aria-label="Tarjeta de lealtad"
@@ -33,11 +34,11 @@ export function OfertaLealtad({ programa, sellerId, sesion, esDueno, membresia }
       <div className="min-w-0 flex-1">
         <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--fg-dim)]">Tarjeta de lealtad</p>
         <p className="font-semibold text-[color:var(--fg)]">
-          Junta {programa.meta_sellos} sellos y recibe {programa.premio}
+          Junta {meta} sellos y recibe {programa.premio}
         </p>
         <p className="text-xs text-[color:var(--fg-muted)]">
           {membresia
-            ? `Llevas ${membresia.sellos_disponibles} de ${programa.meta_sellos}.`
+            ? `Llevas ${membresia.sellos_disponibles} de ${meta}.`
             : "Cada compra confirmada en VICINO suma un sello."}
         </p>
       </div>
