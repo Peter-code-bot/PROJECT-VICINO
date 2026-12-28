@@ -162,6 +162,12 @@ const ESTADO_SIN_COMPROBAR =
 const ESTADO_CAMBIADO =
   "Tu verificación cambió mientras guardábamos, así que no la tocamos. Arriba ves cómo quedó.";
 
+/** Cada persona tiene una sola solicitud por decidir (20261231004300): la segunda contesta este código. */
+const YA_HAY_SOLICITUD = "23505";
+
+const YA_RECIBIDA =
+  "Ya recibimos tu solicitud, quizá desde otro dispositivo, así que no abrimos otra. Revisa aquí si falta alguna foto.";
+
 /** Lo que la pantalla lee de la solicitud justo antes de escribirla. */
 type SolicitudLeida = Pick<
   Database["public"]["Tables"]["seller_verification"]["Row"],
@@ -732,6 +738,13 @@ export function VerificationUpload({
     // y no la respuesta, que se pudo perder con el guardado ya hecho.
     limpiarAlTerminar(guardando, [path, ...rutasDe(leido, [key])]);
     const { data: filas, error: dbError } = await conTope(guardando);
+
+    // El refresh trae la solicitud que ya habia, y las fotos que falten van a esa.
+    if (dbError?.code === YA_HAY_SOLICITUD) {
+      setNotice(YA_RECIBIDA);
+      router.refresh();
+      return;
+    }
 
     const filaAfectada = filas?.[0]?.id ?? null;
 
