@@ -55,6 +55,8 @@ interface ComunidadesFeedProps {
   cercanas: ComunidadCercana[] | null;
   cuota: EstadoCuotaFundacion;
   errores?: { muro?: string; mias?: string; cercanas?: string; solicitudes?: string };
+  /** La pestaña entera se esta volviendo a pedir. */
+  pidiendo?: boolean;
 }
 
 /**
@@ -73,6 +75,7 @@ export function ComunidadesFeed({
   cercanas: cercanasIniciales,
   cuota,
   errores,
+  pidiendo,
 }: ComunidadesFeedProps) {
   const [tab, setTab] = useState<SubTabComunidades>(initialTab);
   const [verGuardadas, setVerGuardadas] = useState(false);
@@ -300,7 +303,7 @@ export function ComunidadesFeed({
         {tab === "muro" && (
           // Primero las mias: sin ellas no se sabe si esta en alguna.
           errores?.mias ? (
-            <Fallo error={errores.mias} onReintentar={pedirDeNuevo} />
+            <Fallo error={errores.mias} reintentando={pidiendo} onReintentar={pedirDeNuevo} />
           ) : miasVivas.length === 0 ? (
             <EstadoVacio
               titulo="Aún no perteneces a ninguna comunidad"
@@ -316,7 +319,7 @@ export function ComunidadesFeed({
               </button>
             </EstadoVacio>
           ) : errores?.muro ? (
-            <Fallo error={errores.muro} onReintentar={pedirDeNuevo} />
+            <Fallo error={errores.muro} reintentando={pidiendo} onReintentar={pedirDeNuevo} />
           ) : (
             <MuroComunidad
               communityId={null}
@@ -378,10 +381,10 @@ export function ComunidadesFeed({
               </section>
             )}
 
-            {errores?.solicitudes && <Fallo error={errores.solicitudes} onReintentar={pedirDeNuevo} />}
+            {errores?.solicitudes && <Fallo error={errores.solicitudes} reintentando={pidiendo} onReintentar={pedirDeNuevo} />}
 
             {errores?.mias ? (
-              <Fallo error={errores.mias} onReintentar={pedirDeNuevo} />
+              <Fallo error={errores.mias} reintentando={pidiendo} onReintentar={pedirDeNuevo} />
             ) : miasVisibles.length === 0 ? (
               <EstadoVacio
                 titulo="Todavía no estás en ninguna comunidad"
@@ -431,7 +434,7 @@ export function ComunidadesFeed({
               <Fallo error={errorCercanas} onReintentar={() => setErrorCercanas(null)} />
             ) : errores?.mias && cercanas?.length === 0 ? (
               // Faltan aquellas en las que ya esta: sin saber cuales son no se dice que no haya ninguna.
-              <Fallo error={errores.mias} onReintentar={pedirDeNuevo} />
+              <Fallo error={errores.mias} reintentando={pidiendo} onReintentar={pedirDeNuevo} />
             ) : cercanas && cercanas.length === 0 ? (
               // descubrir_comunidades excluye las comunidades donde ya soy
               // miembro: cero filas NO significa "no hay ninguna" si estoy

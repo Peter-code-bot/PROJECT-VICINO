@@ -131,6 +131,26 @@ test("el mapa se pide con la página cuando el servidor ya trae la zona, no desd
   ]);
 });
 
+test("Comunidades sabe si Inicio se está volviendo a pedir", async () => {
+  for (const pending of [false, true]) {
+    const { HomeSession } = await cargarReal<{ HomeSession: ComponentType<{ ranking: ReactNode }> }>("app/(marketplace)/home-session.tsx", {
+      stubs: {
+        ...SIN_PESTANAS,
+        "next/dynamic": { default: () => (props: { pidiendo?: boolean }) => createElement("i", null, String(props.pidiendo)) },
+        "next/navigation": { useSearchParams: () => new URLSearchParams({ feed: "comunidades" }) },
+        "@/components/layout/session-data-provider": {
+          SessionScroll: () => null,
+          DataRetry: () => null,
+          useLocationScope: () => null,
+          useSessionData: () => ({ data: { ...datos, feed: "comunidades" }, error: null, retry: () => undefined, updatedAt: 0, userId: "u1", pending }),
+        },
+      },
+      aislarEntrada: { reales: ["react", "@vicino/shared", "@/lib/utils", "@/lib/session-scope", "@/lib/university", "@/lib/catalogo/estado-consulta"] },
+    });
+    assert.match(renderToStaticMarkup(createElement(HomeSession, { ranking: null })), new RegExp(`<i>${pending}</i>`));
+  }
+});
+
 /** Las pestañas que bajan aparte, de mentira: se avisa de cada archivo que se pide. */
 const pestanas = (bajar: (archivo: string) => ComponentType) => ({
   "@/components/home/siguiendo-feed": { get SiguiendoFeed() { return bajar("siguiendo"); } },

@@ -131,7 +131,7 @@ export function ProfileFieldEditor({ field, value, saved, pending, error, onChan
             {isUsername && <span aria-hidden="true" className="text-muted-foreground">@</span>}
             {field === "whatsapp_numero" ? (
               <div className="min-w-0 flex-1 py-2">
-                <CampoWhatsApp key={whatsappKey} inicial={value} activo={!pending} descritoPor={description}
+                <CampoWhatsApp key={whatsappKey} inicial={value} guardado={saved} activo={!pending} descritoPor={description}
                   invalido={Boolean(visibleError)} onDraftChange={onChange} />
               </div>
             ) : info.multiline ? (

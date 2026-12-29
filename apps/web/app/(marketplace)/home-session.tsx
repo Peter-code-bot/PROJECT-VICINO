@@ -70,7 +70,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
   // divergiera, la semilla quedaria bajo una clave que nadie lee y el cliente
   // volveria a pedir lo que el HTML ya trajo.
   const key = homeSessionKey(search.get("feed"), zone);
-  const { data, error, retry, updatedAt, userId } = useSessionData<HomeSessionValue>(key, seed);
+  const { data, error, pending, retry, updatedAt, userId } = useSessionData<HomeSessionValue>(key, seed);
   const activeFeed = data?.feed ?? feedDesdeParametro(search.get("feed"));
   const initial = data ?? seed?.value;
   const codigo = (userId ? conCuenta : sinCuenta)[activeFeed];
@@ -137,6 +137,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
         cercanas={comunidades?.cercanas ?? null}
         cuota={comunidades?.cuota ?? leerEstadoCuota(null)}
         errores={comunidades?.errores}
+        pidiendo={pending}
       />}
     </div>
   ) : feed === "following" ? <SiguiendoFeed data={data} /> : null}</div>;

@@ -7,16 +7,18 @@ import { desglosarWhatsApp, digitosWhatsApp, existeEnMexico, mostrarWhatsApp, PA
 const control = "min-h-11 rounded-lg border border-[color:var(--editar-perfil-borde-campo,var(--border))] bg-bg-elev-1 px-2 text-base text-foreground focus-visible:ring-2 focus-visible:ring-primary/40";
 const sinSuscripcion = () => () => {};
 
-export function CampoWhatsApp({ inicial, activo, descritoPor, invalido, onDraftChange }: {
+export function CampoWhatsApp({ inicial, guardado, activo, descritoPor, invalido, onDraftChange }: {
+  /** Lo que trae al abrir: puede ser algo escrito antes y sin guardar. */
   inicial: string;
+  /** Lo que ya está en el perfil: es lo único que no se revisa ni se cambia. */
+  guardado: string;
   activo: boolean;
   descritoPor?: string;
   invalido?: boolean;
   onDraftChange?: (value: string, error: string) => void;
 }) {
-  const [valorInicial] = useState(inicial);
-  const [original] = useState(() => desglosarWhatsApp(valorInicial));
-  const [telefono, setTelefono] = useState(original);
+  const original = desglosarWhatsApp(guardado);
+  const [telefono, setTelefono] = useState(() => desglosarWhatsApp(inicial));
   const numeroRef = useRef<HTMLInputElement>(null);
   // Intl pone los nombres y su orden, y el servidor y el teléfono pueden traer versiones
   // distintas. El primer pintado tiene que salir igual en los dos: solo lleva el país elegido.
@@ -28,7 +30,7 @@ export function CampoWhatsApp({ inicial, activo, descritoPor, invalido, onDraftC
 
   function valorParaGuardar(siguiente: TelefonoWhatsApp) {
     return siguiente.pais === original.pais && siguiente.nacional === original.nacional
-      ? valorInicial
+      ? guardado
       : digitosWhatsApp(siguiente);
   }
 
@@ -36,7 +38,7 @@ export function CampoWhatsApp({ inicial, activo, descritoPor, invalido, onDraftC
     const digitos = valorParaGuardar(siguiente);
     const requiereDiezDigitos = siguiente.pais === "MX" && siguiente.nacional.length !== 10;
     let mensaje = "";
-    if (digitos && digitos !== valorInicial) {
+    if (digitos && digitos !== guardado) {
       if (requiereDiezDigitos) mensaje = "Escribe los 10 dígitos del número de México.";
       else if (!normalizarNumeroWhatsApp(digitos)) mensaje = "El número con lada debe tener entre 11 y 15 dígitos.";
       else if (!desglosarWhatsApp(digitos).pais) mensaje = "No reconocemos esa lada. Revísala.";
@@ -51,7 +53,7 @@ export function CampoWhatsApp({ inicial, activo, descritoPor, invalido, onDraftC
     const valor = input.value;
     const digitos = valor.replace(/\D/g, "");
     const esLocal = /^[\d\s().-]*$/.test(valor);
-    const pegadoConLadaMexicana = telefono.pais === "MX" && esLocal && /^52\d{10}$/.test(digitos);
+    const pegadoConLadaMexicana = telefono.pais === "MX" && esLocal && /^521?\d{10}$/.test(digitos);
     const internacional = pegadoConLadaMexicana || /^(?:\s*\+|\s*00|(?:https?:\/\/)?(?:wa\.me\/|api\.whatsapp\.com\/send))/i.test(valor)
       ? normalizarNumeroWhatsApp(valor)
       : null;
