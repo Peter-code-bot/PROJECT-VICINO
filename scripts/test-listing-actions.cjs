@@ -202,4 +202,4 @@ async function test() {
   console.log(`${cases}/${cases} pruebas de acciones PASAN`);
 }
 if (require.main === module) test().catch((error) => { console.error(error); process.exitCode = 1; });
-module.exports = { reset, invoke, form, PRODUCT_ID };
+module.exports = { reset, invoke, form, PRODUCT_ID, USER_ID };
