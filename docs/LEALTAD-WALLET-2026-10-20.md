@@ -316,9 +316,10 @@ archivo.
   bajo revisión de Javier y Alejandro.
 - `after()` de Next para drenar la cola tras cada evento: compila y pasa el build, pero no
   se ha observado en Vercel (sin credenciales no hace nada).
-- Auditoría: `passkit-generator` trae `node-forge` con un aviso HIGH sin parche que afecta
-  a VERIFICAR firmas (aquí solo se firma); queda ignorado y documentado en el
-  `package.json` raíz. `joi` se fijó en 17.13.8 (parcheado).
+- Auditoría: `passkit-generator` trae `node-forge`; su versión mínima se fija en el
+  `package.json` raíz (1.5.0 desde el 28-dic, sin avisos pendientes). Al subirla, la prueba
+  del pase compara la firma con openssl, también con un certificado sacado de un `.p12`.
+  `joi` se fijó en 17.13.8 (parcheado).
 
 ## 10. Archivos
 
