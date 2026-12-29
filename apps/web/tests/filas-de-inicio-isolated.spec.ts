@@ -97,7 +97,7 @@ for (const ancho of [320, 360, 375, 390, 412]) {
     expect(ancho - ultima.left, "lo que se asoma").toBeGreaterThanOrEqual(15);
     expect(ultima.right - ancho, "lo que falta por ver").toBeGreaterThanOrEqual(15);
     expect(cajas.some(({ cortado }) => cortado)).toBe(false);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(ancho);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), "nada se sale de lado").toBe(0);
     expect(pedidos).toEqual([]);
   });
 }
