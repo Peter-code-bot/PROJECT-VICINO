@@ -2,6 +2,8 @@ import * as Sentry from "@sentry/nextjs";
 import { publicProfileName } from "@vicino/shared";
 import { AvisoDeFallo } from "@/components/admin/aviso-de-fallo";
 import { requireAdminPage } from "@/lib/auth/require-admin-page";
+import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
+import { faltaSegundoFactor } from "@/lib/admin/exigir-segundo-factor";
 import { formatDate } from "@vicino/shared";
 import { DisputeActions } from "./dispute-actions";
 
@@ -17,6 +19,7 @@ function nombreDeParte(id: string | null, perfil: unknown): string {
 
 export default async function DisputesPage() {
   const { supabase } = await requireAdminPage();
+  const faltaFactor = await faltaSegundoFactor(supabase);
 
   const { data: disputes, error } = await supabase
     .from("disputes")
@@ -42,6 +45,11 @@ export default async function DisputesPage() {
         <AvisoDeFallo>No se pudieron cargar las disputas</AvisoDeFallo>
       ) : disputes && disputes.length > 0 ? (
         <div className="space-y-4">
+          {faltaFactor && (
+            <AvisoSegundoFactor volver="disputas">
+              Para resolver una disputa, verifica antes tu sesión con tu segundo factor.
+            </AvisoSegundoFactor>
+          )}
           {disputes.map((d) => {
             const reporter = Array.isArray(d.reporter) ? d.reporter[0] : d.reporter;
             const reported = Array.isArray(d.reported) ? d.reported[0] : d.reported;

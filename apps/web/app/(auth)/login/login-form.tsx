@@ -21,6 +21,7 @@ import { AvisoAgregandoCuenta } from "@/components/cuentas/aviso-agregando-cuent
 import { traerALaVista } from "@/lib/traer-a-la-vista";
 import { ContinuarComo } from "@/components/cuentas/continuar-como";
 import { mensajeErrorDeLogin } from "@/lib/auth/mensaje-error-login";
+import { rutaDelCodigo } from "@/lib/auth/segundo-factor-al-entrar";
 
 export function LoginForm() {
   const [email, setEmail] = useCorreoAuth();
@@ -98,7 +99,8 @@ export function LoginForm() {
       borrarPendiente();
       // Reemplaza: si esta página queda en el historial, «atrás» cae en ella y vuelve a mandar al mismo sitio.
       anotarLlegada(destino);
-      router.replace(destinoAutenticadoSeguro(destino));
+      const siguiente = destinoAutenticadoSeguro(destino);
+      router.replace(result.faltaCodigo ? rutaDelCodigo(siguiente) : siguiente);
       router.refresh();
     } catch (err) {
       setError(esTope(err)

@@ -29,7 +29,11 @@ interface Opciones {
   bloqueado?: boolean;
   /** Auth no contesta al quitar una. */
   noQuita?: boolean;
+  /** Con segundo factor, el nivel de su sesión guardada; sin esto, la cuenta no tiene. */
+  aal?: "aal1" | "aal2";
 }
+
+const token = (aal: string) => `e30.${Buffer.from(JSON.stringify({ aal })).toString("base64url")}.firma`;
 
 interface PropsConfirmacion {
   open: boolean;
@@ -47,16 +51,19 @@ const apagados = (pantalla: ComponentePintado) =>
 const ofrece = (pantalla: ComponentePintado) => pantalla.botones().filter((boton) => boton.startsWith("Continuar como "));
 
 let pasos: string[];
+/** La pantalla que se anota como la primera al entrar. */
+let llegadas: unknown[];
 let ventana: WindowFalso;
 beforeEach(() => {
   pasos = [];
+  llegadas = [];
   ventana = instalarWindowFalso();
   Object.assign(ventana, { location: { replace: (ruta: string) => pasos.push(`carga completa ${ruta}`) } });
   guardarCuenta({ userId: TIENDA, email: "tienda@example.invalid", nombre: "Tienda Lupe", username: "tiendalupe", foto: null, accessToken: "acceso-b", refreshToken: "refresco-b" }, 50);
   guardarCuenta({ userId: LUPE, email: "lupe@example.invalid", nombre: "Lupe", username: null, foto: null, accessToken: "acceso-a", refreshToken: "refresco-a" }, 100);
 });
 
-async function abrir({ destino = null, falla, sinAccion = false, truena = false, bloqueado = false, noQuita = false }: Opciones = {}) {
+async function abrir({ destino = null, falla, sinAccion = false, truena = false, bloqueado = false, noQuita = false, aal }: Opciones = {}) {
   const pintor = pintorDeCliente();
   const setError = espia<[string]>();
   const setEmail = espia<[string]>();
@@ -69,7 +76,8 @@ async function abrir({ destino = null, falla, sinAccion = false, truena = false,
     },
     probar: async (tokens: { refreshToken: string }) => {
       if (falla) return { ok: false, clase: falla === VENCIDA ? "credencial" : "red", error: falla };
-      return { ok: true, sesion: { access_token: "nuevo", refresh_token: `${tokens.refreshToken}-nuevo`, user: {} } };
+      const cuenta = aal ? { access_token: token(aal), user: { factors: [{ status: "verified" }] } } : { access_token: "nuevo", user: {} };
+      return { ok: true, sesion: { ...cuenta, refresh_token: `${tokens.refreshToken}-nuevo` } };
     },
     boveda: { guardar: guardarCuenta, quitar: quitarCuenta, buscar: buscarCuenta },
     marcar: () => undefined,
@@ -116,6 +124,7 @@ async function abrir({ destino = null, falla, sinAccion = false, truena = false,
         }),
       },
       "@/components/ui/user-avatar": { UserAvatar: () => null },
+      "@/lib/auth/llegada": { anotarLlegada: (ruta: unknown) => llegadas.push(ruta) },
     },
   });
   // La cuenta que entra la guarda /login, para no enviar el formulario mientras tanto.
@@ -172,6 +181,17 @@ test("sin destino, o con uno de otro sitio, va al inicio", async () => {
     pasos = [];
     await (await abrir({ destino })).tocar("Continuar como Lupe");
     assert.equal(pasos.at(-1), "navega /", String(destino));
+  }
+});
+
+test("si le falta el código de su segundo factor, va a escribirlo y de ahí a donde iba", async () => {
+  for (const [aal, fin] of [["aal1", "navega /segundo-factor?next=%2Fchat%2F123"], ["aal2", "navega /chat/123"]] as const) {
+    pasos = [];
+    llegadas = [];
+    await (await abrir({ destino: "/chat/123", aal })).tocar("Continuar como Lupe");
+    assert.equal(pasos.at(-1), fin, aal);
+    // La primera pantalla es la de destino, no la del código: su «Volver» no regresa al camino de entrar.
+    assert.deepEqual(llegadas, ["/chat/123"], aal);
   }
 });
 

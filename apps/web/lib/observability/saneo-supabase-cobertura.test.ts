@@ -163,6 +163,8 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "moderate_restore_report_atomic",
   "moderate_review",
   "moderate_set_content_hidden",
+  // El interruptor del segundo factor del panel: no recibe argumentos.
+  "segundo_factor_exigido",
   "tiene_consentimiento_biometrico",
   // Metricas y atribucion: ids opacos, codigos de campana con formato fijo, dias y presencia.
   "iniciar_sesion_metricas",

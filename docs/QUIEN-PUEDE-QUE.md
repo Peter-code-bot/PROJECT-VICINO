@@ -2,7 +2,7 @@
 
 Verificaciones, bloqueos, reportes y comunidades. Cada celda dice la regla y la clave de la prueba que la cubre; la lista de pruebas está al final. Si cambias una regla, cambia aquí su celda.
 
-**Papeles.** *Dueño* es de quien es la cosa: quien mandó la verificación, puso el bloqueo, publicó lo reportado o administra la comunidad. *Moderador* y *admin* son del equipo de VICINO. No existe un «super admin»: el papel más alto es admin, y un admin da y quita papeles desde el panel, con la clave de seguridad.
+**Papeles.** *Dueño* es de quien es la cosa: quien mandó la verificación, puso el bloqueo, publicó lo reportado o administra la comunidad. *Moderador* y *admin* son del equipo de VICINO. No existe un «super admin»: el papel más alto es admin, y un admin da y quita papeles desde el panel, con la clave de seguridad y, si está prendido, el segundo factor (`moderation-setup.md`, 2.9).
 
 **Dos cierres.** La página o la acción pregunta quién eres, y la base vuelve a preguntarlo. Las pruebas `scripts/…-sql.ts` son de la base.
 
@@ -40,8 +40,8 @@ Dueño es quien publicó lo reportado.
 | Ocultar, restaurar o cerrar | No · R5 | No · R5 | No, tampoco si es del equipo · R5, R6 | Sí, si no es suyo · R5, R6 | Sí, si no es suyo · R5, R6 |
 | Cerrar o restaurar lo oculto por seguridad infantil | No · R5 | No · R5 | No, tampoco si es admin · R5, R7 | No · R5 | Sí, si no es suyo · R5, R7 |
 | Leer el expediente de seguridad infantil y la bitácora | No · R8 | No · R8 | No · R8 | No · R8 | Sí · R8 |
-| Suspender una cuenta | No · R5 | No · R5 | No · R5, R9 | No · R5, R10 | Sí, con la clave, y no la suya · R5, R9, R10 |
-| Dar o quitar papeles | No · A1 | No · A1 | No · A1 | No · A1, A2 | Sí, desde el panel y con la clave · A3, A4 |
+| Suspender una cuenta | No · R5 | No · R5 | No · R5, R9 | No · R5, R10 | Sí, con la clave y, si está prendido, el segundo factor; no la suya · R5, R9, R10, R11 |
+| Dar o quitar papeles | No · A1 | No · A1 | No · A1 | No · A1, A2 | Sí, desde el panel, con la clave y, si está prendido, el segundo factor · A3, A4, A5 |
 
 ## Comunidades
 
@@ -98,10 +98,12 @@ Lo reportado por seguridad infantil no lo lee un moderador de VICINO por serlo; 
 | R8 | `scripts/test-quien-ve-que-sql.ts` | «el expediente de seguridad infantil y la bitacora los lee un admin» |
 | R9 | `scripts/test-moderacion-permisos-del-equipo-sql.ts` | «nadie del equipo cierra un reporte contra su propia cuenta, ni se suspende o reactiva» |
 | R10 | `apps/web/app/admin/moderation/actions.test.ts` | «suspendUser, unsuspendUser y markAuthorityNotified rechazan moderadores sin lanzar excepcion y exigen clave a admins» |
+| R11 | `scripts/test-segundo-factor-acciones-sql.ts` | «suspender y restaurar una cuenta piden aal2, tambien llamando a la funcion» |
 | A1 | `scripts/test-admin-role-security.ts` | «${role} no puede invocar RPC nuevo ni histórico» |
 | A2 | `scripts/test-roles-sin-atajos.ts` | «un actor que no es admin no reparte roles» |
 | A3 | `scripts/test-admin-role-security.ts` | «${method}: clave ${mode} no llega al RPC» |
 | A4 | `scripts/test-roles-sin-atajos.ts` | «con el arreglo, el canal concede y quita Admin a otra cuenta» |
+| A5 | `scripts/test-admin-role-security.ts` | «${method}: sin segundo factor no llega al RPC (clave ${mode})» |
 | C1 | `scripts/test-quien-ve-que-sql.ts` | «el directorio pide sesion; una comunidad oculta solo la ven quien la administra y el equipo» |
 | C2 | `scripts/test-quien-ve-que-sql.ts` | «el muro de una publica se lee con sesion; el de una privada, siendo parte o del equipo» |
 | C3 | `scripts/test-quien-ve-que-sql.ts` | «quien esta en una comunidad lo leen esa persona, quien la modera y un admin de VICINO» |

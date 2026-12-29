@@ -23,6 +23,8 @@ interface Escenario {
   revocarFalla?: Set<string>;
   signOutError?: AuthRetryableFetchError | "lanza";
   aplicarFalla?: "vencida" | "red";
+  /** La siguiente tiene segundo factor y su sesion no ha puesto el codigo. */
+  faltaCodigo?: true;
   /** El paso en el que auth-js borra la cookie: Auth contesto 429 o 500 al renovarla. */
   cookieSePierdeEn?: "sesionActual" | "soltarPush" | "signOut";
   cerrarCopia?: "falla" | "lanza";
@@ -101,7 +103,7 @@ function puerto(e: Escenario) {
         return { ok: false, motivo: "vencida", mensaje: `La sesión de ${destino.nombre} venció. Vuelve a entrar.` };
       }
       if (e.aplicarFalla === "red") return { ok: false, motivo: "red", mensaje: "Sin conexión. Inténtalo de nuevo." };
-      return { ok: true, userId: destino.userId, nombre: destino.nombre };
+      return { ok: true, userId: destino.userId, nombre: destino.nombre, ...(e.faltaCodigo && { faltaCodigo: true }) };
     },
     boveda: {
       quitar(userId) {
@@ -146,6 +148,17 @@ test("con otras cuentas guardadas, cerrar la activa pasa a la mas reciente, con 
   assert.deepEqual(llamadas, ["sesionActual", `soltarPush:${A}`, `marcar:${A}`, "signOut", `marcar:${B}`, `aplicar:${B}`]);
   assert.equal(buscarCuenta(A), null);
   assert.deepEqual(leerCuentas().map((c) => c.userId), [B, C]);
+});
+
+test("si a la siguiente le falta el codigo de su segundo factor, quien llama se entera", async () => {
+  const r = await cerrar(puerto({ faltaCodigo: true }).p);
+  assert.deepEqual(r, { ok: true, siguiente: { userId: B, nombre: "Tienda", faltaCodigo: true } });
+});
+
+test("si ademas no se pudieron cerrar las otras sesiones, llegan las dos cosas: el aviso y que falta el codigo", async () => {
+  const r = await cerrar(puerto({ activa: null, cerrarCopia: "falla", faltaCodigo: true }).p);
+  assert.ok(r.ok && r.aviso);
+  assert.equal(r.siguiente?.faltaCodigo, true);
 });
 
 test("sin otras cuentas, es el cierre de siempre: a /login", async () => {

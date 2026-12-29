@@ -48,6 +48,7 @@
  * llama: necesita el router y es la unica parte que no se puede probar aqui.
  */
 import { isAuthRetryableFetchError, type AuthError, type Session } from "@supabase/supabase-js";
+import { faltaElCodigo } from "../auth/segundo-factor-al-entrar";
 import type { Cuenta, DatosCuenta, ResultadoGuardar } from "./boveda";
 import { EsperaDeCandadoAgotada, type Candado } from "./candado";
 import { clasificarErrorAuth } from "./clasificar-error-auth";
@@ -86,7 +87,8 @@ export interface PuertoCambio {
 export type MotivoFallo = "sin_sesion" | "sin_almacenamiento" | "llena" | "vencida" | "red" | "en_curso";
 
 export type ResultadoCambio =
-  | { ok: true; userId: string; nombre: string }
+  /** `faltaCodigo` solo viene si B tiene segundo factor y su sesion guardada no ha puesto el codigo. */
+  | { ok: true; userId: string; nombre: string; faltaCodigo?: true }
   | { ok: false; motivo: MotivoFallo; mensaje: string };
 
 type Fallo = Extract<ResultadoCambio, { ok: false }>;
@@ -195,6 +197,11 @@ function fallo(motivo: MotivoFallo, mensaje: string): Fallo {
   return { ok: false, motivo, mensaje };
 }
 
+function listo(destino: Cuenta, sesion: Session): ResultadoCambio {
+  const exito = { ok: true, userId: destino.userId, nombre: nombreVisible(destino) } as const;
+  return faltaElCodigo({ session: sesion }) ? { ...exito, faltaCodigo: true } : exito;
+}
+
 function sinConexion(actualNombre?: string): Fallo {
   return fallo("red", actualNombre ? `Sin conexión. Sigues en ${actualNombre}.` : "Sin conexión. Inténtalo de nuevo.");
 }
@@ -242,7 +249,7 @@ async function aplicarSesionProbada(destino: Cuenta, sesion: Session, puerto: Pu
     puerto.reportar("set_session", error, "warning");
     return sinConexion(actualNombre);
   }
-  return { ok: true, userId: destino.userId, nombre: nombreVisible(destino) };
+  return listo(destino, sesion);
 }
 
 /**
@@ -347,7 +354,7 @@ async function ejecutarCambio(destino: Cuenta, puerto: PuertoCambio): Promise<Re
       return resultado;
     }
     const actual = activa.sesion;
-    if (actual.user.id === destino.userId) return { ok: true, userId: destino.userId, nombre: nombreVisible(destino) };
+    if (actual.user.id === destino.userId) return listo(destino, actual);
 
     // Paso 2.
     const datosA = datosDeSesion(actual, puerto.boveda.buscar(actual.user.id));
@@ -382,7 +389,7 @@ async function probarYAplicar(destino: Cuenta, actual: Session, nombreA: string,
   const cookie = await trasFalloDeAplicar(actual, destino, puerto);
   if (cookie === "destino") {
     puerto.marcar(destino.userId);
-    return { ok: true, userId: destino.userId, nombre: nombreVisible(destino) };
+    return listo(destino, prueba.sesion);
   }
   return resultado;
 }

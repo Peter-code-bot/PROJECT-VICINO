@@ -25,6 +25,14 @@ async function conEntorno(valores: Record<string, string | undefined>, fn: () =>
 async function cargarAcciones(options: {
   roles: Array<{ role: string }>;
   usuario?: { id: string } | null;
+  /** Nivel de la sesion; con segundo factor si no se dice otra cosa. */
+  aal?: string;
+  /** Como esta el interruptor del segundo factor; prendido si no se dice otra cosa. */
+  exige?: boolean;
+  /** Lo que contesta cada tabla; las demas, ninguna fila. */
+  tablas?: Record<string, { status: number; body: unknown }>;
+  /** Recibe cada peticion: "METODO recurso?consulta". */
+  anotar?: (peticion: string) => void;
   rpcHandler?: (name: string, cuerpo: unknown) => { status: number; body: unknown };
   /** Lo que contesta el limite de escrituras cuando ya no queda cupo. */
   sinCupo?: string;
@@ -45,6 +53,11 @@ async function cargarAcciones(options: {
     const recurso = url.pathname.replace(/^\/rest\/v1\//, "");
     const cuerpo = typeof init?.body === "string" && init.body ? JSON.parse(init.body) : undefined;
     const metodo = (init?.method ?? "GET").toUpperCase();
+    // Leer el interruptor no escribe nada: no cuenta como accion.
+    if (recurso === "rpc/segundo_factor_exigido") {
+      return new Response(JSON.stringify(options.exige ?? true), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    options.anotar?.(`${metodo} ${recurso}${url.search}`);
 
     if (recurso.startsWith("rpc/")) {
       const name = recurso.slice(4);
@@ -71,6 +84,14 @@ async function cargarAcciones(options: {
             });
       }
       return new Response(JSON.stringify(filas), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+
+    const tabla = options.tablas?.[recurso];
+    if (tabla) {
+      return new Response(JSON.stringify(tabla.body), {
+        status: tabla.status,
+        headers: { "Content-Type": "application/json" },
+      });
     }
 
     if (metodo === "HEAD") {
@@ -123,6 +144,9 @@ async function cargarAcciones(options: {
         usuario
           ? { data: { user: usuario }, error: null }
           : { data: { user: null }, error: new Error("Missing session") },
+      mfa: {
+        getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: options.aal ?? "aal2" }, error: null }),
+      },
     },
   };
 
@@ -511,4 +535,112 @@ test("moderar lo propio se explica con su motivo y no cuenta como fallo del sist
   });
   assert.deepEqual(await sinPermiso.mod.dismissReport(id), { error: "No autorizado" });
   assert.equal(sinPermiso.sentry.captureException.llamadas.length, 1);
+});
+
+// ------------------------------------------------------------ segundo factor
+
+const ID = "00000000-0000-4000-8000-000000000055";
+const PIDE_SEGUNDO_FACTOR = /^Esta acción pide tu segundo factor\./;
+
+/** Corre `fn` con una clave del panel nueva y sin ruido en la consola. */
+async function conClave(t: test.TestContext, fn: (clave: string) => Promise<void>) {
+  t.mock.method(console, "warn", () => {});
+  const clave = randomBytes(20).toString("base64url");
+  await conEntorno({ ADMIN_SECURITY_PASSWORD: clave, VERCEL_ENV: "preview" }, () => fn(clave));
+}
+
+test("sin segundo factor, un admin no suspende, restaura ni registra denuncias", async (t) => {
+  await conClave(t, async (clave) => {
+    const peticiones: string[] = [];
+    const { mod, rpcCalls } = await cargarAcciones({
+      roles: [{ role: "admin" }],
+      aal: "aal1",
+      anotar: (p) => peticiones.push(p),
+    });
+    for (const intento of [
+      mod.suspendUser(ID, clave),
+      mod.unsuspendUser(ID, clave),
+      mod.markAuthorityNotified(ID, "FGR-123", undefined, clave),
+      // Tampoco se llega a probar la clave: la respuesta no dice si era buena.
+      mod.suspendUser(ID, "incorrecta"),
+    ]) {
+      assert.match((await intento).error ?? "", PIDE_SEGUNDO_FACTOR);
+    }
+    assert.equal(rpcCalls.length, 0);
+    assert.deepEqual(peticiones.filter((p) => !p.startsWith("GET ")), [], "no se escribe ni se cuenta nada");
+  });
+});
+
+test("con el interruptor apagado, un admin sin segundo factor hace lo mismo que hoy, con su clave", async (t) => {
+  await conClave(t, async (clave) => {
+    const { mod, rpcCalls } = await cargarAcciones({
+      roles: [{ role: "admin" }],
+      aal: "aal1",
+      exige: false,
+      tablas: { critical_reports: { status: 200, body: [{ id: ID }] } },
+    });
+    for (const respuesta of [
+      await mod.suspendUser(ID, clave),
+      await mod.unsuspendUser(ID, clave),
+      await mod.markAuthorityNotified(ID, "FGR-123", undefined, clave),
+    ]) {
+      assert.deepEqual(respuesta, { success: true });
+    }
+    assert.equal(rpcCalls.length, 2);
+    // La clave de seguridad se sigue pidiendo igual.
+    assert.deepEqual(await mod.suspendUser(ID, "incorrecta"), { error: "Clave de seguridad incorrecta." });
+    assert.equal(rpcCalls.length, 2);
+  });
+});
+
+test("los reportes se atienden como siempre, sin clave ni segundo factor", async () => {
+  for (const role of ["moderator", "admin"]) {
+    for (const target_type of ["listing", "review", "message", "community_post", "community_event"]) {
+      const { mod, rpcCalls, acabar } = await cargarAcciones({
+        roles: [{ role }], aal: "aal1", reportes: [{ target_type, reporter_id: ANA, reason: "spam" }],
+      });
+      assert.deepEqual(await mod.resolveReport(ID, { hideTarget: true }), { success: true }, `${role} ${target_type}`);
+      assert.deepEqual(await mod.restoreReport(ID, false), { success: true }, `${role} restaura ${target_type}`);
+      assert.equal(rpcCalls.length, 2);
+      await acabar();
+      assert.deepEqual(soloAvisos(rpcCalls), [avisoPara(ANA)], `${role} cierra el de ${target_type} y quien lo mando se entera`);
+    }
+    const { mod } = await cargarAcciones({ roles: [{ role }], aal: "aal1", reportes: [{ target_type: "user" }] });
+    assert.deepEqual(await mod.resolveReport(ID), { success: true }, `${role} cierra el de una cuenta`);
+    assert.deepEqual(await mod.dismissReport(ID), { success: true }, `${role} desestima`);
+  }
+});
+
+test("con segundo factor y clave, la denuncia se registra", async (t) => {
+  await conClave(t, async (clave) => {
+    const peticiones: string[] = [];
+    const { mod } = await cargarAcciones({
+      roles: [{ role: "admin" }],
+      tablas: { critical_reports: { status: 200, body: [{ id: ID }] } },
+      anotar: (p) => peticiones.push(p),
+    });
+    assert.deepEqual(await mod.markAuthorityNotified(ID, "FGR-123", undefined, clave), { success: true });
+    assert.ok(peticiones.some((p) => p.startsWith("PATCH critical_reports?") && p.includes(`id=eq.${ID}`)));
+  });
+});
+
+test("si es la base la que pide el segundo factor, se explica en vez de decir «No autorizado»", async (t) => {
+  await conClave(t, async (clave) => {
+    const body = { code: "42501", message: "Esta accion pide el segundo factor.", hint: "segundo_factor" };
+    const peticiones: string[] = [];
+    const { mod } = await cargarAcciones({
+      roles: [{ role: "admin" }],
+      tablas: { critical_reports: { status: 403, body } },
+      anotar: (p) => peticiones.push(p),
+      rpcHandler: () => ({ status: 403, body }),
+    });
+    for (const respuesta of [
+      await mod.suspendUser(ID, clave),
+      await mod.unsuspendUser(ID, clave),
+      await mod.markAuthorityNotified(ID, "FGR-123", undefined, clave),
+    ]) {
+      assert.match(respuesta.error ?? "", PIDE_SEGUNDO_FACTOR);
+    }
+    assert.equal(peticiones.some((p) => p.startsWith("POST audit_log")), false, "una denuncia rechazada no se anota");
+  });
 });

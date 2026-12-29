@@ -15,6 +15,12 @@ export function expDeJwt(token: string): number | null {
   return typeof exp === "number" && Number.isFinite(exp) ? exp : null;
 }
 
+/** Claim `aal`: "aal2" si esa sesion ya puso el codigo de su segundo factor. Sin verificar la firma: solo decide que pantalla toca. */
+export function aalDeJwt(token: string): string | null {
+  const aal = claimsDeJwt(token)?.aal;
+  return typeof aal === "string" && aal ? aal : null;
+}
+
 function claimsDeJwt(token: string): Record<string, unknown> | null {
   const partes = token.split(".");
   const cuerpo = partes[1];

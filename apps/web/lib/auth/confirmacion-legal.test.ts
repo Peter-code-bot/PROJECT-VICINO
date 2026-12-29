@@ -43,7 +43,7 @@ test("si vale un texto que esta web no tiene, nadie se queda detenido y se avisa
 
 test("legales, baja, recuperación y callbacks siguen accesibles sin confirmación", () => {
   for (const path of ["/terminos", "/terminos/proximos", "/privacidad/proxima?version=9.9", "/privacidad?desde=registro", "/eliminar-cuenta", "/borrado-de-datos/codigo", "/confirmar-cuenta?next=%2F",
-    "/auth/callback-server", "/callback", "/forgot-password", "/reset-password?token=local", "/logout", "/cuenta-eliminada"])
+    "/auth/callback-server", "/callback", "/forgot-password", "/reset-password?token=local", "/segundo-factor?next=%2F", "/logout", "/cuenta-eliminada"])
     assert.equal(exentaDeConfirmacionLegal(path), true, path);
   for (const path of ["/", "/bienvenida", "/completar-perfil/usuario", "/perfil", "/vender", "/privacidad-maliciosa"])
     assert.equal(exentaDeConfirmacionLegal(path), false, path);

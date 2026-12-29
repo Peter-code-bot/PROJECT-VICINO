@@ -15,6 +15,7 @@ import { recorridoCompraSchema, type RecorridoCompraPanel as CorteDeCompra } fro
 import { metricsPeriod } from "@/lib/metricas/read-report";
 import { interaccionesPanelSchema, interaccionesSeccionesSchema, type InteraccionesSecciones } from "@/lib/metricas/interacciones-sesion";
 import { loadBehaviorReport } from "@/lib/metricas/read-report.server";
+import { AvisoSegundoFactor } from "@/components/admin/aviso-segundo-factor";
 
 export const metadata = { title: "Estadísticas de administración" };
 
@@ -64,6 +65,9 @@ export default async function AdminEstadisticasPage({ searchParams }: {
         <RespuestaConsultasPanel dato={respuestaConsultas} />
         <RecorridoCompraPanel dato={recorridoCompra} />
         <BehaviorPanel result={comportamiento} scope="admin" days={dias} />
+        {/* Sesión en aal1: el panel solo dice que falta el segundo factor y el
+            enlace a la pantalla para darlo va justo debajo (fuera del panel). */}
+        {comportamiento.estado === "requiere_verificacion" && <AvisoSegundoFactor />}
       </div>
     );
   }

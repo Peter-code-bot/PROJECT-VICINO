@@ -331,3 +331,14 @@ for (const [boton, accion, targetHidden] of [
     assert.deepEqual(avisos, []);
   });
 }
+
+test("si falta el segundo factor, el motivo se lee en el dialogo y la cuenta sigue igual", async () => {
+  const error = "Esta acción pide tu segundo factor.";
+  const { fila, avisos, refrescos } = await pintarFila({ targetType: "user", isAdmin: true }, { suspendUser: { error } });
+  await fila.tocar("Suspender autor");
+  await confirmarConClave(fila);
+  assert.equal(buscarElementos(fila.arbol(), "form").length, 1, "el dialogo sigue abierto");
+  assert.ok(textoDe(fila.arbol()).includes(error));
+  assert.deepEqual(avisos, []);
+  assert.equal(refrescos.length, 0);
+});

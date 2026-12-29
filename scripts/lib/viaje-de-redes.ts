@@ -171,6 +171,7 @@ const OPERADORES: Record<string, (columna: string, n: number) => string> = {
   ilike: (columna, n) => `${columna}::text ilike $${n}`,
   in: (columna, n) => `${columna}::text = any($${n})`,
   gte: (columna, n) => `${columna} >= $${n}`,
+  lte: (columna, n) => `${columna} <= $${n}`,
 };
 
 /** Lo que pide supabase-js de una tabla, en SQL. Solo lo que usa la app aqui: con otra cosa truena, en vez de no filtrar. */

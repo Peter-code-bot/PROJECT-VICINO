@@ -13,6 +13,7 @@ import { anotarCodigoUsado, codigoYaUsado } from "@/lib/auth/codigos-usados";
 import { tomarDestinoPendiente } from "@/lib/auth/destino-pendiente";
 import { destinoCallbackSeguro } from "@/lib/auth/destino-seguro";
 import { pantallaTrasErrorAuth } from "@/lib/auth/pantalla-tras-error";
+import { faltaElCodigo, rutaDelCodigo } from "@/lib/auth/segundo-factor-al-entrar";
 import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
 import { createClient } from "@/lib/supabase/client";
@@ -100,7 +101,7 @@ export function OAuthUrlListener() {
       // portada. Si sale bien, la marca la quita RegistroCuentaActiva cuando la
       // persona vuelve al marketplace, o caduca sola.
       marcarCambioEnCurso(SESION_DE_UN_ENLACE);
-      const { error } = await supabase.auth.exchangeCodeForSession(code);
+      const { data, error } = await supabase.auth.exchangeCodeForSession(code);
       if (error) desmarcarCambioEnCurso();
       anotarAtendido(url);
       anotarCodigoUsado(code);
@@ -128,7 +129,8 @@ export function OAuthUrlListener() {
           // Volver a donde se queria ir, no a la portada. Sin esto, entrar con
           // Google desde "Quiero comprarlo" dejaba a la persona en el home y sin
           // el producto, justo en el momento de mayor intencion de compra.
-          router.replace(destinoEnProceso.startsWith("/reset-password?") ? destinoEnProceso
+          router.replace(faltaElCodigo(data) ? rutaDelCodigo(destinoEnProceso)
+            : destinoEnProceso.startsWith("/reset-password?") ? destinoEnProceso
             : `/confirmar-cuenta?next=${encodeURIComponent(destinoEnProceso)}`);
           // En Next.js, la navegación cliente no desmonta el Root Layout.
           // Debemos limpiar explícitamente el estado de carga después

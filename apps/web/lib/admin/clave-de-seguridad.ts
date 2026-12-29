@@ -11,10 +11,15 @@ import { frenoEnMemoria } from "@/lib/freno-en-memoria";
  * (32 bytes fijos, sin filtrar longitud) con timingSafeEqual, combina freno en
  * memoria + Redis (fail-closed en produccion para admin-seguridad:) + conteo
  * persistente en audit_log y registra cada intento fallido sin PII.
+ *
+ * El tope cuenta fallos: cada intento se gasta antes de comparar, para que una
+ * rafaga simultanea no lo salte, y se devuelve si la clave era la correcta.
  */
 
 const TOPE_INTENTOS = 10;
 const VENTANA_MS = 15 * 60_000;
+/** Lo que se le tolera al reloj de la base si va por delante del nuestro. */
+const MARGEN_RELOJ_MS = 60_000;
 
 const suelo = frenoEnMemoria({ tope: TOPE_INTENTOS, ventanaMs: VENTANA_MS });
 
@@ -34,7 +39,9 @@ type AuditSelectBuilder = {
     eq: (col: string, val: string) => {
       eq: (col2: string, val2: string) => {
         gte: (col3: string, val3: string) => {
-          limit: (filas: number) => PromiseLike<{ count: number | null; error: unknown }>;
+          lte: (col4: string, val4: string) => {
+            limit: (filas: number) => PromiseLike<{ count: number | null; error: unknown }>;
+          };
         };
       };
     };
@@ -69,6 +76,18 @@ function resumenSha256(valor: string): Buffer {
   return createHash("sha256").update(valor, "utf8").digest();
 }
 
+/** La clave era correcta: el intento que se gasto antes de comparar no cuenta. */
+async function devolverIntento(cubeta: string, gastadoEn: number): Promise<void> {
+  suelo.devolver(cubeta, gastadoEn);
+  try {
+    // rate negativo: @upstash/ratelimit resta de la ventana en vez de sumar.
+    await adminSecurityRateLimit?.limit(cubeta, { rate: -1 });
+  } catch (error) {
+    // Sin devolver, el intento caduca solo a los 15 minutos. No invalida la clave.
+    console.warn("[rate-limit] no se pudo devolver el intento de admin-seguridad:", error);
+  }
+}
+
 export async function comprobarClaveDeSeguridad(
   adminId: string,
   clave: string | undefined | null,
@@ -84,12 +103,14 @@ export async function comprobarClaveDeSeguridad(
     };
   }
 
-  if (!suelo.permitir(`admin-seguridad:${adminId}`)) {
+  const cubeta = `admin-seguridad:${adminId}`;
+  const ahora = Date.now();
+  if (!suelo.permitir(cubeta, ahora)) {
     emitirAlertaSeguridad(adminId, accion, "rate_limited");
     return { ok: false, error: "Demasiados intentos. Espera unos minutos." };
   }
 
-  const rate = await enforce(adminSecurityRateLimit, `admin-seguridad:${adminId}`);
+  const rate = await enforce(adminSecurityRateLimit, cubeta);
   if (!rate.ok) {
     emitirAlertaSeguridad(adminId, accion, "rate_limited");
     return { ok: false, error: rate.error };
@@ -102,13 +123,13 @@ export async function comprobarClaveDeSeguridad(
   );
 
   if (auditCapaz && clienteAudit) {
-    const desde = new Date(Date.now() - VENTANA_MS).toISOString();
     // Sin head: true, un fallo llega siempre con su motivo. Y un conteo que no llego no es cero.
     const { count, error: countError } = await (clienteAudit.from("audit_log") as AuditSelectBuilder)
       .select("id", { count: "exact" })
       .eq("actor_id", adminId)
       .eq("action", "admin_security_key_failed")
-      .gte("created_at", desde)
+      .gte("created_at", new Date(ahora - VENTANA_MS).toISOString())
+      .lte("created_at", new Date(ahora + MARGEN_RELOJ_MS).toISOString())
       .limit(1);
 
     if ((countError || count === null) && process.env.VERCEL_ENV === "production") {
@@ -148,5 +169,6 @@ export async function comprobarClaveDeSeguridad(
     return { ok: false, error: "Clave de seguridad incorrecta." };
   }
 
+  await devolverIntento(cubeta, ahora);
   return { ok: true };
 }
