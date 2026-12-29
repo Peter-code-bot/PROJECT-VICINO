@@ -6,7 +6,7 @@ import { ChevronRight, Link2, ShieldAlert, ShieldCheck, Store, User, type Lucide
 import Link from "next/link";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { irAEntrar, seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
 import { SIN_SESION, SIN_SESION_Y_LO_ESCRITO } from "@/lib/perfil/sin-sesion";
 import { AvatarInlineUpload } from "@/components/profile/avatar-inline-upload";
@@ -46,11 +46,12 @@ function sectionOf(field: EditField): EditSection {
   return "datos-personales";
 }
 
-function getPath(section?: EditSection, field?: TextEditField) {
-  if (!section) return editorPath;
-  const query = new URLSearchParams({ seccion: section });
+/** Lo que está abierto: «seccion=contacto&campo=bio», o «» si es la lista. */
+function getPlace(section?: EditSection, field?: TextEditField) {
+  const query = new URLSearchParams();
+  if (section) query.set("seccion", section);
   if (field) query.set("campo", field);
-  return `${editorPath}?${query}`;
+  return query.toString();
 }
 
 function SettingRow({ label, value, onClick, error, icon: Icon }: {
@@ -103,7 +104,11 @@ export function ProfileForm({ userId, profile, activeProductCount, vieneAVender 
 }) {
   const mounted = useSyncExternalStore(sinSuscripcion, () => true, () => false);
   const router = useRouter();
-  const params = useSearchParams();
+  const address = useSearchParams();
+  // Lo abierto va en el historial y la dirección no cambia. Con «?seccion=» en la dirección, al regresar
+  // de un guardado Next vuelve a pedir la página, se queda con un hueco y ya no abre ninguna sección.
+  const [spot, setSpot] = useState<{ perfilPlace?: string; perfilParent?: string }>({});
+  const params = spot.perfilPlace === undefined ? address : new URLSearchParams(spot.perfilPlace);
   const [saved, setSaved] = useState<EditValues>(() => ({
     ...profile,
     bio: profile?.bio == null ? null : unificarSaltosDeLinea(String(profile.bio)),
@@ -122,6 +127,7 @@ export function ProfileForm({ userId, profile, activeProductCount, vieneAVender 
   const [pendingDeactivation, setPendingDeactivation] = useState<EditField[] | null>(null);
   const [confirmarSalida, setConfirmarSalida] = useState(false);
   const saving = useRef(false);
+  const moves = useRef(0);
   const confirmation = useRef<HTMLButtonElement>(null);
   const focoAlVolver = useRef<Element | null>(null);
 
@@ -159,6 +165,28 @@ export function ProfileForm({ userId, profile, activeProductCount, vieneAVender 
     return () => window.removeEventListener(AL_REGRESAR, alRegresar);
   }, []);
 
+  useEffect(() => {
+    const alMoverse = () => {
+      moves.current += 1;
+      const { perfilPlace, perfilParent } = window.history.state ?? {};
+      if (window.location.pathname === editorPath) setSpot({ perfilPlace, perfilParent });
+    };
+    alMoverse();
+    window.addEventListener("popstate", alMoverse);
+    return () => {
+      moves.current += 1;
+      window.removeEventListener("popstate", alMoverse);
+    };
+  }, []);
+
+  // Al guardar, Next borra lo nuestro de la entrada del historial: se repone.
+  useLayoutEffect(() => {
+    const { history, location } = window;
+    if (spot.perfilPlace !== undefined && history.state?.perfilPlace === undefined && location.pathname === editorPath) {
+      history.replaceState({ ...history.state, ...spot }, "");
+    }
+  });
+
   const preguntaAlSalir = useSalirSinGuardar(
     () => !saving.current && dirty.length > 0,
     "Lo que cambiaste en tu perfil se va a perder.",
@@ -173,17 +201,44 @@ export function ProfileForm({ userId, profile, activeProductCount, vieneAVender 
   }, []);
 
   function navigate(nextSection?: EditSection, nextField?: TextEditField, back = false) {
-    const path = getPath(nextSection, nextField);
-    const current = window.location.pathname + window.location.search;
-    if (path === current) return;
-    if (back && window.history.state?.perfilParent === path) {
-      window.history.back();
-    } else if (back) {
-      window.history.replaceState(null, "", path);
+    const { history } = window;
+    const next = getPlace(nextSection, nextField);
+    const current = getPlace(section, field);
+    if (next === current) return;
+    if (back && spot.perfilParent === next) {
+      history.back();
     } else {
-      window.history.pushState({ perfilParent: current }, "", path);
+      const nextSpot = { perfilPlace: next, perfilParent: back ? undefined : current };
+      // Next añade lo suyo al objeto que recibe: se le da una copia.
+      if (back) {
+        history.replaceState({ ...nextSpot }, "");
+      } else {
+        history.replaceState({ ...history.state, ...spot, perfilPlace: current }, "");
+        history.pushState({ ...nextSpot }, "");
+      }
+      moves.current += 1;
+      setSpot(nextSpot);
     }
     window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  // El menú de la cabecera también trae «Editar perfil»: estando aquí, abre la lista y conserva lo escrito.
+  useEffect(() => {
+    const alTocar = (evento: MouseEvent) => {
+      if (evento.defaultPrevented || evento.button !== 0 || evento.metaKey || evento.ctrlKey || evento.shiftKey || evento.altKey) return;
+      if (!(evento.target instanceof Element) || !evento.target.closest(`a[href="${editorPath}"]`)) return;
+      evento.preventDefault();
+      navigate();
+    };
+    window.addEventListener("click", alTocar, true);
+    return () => window.removeEventListener("click", alTocar, true);
+  });
+
+  /** Después de entrar se regresa a la dirección: se le pone lo que está abierto. */
+  function goToLogin() {
+    const place = getPlace(section, field);
+    window.history.replaceState(window.history.state, "", place ? `${editorPath}?${place}` : editorPath);
+    irAEntrar();
   }
 
   function returnToProfile() {
@@ -251,7 +306,7 @@ export function ProfileForm({ userId, profile, activeProductCount, vieneAVender 
     setLoading(true);
     setStatus("");
     setGeneralError("");
-    const locationAtSubmit = window.location.search;
+    const movesAtSubmit = moves.current;
     try {
       const result = attempted.length ? await saveProfileEdits(form) : { saved: {}, fieldErrors: {} };
       const fieldErrors = { ...validation, ...result.fieldErrors };
@@ -297,7 +352,7 @@ export function ProfileForm({ userId, profile, activeProductCount, vieneAVender 
       if (success.length) {
         setStatus(`Cambios guardados en ${success.map((key) => fieldLabels[key]).join(", ")}.${failed.length ? " Corrige los campos señalados para terminar." : ""}`);
       }
-      if (window.location.search !== locationAtSubmit) return;
+      if (moves.current !== movesAtSubmit) return;
       if (field && success.includes(field) && !failed.length) navigate(section, undefined, true);
       else if (!field && failed.length) {
         const first = failed[0]!;
@@ -352,7 +407,7 @@ export function ProfileForm({ userId, profile, activeProductCount, vieneAVender 
         <div role="alert" className="space-y-1 text-sm text-[color:var(--editar-perfil-error)]">
           <p>{generalError}</p>
           {generalError === SIN_SESION_Y_LO_ESCRITO && (
-            <button type="button" onClick={irAEntrar} className="min-h-11 pr-4 font-semibold underline underline-offset-4">
+            <button type="button" onClick={goToLogin} className="min-h-11 pr-4 font-semibold underline underline-offset-4">
               Entrar
             </button>
           )}
@@ -386,7 +441,7 @@ export function ProfileForm({ userId, profile, activeProductCount, vieneAVender 
                 <div role="alert" className="space-y-1 text-sm text-[color:var(--editar-perfil-error)]">
                   <p>{avatarError}</p>
                   {avatarError === SIN_SESION_Y_LO_ESCRITO && generalError !== SIN_SESION_Y_LO_ESCRITO && (
-                    <button type="button" onClick={irAEntrar} className="min-h-11 pr-4 font-semibold underline underline-offset-4">
+                    <button type="button" onClick={goToLogin} className="min-h-11 pr-4 font-semibold underline underline-offset-4">
                       Entrar
                     </button>
                   )}

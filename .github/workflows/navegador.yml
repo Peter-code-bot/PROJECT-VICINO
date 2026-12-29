@@ -130,6 +130,7 @@ jobs:
               scripts/test-s11-preview-browser.ts
               scripts/test-request-browser.ts
               scripts/verify-publicacion-perfil.mjs
+              scripts/test-editar-perfil-next-real.mjs
           - grupo: mapa, cuentas y bandeja
             compilar: false
             video: true
