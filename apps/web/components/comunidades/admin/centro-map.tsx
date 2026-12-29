@@ -49,7 +49,7 @@ export default function CentroMap({ lat, lng, vista, onMove }: Props) {
       tabIndex={0}
       data-no-page-swipe="true"
       data-no-pull-to-refresh="true"
-      className="relative h-[240px] overflow-hidden rounded-2xl"
+      className="relative h-[240px] overflow-hidden !rounded-2xl"
     >
       <AppleMapContainer
         center={[vista.lat, vista.lng]}

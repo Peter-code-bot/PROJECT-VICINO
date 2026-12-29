@@ -58,9 +58,11 @@ export function CampoWhatsApp({ inicial, guardado, activo, descritoPor, invalido
       ? normalizarNumeroWhatsApp(valor)
       : null;
     if (!internacional && !esLocal) return;
+    // Escrito a mano, el 1 de los de México se queda delante de los diez dígitos.
+    const nacional = telefono.pais === "MX" ? digitos.replace(/^1(?=\d{10}$)/, "") : digitos;
     const siguiente = internacional
       ? desglosarWhatsApp(internacional)
-      : { ...telefono, nacional: digitos.slice(0, 15) };
+      : { ...telefono, nacional: nacional.slice(0, 15) };
     setTelefono(siguiente);
     aplicarValidez(input, siguiente);
     if (!internacional && input.selectionStart !== null) {

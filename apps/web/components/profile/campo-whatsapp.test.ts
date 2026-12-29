@@ -98,6 +98,27 @@ test("un número de México pegado como lo enseña WhatsApp, con un 1 después d
   assert.deepEqual(conEl1("2221234567"), ["5212221234567", ""], "el que ya estaba guardado así no se cambia");
 });
 
+test("escrito a mano con ese 1, también se toma sin él, y el de Estados Unidos conserva el suyo", async () => {
+  // Dígito por dígito, con lo que el campo va enseñando entre uno y otro.
+  const pintor = pintorDeCliente();
+  const { CampoWhatsApp } = await cargarReal<{ CampoWhatsApp: (props: object) => unknown }>(CAMPO, {
+    stubs: { react: { ...pintor.react, useSyncExternalStore: (_: unknown, enElNavegador: () => unknown) => enElNavegador() } },
+  });
+  let ultimo: [string, string] = ["", ""];
+  const campo = pintor.montar(CampoWhatsApp, { inicial: "", guardado: "", activo: true, onDraftChange: (valor: string, error: string) => { ultimo = [valor, error]; } });
+  const caja = () => buscarElementos(campo.arbol(), "input").find((elemento) => elemento.props?.type === "tel")!.props as { value: string; onChange: (e: object) => void };
+  for (const digito of "5212221234567") {
+    const { value, onChange } = caja();
+    onChange({ currentTarget: { value: value + digito, selectionStart: null, setCustomValidity: () => {} } });
+  }
+  assert.deepEqual([caja().value, ...ultimo], ["222 123 4567", "522221234567", ""]);
+
+  const lista = buscarElementos(campo.arbol(), "select")[0]!.props as { onChange: (e: object) => void };
+  lista.onChange({ currentTarget: { value: "US" } });
+  caja().onChange({ currentTarget: { value: "12125551234", selectionStart: null, setCustomValidity: () => {} } });
+  assert.deepEqual(ultimo, ["12125551234", ""]);
+});
+
 test("un número de otro país se sigue mirando solo por su largo", async () => {
   const escribir = await escribirEn("");
   assert.deepEqual(escribir("+34 612 345 678"), ["34612345678", ""]);

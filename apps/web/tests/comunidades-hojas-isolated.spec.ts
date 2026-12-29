@@ -284,6 +284,10 @@ test("Mover el centro: con teclado se llega al mapa y a cada botón encendido, t
   for (const tecla of ["Tab", "Shift+Tab"] as const) {
     expect([...new Set(await recorrer(tecla, 6))].sort(), tecla).toEqual(TODAS);
   }
+  const mapa = hoja.getByRole("group", { name: "Mapa para mover el centro" });
+  await mapa.focus();
+  // Las esquinas del mapa, no las de la regla general del foco.
+  expect(await mapa.evaluate((el) => [el.matches(":focus-visible"), getComputedStyle(el).borderRadius])).toEqual([true, "16px"]);
 
   // Al guardar se apagan todos los botones: queda el mapa.
   await hoja.getByRole("button", { name: "Guardar nuevo centro" }).click();
