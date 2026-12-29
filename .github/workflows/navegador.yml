@@ -171,6 +171,7 @@ jobs:
               scripts/test-historial-responsive.mjs
               scripts/test-mis-ventas-browser.ts
               scripts/test-onboarding-ui.mjs
+              scripts/test-alta-next-real.mjs
               scripts/test-plan-20260929.mjs
               scripts/test-challenger2-next-integration.mjs
     steps:
