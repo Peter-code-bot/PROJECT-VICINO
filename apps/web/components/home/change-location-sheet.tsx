@@ -524,10 +524,10 @@ export function ChangeLocationSheet({ open, onClose, initialPositionOverride }: 
             exit={{ opacity: 0 }}
             transition={{ duration: reducedMotion ? 0 : 0.2 }}
             onClick={closeSheet}
-            className="fixed inset-0 md:left-64 z-[100] bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 menu-lateral:left-64 z-[100] bg-black/60 backdrop-blur-sm"
             aria-hidden
           />
-          <div className="pointer-events-none fixed inset-0 md:left-64 z-[100] flex items-end" data-modal-open="true">
+          <div className="pointer-events-none fixed inset-0 menu-lateral:left-64 z-[100] flex items-end" data-modal-open="true">
             <motion.div
               key="sheet"
               ref={dialogRef}

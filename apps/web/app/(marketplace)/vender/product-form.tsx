@@ -1259,7 +1259,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
     <>
       <div
         data-testid="publicar-header"
-        className="sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] z-30 -mx-4 mb-6 bg-[color:var(--bg)] px-4 py-3 md:top-0"
+        className="sticky top-(--cabecera-alto) z-30 -mx-4 mb-6 bg-[color:var(--bg)] px-4 py-3"
       >
         <div className="flex items-center gap-3">
           <BotonRegresar

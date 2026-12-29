@@ -388,7 +388,7 @@ export function ProfileForm({ userId, profile, activeProductCount, vieneAVender 
 
   return (
     <div className="editar-perfil space-y-5">
-      <header className="sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] z-20 flex min-h-12 items-center gap-3 bg-background py-1 md:top-0">
+      <header className="sticky top-(--cabecera-alto) z-20 flex min-h-12 items-center gap-3 bg-background py-1">
         <BotonRegresar variante="flotante" aria-label={field ? "Volver a la sección" : section ? "Volver a Editar perfil" : "Volver al perfil"}
           onClick={onBack} disabled={!mounted || loading || Boolean(pendingDeactivation)} />
         <h1 className="min-w-0 flex-1 font-heading text-xl font-bold leading-tight text-foreground">{heading}</h1>
