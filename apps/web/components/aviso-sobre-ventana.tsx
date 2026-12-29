@@ -35,13 +35,14 @@ export function AvisoSobreVentana(): null {
   return null;
 }
 
-/** El toque cayó donde se ve un aviso, pero lo recibió lo que está debajo. */
+/** El toque cayó donde se ve un aviso que deja pasar los toques, y lo recibió lo que está debajo. */
 function caeEnUnAviso({ detail, clientX, clientY }: MouseEvent): boolean {
   // El teclado y los lectores de pantalla no tocan el aviso (detail 0). Un diálogo de Radix apaga los toques del body, y
   // ahí el aviso ya los dejaba pasar todos: sigue igual.
   if (detail === 0 || document.body.style.pointerEvents === "none") return false;
   return Array.from(document.querySelectorAll('[data-sonner-toast][data-visible="true"]')).some((aviso) => {
     const { left, right, top, bottom } = aviso.getBoundingClientRect();
-    return clientX >= left && clientX <= right && clientY >= top && clientY <= bottom;
+    const encima = clientX >= left && clientX <= right && clientY >= top && clientY <= bottom;
+    return encima && getComputedStyle(aviso).pointerEvents === "none";
   });
 }
