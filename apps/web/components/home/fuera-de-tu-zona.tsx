@@ -19,7 +19,7 @@ export function FueraDeTuZona({ resultado }: { resultado?: ConsultaCercanosResul
     <section className="px-4 pb-8">
       <div className="mx-auto max-w-7xl">
         <h2 className="mb-3 font-heading text-xl font-bold text-fg">Lo más cercano fuera de tu zona</h2>
-        <ProductCarousel metricSurface="inicio" products={resultado.products.map((p) => ({ ...tarjetaCercana(p), distancia: aUnos(p.distance_meters) }))} />
+        <ProductCarousel fila="fuera-de-tu-zona" metricSurface="inicio" products={resultado.products.map((p) => ({ ...tarjetaCercana(p), distancia: aUnos(p.distance_meters) }))} />
       </div>
     </section>
   );

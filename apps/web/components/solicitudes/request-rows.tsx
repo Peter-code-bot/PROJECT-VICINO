@@ -1,10 +1,8 @@
 "use client";
 
-import useEmblaCarousel from "embla-carousel-react";
+import { FilaRecordada } from "@/components/shared/fila-recordada";
 import { RequestCard, type RequestCardPreviewData } from "./request-card";
 import { groupRequestRows } from "@/lib/solicitudes/request-rows";
-import { useEffect, useState } from "react";
-import { useSessionUI } from "@/components/layout/session-data-provider";
 
 export function RequestCarousel<T extends RequestCardPreviewData>({ requests, category, onNavigate, scope, accion }: {
   requests: T[];
@@ -13,18 +11,10 @@ export function RequestCarousel<T extends RequestCardPreviewData>({ requests, ca
   scope?: string;
   accion?: string;
 }) {
-  const [index, saveIndex] = useSessionUI(`request-carousel:${scope ?? requests.map(request => request.id).join(",")}:${category?.slug ?? "all"}`, 0);
-  const [initialIndex] = useState(index);
-  const [ref, embla] = useEmblaCarousel({ align: "start", dragFree: true, startIndex: initialIndex });
-  useEffect(() => {
-    if (!embla) return;
-    const save = () => saveIndex(embla.selectedScrollSnap());
-    embla.on("select", save);
-    return () => { embla.off("select", save); };
-  }, [embla, saveIndex]);
-  return <div ref={ref} className="-mx-4 overflow-hidden px-4" data-no-page-swipe>
-    <div className="flex gap-3">{requests.map(request => <div key={request.id} className="w-40 shrink-0 sm:w-48"><RequestCard data={request} category={category} accion={accion} onNavigate={onNavigate} /></div>)}</div>
-  </div>;
+  const clave = `request-carousel:${scope ?? requests.map(request => request.id).join(",")}:${category?.slug ?? "all"}`;
+  return <FilaRecordada clave={clave}>
+    {requests.map(request => <div key={request.id} className="w-40 shrink-0 sm:w-48"><RequestCard data={request} category={category} accion={accion} onNavigate={onNavigate} /></div>)}
+  </FilaRecordada>;
 }
 
 export function RequestRows<T extends RequestCardPreviewData>({ requests, onViewMore }: {

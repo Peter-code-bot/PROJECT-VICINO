@@ -179,7 +179,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                         </Link>
                       </div>
                     </div>
-                    <ProductCarousel metricSurface="inicio" products={ps} />
+                    <ProductCarousel fila={`universidad-${slug}`} metricSurface="inicio" products={ps} />
                   </section>
               ),
             }))}
@@ -208,7 +208,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                         <ArrowRight className="h-3 w-3" />
                       </Link>
                     </div>
-                    <ProductCarousel metricSurface="inicio" products={ps.slice(0, 20)} priorityFirstItem={slug === firstSelectedCategory} />
+                    <ProductCarousel fila={slug} metricSurface="inicio" products={ps.slice(0, 20)} priorityFirstItem={slug === firstSelectedCategory} />
                   </section>
               ),
             }))}
@@ -249,7 +249,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                     </Link>
                   </div>
                 </div>
-                <ProductCarousel metricSurface="inicio" products={universityProducts} />
+                <ProductCarousel fila="tu-universidad" metricSurface="inicio" products={universityProducts} />
               </div>
             </section>
           )}
@@ -292,7 +292,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                     Es el candidato LCP del feed Para ti -- las cards arriba
                     (ZoneCard + Categories + RankingsStrip + ...) son texto/SVG.
                     Cero costo si el LCP termina siendo otro elemento. */}
-                <ProductCarousel metricSurface="inicio" products={all.slice(0, RECIENTES_A_LA_VISTA)} priorityFirstItem={!firstSelectedCategory} />
+                <ProductCarousel fila="recientes" metricSurface="inicio" products={all.slice(0, RECIENTES_A_LA_VISTA)} priorityFirstItem={!firstSelectedCategory} />
               </section>
 
             </>}
