@@ -127,6 +127,7 @@ export function AvatarWithUpload({
 
       {isOwnProfile && (
         <button
+          aria-label="Cambiar foto de perfil"
           onClick={() => fileRef.current?.click()}
           disabled={uploading}
           className="hidden md:flex absolute inset-0 w-20 h-20 sm:w-24 sm:h-24 rounded-full items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
@@ -137,6 +138,7 @@ export function AvatarWithUpload({
 
       {isOwnProfile && (
         <button
+          aria-label="Cambiar foto de perfil"
           onClick={() => fileRef.current?.click()}
           disabled={uploading}
           className="md:hidden absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center border-2 border-background shadow-md"

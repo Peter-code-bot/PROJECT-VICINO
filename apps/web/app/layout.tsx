@@ -15,6 +15,7 @@ import { PresenciaPanelCapture } from "@/components/metricas/presencia-panel-cap
 import { InteraccionesSesionCapture } from "@/components/metricas/interacciones-sesion-capture";
 import { RegistroServiceWorker } from "@/components/registro-service-worker";
 import { RuedaEnNumeros } from "@/components/rueda-en-numeros";
+import { AvisoSobreVentana } from "@/components/aviso-sobre-ventana";
 import { Toaster } from "sonner";
 import { origenSupabasePreconnect } from "@/lib/supabase/origen-preconnect";
 import "@/lib/net/acciones-en-todas";
@@ -168,6 +169,7 @@ export default function RootLayout({
           )}
           <RegistroServiceWorker />
           <RuedaEnNumeros />
+          <AvisoSobreVentana />
           {children}
           <Toaster richColors position="bottom-center" />
         </ThemeProvider>
