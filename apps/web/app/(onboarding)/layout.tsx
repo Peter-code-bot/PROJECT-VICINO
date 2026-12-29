@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { HuecoDePantalla } from "@/components/layout/hueco-de-pantalla";
 import { OnboardingViewport } from "@/components/onboarding/onboarding-shell";
 import { estadoEnLaBaseSchema, rutaConfirmacionCuenta } from "@/lib/auth/confirmacion-legal";
 import { CABECERA_RUTA } from "@/lib/navigation/rutas-legales";
@@ -27,5 +28,6 @@ export default async function OnboardingLayout({
   if (await faltaConfirmarEnElAlta()) {
     redirect(rutaConfirmacionCuenta((await headers()).get(CABECERA_RUTA)));
   }
-  return <OnboardingViewport>{children}</OnboardingViewport>;
+  // Si una de estas páginas redirige (regresar con el alta ya terminada), Next la quita y no pinta nada hasta que llega la otra.
+  return <OnboardingViewport><HuecoDePantalla>{children}</HuecoDePantalla></OnboardingViewport>;
 }
