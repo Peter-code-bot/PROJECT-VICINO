@@ -374,6 +374,8 @@ test("sin ventana, si en ella no se ha tocado nada o si no es de error, el aviso
   expect(await recibe("avisoFijo"), "recien abierta").toMatch(/^No se pudo guardar tu foto/);
 
   await hacer(page, "quitarAvisos");
+  // El que sale al guardar dice lo mismo: sin esto, la espera de abajo se conforma con el que se está yendo.
+  await expect(avisos(page)).toHaveCount(0);
   await guardar.click();
   await expect(elDeEncima(page)).toHaveText(/^No se pudo guardar tu foto/);
   expect(await recibe("avisoBueno"), "si no es de error").toBe("Enlace copiado");
