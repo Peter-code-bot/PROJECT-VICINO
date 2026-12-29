@@ -44,6 +44,7 @@
 // release is itself the §15 event); pass 2 logs only actual deletions. Either
 // way a second consecutive run adds no new log rows.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { conAviso } from "../_shared/avisar-a-sentry.ts";
 
 async function igualEnTiempoConstante(a: string, b: string): Promise<boolean> {
   const enc = new TextEncoder();
@@ -97,7 +98,7 @@ function jsonResponse(body, status) {
       limit: LIST_PAGE,
       offset
     });
-    if (error) throw new Error('list("' + prefix + '"): ' + error.message);
+    if (error) throw Object.assign(new Error('list("' + prefix + '"): ' + error.message), { status: error.status });
     if (!data || data.length === 0) break;
     out.push(...data);
     if (data.length < LIST_PAGE) break;
@@ -137,12 +138,13 @@ function jsonResponse(body, status) {
 function documentPaths(paths) {
   return paths.filter((p)=>!p.endsWith(EMPTY_FOLDER_PLACEHOLDER));
 }
-Deno.serve(async (req)=>{
+Deno.serve(conAviso("purge-verification-documents", async (req, anotar)=>{
   // Defense in depth (mirrors expire-confirmations/index.ts:12-27): pg_cron
   // drives this from inside the same project, but reject anything without the
   // shared CRON_SECRET bearer so the endpoint is not publicly invocable.
   const expected = Deno.env.get("CRON_SECRET");
   if (!expected) {
+    anotar("sin_configurar");
     return jsonResponse({
       ok: false,
       error: "CRON_SECRET not configured"
@@ -168,6 +170,9 @@ Deno.serve(async (req)=>{
   const logRows = [];
   const startedAt = new Date().toISOString();
   let orphansSkippedTooNew = 0;
+  // Para el aviso a Sentry: en que pasada va y cuantos no se pudieron limpiar.
+  let paso = "resueltas";
+  let fallidos = 0;
   try {
     // ===================================================================
     // Pass 1 -- resolved verifications that still hold documents.
@@ -182,7 +187,7 @@ Deno.serve(async (req)=>{
     // Edge Function wall clock. The job is hourly and idempotent, so a
     // backlog drains over successive runs instead of timing out mid-sweep.
     .limit(MAX_ROWS_PER_RUN);
-    if (resolvedErr) throw new Error("select resolved: " + resolvedErr.message);
+    if (resolvedErr) throw Object.assign(new Error("select resolved: " + resolvedErr.message), { code: resolvedErr.code });
     const { count: nullStatusWithDocs } = await supabase.from("seller_verification").select("user_id", {
       count: "exact",
       head: true
@@ -209,7 +214,7 @@ Deno.serve(async (req)=>{
     const siblingsByUser = new Map();
     if (affectedUsers.length > 0) {
       const { data: siblings, error: sibErr } = await supabase.from("seller_verification").select("id, user_id, status, ine_front_url, ine_back_url, selfie_url").in("user_id", affectedUsers);
-      if (sibErr) throw new Error("select siblings: " + sibErr.message);
+      if (sibErr) throw Object.assign(new Error("select siblings: " + sibErr.message), { code: sibErr.code });
       for (const s of siblings ?? []){
         const list = siblingsByUser.get(s.user_id) ?? [];
         list.push(s);
@@ -233,6 +238,7 @@ Deno.serve(async (req)=>{
         // next run retries it. Recorded so one bad row cannot silently stall
         // the sweep. Deliberately NOT added to clearedIds, so it also blocks
         // its own prefix from being emptied below.
+        anotar("quitar_ligas", updateErr, ++fallidos);
         logRows.push({
           phase: "resolved",
           user_id: row.user_id,
@@ -290,6 +296,7 @@ Deno.serve(async (req)=>{
         continue;
       }
       const { paths, error: removeErr } = await removePrefix(supabase, userId);
+      if (removeErr) anotar("borrar_documentos", undefined, ++fallidos);
       const docs = documentPaths(paths);
       // Always logged, even when zero files were found. The rows were selected
       // precisely because they still carried URLs, and those URLs are now
@@ -312,6 +319,7 @@ Deno.serve(async (req)=>{
     // Without this, a prefix whose account is gone from auth.users is not
     // reachable from any row and stays forever (an April-2026 prefix did
     // exactly that).
+    paso = "sobrantes";
     const rootEntries = await listAll(supabase, "");
     const prefixes = rootEntries.filter((e)=>e.id === null && e.name !== EMPTY_FOLDER_PLACEHOLDER).map((e)=>e.name);
     // Every seller_verification row, keyed by user_id. Pass 2 needs more than
@@ -325,7 +333,7 @@ Deno.serve(async (req)=>{
     const rowByUserId = new Map();
     for(let from = 0;; from += 1000){
       const { data: idRows, error: idErr } = await supabase.from("seller_verification").select("id, user_id, status, ine_front_url, ine_back_url, selfie_url").range(from, from + 999);
-      if (idErr) throw new Error("select user_ids: " + idErr.message);
+      if (idErr) throw Object.assign(new Error("select user_ids: " + idErr.message), { code: idErr.code });
       if (!idRows || idRows.length === 0) break;
       for (const r of idRows ?? []){
         const agg = rowByUserId.get(r.user_id) ?? {
@@ -387,6 +395,7 @@ Deno.serve(async (req)=>{
         continue;
       }
       const { paths, error: removeErr } = await removePrefix(supabase, prefix);
+      if (removeErr) anotar("borrar_documentos", undefined, ++fallidos);
       const removed = documentPaths(paths);
       logRows.push({
         phase,
@@ -413,6 +422,7 @@ Deno.serve(async (req)=>{
         // Loud: the documents are gone and the proof that they were deleted
         // is not. Surfaces as a non-200 in net._http_response.
         console.error("purge log insert FAILED", logErr.message, logRows);
+        anotar("constancia", logErr, logRows.length);
         return jsonResponse({
           ok: false,
           error: "purge ran but log insert failed: " + logErr.message,
@@ -441,9 +451,10 @@ Deno.serve(async (req)=>{
     }, 200);
   } catch (err) {
     console.error("purge-verification-documents fatal:", err);
+    anotar(paso, err);
     return jsonResponse({
       ok: false,
       error: "internal_error"
     }, 500);
   }
-});
+}));
