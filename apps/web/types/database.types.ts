@@ -2774,6 +2774,7 @@ export type Database = {
       }
       ordenes_pago: {
         Row: {
+          acceso_volvio_at: string | null
           actualizada_at: string
           autorizada_at: string | null
           buyer_id: string | null
@@ -2802,12 +2803,15 @@ export type Database = {
           reclamo_hasta: string | null
           sale_confirmation_id: string | null
           seller_id: string | null
+          sin_acceso_at: string | null
+          sin_acceso_confirmado_at: string | null
           terminos_version: string
           tipo_entrega: string
           vence_autorizacion_at: string | null
         }
         ComputedFields: never
         Insert: {
+          acceso_volvio_at?: string | null
           actualizada_at?: string
           autorizada_at?: string | null
           buyer_id?: string | null
@@ -2836,11 +2840,14 @@ export type Database = {
           reclamo_hasta?: string | null
           sale_confirmation_id?: string | null
           seller_id?: string | null
+          sin_acceso_at?: string | null
+          sin_acceso_confirmado_at?: string | null
           terminos_version?: string
           tipo_entrega?: string
           vence_autorizacion_at?: string | null
         }
         Update: {
+          acceso_volvio_at?: string | null
           actualizada_at?: string
           autorizada_at?: string | null
           buyer_id?: string | null
@@ -2869,6 +2876,8 @@ export type Database = {
           reclamo_hasta?: string | null
           sale_confirmation_id?: string | null
           seller_id?: string | null
+          sin_acceso_at?: string | null
+          sin_acceso_confirmado_at?: string | null
           terminos_version?: string
           tipo_entrega?: string
           vence_autorizacion_at?: string | null
@@ -6974,6 +6983,10 @@ export type Database = {
         Args: { p_contracargos?: Json; p_orden_id: string; p_pago: Json }
         Returns: string
       }
+      pagos_anotar_sin_acceso: {
+        Args: { p_llave_sirve?: boolean; p_orden_id: string }
+        Returns: undefined
+      }
       pagos_atender_alerta: {
         Args: { p_actor_id: string; p_alerta_id: string; p_nota: string }
         Returns: undefined
@@ -6981,6 +6994,7 @@ export type Database = {
       pagos_autorizar: {
         Args: { p_capture_before: string; p_evento: string; p_orden_id: string }
         Returns: {
+          acceso_volvio_at: string | null
           actualizada_at: string
           autorizada_at: string | null
           buyer_id: string | null
@@ -7009,6 +7023,8 @@ export type Database = {
           reclamo_hasta: string | null
           sale_confirmation_id: string | null
           seller_id: string | null
+          sin_acceso_at: string | null
+          sin_acceso_confirmado_at: string | null
           terminos_version: string
           tipo_entrega: string
           vence_autorizacion_at: string | null
@@ -7039,6 +7055,7 @@ export type Database = {
       pagos_bloquear_orden: {
         Args: { p_orden_id: string }
         Returns: {
+          acceso_volvio_at: string | null
           actualizada_at: string
           autorizada_at: string | null
           buyer_id: string | null
@@ -7067,6 +7084,8 @@ export type Database = {
           reclamo_hasta: string | null
           sale_confirmation_id: string | null
           seller_id: string | null
+          sin_acceso_at: string | null
+          sin_acceso_confirmado_at: string | null
           terminos_version: string
           tipo_entrega: string
           vence_autorizacion_at: string | null
@@ -7088,6 +7107,7 @@ export type Database = {
           p_orden_id: string
         }
         Returns: {
+          acceso_volvio_at: string | null
           actualizada_at: string
           autorizada_at: string | null
           buyer_id: string | null
@@ -7116,6 +7136,8 @@ export type Database = {
           reclamo_hasta: string | null
           sale_confirmation_id: string | null
           seller_id: string | null
+          sin_acceso_at: string | null
+          sin_acceso_confirmado_at: string | null
           terminos_version: string
           tipo_entrega: string
           vence_autorizacion_at: string | null

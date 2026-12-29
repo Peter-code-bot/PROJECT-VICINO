@@ -172,7 +172,7 @@ export async function leerTelefonos(db: Db, userId: string): Promise<string[]> {
     .eq("user_id", userId)
     .order("registrado_en", { ascending: false })
     .limit(TOPE_TELEFONOS);
-  if (error) throw new Error(`Could not read devices: ${error.code ?? error.message}`);
+  if (error) throw Object.assign(new Error(`Could not read devices: ${error.code ?? error.message}`), { code: error.code });
   return data.map((fila: { token: string }) => fila.token);
 }
 
@@ -227,13 +227,15 @@ type Envio = "enviado" | "quitado" | "fallo";
 
 /**
  * Manda el aviso a cada telefono y dice que paso con cada uno. El fallo de uno
- * no frena a los demas. Nunca se registra un token.
+ * no frena a los demas. Nunca se registra un token. `alFallar` recibe el motivo
+ * de cada fallo: con que estado lo rechazo FCM, o el error.
  */
 export function avisarTelefonos(
   db: Db,
   userId: string,
   tokens: string[],
   enviar: (token: string) => Promise<Response>,
+  alFallar: (motivo: unknown) => void = () => {},
 ): Promise<Envio[]> {
   return Promise.all(tokens.map(async (token): Promise<Envio> => {
     try {
@@ -244,6 +246,7 @@ export function avisarTelefonos(
       const cuerpo = await respuesta.text();
       if (!esTokenMuerto(respuesta.status, cuerpo)) {
         console.error("FCM Error", respuesta.status, cuerpo.slice(0, 2000));
+        alFallar({ status: respuesta.status });
         return "fallo";
       }
       // El token ya no existe en FCM (app desinstalada o token rotado).
@@ -253,8 +256,10 @@ export function avisarTelefonos(
         return "quitado";
       }
       console.error("send-push: token UNREGISTERED y no se pudo soltar", JSON.stringify({ userId }));
+      alFallar(limpieza.error);
     } catch (error) {
       console.error("send-push: no se pudo mandar a un telefono", error);
+      alFallar(error);
     }
     return "fallo";
   }));

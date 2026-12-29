@@ -274,7 +274,7 @@ export function CreateRequestDrawer({
         className="relative flex flex-col w-full h-[100dvh] bg-card shadow-2xl animate-slide-up rounded-none md:h-auto md:max-h-[90vh] md:max-w-lg md:rounded-3xl border-t border-border/50"
       >
         {/* Handle */}
-        <div className="shrink-0 sticky top-0 z-10 bg-card rounded-none md:rounded-t-3xl pt-2 pb-3">
+        <div className="shrink-0 sticky top-0 z-10 bg-card rounded-none md:rounded-t-3xl pt-[calc(env(safe-area-inset-top)+0.5rem)] pb-3 md:pt-2">
           <div className="mx-auto mt-2 mb-3 h-1.5 w-12 rounded-full bg-muted-foreground/30 md:hidden" />
           <div className="flex items-center justify-between px-5">
             <h2 className="font-heading text-lg font-bold text-foreground">
@@ -532,13 +532,14 @@ export function CreateRequestDrawer({
                 </button>
               </div>
             ) : (
-              <label className="flex h-20 w-20 cursor-pointer items-center justify-center rounded-xl border-2 border-dashed border-border hover:border-foreground/30 transition-colors">
+              <label className="relative flex h-20 w-20 cursor-pointer items-center justify-center rounded-xl border-2 border-dashed border-border hover:border-foreground/30 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[color:var(--ring)]">
                 <ImagePlus className="h-6 w-6 text-muted-foreground" />
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   onChange={handleImageSelect}
-                  className="hidden"
+                  aria-label="Agregar foto de referencia"
+                  className="sr-only"
                 />
               </label>
             )}

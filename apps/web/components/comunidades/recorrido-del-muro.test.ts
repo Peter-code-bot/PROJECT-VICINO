@@ -346,6 +346,26 @@ test("lo que la pestaña no pudo leer se dice en cada parte, y «Reintentar» lo
   }
 });
 
+test("mientras se vuelve a pedir, «Reintentar» dice «Reintentando…» y no se puede tocar otra vez", async () => {
+  const mias = [{ id: "c1", disponible: true }];
+  const casos: Array<[string, object, object?]> = [
+    ["muro", { mias: "Falló." }], ["muro", { muro: "Falló." }, { mias }], ["mias", { mias: "Falló." }],
+    ["mias", { solicitudes: "Falló." }, { mias }], ["descubrir", { mias: "Falló." }, { cercanas: [] }],
+  ];
+  for (const pidiendo of [true, false]) {
+    let pedidos = 0;
+    for (const [initialTab, errores, props] of casos) {
+      const m = await inicio({ initialTab, errores, pidiendo, ...props }, {}, { "@/lib/session-events": { invalidateSessionData: () => { pedidos += 1; } } });
+      const aviso = await pantalla("buscar-comunidades.tsx", "Fallo", m.uno("error", "Falló."), {});
+      const boton = buscarElementos(aviso.arbol(), "button")[0]!.props as Props;
+      assert.deepEqual([textoDe(boton.children), boton["aria-disabled"]], pidiendo ? ["Reintentando…", true] : ["Reintentar", false], initialTab);
+      assert.equal(boton.disabled, undefined, "un botón desactivado suelta el foco");
+      boton.onClick?.();
+    }
+    assert.equal(pedidos, pidiendo ? 0 : casos.length);
+  }
+});
+
 test("sin conexion, el aviso va con acentos", async () => {
   const mias = await inicio({ misSolicitudes: [{ id: "s1", community_id: COMUNIDAD, community_nombre: "Vecinos", status: "pendiente", created_at: HOY }] }, { cancelarSolicitud: cortada });
   await mias.tocar("Cancelar");

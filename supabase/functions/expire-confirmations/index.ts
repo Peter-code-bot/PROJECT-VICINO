@@ -5,6 +5,7 @@
 // from within the database every 6 hours.)
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { conAviso } from "../_shared/avisar-a-sentry.ts";
 
 async function igualEnTiempoConstante(a: string, b: string): Promise<boolean> {
   const enc = new TextEncoder();
@@ -19,12 +20,13 @@ async function igualEnTiempoConstante(a: string, b: string): Promise<boolean> {
   return diff === 0;
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(conAviso("expire-confirmations", async (req, anotar) => {
   // Defense in depth (mirror recompute-rankings/index.ts:25-39): even though
   // pg_cron drives this from the same Supabase project, reject any request
   // without the shared CRON_SECRET bearer to block direct public invocation.
   const expected = Deno.env.get("CRON_SECRET");
   if (!expected) {
+    anotar("sin_configurar");
     return new Response(
       JSON.stringify({ ok: false, error: "CRON_SECRET not configured" }),
       { status: 500, headers: { "Content-Type": "application/json" } },
@@ -48,6 +50,7 @@ Deno.serve(async (req: Request) => {
 
   if (error) {
     console.error("expire-confirmations RPC error:", error);
+    anotar("vencer", error);
     return new Response(JSON.stringify({ ok: false, error: "rpc_failed" }), {
       status: 500,
       headers: { "Content-Type": "application/json" },
@@ -61,4 +64,4 @@ Deno.serve(async (req: Request) => {
       headers: { "Content-Type": "application/json" },
     }
   );
-});
+}));

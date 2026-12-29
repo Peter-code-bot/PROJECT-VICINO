@@ -428,6 +428,19 @@ refleja un `ok`. La clave de idempotencia es el `id` de la fila de
     cada 5 minutos dice cuantas faltan en ese momento, tambien si son mas o ya ninguna, pero al telefono
     solo suena al salir. Cuales son se ve en la base: `SELECT * FROM public.pagos_por_comparar() ORDER BY
     desde`. Por que fallo cada una, en el registro.
+  - **Si la cuenta de quien vende ya no da acceso** (`20261231007500`, 29-dic). Stripe contesta 403
+    `account_invalid`. Esas ordenes no cuentan en `sin_comparar`: sale una sola `inconsistencia` por vendedor
+    (`cuenta_sin_acceso`, con su `cuenta_id` y cuantas son; si ya no queda ni cuenta ni vendedor, con una de sus
+    ordenes). Atendida, solo sale otra si quedan mas compras sin acceso que las que decia, o si la cuenta volvio y
+    dejo de contestar otra vez. Siguen en la lista, aunque pase su plazo, y se intentan cada 6 horas; si la cuenta
+    vuelve, se comparan. La que ya paso su plazo y sigue sin leerse por otra cosa cuenta en `sin_comparar` hasta 7
+    dias despues de que volvio la cuenta. Una llave de otra plataforma contesta lo mismo por todas, asi que solo se
+    cree si otra cuenta si contesto en la misma pasada, o en la ultima media hora y despues de la ultima negativa
+    de esta. Eso tambien pasa si la negativa de esa orden es vieja (de hace dias) y la llave falla una vez justo
+    despues de que otra tienda contesto: sale `cuenta_sin_acceso` aunque la tienda no haya cerrado su cuenta, y se
+    corrige sola cuando la cuenta vuelve a contestar. Si ninguna otra cuenta contesta no hay como saberlo: porque
+    hay una sola tienda por comparar, o porque las demas tambien cerraron la suya. Entonces sale `sin_comparar`,
+    como con cualquier otro error (red, 401, 429, 5xx u otro 403), aunque la tienda si haya cerrado su cuenta.
   - **Que no busca.** Pagos que esten en Stripe y VICINO no conozca. No puede haber uno con dinero: la
     pantalla recibe con que pagar (`clientSecret`) solo despues de que el pago quedo anotado en la
     orden. Buscarlos seria una consulta mas por vendedor y dia, y listar los pagos de la cuenta traeria

@@ -50,8 +50,10 @@ test("si se llega desde fuera, el marco entra al mismo tiempo que el hueco, y ta
   assert.equal(dice(), "");
 });
 
-test("lo lleva el marco de todas las pantallas; el de una conversación, que trae su propia caja, lo dice sin código", () => {
-  const marco = (cual: string): string => readFileSync(path.join(WEB, "app/(marketplace)", cual), "utf8");
-  assert.match(marco("layout.tsx"), /<HuecoDePantalla>\{children\}<\/HuecoDePantalla>/);
-  assert.match(marco("chat/[id]/layout.tsx"), /empty:before:content-\['Abriendo…'\]">\s*\{children\}\s*<\/div>/);
+test("lo lleva el marco de todas las pantallas y el del alta; el de una conversación, que trae su propia caja, lo dice sin código", () => {
+  const marco = (cual: string): string => readFileSync(path.join(WEB, "app", cual), "utf8");
+  assert.match(marco("(marketplace)/layout.tsx"), /<HuecoDePantalla>\{children\}<\/HuecoDePantalla>/);
+  // Visto con Next de verdad en scripts/test-alta-next-real.mjs.
+  assert.match(marco("(onboarding)/layout.tsx"), /<OnboardingViewport><HuecoDePantalla>\{children\}<\/HuecoDePantalla><\/OnboardingViewport>/);
+  assert.match(marco("(marketplace)/chat/[id]/layout.tsx"), /empty:before:content-\['Abriendo…'\]">\s*\{children\}\s*<\/div>/);
 });

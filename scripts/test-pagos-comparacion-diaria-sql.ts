@@ -13,7 +13,8 @@ import { crearProveedorFalso, type ProveedorFalso } from "../supabase/functions/
 import type { ContracargoNormalizado, PagoNormalizado } from "../supabase/functions/_shared/pagos/tipos.ts";
 import {
   A, B, D, NOMBRES, actorDentro, chat, cuentaPiloto, cuentaPruebas, db, en, hace, migracionesPagos, migration, montarBase,
-  nombreReversa, nuevaVenta, ordenDentro, rejects, rejectsHint, reversa, rolDentro, scalar, servicioDentro, sinRastro, test,
+  nombreReversa, nuevaVenta, ordenDentro, quitarLoDeDespues, rejects, rejectsHint, reversa, rolDentro, scalar, servicioDentro, sinRastro,
+  test,
 } from "./pagos-sql/base";
 import { pasadaDelTrabajador } from "./pagos-sql/t04-servicio";
 import { prepararT06 } from "./pagos-sql/t06-venta-y-chat";
@@ -552,6 +553,7 @@ async function main(): Promise<void> {
       await pasan(25);
       const vencida = await ordenDentro(await nuevaVenta(), "autorizada", { entregar_antes_de: hace(1) });
       proveedor.fijarPago(await pagoDe(vencida), { estado: "requiere_captura", capturable: MONTO });
+      await quitarLoDeDespues(MIGRACION);
       await db.exec(await reversa(nombreReversa(MIGRACION)));
       const { datos, avisos } = await pasadaDelTrabajador(proveedor);
       assert.deepEqual([datos, avisos], [{ eventos: 0, operaciones: 1, vencidas: 1, comparadas: 0 }, []]);
@@ -611,6 +613,8 @@ async function main(): Promise<void> {
     const columnas = () => scalar(`SELECT count(*)::int FROM information_schema.columns
       WHERE table_name = 'ordenes_pago' AND column_name IN ('comparada_at', 'comparacion_tomada_at')`);
     await sinRastro(async () => {
+      // 20261231007500 cambia cuatro de estas funciones: se quita antes, o el freno no reconoce los cuerpos.
+      await quitarLoDeDespues(MIGRACION);
       const orden = await cobradaHace(48);
       await tomar(1);
       await anotar(orden);
@@ -633,11 +637,13 @@ async function main(): Promise<void> {
     });
     for (const funcion of ["pagos_revisar_latido() RETURNS void", "pagos_por_comparar() RETURNS TABLE (orden_id uuid, desde timestamptz)"])
       await sinRastro(async () => {
+        await quitarLoDeDespues(MIGRACION);
         await db.exec(`CREATE OR REPLACE FUNCTION public.${funcion} LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$ BEGIN NULL; END $$`);
         await assert.rejects(() => db.exec(texto), /el cuerpo vivo de public\.pagos_\w+\(\) no es el revisado/);
       });
     // Con los acentos mal leídos tampoco: el cuerpo que quedaría no es el revisado.
     await sinRastro(async () => {
+      await quitarLoDeDespues(MIGRACION);
       const malLeido = texto.replaceAll("é", Buffer.from("é", "utf8").toString("latin1"));
       await assert.rejects(() => db.exec(malLeido), /pagos: public\.pagos_\w+\(.*\) no quedo como debe/);
     });

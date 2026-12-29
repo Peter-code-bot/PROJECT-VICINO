@@ -1,5 +1,5 @@
 /**
- * La web en el telefono, sin servidor: el boton Atras de Android y el zoom.
+ * La web en el telefono, sin servidor: el boton Atras de Android, el zoom y las barras del sistema.
  *
  * Se monta el CapacitorInit REAL con el puente nativo sustituido. El doble de
  * @capacitor/app guarda el oyente de "backButton", y `atras()` lo llama igual
@@ -9,6 +9,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { abrirPaginaAislada, prepararPaginaAislada, type PaginaAislada } from "./helpers/pagina-aislada";
 
 test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
 
@@ -362,5 +363,117 @@ test.describe("con raton", () => {
   test("los campos conservan su tamano", async ({ page }) => {
     await abrirApp(page, "campos");
     expect(await letras(page)).toEqual(["12px", "14px", "14px", "14px", "14px", "24px"]);
+  });
+});
+
+/**
+ * Android dibuja la app de orilla a orilla: la hora queda encima de lo de arriba y la barra de gestos encima de lo de
+ * abajo, y ahi un boton no se puede tocar. La pagina lo sabe por env(safe-area-inset-*), que Chrome simula.
+ */
+const BARRAS = { arriba: 48, abajo: 24 };
+
+const EN_LA_ORILLA = `
+  import {createRoot} from 'react-dom/client';
+  import {EliminarComunidad} from './components/comunidades/admin/eliminar-comunidad';
+  import {ComunidadMiembrosDrawer} from './components/comunidades/comunidad-miembros-drawer';
+  import {FundarDrawer} from './components/comunidades/fundar-drawer';
+  import {SellerMobileDrawer} from './components/layout/seller-mobile-drawer';
+  import {AppointmentScheduler} from './components/product/appointment-scheduler';
+  import {ProductReviewsDrawer} from './components/product/product-reviews-drawer';
+  import {TrustLevelsModal} from './components/profile/trust-levels-modal';
+  import {CreateRequestDrawer} from './components/solicitudes/create-request-drawer';
+  const nada=()=>{};
+  const CORTE={id:'corte',titulo:'Corte',creador_id:'eva',appointment_start_time:'09:00:00',appointment_end_time:'13:00:00',appointment_duration_minutes:60};
+  const PANTALLAS={
+    integrantes:<ComunidadMiembrosDrawer communityId="c1" nombre="Vecinas" miembrosCount={1} solicitudes={null} onClose={nada}/>,
+    fundar:<FundarDrawer userId="ana" onClose={nada} lat={19} lng={-98} cuotaInicial={{puede_fundar:true,fundadas_vivas:0,tope_vivas:3}}/>,
+    solicitud:<CreateRequestDrawer onClose={nada} onCreated={nada}/>,
+    resenas:<ProductReviewsDrawer open onClose={nada} reviews={[]} averageRating={4} reviewsCount={9} sellerName="Tienda verde"/>,
+    cita:<AppointmentScheduler open onClose={nada} product={CORTE}/>,
+    tienda:<SellerMobileDrawer storeName="Tienda verde" vendedorId="ana"/>,
+    niveles:<TrustLevelsModal open onOpenChange={nada} confianza={{verificada:true,nivel:'confiable'}} trustPoints={120}/>,
+    eliminar:<EliminarComunidad communityId="c1" nombre="Vecinas"/>};
+  window.montar=(cual)=>createRoot(document.getElementById('root')).render(PANTALLAS[cual]);`;
+
+/** Las ventanas solo se abren: vale cualquier accion del servidor, y ningun mapa. */
+const ACCION = STUBS["./actions"]!;
+const MAPA = "export default ()=>null;";
+const SIN_SERVIDOR: Record<string, string> = {
+  "@/lib/observability/reportar": "export const reportarError=()=>{};",
+  "@/lib/supabase/client": "export const createClient=()=>({auth:{getUser:async()=>({data:{user:{id:'ana'}}})}});",
+  "@/lib/comunidades/leer-padron": "export const leerPaginaPadron=async()=>({data:{items:[],cursor:null}});",
+  "@/lib/comunidades/group-photo": ACCION,
+  "@/app/(marketplace)/comunidades/actions": ACCION,
+  "@/app/(marketplace)/reviews/actions": ACCION,
+  "@/app/(marketplace)/chat/actions": ACCION,
+  "@/app/actions/purchase-request": ACCION,
+  "@/components/map/location-picker": MAPA,
+  "@/components/map/delivery-map": MAPA,
+};
+
+/** Los controles que reciben un toque en alguna de las dos franjas: arriba al abrir, y abajo con todo recorrido. */
+const debajoDeLasBarras = (page: Page) =>
+  page.evaluate(({ arriba, abajo }) => {
+    const debajo = new Set<string>();
+    const mirar = (desde: number, hasta: number) => {
+      for (let y = desde; y < hasta; y++)
+        for (let x = 4; x < innerWidth; x += 4) {
+          const control = document.elementFromPoint(x, y)?.closest("a, button, input, select, textarea");
+          if (control) debajo.add(control.getAttribute("aria-label") ?? control.textContent ?? "");
+        }
+    };
+    mirar(0, arriba);
+    for (const caja of document.querySelectorAll("*")) caja.scrollTop = caja.scrollHeight;
+    mirar(innerHeight - abajo, innerHeight);
+    return [...debajo];
+  }, BARRAS);
+
+test.describe("ventanas que llegan a la orilla", () => {
+  let pagina: PaginaAislada;
+  // De pantalla baja: en uno mas alto, el menu de la tienda no llega a la orilla de abajo.
+  test.use({ viewport: { width: 375, height: 667 } });
+
+  test.beforeAll(async () => {
+    test.setTimeout(120_000);
+    pagina = await prepararPaginaAislada(EN_LA_ORILLA, SIN_SERVIDOR);
+  });
+
+  async function abrirConBarras(page: Page, pantalla: string): Promise<void> {
+    const { arriba, abajo } = BARRAS;
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: arriba, topMax: arriba, bottom: abajo, bottomMax: abajo } });
+    await abrirPaginaAislada(page, pagina);
+    // Con viewport-fit=cover, como app/layout.tsx, y sin animaciones: la ventana sale ya en su sitio.
+    await page.locator("meta[name=viewport]").evaluate((meta) => meta.setAttribute("content", "width=device-width, initial-scale=1, viewport-fit=cover"));
+    await page.addStyleTag({ content: "* { animation: none !important; transition: none !important }" });
+    await page.evaluate((cual) => (window as unknown as Ventana).montar(cual), pantalla);
+  }
+
+  for (const { pantalla, abrir, control = "Cerrar", alto } of [
+    { pantalla: "integrantes" },
+    { pantalla: "fundar" },
+    { pantalla: "solicitud" },
+    { pantalla: "resenas", control: "Cerrar reseñas" },
+    { pantalla: "cita", control: "Confirmar y Agendar" },
+    { pantalla: "tienda", abrir: "Abrir menú de tienda", control: "Cerrar menú" },
+    { pantalla: "niveles" },
+    { pantalla: "eliminar", abrir: "Eliminar comunidad", alto: 512 }, // lo que deja el teclado
+  ]) {
+    test(`las barras de Android no tapan ningun control (${pantalla})`, async ({ page }) => {
+      if (alto) await page.setViewportSize({ width: 375, height: alto });
+      await abrirConBarras(page, pantalla);
+      if (abrir) await page.getByRole("button", { name: abrir }).click();
+      await expect(page.getByRole("button", { name: control, exact: true })).toBeVisible();
+      expect(await debajoDeLasBarras(page)).toEqual([]);
+    });
+  }
+
+  test("a la foto de una solicitud se llega con Tab: dice para que es y pinta su contorno", async ({ page }) => {
+    await abrirConBarras(page, "solicitud");
+    await page.getByRole("button", { name: "1 semana" }).focus();
+    await page.keyboard.press("Tab");
+    const foto = page.getByLabel("Agregar foto de referencia");
+    await expect(foto).toBeFocused();
+    await expect(foto.locator("..")).toHaveCSS("outline-style", "solid");
   });
 });

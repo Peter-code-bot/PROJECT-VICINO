@@ -41,10 +41,15 @@ export default function CentroMap({ lat, lng, vista, onMove }: Props) {
     // PageSwipeWrapper y PullToRefreshWrapper: el gesto cambia de pestana o
     // recarga la pagina en vez de mover el mapa. Van en el recuadro entero
     // para cubrir tambien la etiqueta y el hueco de carga.
+    // Y es una parada del teclado: useFocoEnVentana no ve lo que el mapa trae
+    // adentro, y asi se llega a el aunque los botones esten apagados.
     <div
+      role="group"
+      aria-label="Mapa para mover el centro"
+      tabIndex={0}
       data-no-page-swipe="true"
       data-no-pull-to-refresh="true"
-      className="relative h-[240px] overflow-hidden rounded-2xl"
+      className="relative h-[240px] overflow-hidden !rounded-2xl"
     >
       <AppleMapContainer
         center={[vista.lat, vista.lng]}

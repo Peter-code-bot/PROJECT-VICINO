@@ -3,6 +3,7 @@
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { conAviso } from "../_shared/avisar-a-sentry.ts";
 import {
   anotarTodo,
   barrerRezagados,
@@ -35,7 +36,7 @@ const SUBIDAS_EN_CURSO_MS = 10_000;
 const conLimite: typeof fetch = (entrada, opciones) =>
   fetch(entrada, { ...opciones, signal: opciones?.signal ?? AbortSignal.timeout(LLAMADA_MS) });
 
-serve(async (req) => {
+serve(conAviso("delete-account", async (req, anotar) => {
   const inicio = Date.now();
   const antesDe = (ms: number) => () => Date.now() - inicio < ms;
 
@@ -144,6 +145,7 @@ serve(async (req) => {
           409,
         );
       }
+      anotar("borrar_datos", deleteError);
       return jsonResponse(
         {
           error: "Failed to delete user data",
@@ -164,8 +166,10 @@ serve(async (req) => {
       if (storage.pendientes > 0 || storage.restantes > 0 || storage.sinComprobar || storage.descartados > 0) {
         console.warn("delete-account: limpieza de storage incompleta", { ...numeros, anotados: anotados.length });
       }
+      if (storage.pendientes > 0) anotar("archivos_pendientes", undefined, storage.pendientes);
       if (sinAnotar.length > 0) {
         console.error("delete-account: no se pudo escribir storage_cleanup_pending", { sinAnotar: sinAnotar.length });
+        anotar("archivos_sin_anotar", undefined, sinAnotar.length);
       }
     } catch (storageErr) {
       console.error("delete-account: el barrido de storage se interrumpio", storageErr);
@@ -177,6 +181,7 @@ serve(async (req) => {
       const sinAnotar = await anotarTodo(consultas, userId, [...previos.fallos, fila]);
       interrupcion = { anotados: sinAnotar.length > 0 ? [] : [...previos.fallos, fila], sinAnotar };
       if (sinAnotar.length > 0) console.error("delete-account: tampoco se pudo anotar la interrupcion");
+      anotar(sinAnotar.length > 0 ? "barrido_sin_anotar" : "barrido", storageErr);
     }
 
     // 5) Delete from auth.users (irrevocable)
@@ -192,6 +197,7 @@ serve(async (req) => {
 
     if (authDeleteError && !yaNoExiste) {
       console.error("auth.admin.deleteUser error:", authDeleteError);
+      anotar("baja_de_auth", authDeleteError);
       // Los datos ya se borraron: sin esto la cuenta quedaba sin perfil pero
       // con TODAS sus sesiones vivas (19 en el caso del 27-sep, causado por la
       // FK de audit_log; ver 20260927100000). Se cierran todas para que nadie
@@ -226,9 +232,14 @@ serve(async (req) => {
         hayTiempo: antesDe(SEGUNDA_PASADA_MS),
       }))
       .then((tardios) => {
-        if (tardios.pendientes > 0) console.warn("delete-account: quedaron archivos por borrar", tardios);
+        if (tardios.pendientes === 0) return;
+        console.warn("delete-account: quedaron archivos por borrar", tardios);
+        anotar("segunda_pasada", undefined, tardios.pendientes);
       })
-      .catch((e) => console.error("delete-account: la segunda pasada se interrumpio", e));
+      .catch((e) => {
+        console.error("delete-account: la segunda pasada se interrumpio", e);
+        anotar("segunda_pasada", e);
+      });
     if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(segundaPasada);
     else await segundaPasada;
 
@@ -248,6 +259,7 @@ serve(async (req) => {
     });
   } catch (err) {
     console.error("Unexpected error in delete-account:", err);
+    anotar("inesperado", err);
     return jsonResponse(
       {
         error: "Internal server error",
@@ -255,7 +267,7 @@ serve(async (req) => {
       500
     );
   }
-});
+}));
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 

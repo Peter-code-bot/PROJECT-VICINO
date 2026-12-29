@@ -12,7 +12,8 @@ export const PAISES_WHATSAPP = paises.map((pais) => ({
 })).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
 
 export function desglosarWhatsApp(numero: string): TelefonoWhatsApp {
-  const digitos = numero.replace(/\D/g, "");
+  // WhatsApp todavía enseña los de México con un 1 después del 52, que ya no se marca.
+  const digitos = numero.replace(/\D/g, "").replace(/^521(?=\d{10}$)/, "52");
   if (!digitos) return { pais: "MX", nacional: "" };
   const parsed = parsePhoneNumberFromString(`+${digitos}`, metadata);
   if (parsed?.country) {

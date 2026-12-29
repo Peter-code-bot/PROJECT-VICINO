@@ -95,7 +95,7 @@ export function TrustLevelsModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[420px] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[28px] p-6 shadow-2xl border border-border">
+      <DialogContent className="sm:max-w-[420px] max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto rounded-[28px] p-6 shadow-2xl border border-border">
         <DialogHeader className="pb-1">
           <DialogTitle className="font-heading font-extrabold text-xl text-foreground leading-tight">
             Niveles de confianza

@@ -57,7 +57,7 @@ export function ConfirmarConClave({ boton, etiqueta, titulo, cuerpo, confirmar, 
       <DialogTrigger asChild>
         <Button type="button" size="sm" variant="secondary" className="min-h-11" aria-label={etiqueta}>{boton}</Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-sm overflow-y-auto" showClose={!pendiente}>
+      <DialogContent className="max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-w-sm overflow-y-auto" showClose={!pendiente}>
         <DialogHeader className="min-w-0 pr-8">
           <DialogTitle className="font-heading text-lg font-bold">{titulo}</DialogTitle>
           <DialogDescription className="text-sm leading-relaxed text-[color:var(--fg-muted)]">{cuerpo}</DialogDescription>

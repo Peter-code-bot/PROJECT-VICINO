@@ -221,7 +221,7 @@ jobs:
       # Pago al recibir (openspec/changes/2026-12-06-pago-al-recibir): el contrato
       # SQL en PGlite (estados, RPC, topes, codigo, baja y cron; a quien le llega
       # cada aviso; la pausa general; la foto de un reclamo y las alertas; la
-      # comparacion de cada dia), la logica pura de las Edge Functions y sus
+      # comparacion de cada dia; la cuenta que ya no da acceso), la logica pura de las Edge Functions y sus
       # manejadores con el proveedor falso, el contrato compartido entre carriles
       # (hints, transiciones, RPC, textos) y la biblioteca de la web. Nada de esto
       # habla con Stripe ni con Supabase.
@@ -232,6 +232,7 @@ jobs:
           pnpm exec tsx scripts/test-pagos-pausa-general-sql.ts
           pnpm exec tsx scripts/test-pagos-fotos-y-alertas-sql.ts
           pnpm exec tsx scripts/test-pagos-comparacion-diaria-sql.ts
+          pnpm exec tsx scripts/test-pagos-cuenta-sin-acceso-sql.ts
           pnpm exec tsx scripts/test-pagos-devoluciones-sql.ts
           pnpm exec tsx scripts/test-pagos-vencimientos-con-tope-sql.ts
           pnpm exec tsx scripts/test-pagos-logica.ts

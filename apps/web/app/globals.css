@@ -437,6 +437,18 @@ h1, h2, h3, h4, h5, h6 {
 .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
 .scrollbar-hide::-webkit-scrollbar { display: none; }
 
+/* ─── AVISOS FLOTANTES (sonner) ───────────────────────────── */
+
+/* Con una ventana abierta, el aviso de error suele tapar el botón que hay que
+   volver a tocar, y con el ratón o el dedo encima no se quita: por eso deja
+   pasar el toque. components/aviso-sobre-ventana.tsx pone data-tocada y cuida que
+   solo llegue a ese botón. Si alguno trae el suyo («Actualizar»), todos reciben
+   sus toques: el ratón los separa, y así se alcanza el que quedó atrás. */
+body:has([data-modal-open="true"][data-tocada]):has([data-sonner-toast][data-type="error"]):not(:has([data-sonner-toast] [data-button]))
+  [data-sonner-toast] {
+  pointer-events: none;
+}
+
 /* ─── GLASS ──────────────────────────────────────────────── */
 
 /* -webkit-backdrop-filter va siempre ANTES que backdrop-filter: al reves, el

@@ -383,6 +383,29 @@ test("comparar: cada orden que falla deja una linea con su id y el codigo, y nad
   ]);
 });
 
+test("comparar: la cuenta que ya no da acceso se anota aparte, y dice si la llave sirvio con otra cuenta", async () => {
+  const anota = async (sinAcceso: string[], servicio: Record<string, RespuestaRpcFalsa> = {}) => {
+    const { deps, anotadas } = porComparar(6, {
+      aplicar_evento_pago: () => ({ alerta: null, estado: null }), pagos_anotar_sin_acceso: () => null, ...servicio,
+    }, { 0: { cuenta_externa_id: "acct_falso_1" }, 5: { cuenta_externa_id: "acct_falso_2" } });
+    for (const cuenta of sinAcceso) deps.proveedor.fijarAcceso(cuenta, false);
+    const r = await leer(await crearManejadorTrabajador(deps)(peticion({}, AUTORIZACION)));
+    assert.equal(r.status, 200);
+    return [r.cuerpo.datos.comparadas, anotadas().length,
+      deps.servicio.llamadas.filter((l) => l.funcion === "pagos_anotar_sin_acceso").map((l) => l.args)];
+  };
+  assert.deepEqual(await anota([]), [6, 6, []]);
+  // La otra que contesta llega en la segunda tanda: tambien cuenta.
+  assert.deepEqual(await anota(["acct_falso_1", CUENTA]), [1, 1,
+    [0, 1, 2, 3, 4].map((i) => ({ p_orden_id: `orden-${i}`, p_llave_sirve: true }))]);
+  // Ninguna contesta: puede ser la llave.
+  assert.deepEqual(await anota(["acct_falso_1", "acct_falso_2", CUENTA]), [0, 0,
+    [0, 1, 2, 3, 4, 5].map((i) => ({ p_orden_id: `orden-${i}`, p_llave_sirve: false }))]);
+  // Con la base de antes, todo lo demas sale igual.
+  const [comparadas, anotadas] = await anota(["acct_falso_1"], { pagos_anotar_sin_acceso: () => { throw new ErrorPagos("error_interno", 500); } });
+  assert.deepEqual([comparadas, anotadas], [5, 5]);
+});
+
 test("comparar: a lo mas 20 por pasada, de 4 en 4", async () => {
   const { deps, anotadas } = porComparar(23, { aplicar_evento_pago: () => ({ alerta: null, estado: null }) });
   // Cuantas se leen al mismo tiempo.
