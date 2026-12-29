@@ -83,7 +83,7 @@ async function compileAssets() {
         import { ProfileForm } from './app/(marketplace)/perfil/profile-form';
         const { profile, confirmedVisibility } = JSON.parse(document.getElementById('demo-data').textContent);
         const prompt = new URLSearchParams(location.search).get('prompt') === 'seller-mode';
-        createRoot(document.getElementById('root')).render(<ProfileForm profile={profile} activeProductCount={2} vieneAVender={prompt} tieneConfirmacionVisibilidad={confirmedVisibility} />);
+        createRoot(document.getElementById('root')).render(<ProfileForm userId="${CUENTA}" profile={profile} activeProductCount={2} vieneAVender={prompt} tieneConfirmacionVisibilidad={confirmedVisibility} />);
         document.getElementById('theme').addEventListener('click', () => document.documentElement.classList.toggle('dark'));
       `,
     },
@@ -102,6 +102,7 @@ async function compileAssets() {
   return { js: js.outputFiles[0]!.text, css };
 }
 
+const CUENTA = "00000000-0000-4000-8000-000000000001";
 const demoProfile: ProfileForEdit = {
   nombre: "Ana Estrada", email: "ana@example.test", username: "Ana_Estrada", bio: "Productos locales de Anáhuac.",
   ubicacion: "Anáhuac, CDMX", es_vendedor: true, seller_type: "business", nombre_negocio: "Casa Ana",
@@ -112,7 +113,7 @@ const demoProfile: ProfileForEdit = {
 export async function startProfilePreview({ port = 0, seller = true, confirmedVisibility = seller } = {}) {
   const { js, css } = await (assets ??= compileAssets());
   const profile = { ...demoProfile, es_vendedor: seller, seller_type: seller ? "business" : "casual" };
-  const user = { id: "00000000-0000-4000-8000-000000000001" };
+  const user = { id: CUENTA };
   let authenticated = true;
   const avatarUploads = new Map<string, Buffer>();
   const { saveProfileEdits } = await cargarReal<typeof import("../../app/(marketplace)/perfil/editar/actions")>(

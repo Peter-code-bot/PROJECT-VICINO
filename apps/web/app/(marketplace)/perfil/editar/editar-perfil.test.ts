@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buscarElementos, buscarPorProp, cargarReal, espia, sentryEspia } from "../../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../../lib/pruebas/pintar-cliente";
+import { OTRA_CUENTA } from "../../../../lib/cuentas/otra-cuenta";
 import { SIN_SESION, SIN_SESION_Y_LO_ESCRITO } from "../../../../lib/perfil/sin-sesion";
 
 const COMPRADOR = {
@@ -50,7 +51,7 @@ async function montarFormulario(
       window: { location, history: { pushState: cambiarRuta, replaceState: cambiarRuta }, scrollTo: () => {}, addEventListener: () => {}, removeEventListener: () => {} },
     },
   });
-  const props = { profile, activeProductCount, tieneConfirmacionVisibilidad };
+  const props = { userId: "cuenta-de-ana", profile, activeProductCount, tieneConfirmacionVisibilidad };
   const pintado = pintor.montar(ProfileForm, props);
   const cambiarCampo = (campo: string, valor: string, seccion = "datos-personales") => {
     ruta = `?seccion=${seccion}&campo=${campo}`;
@@ -127,6 +128,16 @@ for (const [caso, respuesta, opciones] of [
   });
 }
 
+test("dice de qué cuenta es, y si en otra pestaña entró otra conserva lo escrito sin pedir entrar", async () => {
+  const formulario = await montarFormulario(COMPRADOR, { saved: {}, fieldErrors: {}, error: OTRA_CUENTA });
+  formulario.cambiarCampo("bio", "La bio nueva");
+  await formulario.enviarCampo("bio");
+  assert.equal(formulario.guardar.llamadas[0]?.[0].get("expectedUserId"), "cuenta-de-ana");
+  assert.ok(formulario.leer().includes(OTRA_CUENTA), formulario.leer());
+  assert.deepEqual(buscarElementos(formulario.arbol(), "button").filter((boton) => textoDe(boton).includes("Entrar")), []);
+  assert.equal(buscarPorProp(formulario.arbol(), "field", "bio")[0]?.value, "La bio nueva");
+});
+
 test("si la sesión se cerró al subir la foto, también dice que copie lo escrito, y deja entrar", async () => {
   const formulario = await montarFormulario(COMPRADOR);
   formulario.ruta("?seccion=datos-personales");
@@ -178,7 +189,7 @@ test("el aviso de desactivar exige confirmación, Escape lo cierra y cancelar co
   await formulario.tocar("Guardar cambios");
   await formulario.tocar("Desactivar Modo Vendedor");
   assert.equal(formulario.guardar.llamadas.length, 1);
-  assert.deepEqual(Object.fromEntries(formulario.guardar.llamadas[0]![0]), { es_vendedor: "false" });
+  assert.deepEqual(Object.fromEntries(formulario.guardar.llamadas[0]![0]), { expectedUserId: "cuenta-de-ana", es_vendedor: "false" });
   formulario.ruta("?seccion=datos-personales&campo=bio");
   assert.equal(buscarPorProp(formulario.arbol(), "field", "bio")[0]?.value, "La bio nueva");
 });
@@ -255,7 +266,7 @@ test("una repintada del perfil no envía el modo vendedor que se abrió antes", 
   formulario.repintar(VENDEDOR);
   formulario.cambiarCampo("nombre", "Ana María");
   await formulario.enviarCampo("nombre");
-  assert.deepEqual(Object.fromEntries(formulario.guardar.llamadas[0]![0]), { nombre: "Ana María" });
+  assert.deepEqual(Object.fromEntries(formulario.guardar.llamadas[0]![0]), { expectedUserId: "cuenta-de-ana", nombre: "Ana María" });
 });
 
 test("el fallo general del guardado no se borra al quitar el aviso de la foto", async () => {
@@ -344,7 +355,8 @@ test("las activas que cuenta el formulario son las que ve cualquiera: una en rev
 
 test("con el perfil leído, el formulario recibe lo guardado", async () => {
   const { sentry, formularios } = await abrirPagina({ data: VENDEDOR, error: null });
-  const props = formularios[0]?.props as { profile: { bio: string }; activeProductCount: number };
+  const props = formularios[0]?.props as { userId: string; profile: { bio: string }; activeProductCount: number };
+  assert.equal(props.userId, "u1");
   assert.equal(props.profile.bio, "La bio guardada");
   assert.equal(props.activeProductCount, 3);
   assert.deepEqual(sentry.captureException.llamadas, []);

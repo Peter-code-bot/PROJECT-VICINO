@@ -22,7 +22,7 @@ import { cargarOportunidades, TeEsperanYOportunidades } from "./oportunidades-ce
 import { SiguientePaso } from "./siguiente-paso";
 import { cargarPendientes } from "./te-esperan";
 
-export const metadata = { title: "Dashboard Vendedor" };
+export const metadata = { title: "Mi tienda" };
 
 const SIN_TOTAL = "No pudimos calcular tu total. Recarga la página en un momento.";
 

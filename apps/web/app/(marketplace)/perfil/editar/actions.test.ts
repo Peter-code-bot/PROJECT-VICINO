@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import sharp from "sharp";
 import { cargarReal, sentryEspia } from "../../../../lib/pruebas/cargar-real";
+import { OTRA_CUENTA } from "../../../../lib/cuentas/otra-cuenta";
 
 type Actions = typeof import("./actions");
 const userId = "00000000-0000-4000-8000-000000000001";
@@ -71,8 +72,9 @@ async function fixture(options: {
     },
   });
   return {
-    writes, headRequests, uploads, removed, save(input: Record<string, string | File>) {
+    writes, headRequests, uploads, removed, save(input: Record<string, string | File>, deQuien: string | null = userId) {
       const form = new FormData();
+      if (deQuien !== null) form.set("expectedUserId", deQuien);
       for (const [key, value] of Object.entries(input)) form.set(key, value);
       return actions.saveProfileEdits(form);
     },
@@ -181,6 +183,23 @@ test("conserva un enlace de Facebook pendiente cuando la resolución falla y gua
   assert.deepEqual(response.saved, { instagram_usuario: "mi.tienda" });
   assert.match(response.fieldErrors.facebook_ruta ?? "", /dirección de la barra/);
   assert.deepEqual(app.writes[0]?.args, { p_enlaces: { instagram_usuario: "mi.tienda" } });
+});
+
+test("lo que se escribió en una cuenta no se guarda en la otra", async () => {
+  // En otra pestaña entró otra cuenta y esta se quedó abierta: la sesión ya es de la otra.
+  for (const deQuien of ["00000000-0000-4000-8000-000000000002", ""]) {
+    const app = await fixture();
+    const response = await app.save({
+      nombre: "Ana", username: "ana", foto: await photo(), facebook_ruta: "https://www.facebook.com/share/DemoProfile2026/",
+    }, deQuien);
+    assert.deepEqual(response, { saved: {}, fieldErrors: {}, error: OTRA_CUENTA });
+    assert.deepEqual([app.writes, app.uploads, app.headRequests], [[], [], []]);
+  }
+});
+
+test("una pestaña abierta con la versión anterior no dice de quién es, y guarda como siempre", async () => {
+  const app = await fixture();
+  assert.deepEqual((await app.save({ bio: "Mi biografía" }, null)).saved, { bio: "Mi biografía" });
 });
 
 test("sin sesión no hay escrituras ni consulta de Facebook", async () => {

@@ -2,6 +2,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { CAMPOS_TEXTO_ENLACES_NEGOCIO, cleanDisplayName, redesNegocioSchema, updateProfileFieldsSchema } from "@vicino/shared";
+import { esDeOtraCuenta, OTRA_CUENTA } from "@/lib/cuentas/otra-cuenta";
 import { traducirError } from "@/lib/errores/traducir";
 import { enforce, profileEditWriteRateLimit } from "@/lib/rate-limit";
 import { resolveFacebookShare } from "@/lib/perfil/facebook-share";
@@ -30,6 +31,7 @@ export async function saveProfileEdits(formData: FormData): Promise<ProfileEditR
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { ...result, error: "Tu sesión terminó. Vuelve a iniciar sesión para guardar." };
+  if (esDeOtraCuenta(formData, user.id)) return { ...result, error: OTRA_CUENTA };
 
   async function saveProfileGroup(fields: readonly ProfileField[]) {
     const patch: EditValues = {};

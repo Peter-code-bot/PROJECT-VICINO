@@ -397,21 +397,21 @@ export default async function SearchPage({ searchParams }: Props) {
         />
       )}
 
-      {/* Pagination */}
+      {/* En el teléfono, los lados son solo la flecha: con la palabra, cinco páginas no caben. */}
       {conPaginas && (
         <div className="flex items-center justify-center gap-2 pt-4">
           {currentPage > 1 ? (
             <Link
               href={pageUrl(currentPage - 1)}
-              className="inline-flex items-center gap-1 rounded-xl bg-[color:var(--card-2)] px-4 py-2 text-sm font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-all hover:shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl bg-[color:var(--card-2)] text-sm sm:min-h-9 sm:px-4 font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-all hover:shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]"
             >
               <ChevronLeft className="w-4 h-4" />
-              Anterior
+              <span className="sr-only sm:not-sr-only">Anterior</span>
             </Link>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded-xl px-4 py-2 text-sm font-medium text-[color:var(--fg-dim)] shadow-[inset_0_0_0_1px_var(--border)]">
+            <span className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl text-sm sm:min-h-9 sm:px-4 font-medium text-[color:var(--fg-dim)] shadow-[inset_0_0_0_1px_var(--border)]">
               <ChevronLeft className="w-4 h-4" />
-              Anterior
+              <span className="sr-only sm:not-sr-only">Anterior</span>
             </span>
           )}
 
@@ -447,14 +447,14 @@ export default async function SearchPage({ searchParams }: Props) {
           {currentPage < totalPages ? (
             <Link
               href={pageUrl(currentPage + 1)}
-              className="inline-flex items-center gap-1 rounded-xl bg-[color:var(--card-2)] px-4 py-2 text-sm font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-all hover:shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl bg-[color:var(--card-2)] text-sm sm:min-h-9 sm:px-4 font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-all hover:shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]"
             >
-              Siguiente
+              <span className="sr-only sm:not-sr-only">Siguiente</span>
               <ChevronRight className="w-4 h-4" />
             </Link>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded-xl px-4 py-2 text-sm font-medium text-[color:var(--fg-dim)] shadow-[inset_0_0_0_1px_var(--border)]">
-              Siguiente
+            <span className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl text-sm sm:min-h-9 sm:px-4 font-medium text-[color:var(--fg-dim)] shadow-[inset_0_0_0_1px_var(--border)]">
+              <span className="sr-only sm:not-sr-only">Siguiente</span>
               <ChevronRight className="w-4 h-4" />
             </span>
           )}
