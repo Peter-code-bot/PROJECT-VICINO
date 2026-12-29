@@ -13,7 +13,7 @@ export function RequestCarousel<T extends RequestCardPreviewData>({ requests, ca
 }) {
   const clave = `request-carousel:${scope ?? requests.map(request => request.id).join(",")}:${category?.slug ?? "all"}`;
   return <FilaRecordada clave={clave}>
-    {requests.map(request => <div key={request.id} className="w-40 shrink-0 sm:w-48"><RequestCard data={request} category={category} accion={accion} onNavigate={onNavigate} /></div>)}
+    {requests.map(request => <div key={request.id} className="w-(--tarjeta-en-fila) shrink-0"><RequestCard data={request} category={category} accion={accion} onNavigate={onNavigate} /></div>)}
   </FilaRecordada>;
 }
 
