@@ -270,10 +270,38 @@ test("con la ventana de la foto abierta, Actualizar recibe el toque solo mientra
   await expect(actualizar(page)).toHaveText("Actualizar");
   await hacer(page, "otroAviso");
   await expect(elDeEncima(page)).toHaveText("No se pudo guardar. Intenta de nuevo.");
-  expect((await avisoQueRecibe(page, await centroDelBoton(page))) ?? "", "detras de otro aviso no se ve").not.toContain("Actualizar");
+  await page.mouse.move(5, 5); // Con el ratón encima los avisos se separan y no se van.
+  await expect(elDeEncima(page)).toHaveAttribute("data-expanded", "false");
+  await avisosQuietos(page);
+  const seToca = await actualizar(page).evaluate((boton) => {
+    const { left, top, width, height } = boton.getBoundingClientRect();
+    return [0.1, 0.5, 0.9].flatMap((x) => [0.1, 0.5, 0.9].map((y) => document.elementFromPoint(left + x * width, top + y * height)))
+      .some((quien) => quien !== null && boton.contains(quien));
+  });
+  expect(seToca, "detras de otro aviso no se ve").toBe(false);
 
   await expect(avisos(page)).toHaveCount(1, { timeout: 8_000 });
   await page.touchscreen.tap(...(await centroDelBoton(page)));
+  await expect.poll(() => cargas, { message: "la pagina se vuelve a cargar" }).toBe(2);
+});
+
+test("con la ventana de la foto abierta, el raton separa los avisos y Actualizar se alcanza aunque otro lo tape", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "mobile", "Con el dedo los avisos no se separan");
+  let cargas = 0;
+  page.on("load", () => (cargas += 1));
+  await abrirVentanas(page, false);
+  await (await elegirFoto(page)).click();
+  await expect(avisos(page)).toHaveCount(1);
+  await hacer(page, "otraVersion");
+  await expect(actualizar(page)).toHaveText("Actualizar");
+  await hacer(page, "otroAviso");
+  await avisosQuietos(page);
+  const encima = await elDeEncima(page).boundingBox();
+  if (!encima) throw new Error("el aviso no esta en la pantalla");
+  await page.mouse.move(encima.x + encima.width / 2, encima.y + encima.height / 2);
+  await expect(elDeEncima(page)).toHaveAttribute("data-expanded", "true");
+  await avisosQuietos(page);
+  await page.mouse.click(...(await centroDelBoton(page)));
   await expect.poll(() => cargas, { message: "la pagina se vuelve a cargar" }).toBe(2);
 });
 
@@ -349,4 +377,10 @@ test("sin ventana, si en ella no se ha tocado nada o si no es de error, el aviso
   await guardar.click();
   await expect(elDeEncima(page)).toHaveText(/^No se pudo guardar tu foto/);
   expect(await recibe("avisoBueno"), "si no es de error").toBe("Enlace copiado");
+  // En sus esquinas redondas no hay aviso: ahí el toque es de lo que está debajo, y le llega.
+  const cancelar = page.getByRole("dialog", { name: "Ajusta tu foto de perfil" }).getByRole("button", { name: "Cancelar" });
+  const caja = await avisos(page).boundingBox();
+  if (!caja) throw new Error("el aviso no esta en la pantalla");
+  await cancelar.dispatchEvent("click", { detail: 1, clientX: Math.ceil(caja.x), clientY: Math.ceil(caja.y) });
+  await expect(cancelar).toHaveCount(0);
 });
