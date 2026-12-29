@@ -322,7 +322,7 @@ RLS activo en todas; sin INSERT, UPDATE ni DELETE para `anon` ni `authenticated`
 |---|---|---|
 | `pagos_categorias` | `slug` PK, `permitida`, `clase_plazo` (`general`, `comida`), `actualizada_at` | nada |
 | `pagos_cuentas_vendedor` | `id`, `user_id` (unico, FK `profiles` `ON DELETE SET NULL`), `proveedor` (`stripe`, `falso`), `cuenta_externa_id` (nula), `estado` (`pendiente`, `activa`, `restringida`, `suspendida`, `desconectada`), `puede_cobrar`, `habilitado_piloto`, `ventas_protegidas_ok`, `vinculaciones`, `suspendida_motivo`, `codigos_contados_desde` (21-dic), `creada_at`, `actualizada_at`; `UNIQUE (proveedor, cuenta_externa_id)` | su fila: `id`, `user_id`, `estado`, `puede_cobrar`, `habilitado_piloto`, `ventas_protegidas_ok`, `creada_at`, `actualizada_at` |
-| `ordenes_pago` | `id`, `sale_confirmation_id` (unica, nula, FK `ON DELETE SET NULL`), `buyer_id`, `seller_id`, `chat_id` (sin FK), `proveedor`, `cuenta_externa_id` NOT NULL, `pago_externo_id`, `estado`, `clase_plazo`, `tipo_entrega` (`pickup`), `monto_producto` (>0), `monto_envio` (0), `comision_vicino` (0), `monto_autorizado` (= producto + envio), `monto_capturado` (0..autorizado), `monto_reembolsado` (0..capturado), `pagar_antes_de`, `autorizada_at`, `entregar_antes_de`, `vence_autorizacion_at`, `capture_before`, `cobrada_at`, `cerrada_at`, `reclamo_hasta`, `intentos_pago_fallidos`, `terminos_version` (`'piloto-2026-12'`), `creada_at`, `actualizada_at`, `comparada_at` y `comparacion_tomada_at` (desde `20261231000900`); `UNIQUE (proveedor, pago_externo_id)` | si `auth.uid()` es comprador o vendedor: todas menos `proveedor`, `cuenta_externa_id`, `pago_externo_id`, `capture_before`, `comparada_at`, `comparacion_tomada_at` |
+| `ordenes_pago` | `id`, `sale_confirmation_id` (unica, nula, FK `ON DELETE SET NULL`), `buyer_id`, `seller_id`, `chat_id` (sin FK), `proveedor`, `cuenta_externa_id` NOT NULL, `pago_externo_id`, `estado`, `clase_plazo`, `tipo_entrega` (`pickup`), `monto_producto` (>0), `monto_envio` (0), `comision_vicino` (0), `monto_autorizado` (= producto + envio), `monto_capturado` (0..autorizado), `monto_reembolsado` (0..capturado), `pagar_antes_de`, `autorizada_at`, `entregar_antes_de`, `vence_autorizacion_at`, `capture_before`, `cobrada_at`, `cerrada_at`, `reclamo_hasta`, `intentos_pago_fallidos`, `terminos_version` (`'piloto-2026-12'`), `creada_at`, `actualizada_at`, `comparada_at` y `comparacion_tomada_at` (desde `20261231000900`), `sin_acceso_at`, `sin_acceso_confirmado_at` y `acceso_volvio_at` (desde `20261231007500`); `UNIQUE (proveedor, pago_externo_id)` | si `auth.uid()` es comprador o vendedor: todas menos `proveedor`, `cuenta_externa_id`, `pago_externo_id`, `capture_before`, `comparada_at`, `comparacion_tomada_at`, `sin_acceso_at`, `sin_acceso_confirmado_at`, `acceso_volvio_at` |
 | `ordenes_codigo_entrega` | `orden_id` PK, `codigo_hmac`, `vence_at`, `intentos_fallidos`, `bloqueado_hasta`, `congelado`, `revelaciones` (0..10), `verificado_at` | nada |
 | `ordenes_historial` | `id` identity, `orden_id`, `de`, `a`, `evento`, `actor_id` (sin FK), `datos` jsonb, `creado_at` | partes: `id`, `orden_id`, `de`, `a`, `evento`, `creado_at` |
 | `pagos_operaciones` | `id` (= clave de idempotencia), `orden_id`, `tipo` (`reservar`, `capturar`, `anular`, `reembolsar`), `monto`, `estado` (`pendiente`, `ok`, `fallo`), `intentos`, `siguiente_intento_at`, `ultimo_intento_at`, `respuesta` jsonb (solo hint y estado del pago), `actor_id`, `creada_at`, `resuelta_at`; unicos parciales: `(orden_id, tipo) WHERE estado='pendiente'`, `(orden_id) WHERE tipo='capturar' AND estado='ok'`, `(orden_id) WHERE tipo='reservar' AND estado='ok'` | nada |
@@ -491,6 +491,13 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   `sigue_apartado`, `otra_disputa`. No juzga la orden que se movio en los ultimos 10 min, ni la que
   tiene una operacion pendiente o resuelta en ese rato.
   `PT422 evento_invalido`, `PT404 orden_no_disponible`.
+- `pagos_anotar_sin_acceso(p_orden_id uuid, p_llave_sirve boolean DEFAULT false) RETURNS void` (anadida el
+  29-dic, `20261231007500`): el proveedor no dejo leer el pago porque la cuenta no da acceso. Pone
+  `sin_acceso_at` (la ultima negativa), y `sin_acceso_confirmado_at` si `p_llave_sirve` (otra cuenta contesto en
+  esa pasada) o si otra cuenta se comparo en la ultima media hora y despues de la negativa anterior. Si la cuenta
+  contesta por otra orden, `pagos_revisar_latido` quita las dos y pone `acceso_volvio_at`.
+  `pagos_anotar_comparacion` quita las tres.
+  `PT404 orden_no_disponible`.
 
 ### RPC de admin (T-05; `GRANT EXECUTE ... TO service_role`)
 
@@ -595,12 +602,16 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
   `20261231000900` la primera abre tambien una sola `inconsistencia` sin orden (`detalle`: `motivo =
   'sin_comparar'` y `ordenes`) si alguna lleva mas de 2 dias sin compararse, con o sin vendedores en el
   piloto; atendida, otra a las 24 horas. Los 2 dias cuentan desde lo mas reciente entre `desde`,
-  `actualizada_at` y su ultimo contracargo. Mientras siga abierta, pone al dia `ordenes`, tambien a 0.
+  `actualizada_at` y su ultimo contracargo. Mientras siga abierta, pone al dia `ordenes`, tambien a 0. Desde
+  `20261231007500` las ordenes con la cuenta sin acceso confirmada van aparte: una `inconsistencia` por vendedor
+  (`cuenta_id`, o `orden_id` si ya no hay cuenta ni vendedor, y `motivo = 'cuenta_sin_acceso'`). Atendida, solo se
+  repite si son mas ordenes que las que decia o si la cuenta contesto despues de atenderla.
 - `pagos_por_comparar() RETURNS TABLE (orden_id uuid, desde timestamptz)` (anadida el 26-dic,
   `20261231000900`; `STABLE`): las ordenes a las que ya les toca compararse, y desde cuando. Es el
   unico lugar con los plazos: 1 dia entre una comparacion y otra, 120 dias desde el cobro, 80 desde el
   cierre si algo se devolvio, 7 desde la cancelacion o el vencimiento, y sin tope en revision o con un
-  contracargo `abierto`.
+  contracargo `abierto`. Desde `20261231007500`, tampoco tienen tope con la cuenta sin acceso confirmada, y tienen 7
+  dias desde que la cuenta volvio.
 - Disparadores: `pagos_historial_inmutable` (T-01), `pagos_guardia_venta_protegida` (T-02),
   `pagos_guardia_borrado_venta` y `zz_pagos_codigo_en_chat` (T-06).
 
@@ -1643,7 +1654,8 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   {ahora: () => number; presupuestoMs: number; presupuestoCompararMs: number})` (presupuesto 20000 ms,
   y 8000 ms aparte para la comparacion de cada dia). Desde el 26-dic, `compararPagos` de
   `_shared/pagos/comparar-pagos.ts`, despues del latido: usa `pagos_tomar_comparaciones` y
-  `pagos_anotar_comparacion`. Prueba en la base: `scripts/test-pagos-comparacion-diaria-sql.ts`.
+  `pagos_anotar_comparacion`, y desde el 29-dic `pagos_anotar_sin_acceso`. Pruebas en la base:
+  `scripts/test-pagos-comparacion-diaria-sql.ts` y `scripts/test-pagos-cuenta-sin-acceso-sql.ts`.
   1. Pruebas:
      ```ts
      Deno.test("webhook: firma mala -> 400 firma_invalida y nada registrado", async () => { });

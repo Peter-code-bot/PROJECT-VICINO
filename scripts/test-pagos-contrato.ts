@@ -128,7 +128,7 @@ async function main() {
       [...readFileSync(join(RAIZ, archivo), "utf8")
         .matchAll(/\.llamar(?:<[\s\S]*?>)?\(\s*"(\w+)"(?:,\s*\{([^}]*)\})?/g)]
         .map(([, funcion = "", args = ""]) => ({ archivo, funcion, args: args.match(/\bp_\w+\b/g) ?? [] })));
-    for (const funcion of ["aplicar_evento_pago", "pagos_tomar_comparaciones", "pagos_anotar_comparacion"]) {
+    for (const funcion of ["aplicar_evento_pago", "pagos_tomar_comparaciones", "pagos_anotar_comparacion", "pagos_anotar_sin_acceso"]) {
       assert.ok(llamadas.some((l) => l.funcion === funcion), `no se leyo la llamada a ${funcion}`);
     }
     const malas = llamadas.filter(({ funcion, args }) => {
