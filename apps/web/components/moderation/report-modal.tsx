@@ -122,7 +122,7 @@ export function ReportModal({
       aria-labelledby="report-modal-title"
     >
       <div
-        className="bg-card w-full max-w-md rounded-3xl overflow-hidden shadow-2xl border border-border max-h-[90vh] flex flex-col"
+        className="bg-card w-full max-w-md rounded-3xl overflow-hidden shadow-2xl border border-border max-h-[calc(90vh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

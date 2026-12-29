@@ -70,7 +70,7 @@ function LocalReviewSession({ onClose, sellerId, sellerName, sellerAvatar, ownRe
   return (
     <Dialog open onOpenChange={(value) => { if (!value) close(); }}>
       <DialogContent showClose={false} data-modal-open="true"
-        className="w-[calc(100%-2rem)] max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto p-5"
+        className="w-[calc(100%-2rem)] max-w-md max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto p-5"
         onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
         onCloseAutoFocus={(event) => { event.preventDefault(); opener.current?.focus(); }}
         onEscapeKeyDown={(event) => { if (saving.current) event.preventDefault(); }}

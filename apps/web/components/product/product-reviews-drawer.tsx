@@ -91,7 +91,7 @@ function ReviewsSession({ onClose, reviews, averageRating, reviewsCount, sellerI
         : "left-auto right-0 top-0 bottom-0 h-dvh w-[92vw] max-w-md translate-x-0 translate-y-0 rounded-none p-0 gap-0 flex flex-col"}
       onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
       onCloseAutoFocus={(event) => { event.preventDefault(); opener.current?.focus(); }}>
-      <div className="flex items-center gap-3 border-b border-border bg-card px-4 py-3">
+      <div className="flex items-center gap-3 border-b border-border bg-card px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3">
         <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-card-2 text-brand-texto">
           {sellerAvatar ? <Image src={sellerAvatar} alt="" fill className="object-cover" unoptimized /> : inicialDeNombre(sellerName)}
         </div>

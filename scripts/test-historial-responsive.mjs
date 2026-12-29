@@ -89,6 +89,32 @@ console.log(`Historial synthetic preview: ${url}`);
 if(mode==='serve') await new Promise(()=>{});
 const results=[];
 const flowResults=[];
+// Android dibuja la app de orilla a orilla. Con la navegación de tres botones, la barra de abajo mide lo que la de
+// arriba: 48 px. Ahí un botón no se puede tocar, ni con todo recorrido.
+async function revisarBarras(browser) {
+ const barra=48;
+ const page=await browser.newPage({viewport:{width:375,height:667},hasTouch:true});page.setDefaultTimeout(15000);
+ const errors=[]; page.on('pageerror',e=>errors.push(e.message));
+ await (await page.context().newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride',{insets:{top:barra,topMax:barra,bottom:barra,bottomMax:barra}});
+ await page.goto(url+'/historial');
+ const resena=url+await page.getByRole('link',{name:'Dejar reseña →'}).first().getAttribute('href');
+ for(const [pantalla,ruta,control] of [
+  ['historial',url+'/historial',page.getByRole('link',{name:'Volver al Inicio'})],
+  ['reseña',resena,page.getByRole('button',{name:'Enviar reseña',exact:true})],
+  ['error de la reseña',resena+'&fail=reviews',page.getByRole('alert')],
+ ]) {
+  await page.goto(ruta);await control.waitFor();
+  const tapados=await page.evaluate(barra=>{
+   const debajo=new Set();
+   const mirar=(desde,hasta)=>{for(let y=desde;y<hasta;y+=2)for(let x=4;x<innerWidth;x+=4){const c=document.elementFromPoint(x,y)?.closest('a,button,input,textarea');if(c)debajo.add(c.getAttribute('aria-label')??c.textContent)}};
+   mirar(0,barra);
+   scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'});mirar(innerHeight-barra,innerHeight);
+   return [...debajo];
+  },barra);
+  results.push({pantalla,failures:[],checks:tapados.map(t=>'bajo una barra: '+t),errors:[...errors]});
+ }
+ await page.close();
+}
 try {
  for(const [engine,type] of motores({chromium,webkit})) {
   const browser = await abrir(type);
@@ -151,6 +177,7 @@ try {
     await page.close();
    }
    const page=await browser.newPage();page.setDefaultTimeout(15000);await page.goto(url+'/?empty');await page.getByText('Sin ventas aún').waitFor();await page.getByRole('button',{name:/Mis compras/}).click();await page.getByText('Sin compras aún').waitFor();await page.close();
+   if(engine==='chromium')await revisarBarras(browser);
   } finally {await browser.close()}
  }
 } finally { server.close(); await writeFile(resolve(out,'results.json'),JSON.stringify(mode==='flows'?flowResults:results,null,2)); }
