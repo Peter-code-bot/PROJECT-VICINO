@@ -27,6 +27,7 @@ async function montarFormulario(
   const guardar = espia<[FormData]>();
   const entrar = espia<[]>();
   const push = espia<[string]>();
+  const regresar = espia<[]>();
   let ruta = "?seccion=negocio";
   let respuestaActual = respuesta;
   let montado = true;
@@ -34,10 +35,17 @@ async function montarFormulario(
   let escapeActivo = false;
   let cerrarEscape: () => void = () => {};
   const location = { pathname: "/perfil/editar", get search() { return ruta; } };
-  const cambiarRuta = (_: unknown, __: unknown, destino: string) => { ruta = new URL(destino, "https://test.invalid").search; };
+  const direcciones: string[] = [];
+  let estado: unknown = null;
+  const cambiarRuta = (nuevo: unknown, _: unknown, destino?: string) => {
+    estado = nuevo;
+    if (destino === undefined) return;
+    direcciones.push(destino);
+    ruta = new URL(destino, "https://test.invalid").search;
+  };
   const { ProfileForm } = await cargarReal<{ ProfileForm: (props: object) => unknown }>("app/(marketplace)/perfil/profile-form.tsx", {
     stubs: {
-      react: { ...pintor.react, useId: () => "id", useSyncExternalStore: () => montado },
+      react: { ...pintor.react, useId: () => "id", useSyncExternalStore: () => montado, useLayoutEffect: () => {} },
       "next/navigation": { useRouter: () => ({ push }), useSearchParams: () => new URLSearchParams(ruta) },
       "./editar/actions": { saveProfileEdits: async (datos: FormData) => { guardar(datos); if (respuestaActual instanceof Error) throw respuestaActual; return respuestaActual; } },
       "@/hooks/use-salir-sin-guardar": { useSalirSinGuardar: (hay: () => boolean) => { hayCambios = hay; return null; } },
@@ -48,7 +56,7 @@ async function montarFormulario(
     aislarEntrada: { reales: ["@vicino/shared", "@/lib/perfil/inicial-de-nombre", "@/lib/perfil/sin-sesion", "@/lib/navigation/al-regresar", "./editar/profile-edit-fields", "./editar/profile-edits"] },
     globales: {
       document: { activeElement: null },
-      window: { location, history: { pushState: cambiarRuta, replaceState: cambiarRuta }, scrollTo: () => {}, addEventListener: () => {}, removeEventListener: () => {} },
+      window: { location, history: { get state() { return estado; }, pushState: cambiarRuta, replaceState: cambiarRuta, back: regresar }, scrollTo: () => {}, addEventListener: () => {}, removeEventListener: () => {} },
     },
   });
   const props = { userId: "cuenta-de-ana", profile, activeProductCount, tieneConfirmacionVisibilidad };
@@ -59,7 +67,8 @@ async function montarFormulario(
     (editor?.onChange as (valor: string) => void)(valor);
   };
   return {
-    guardar, entrar, push, arbol: pintado.arbol,
+    guardar, entrar, push, regresar, direcciones, arbol: pintado.arbol,
+    direccion: () => location.pathname + location.search,
     hayCambios: () => { pintado.arbol(); return hayCambios(); },
     escape: () => { pintado.arbol(); return { activo: escapeActivo, cerrar: cerrarEscape }; },
     leer: () => textoDe(pintado.arbol()),
@@ -127,6 +136,39 @@ for (const [caso, respuesta, opciones] of [
     assert.equal(formulario.entrar.llamadas.length, 1);
   });
 }
+
+const tocarRenglon = (arbol: unknown, label: string) => (buscarPorProp(arbol, "label", label)[0]?.onClick as () => void)();
+
+// Con «?seccion=» en la dirección, al regresar de un guardado Next vuelve a pedir la página y las
+// secciones dejan de abrir. Con Next de verdad: scripts/test-editar-perfil-next-real.mjs.
+test("abrir una sección, abrir un dato y guardarlo no cambian la dirección", async () => {
+  const formulario = await montarFormulario(VENDEDOR, { saved: { whatsapp_numero: "2221234567" }, fieldErrors: {} });
+  formulario.ruta("");
+  tocarRenglon(formulario.arbol(), "Contacto y redes sociales");
+  tocarRenglon(formulario.arbol(), "WhatsApp");
+  const editor = () => buscarPorProp(formulario.arbol(), "field", "whatsapp_numero")[0];
+  (editor()?.onChange as (valor: string) => void)("2221234567");
+  (editor()?.onSubmit as () => void)();
+  await new Promise((seguir) => setImmediate(seguir));
+  assert.equal(formulario.guardar.llamadas.length, 1);
+  assert.equal(formulario.regresar.llamadas.length, 1);
+  assert.ok(formulario.leer().includes("Cambios guardados en WhatsApp."), formulario.leer());
+  assert.deepEqual(formulario.direcciones, []);
+});
+
+test("si la sesión se cerró, después de entrar se regresa al mismo dato", async () => {
+  const formulario = await montarFormulario(COMPRADOR, { saved: {}, fieldErrors: {}, error: "Tu sesión terminó. Vuelve a iniciar sesión para guardar." });
+  formulario.ruta("");
+  tocarRenglon(formulario.arbol(), "Datos personales");
+  tocarRenglon(formulario.arbol(), "Biografía");
+  const editor = () => buscarPorProp(formulario.arbol(), "field", "bio")[0];
+  (editor()?.onChange as (valor: string) => void)("La bio nueva");
+  (editor()?.onSubmit as () => void)();
+  await new Promise((seguir) => setImmediate(seguir));
+  await formulario.tocar("Entrar");
+  assert.equal(formulario.entrar.llamadas.length, 1);
+  assert.equal(formulario.direccion(), "/perfil/editar?seccion=datos-personales&campo=bio");
+});
 
 test("dice de qué cuenta es, y si en otra pestaña entró otra conserva lo escrito sin pedir entrar", async () => {
   const formulario = await montarFormulario(COMPRADOR, { saved: {}, fieldErrors: {}, error: OTRA_CUENTA });

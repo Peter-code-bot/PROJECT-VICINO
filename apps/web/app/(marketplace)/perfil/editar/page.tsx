@@ -10,9 +10,9 @@ export const metadata = { title: "Editar perfil" };
 export default async function EditarPerfilPage({
   searchParams,
 }: {
-  searchParams: Promise<{ prompt?: string }>;
+  searchParams: Promise<{ prompt?: string; seccion?: string; campo?: string }>;
 }) {
-  const { prompt } = await searchParams;
+  const { prompt, seccion, campo } = await searchParams;
   const vieneAVender = prompt === "seller-mode";
   const supabase = await createClient();
   const {
@@ -83,6 +83,8 @@ export default async function EditarPerfilPage({
   return (
     <div className="mx-auto max-w-lg px-4 py-6 pb-8">
       <ProfileForm
+        // Lo abierto vive en el formulario: si la dirección pide otra cosa, empieza de nuevo.
+        key={[prompt, seccion, campo].join(" ")}
         userId={user.id}
         profile={profile}
         activeProductCount={activeProductCount}
