@@ -36,7 +36,8 @@ jobs:
   aisladas:
     name: Componentes en Chrome (${{ matrix.grupo }})
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    # Los topes de este archivo son el doble de lo que tarda: la maquina de GitHub no siempre es igual de rapida.
+    timeout-minutes: 16
     strategy:
       fail-fast: false
       matrix:
@@ -71,7 +72,7 @@ jobs:
       # Corren todas aunque falle una, para ver todos los rojos de una vez.
       # Si se cuelgan, se corta el paso y no el trabajo: cancelado no guarda capturas.
       - name: Pintar y probar
-        timeout-minutes: 5
+        timeout-minutes: 10
         working-directory: apps/web
         env:
           CONFIGURACIONES: ${{ matrix.configuraciones }}
@@ -109,7 +110,7 @@ jobs:
   guiones:
     name: Guiones en Chrome (${{ matrix.grupo }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -221,7 +222,7 @@ jobs:
       # quedarse pegada: van tres intentos cortos, y tras el primer fallo ya sin el espejo de Azure, el primero de la lista.
       - name: Reducir videos en el navegador
         if: ${{ !cancelled() && matrix.video }}
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           for intento in 1 2 3; do
             sudo timeout -k 5 50 bash -c 'apt-get update -q && apt-get install -y -q --no-install-recommends --download-only ffmpeg' && break
@@ -234,7 +235,7 @@ jobs:
       # Con pocas vueltas: no compara tiempos, ve que cada paso del alta responde.
       - name: Medir los pasos del alta
         if: ${{ !cancelled() && matrix.historia && steps.compilar.outcome == 'success' }}
-        timeout-minutes: 4
+        timeout-minutes: 8
         env:
           VUELTAS: "10"
         run: |
@@ -255,7 +256,7 @@ jobs:
   primera-visita:
     name: Primera visita en Chrome
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       NEXT_PUBLIC_SUPABASE_URL: https://supabase-falso.invalid
       NEXT_PUBLIC_SUPABASE_ANON_KEY: falsa
@@ -302,7 +303,7 @@ jobs:
       # manda a entrar y a donde se vuelve despues.
       - name: Entrar sin cuenta
         if: ${{ !cancelled() && steps.compilar.outcome == 'success' }}
-        timeout-minutes: 6
+        timeout-minutes: 12
         env:
           SUPABASE_SERVICE_ROLE_KEY: falsa
           HOME_GUEST_BASE_URL: http://localhost:3116

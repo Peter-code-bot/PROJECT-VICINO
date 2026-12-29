@@ -150,10 +150,10 @@ export function MoverCentroSheet({ open, onClose, communityId, centro, onMovido 
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
             onClick={guardando ? undefined : onClose}
-            className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm md:left-64"
+            className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm menu-lateral:left-64"
             aria-hidden
           />
-          <div className="pointer-events-none fixed inset-0 z-[100] flex items-end md:left-64" data-modal-open="true">
+          <div className="pointer-events-none fixed inset-0 z-[100] flex items-end menu-lateral:left-64" data-modal-open="true">
             <motion.div
               key="sheet"
               ref={ventanaRef}

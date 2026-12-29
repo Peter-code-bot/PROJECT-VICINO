@@ -47,20 +47,33 @@
    - Movil y tablet tactil en vertical (iPad portrait): Header + BottomNav.
    - Tablet en horizontal (>= 768 px, landscape y alto >= 500 px para excluir
      telefonos apaisados) y escritorio con puntero fino (>= 768 px, hover +
-     pointer fine): Sidebar lateral, sin Header movil ni BottomNav. */
+     pointer fine): Sidebar lateral, sin Header movil ni BottomNav.
+   --cabecera-alto es lo que queda tapado arriba en cada caso, y ahi se pegan
+   las barras de cada pantalla. No va por ancho (md:top-0): una tablet en
+   vertical lleva Header, y la barra quedaba debajo sin poder tocarse. */
+:root { --cabecera-alto: calc(3.5rem + env(safe-area-inset-top, 0px)); }
 .shell-barra-lateral { display: none; }
 .shell-pie-escritorio { display: none; }
 .shell-cabecera-movil { display: block; }
 .shell-barra-inferior { display: flex; }
 .shell-relleno-inferior { padding-bottom: 5rem; }
 
-@media (min-width: 768px) and (orientation: landscape) and (min-height: 500px),
-       (min-width: 768px) and (hover: hover) and (pointer: fine) {
+@variant menu-lateral {
+  :root { --cabecera-alto: 0px; }
   .shell-barra-lateral { display: flex; }
   .shell-pie-escritorio { display: block; }
   .shell-cabecera-movil { display: none; }
   .shell-barra-inferior { display: none; }
   .shell-relleno-inferior { padding-bottom: 0; }
+
+  /* En una tablet la hora sigue arriba: del Header queda solo su franja opaca.
+     La fila se va con display: si sus botones tuvieran caja, la app de iOS
+     dibujaria ahi su capsula. El !important le gana a su flex (utilities). */
+  @media (any-pointer: coarse) {
+    :root { --cabecera-alto: env(safe-area-inset-top, 0px); }
+    .shell-cabecera-movil { display: block; }
+    .shell-cabecera-movil > header > * { display: none !important; }
+  }
 }
 }
 
@@ -75,6 +88,13 @@
 
 /* Un telefono acostado: mas ancho que alto y sin alto para una columna (hasta 544 px). Una computadora no entra. */
 @custom-variant acostado (@media (orientation: landscape) and (max-height: 34rem));
+
+/* Cuando sale el menu lateral (IPAD-NAV-01, el bloque .shell- de arriba). Lo que cuente con el, o con que no haya
+   barra de abajo, va con menu-lateral: y no con md:, porque una tablet en vertical mide mas de 768 px y no lo tiene. */
+@custom-variant menu-lateral {
+  @media (min-width: 768px) and (orientation: landscape) and (min-height: 500px),
+         (min-width: 768px) and (hover: hover) and (pointer: fine) { @slot; }
+}
 
 /* ─── VICINO DESIGN TOKENS — V2 Green Quiet Luxury ────────── */
 

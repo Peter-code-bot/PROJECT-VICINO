@@ -204,7 +204,7 @@ export function HiloPublicacion({
   return (
     // El padding inferior reserva el hueco del composer fijo + la barra
     // inferior en movil; en escritorio solo el del composer.
-    <div className="mx-auto flex w-full max-w-lg flex-col pb-[calc(env(safe-area-inset-bottom)+10rem)] md:pb-24">
+    <div className="mx-auto flex w-full max-w-lg flex-col pb-[calc(env(safe-area-inset-bottom)+10rem)] menu-lateral:pb-24">
       {encabezado ?? (
         <>
           <div className="flex items-center gap-3 px-4 pt-3 pb-2">
@@ -296,7 +296,7 @@ export function HiloPublicacion({
         // En movil el composer va justo encima de la barra inferior (misma
         // altura que el FAB de solicitudes); en escritorio la barra no existe
         // y el sidebar ocupa 16 rem a la izquierda.
-        <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5.25rem)] z-30 px-4 py-2 md:bottom-0 md:left-64 md:border-t md:border-[color:var(--border)]/15 md:bg-[color:var(--bg)]/95 md:py-3 md:backdrop-blur">
+        <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5.25rem)] z-30 px-4 py-2 menu-lateral:bottom-0 menu-lateral:left-64 menu-lateral:border-t menu-lateral:border-[color:var(--border)]/15 menu-lateral:bg-[color:var(--bg)]/95 menu-lateral:py-3 menu-lateral:backdrop-blur">
           <div className="mx-auto max-w-lg">
             <PostComposer
               placeholder="Escribe un comentario"

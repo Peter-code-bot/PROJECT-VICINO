@@ -11,7 +11,7 @@ export function AdminShell({
   esAdmin?: boolean;
 }) {
   return (
-    <div className="mx-auto flex w-full max-w-screen-xl flex-1 flex-col px-4 pb-(--bottom-nav-h) pt-[max(1.5rem,env(safe-area-inset-top))] sm:px-6 md:py-8">
+    <div className="mx-auto flex w-full max-w-screen-xl flex-1 flex-col px-4 pb-(--bottom-nav-h) pt-[max(1.5rem,env(safe-area-inset-top))] sm:px-6 md:pt-[max(2rem,env(safe-area-inset-top))] md:pb-8">
       <div className="mb-6 flex items-center gap-3 md:mb-8">
         <Link href="/" aria-label="Volver al inicio" className="shrink-0 rounded-full">
           <Glass className="regresar vidrio-plano grid size-11 place-items-center rounded-full">

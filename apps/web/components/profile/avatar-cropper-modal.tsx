@@ -92,7 +92,7 @@ export function AvatarCropperModal({
       aria-modal="true"
       aria-label="Ajusta tu foto de perfil"
     >
-      <div className="bg-card w-full max-w-md rounded-3xl overflow-hidden shadow-2xl border border-border acostado:grid acostado:h-full acostado:max-w-2xl acostado:grid-cols-2 acostado:grid-rows-[auto_auto_auto_1fr] acostado:overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+      <div className="bg-card w-full max-w-md max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] rounded-3xl overflow-hidden overflow-y-auto shadow-2xl border border-border acostado:grid acostado:h-full acostado:max-w-2xl acostado:grid-cols-2 acostado:grid-rows-[auto_auto_auto_1fr]" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="px-6 pt-5 pb-3 border-b border-border/60 acostado:col-start-2 acostado:pt-3">
           <h2 className="text-lg font-bold text-foreground">Ajusta tu foto de perfil</h2>
@@ -101,7 +101,7 @@ export function AvatarCropperModal({
 
         {/* Cropper area. Cede alto en una pantalla baja y va a la izquierda con el telefono acostado: ver
             product-media-cropper.tsx. */}
-        <div className="relative w-full aspect-square min-h-40 max-h-[calc(100dvh-18rem)] bg-black acostado:col-start-1 acostado:row-start-1 acostado:row-span-4 acostado:h-full acostado:max-h-none acostado:aspect-auto">
+        <div className="relative w-full aspect-square min-h-40 max-h-[calc(100dvh-18rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] bg-black acostado:col-start-1 acostado:row-start-1 acostado:row-span-4 acostado:h-full acostado:max-h-none acostado:aspect-auto">
           <Cropper
             image={imageSrc}
             crop={crop}

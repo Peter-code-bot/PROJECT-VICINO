@@ -685,7 +685,7 @@ test("la politica de contenido de la app esta puesta de verdad: un estilo que re
   expect(pedidosDeMas, "la hoja rechazada ni se pide").toEqual([]);
 });
 
-// El recortador tapa la pantalla y no se desplaza: lo que quede fuera no se puede tocar, ni siquiera «Cancelar».
+// Con la letra de siempre no hay que desplazar nada: todo esta a la vista, «Cancelar» incluido.
 for (const caso of CASOS.slice(0, 4)) {
   test(`${caso.nombre}: cabe en la pantalla, tambien en una baja y con el telefono girado`, async ({ page }) => {
     const telefono = esTelefono(page);
@@ -711,5 +711,34 @@ for (const caso of CASOS.slice(0, 4)) {
       for (const [que, control] of controles) await expect(control, `${donde}, ${que} se ve entero`).toBeInViewport({ ratio: 1 });
       expect(Math.min(vista.cuadro.ancho, vista.cuadro.alto), `${donde}, el cuadro del recorte sigue siendo util`).toBeGreaterThan(150);
     }
+  });
+}
+
+// Con la letra grande del telefono no cabe y la ventana se desplaza. El cuadro queda entonces en otro sitio de la
+// pantalla que al abrir, y ahi la foto tiene que seguir al dedo igual, sin que la ventana se mueva con ella.
+for (const caso of [CASOS[0]!, CASOS[3]!]) {
+  test(`${caso.nombre}: con la letra al doble la ventana se desplaza hasta sus botones, y la foto sigue al dedo`, async ({ page }) => {
+    const telefono = esTelefono(page);
+    const { dialogo } = await abrir(page, caso, telefono);
+    // En una computadora solo falta sitio en una pantalla baja.
+    if (!telefono) await page.setViewportSize({ width: 1366, height: 620 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    const alAbrir = await medirQuieto(page, sinHueco);
+    // scrollIntoViewIfNeeded mueve tambien una ventana que el dedo no puede mover.
+    await expect(dialogo.locator(":scope > div"), "la ventana se deja desplazar").toHaveCSS("overflow-y", "auto");
+    for (const nombre of ["Restablecer", "Cancelar", caso.aceptar]) {
+      const boton = dialogo.getByRole("button", { name: nombre, exact: true });
+      await boton.scrollIntoViewIfNeeded();
+      // El navegador desplaza por pixeles enteros: a un boton le puede faltar medio.
+      await expect(boton, `el boton ${nombre} se ve entero`).toBeInViewport({ ratio: 0.95 });
+    }
+
+    const desplazada = await medirQuieto(page);
+    expect(desplazada.cuadro.y, "la ventana se desplazo").toBeLessThan(alAbrir.cuadro.y);
+    await arrastrarLaFoto(page, telefono, desplazada, { dx: -30, dy: 30 });
+    expect((await medirQuieto(page)).cuadro, "al arrastrar se mueve la foto, no la ventana").toEqual(desplazada.cuadro);
+    await aceptarYComprobar(page, caso, telefono, dialogo);
   });
 }

@@ -42,7 +42,8 @@ export function ConfirmarDialog({
 }: ConfirmarDialogProps) {
   return (
     <Dialog open={open} onOpenChange={(v) => (!pendiente ? onOpenChange(v) : undefined)}>
-      <DialogContent className="max-w-sm" showClose={!pendiente}>
+      {/* El tope, solo en el telefono: ver join-button.tsx. */}
+      <DialogContent className="max-w-sm max-sm:max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-sm:overflow-y-auto" showClose={!pendiente}>
         <DialogHeader className="min-w-0">
           <DialogTitle className="break-words font-heading text-lg font-bold">{titulo}</DialogTitle>
           <DialogDescription className="text-sm leading-relaxed text-[color:var(--fg-muted)]">
