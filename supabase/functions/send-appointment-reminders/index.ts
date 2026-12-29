@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+import { conAviso } from "../_shared/avisar-a-sentry.ts";
 import { fechasEnPuebla, recordatoriosPorEnviar } from "./recordatorios.ts";
 
 async function igualEnTiempoConstante(a: string, b: string): Promise<boolean> {
@@ -15,13 +16,14 @@ async function igualEnTiempoConstante(a: string, b: string): Promise<boolean> {
   return diff === 0;
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(conAviso("send-appointment-reminders", async (req, anotar) => {
   // Defense in depth (mirror recompute-rankings/index.ts:25-39): pg_cron drives
   // this every 30 minutes from supabase/migrations/20260531000001_pg_cron_schedules.sql,
   // but reject any request without the shared CRON_SECRET bearer to block
   // direct public invocation.
   const expected = Deno.env.get("CRON_SECRET");
   if (!expected) {
+    anotar("sin_configurar");
     return new Response(
       JSON.stringify({ ok: false, error: "CRON_SECRET not configured" }),
       { status: 500, headers: { "Content-Type": "application/json" } },
@@ -66,6 +68,7 @@ Deno.serve(async (req: Request) => {
   const readErrors = [oneDayError, oneHourError].filter((error) => error !== null);
   for (const error of readErrors) {
     console.error("send-appointment-reminders appointments_select error:", error);
+    anotar("leer_citas", error, readErrors.length);
   }
 
   // Cita por cita, primero el aviso y luego su bandera: la que falla se queda sin
@@ -91,6 +94,7 @@ Deno.serve(async (req: Request) => {
       console.error("send-appointment-reminders notifications_select error:", cita, verError);
       if (repaso) {
         failed++;
+        anotar("ver_avisos", verError, failed);
         continue;
       }
     }
@@ -103,6 +107,7 @@ Deno.serve(async (req: Request) => {
     if (error) {
       failed++;
       console.error(`send-appointment-reminders ${insertError ? "insert" : marca} error:`, cita, error);
+      anotar(insertError ? "guardar_aviso" : "marcar_cita", error, failed);
     } else {
       sent[marca]++;
     }
@@ -118,4 +123,4 @@ Deno.serve(async (req: Request) => {
     }),
     { status: failed === 0 ? 200 : 500, headers: { "Content-Type": "application/json" } },
   );
-});
+}));
