@@ -92,7 +92,7 @@ export function Sidebar({ user, profile, isAdmin }: SidebarProps) {
   // pellizco para acercar sobre la barra, que en iPadOS es como se lee el
   // texto pequeno. Estorba mas de lo que ayuda.
   return (
-    <aside className="shell-barra-lateral sticky top-0 h-screen w-64 shrink-0 flex-col overflow-y-auto overscroll-contain bg-[color:var(--sidebar-bg)] shadow-[inset_-1px_0_0_0_var(--border)]">
+    <aside className="shell-barra-lateral sticky top-0 h-screen w-64 shrink-0 flex-col overflow-y-auto overscroll-contain pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] bg-[color:var(--sidebar-bg)] shadow-[inset_-1px_0_0_0_var(--border)]">
       {/* Logo */}
       <div className="px-5 py-5">
         <Link href="/" className="group flex items-center gap-2.5">

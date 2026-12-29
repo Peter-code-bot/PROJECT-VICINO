@@ -22,7 +22,8 @@ const DE_NEXT: Record<string, string> = {
   "next/navigation": `
     export const usePathname = () => window.location.pathname;
     export const useRouter = () => ({ push() {}, replace() {}, refresh() {}, back() {}, prefetch() {} });
-    export const useSearchParams = () => new URLSearchParams();`,
+    export const useSearchParams = () => new URLSearchParams();
+    export const redirect = () => {};`,
   // Como next/dynamic con ssr: false: el componente sale cuando llega su archivo.
   "next/dynamic": `
     import { useEffect, useState } from "react";

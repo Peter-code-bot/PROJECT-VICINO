@@ -90,7 +90,8 @@ export function PaymentMethodsModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[420px] rounded-[28px] p-6 shadow-2xl border border-border">
+      {/* El tope, solo en el telefono: acostado la ventana cabe justa y se moveria. */}
+      <DialogContent className="sm:max-w-[420px] max-sm:max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-sm:overflow-y-auto rounded-[28px] p-6 shadow-2xl border border-border">
         <DialogHeader className="pb-1">
           <DialogTitle className="font-heading font-extrabold text-xl text-foreground leading-tight">
             Métodos de pago

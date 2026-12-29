@@ -247,7 +247,7 @@ export function ProductMediaCropper({
       // proposito. Un toque accidental fuera no debe publicar ni borrar nada.
     >
       <div
-        className="bg-card w-full max-w-md rounded-3xl overflow-hidden shadow-2xl border border-border acostado:grid acostado:h-full acostado:max-w-2xl acostado:grid-cols-2 acostado:grid-rows-[auto_auto_auto_1fr] acostado:overflow-y-auto"
+        className="bg-card w-full max-w-md max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] rounded-3xl overflow-hidden overflow-y-auto shadow-2xl border border-border acostado:grid acostado:h-full acostado:max-w-2xl acostado:grid-cols-2 acostado:grid-rows-[auto_auto_auto_1fr]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -260,11 +260,11 @@ export function ProductMediaCropper({
         </div>
 
         {/* El cuadro del recorte cede alto cuando la pantalla es baja, y con el telefono acostado va a la izquierda con
-            los controles al lado: esta ventana no se desplaza, y lo que quedaba fuera (el titulo, «Cancelar» y el boton de
-            aceptar) no se podia tocar. */}
+            los controles al lado: el titulo, «Cancelar» y el boton de aceptar se ven sin desplazar la ventana. Con la letra
+            grande del telefono no cabe todo, y entonces se desplaza. */}
         {/* Video branch */}
         {mediaType === "video" ? (
-          <div ref={contenedorRef} className="relative w-full aspect-square min-h-40 max-h-[calc(100dvh-22rem)] bg-black acostado:col-start-1 acostado:row-start-1 acostado:row-span-4 acostado:h-full acostado:max-h-none acostado:aspect-auto">
+          <div ref={contenedorRef} className="relative w-full aspect-square min-h-40 max-h-[calc(100dvh-22rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] bg-black acostado:col-start-1 acostado:row-start-1 acostado:row-span-4 acostado:h-full acostado:max-h-none acostado:aspect-auto">
             <Cropper
               video={mediaSrc}
               crop={crop}
@@ -293,7 +293,7 @@ export function ProductMediaCropper({
             />
           </div>
         ) : (
-          <div className="relative w-full aspect-square min-h-40 max-h-[calc(100dvh-18rem)] bg-black acostado:col-start-1 acostado:row-start-1 acostado:row-span-4 acostado:h-full acostado:max-h-none acostado:aspect-auto">
+          <div className="relative w-full aspect-square min-h-40 max-h-[calc(100dvh-18rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] bg-black acostado:col-start-1 acostado:row-start-1 acostado:row-span-4 acostado:h-full acostado:max-h-none acostado:aspect-auto">
             <Cropper
               image={mediaSrc}
               crop={crop}

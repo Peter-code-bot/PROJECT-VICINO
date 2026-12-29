@@ -235,8 +235,7 @@ export function GalleryTopBar({
         // data-cromo-galeria: la app iOS busca AQUI el regreso, el favorito y
         // las opciones para sustituirlos por vidrio nativo (CromoNativo.swift).
         data-cromo-galeria=""
-        className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between px-4"
-        style={{ paddingTop: "calc(env(safe-area-inset-top) + 0.75rem)" }}
+        className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between px-4 pt-3"
       >
         <Button
           icon={<ChevronLeft aria-hidden="true" strokeWidth={2.4} />}

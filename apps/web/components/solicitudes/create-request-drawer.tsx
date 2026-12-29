@@ -106,9 +106,22 @@ export function CreateRequestDrawer({
   const [error, setError] = useState<string | null>(null);
   const [locationData, setLocationData] = useState(alAbrir.locationData);
 
+  // Al elegir la foto, su campo deja el lugar al botón de quitarla, y al revés: si el foco estaba ahí, pasa a lo que quedó.
+  const lugarDeLaFoto = useRef<HTMLDivElement>(null);
+  const focoEnLaFoto = useRef(false);
+  const cambiarFoto = (foto: File | null) => {
+    focoEnLaFoto.current = lugarDeLaFoto.current?.contains(document.activeElement) ?? false;
+    setImageFile(foto);
+  };
+  useEffect(() => {
+    if (!focoEnLaFoto.current) return;
+    focoEnLaFoto.current = false;
+    lugarDeLaFoto.current?.querySelector<HTMLElement>("button, input")?.focus({ preventScroll: true });
+  }, [imagePreview]);
+
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) setImageFile(file);
+    if (file) cambiarFoto(file);
   };
 
   useEffect(() => {
@@ -500,7 +513,7 @@ export function CreateRequestDrawer({
           </div>
 
           {/* Image */}
-          <div className="space-y-1.5">
+          <div ref={lugarDeLaFoto} className="space-y-1.5">
             <label className="text-sm font-medium text-foreground/80">
               Foto de referencia{" "}
               <span className="text-muted-foreground font-normal">
@@ -520,7 +533,7 @@ export function CreateRequestDrawer({
                 <button
                   type="button"
                   onClick={() => {
-                    setImageFile(null);
+                    cambiarFoto(null);
                     setImagePreview(null);
                   }}
                   aria-label="Quitar foto"

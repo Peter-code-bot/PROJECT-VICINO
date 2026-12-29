@@ -50,7 +50,7 @@ export default async function SellerLayout({
     {avisosLegales && avisosLegales.length > 0 && (
       <CambioLegalEnPantalla key={user.id} userId={user.id} avisos={avisosLegales} />
     )}
-    <div className="w-full px-4 sm:px-6 md:px-8 lg:px-12 py-8 md:py-10 animate-fade-in">
+    <div className="w-full px-4 sm:px-6 md:px-8 lg:px-12 py-8 md:pt-[max(2.5rem,env(safe-area-inset-top))] md:pb-10 animate-fade-in">
       {/* Header. En movil flota en vidrio y queda fijo bajo el area segura
           (antes eran pastillas blancas sin safe-area, bajo la barra de estado).
           Circulos [☰] y [🏠] de 44 px y la capsula con el nombre de la tienda,

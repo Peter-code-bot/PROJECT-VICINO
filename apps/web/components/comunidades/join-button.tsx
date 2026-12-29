@@ -317,7 +317,7 @@ export function JoinButton({
           {/* Solo en el telefono: con la hoja ancha, el scroll le cortaria el resplandor al boton verde. */}
           <DialogContent className="max-w-sm max-sm:max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-sm:overflow-y-auto">
             <DialogHeader className="min-w-0">
-              <DialogTitle className="break-words font-heading text-lg font-bold">Solicitar unirse a {nombre}</DialogTitle>
+              <DialogTitle className="break-words pr-8 font-heading text-lg font-bold">Solicitar unirse a {nombre}</DialogTitle>
               <DialogDescription>
                 Esta comunidad es privada. Quien la administra revisará tu solicitud. Puedes dejar un mensaje.
               </DialogDescription>

@@ -346,9 +346,9 @@ export function MiembrosSeccion({ communityId, miRol, miUserId, padron, onCambio
       </div>
 
       <Dialog open={porSacar !== null} onOpenChange={(abierto) => (!abierto && !sacando ? setPorSacar(null) : undefined)}>
-        <DialogContent className="max-w-sm" showClose={!sacando}>
-          <DialogHeader>
-            <DialogTitle className="font-heading text-lg font-bold">
+        <DialogContent className="max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-w-sm overflow-y-auto" showClose={!sacando}>
+          <DialogHeader className="min-w-0">
+            <DialogTitle className="break-words font-heading text-lg font-bold">
               ¿Sacar a {porSacar?.nombre ?? "esta persona"}?
             </DialogTitle>
             <DialogDescription className="text-sm leading-relaxed text-[color:var(--fg-muted)]">
