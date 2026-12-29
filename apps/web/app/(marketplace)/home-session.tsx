@@ -25,6 +25,7 @@ import { GraduationCap, ArrowRight, MapPin } from "lucide-react";
 import { leerEstadoCuota } from "@/lib/comunidades/tipos";
 import { SessionScroll, useSessionData, useLocationScope, DataRetry, type SessionSeed } from "@/components/layout/session-data-provider";
 import { homeSessionKey } from "@/lib/session-scope";
+import { RADIUS_MAX_METERS } from "@/lib/geo/radius";
 import { SkeletonRejilla } from "@/components/shared/loading-skeletons";
 // Solo el tipo: el modulo es server-only y este componente es de cliente.
 import type { HomeSessionValue } from "@/lib/home-session-data";
@@ -321,7 +322,7 @@ export function HomeSession({ ranking, seed }: HomeSessionProps) {
                     No hay vendedores cerca de ti
                   </h3>
                   <p className="mb-6 text-sm leading-relaxed text-[color:var(--fg-muted)]">
-                    Elige otra zona o amplía la distancia para ver más publicaciones.
+                    {validRadius >= RADIUS_MAX_METERS ? "Elige otra zona para ver más publicaciones." : "Elige otra zona o amplía la distancia para ver más publicaciones."}
                   </p>
                   <ElegirZona>Cambiar zona o distancia</ElegirZona>
                 </div>
