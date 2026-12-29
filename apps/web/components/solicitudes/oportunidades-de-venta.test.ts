@@ -52,7 +52,7 @@ test("a quien vende se le aparta el lugar mientras carga, y si no hay nada se ci
   const cargando = fila(await pantalla({ requests: null, error: false, cargando: true, reservada: true }));
   assert.match(cargando, /Oportunidades de venta.*aria-label="Cargando solicitudes"/);
   // El botón «Ofrecer» las hace más altas que las de las otras filas.
-  const alto = /min-h-\[22\.275rem\] sm:min-h-\[24\.275rem\]/;
+  const alto = /min-h-\[calc\(12\.275rem\+var\(--tarjeta-en-fila\)\)\]/;
   assert.match(cargando, alto);
   const vacia = fila(await pantalla({ requests: [], error: false, reservada: true }));
   assert.match(vacia, /Por ahora nadie cerca de ti pide lo que vendes\./);

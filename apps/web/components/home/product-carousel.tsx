@@ -51,8 +51,7 @@ export function ProductCarousel({ products, fila, priorityFirstItem = false, met
       {products.map((p, index) => {
         const profile = Array.isArray(p.profiles) ? p.profiles[0] : p.profiles;
         return (
-          // A 360 px, con w-40 caben dos tarjetas justas y nada dice que la fila sigue: más angostas, se asoma la tercera.
-          <div key={p.id} className="w-40 shrink-0 min-[340px]:w-[148px] min-[375px]:w-40 sm:w-48">
+          <div key={p.id} className="w-(--tarjeta-en-fila) shrink-0">
             <ProductCard
               metricSurface={metricSurface}
               id={p.id}

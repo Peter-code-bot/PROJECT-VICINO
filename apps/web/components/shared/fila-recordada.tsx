@@ -2,7 +2,6 @@
 
 import useEmblaCarousel from "embla-carousel-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { useSessionUI } from "@/components/layout/session-data-provider";
 
 interface FilaRecordadaProps {
   /** Qué fila es: con este nombre se guarda su posición, y no lo comparten dos filas. */
@@ -11,22 +10,22 @@ interface FilaRecordadaProps {
 }
 
 /**
- * Una fila de tarjetas que se desliza y recuerda por dónde iba: quien abre una y regresa la vuelve a ver.
- *
- * Va aparte de quien pinta las tarjetas para que guardar la posición no las pinte todas otra vez: React no
- * repite unos `children` que son los mismos.
+ * Por qué tarjeta iba cada fila. Vive en la memoria de la página y no en la de la sesión: sin cuenta, tocar una tarjeta
+ * lleva a «Iniciar sesión», donde esa otra se borra. Solo se escribe al deslizar, nunca en el servidor.
  */
+const posiciones = new Map<string, number>();
+
+/** Una fila de tarjetas que se desliza y recuerda por dónde iba: quien abre una y regresa la vuelve a ver. */
 export function FilaRecordada({ clave, children }: FilaRecordadaProps) {
-  const [posicion, guardarPosicion] = useSessionUI(clave, 0);
-  const [alAbrir] = useState(posicion);
+  const [alAbrir] = useState(() => posiciones.get(clave) ?? 0);
   const [ref, embla] = useEmblaCarousel({ align: "start", dragFree: true, startIndex: alAbrir });
 
   useEffect(() => {
     if (!embla) return;
-    const guardar = () => guardarPosicion(embla.selectedScrollSnap());
+    const guardar = () => { posiciones.set(clave, embla.selectedScrollSnap()); };
     embla.on("select", guardar);
     return () => { embla.off("select", guardar); };
-  }, [embla, guardarPosicion]);
+  }, [embla, clave]);
 
   return (
     <div className="-mx-4 overflow-hidden px-4" ref={ref} data-no-page-swipe>

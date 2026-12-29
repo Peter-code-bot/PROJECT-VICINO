@@ -457,6 +457,15 @@ h1, h2, h3, h4, h5, h6 {
 .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
 .scrollbar-hide::-webkit-scrollbar { display: none; }
 
+/* ─── FILAS DE TARJETAS ───────────────────────────────────── */
+
+/* Lo que mide de ancho una tarjeta en una fila que se desliza. De 340 a 374 px de
+   pantalla cabían dos de 10rem justas y nada decía que la fila sigue: más
+   angostas, se asoma la tercera. */
+:root { --tarjeta-en-fila: 10rem; }
+@media (min-width: 340px) and (max-width: 374.98px) { :root { --tarjeta-en-fila: 148px; } }
+@media (min-width: 40rem) { :root { --tarjeta-en-fila: 12rem; } }
+
 /* ─── AVISOS FLOTANTES (sonner) ───────────────────────────── */
 
 /* Con una ventana abierta, el aviso de error suele tapar el botón que hay que
@@ -468,6 +477,18 @@ body:has([data-modal-open="true"][data-tocada]):has([data-sonner-toast][data-typ
   [data-sonner-toast] {
   pointer-events: none;
 }
+
+/* Donde hay barra de abajo, el aviso sale encima de ella, y del botón flotante si lo
+   hay: los tapaba, y mientras se veía no se podían tocar. Se queda abajo si más
+   arriba taparía algo peor: lo que hay en una ventana abierta, o una caja de texto
+   pegada a la barra (data-sobre-la-barra). */
+body:has(.shell-barra-inferior):not(:has([data-modal-open="true"], [role="dialog"], [role="alertdialog"], [data-sobre-la-barra]))
+  [data-sonner-toaster][data-y-position="bottom"] {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--aviso-sobre, 84px));
+
+  @variant menu-lateral { bottom: var(--offset-bottom); }
+}
+body:has(.boton-flotante-vidrio) { --aviso-sobre: 152px; }
 
 /* ─── GLASS ──────────────────────────────────────────────── */
 

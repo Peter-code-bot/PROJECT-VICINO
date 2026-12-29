@@ -14,11 +14,7 @@ const DIFUMINADO = 40;
 const SUSTITUTOS: Record<string, string> = {
   "@/app/(marketplace)/favoritos/actions": "export const toggleFavorite = async () => ({});",
   "@/components/auth/muro-sesion": "export const useMuroSesion = () => ({ haySesion: true, pedirSesion: () => true });",
-  "@/lib/supabase/client": `
-    export const createClient = () => ({ auth: {
-      getSession: async () => ({ data: { session: null } }),
-      onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
-    } });`,
+  "@/lib/supabase/client": "export const createClient = () => ({});",
 };
 
 /**
@@ -30,7 +26,6 @@ const ENTRADA = `
   import { createRoot } from "react-dom/client";
   import { HomeTabs } from "./components/home/home-tabs";
   import { ProductCarousel } from "./components/home/product-carousel";
-  import { SessionDataProvider } from "./components/layout/session-data-provider";
 
   const productos = (cuantos) => Array.from({ length: cuantos }, (_, i) => cuantos - i).map((i) => ({
     id: "p" + i, titulo: "Maceta de barro " + i, precio: 1250, modo_precio: "precio", precio_negociable: true, imagen_principal: null,
@@ -42,7 +37,7 @@ const ENTRADA = `
     const [visita, setVisita] = useState(0);
     const enInicio = visita % 2 === 0;
     return (
-      <SessionDataProvider userId="" revision="">
+      <>
         <button onClick={() => setVisita(visita + 1)}>{enInicio ? "Salir" : "Regresar"}</button>
         {enInicio && <>
           <HomeTabs active={window.pestana ?? "parati"} />
@@ -50,7 +45,7 @@ const ENTRADA = `
             {["recientes", "hogar"].map((fila) => <section key={fila} aria-label={fila}><ProductCarousel fila={fila} products={productos(12 + visita)} /></section>)}
           </main>
         </>}
-      </SessionDataProvider>
+      </>
     );
   }
   createRoot(document.getElementById("root")).render(<App />);`;
