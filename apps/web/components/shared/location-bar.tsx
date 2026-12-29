@@ -124,7 +124,7 @@ export function LocationBar({
           // O sea que los badges no faltaban por falta de datos: los datos
           // llegaban y se tiraban en el mapeo. Se pagaba el agregado en la
           // base y se descartaba antes de la pantalla.
-          <ProductCarousel products={visibles.map(tarjetaCercana)} />
+          <ProductCarousel fila="cerca-de-ti" products={visibles.map(tarjetaCercana)} />
         ) : !loading && !failure ? (
           <div className="py-4">
             <p className="mb-3 text-sm text-[color:var(--fg-muted)]">

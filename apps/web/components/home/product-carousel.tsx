@@ -2,8 +2,8 @@
 
 import { publicProfileName } from "@vicino/shared";
 
-import useEmblaCarousel from "embla-carousel-react";
 import { ProductCard } from "@/components/product/product-card";
+import { FilaRecordada } from "@/components/shared/fila-recordada";
 import { normalizeCardCategories } from "@vicino/shared";
 import type { TrustLevel } from "@vicino/shared";
 import type { BehaviorSurface } from "@vicino/shared";
@@ -33,6 +33,11 @@ interface CarouselProduct {
 
 interface ProductCarouselProps {
   products: CarouselProduct[];
+  /**
+   * Qué fila es, para recordar su posición. Va por nombre y no por lo que trae: dos filas pueden traer lo mismo, y
+   * una publicación nueva no debe regresarla al principio.
+   */
+  fila: string;
   // A3 sub-fase 3.3: cuando true, marca la PRIMERA card del carousel como
   // priority (LCP). Solo el caller que sabe que es el carousel above-fold
   // debe pasarlo (ej. home /parati "Recientes"). Default false.
@@ -40,42 +45,39 @@ interface ProductCarouselProps {
   metricSurface?: BehaviorSurface;
 }
 
-export function ProductCarousel({ products, priorityFirstItem = false, metricSurface }: ProductCarouselProps) {
-  const [emblaRef] = useEmblaCarousel({ align: "start", dragFree: true });
-
+export function ProductCarousel({ products, fila, priorityFirstItem = false, metricSurface }: ProductCarouselProps) {
   return (
-    <div className="overflow-hidden -mx-4 px-4" ref={emblaRef} data-no-page-swipe>
-      <div className="flex gap-3">
-        {products.map((p, index) => {
-          const profile = Array.isArray(p.profiles) ? p.profiles[0] : p.profiles;
-          return (
-            <div key={p.id} className="shrink-0 w-40 sm:w-48">
-              <ProductCard
-                metricSurface={metricSurface}
-                id={p.id}
-                titulo={p.titulo}
-                precio={p.precio}
-                imagen={p.imagen_principal}
-                categoria={p.categoria}
-                slug={p.slug ?? p.id}
-                vendedor={{
-                  nombre: publicProfileName(profile, "Vendedor"),
-                  trust_level: (profile?.trust_level as TrustLevel) ?? "nuevo",
-                  is_verified: profile?.is_verified,
-                }}
-                rating={Number(profile?.average_rating ?? 0)}
-                reviewsCount={Number(profile?.reviews_count ?? 0)}
-                precioNegociable={p.precio_negociable ?? false}
-                modoPrecio={p.modo_precio}
-                unidadPrecio={p.unidad_precio}
-                categories={normalizeCardCategories(p.product_categories)}
-                priority={priorityFirstItem && index === 0}
-              />
-              {p.distancia && <p className="mt-1.5 px-1 text-xs text-fg-muted">{p.distancia}</p>}
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    <FilaRecordada clave={`product-carousel:${fila}`}>
+      {products.map((p, index) => {
+        const profile = Array.isArray(p.profiles) ? p.profiles[0] : p.profiles;
+        return (
+          // A 360 px, con w-40 caben dos tarjetas justas y nada dice que la fila sigue: más angostas, se asoma la tercera.
+          <div key={p.id} className="w-40 shrink-0 min-[340px]:w-[148px] min-[375px]:w-40 sm:w-48">
+            <ProductCard
+              metricSurface={metricSurface}
+              id={p.id}
+              titulo={p.titulo}
+              precio={p.precio}
+              imagen={p.imagen_principal}
+              categoria={p.categoria}
+              slug={p.slug ?? p.id}
+              vendedor={{
+                nombre: publicProfileName(profile, "Vendedor"),
+                trust_level: (profile?.trust_level as TrustLevel) ?? "nuevo",
+                is_verified: profile?.is_verified,
+              }}
+              rating={Number(profile?.average_rating ?? 0)}
+              reviewsCount={Number(profile?.reviews_count ?? 0)}
+              precioNegociable={p.precio_negociable ?? false}
+              modoPrecio={p.modo_precio}
+              unidadPrecio={p.unidad_precio}
+              categories={normalizeCardCategories(p.product_categories)}
+              priority={priorityFirstItem && index === 0}
+            />
+            {p.distancia && <p className="mt-1.5 px-1 text-xs text-fg-muted">{p.distancia}</p>}
+          </div>
+        );
+      })}
+    </FilaRecordada>
   );
 }

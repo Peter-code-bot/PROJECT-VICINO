@@ -4,7 +4,7 @@ import { defineConfig } from "@playwright/test";
 //   pnpm exec playwright test -c tests/app-movil.playwright.config.ts
 export default defineConfig({
   testDir: ".",
-  testMatch: ["app-movil-isolated.spec.ts", "tabletas-isolated.spec.ts"],
+  testMatch: ["app-movil-isolated.spec.ts", "tabletas-isolated.spec.ts", "filas-de-inicio-isolated.spec.ts"],
   workers: 1,
   retries: 0,
   reporter: "list",
