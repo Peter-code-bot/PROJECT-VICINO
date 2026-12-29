@@ -21,6 +21,7 @@ import { clasificarErrorStripe, describirErrorStripe } from "./stripe-errores.ts
 import {
   type ContracargoNormalizado,
   type CuentaNormalizada,
+  CuentaSinAcceso,
   ErrorPagos,
   type PagoNormalizado,
   type ProveedorPagos,
@@ -50,6 +51,12 @@ export const CONFIG_CUENTA_STRIPE = Object.freeze({
 
 function caido(): ErrorPagos {
   return new ErrorPagos("proveedor_no_disponible", 502);
+}
+
+/** Al leer un pago o sus disputas: solo el 403 `account_invalid` es de la cuenta. Todo lo demas es lo de siempre. */
+function alLeer(e: unknown): ErrorPagos {
+  const { estado, codigo } = describirErrorStripe(e);
+  return estado === 403 && codigo === "account_invalid" ? new CuentaSinAcceso() : caido();
 }
 
 export function crearProveedorStripe(c: {
@@ -214,7 +221,7 @@ export function crearProveedorStripe(c: {
         return await leerPago(pagoId, cuentaId);
       } catch (e) {
         anotar("consultar_pago", e);
-        throw caido();
+        throw alLeer(e);
       }
     },
 
@@ -234,7 +241,7 @@ export function crearProveedorStripe(c: {
         return normalizarContracargosStripe(lista, pagoId);
       } catch (e) {
         anotar("listar_contracargos", e);
-        throw caido();
+        throw alLeer(e);
       }
     },
 

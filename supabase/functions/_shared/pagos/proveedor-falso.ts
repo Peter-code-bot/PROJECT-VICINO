@@ -11,6 +11,7 @@ import { parametrosDeMonto } from "./montos.ts";
 import {
   type ContracargoNormalizado,
   type CuentaNormalizada,
+  CuentaSinAcceso,
   ErrorPagos,
   type PagoNormalizado,
   type ProveedorPagos,
@@ -34,6 +35,8 @@ export interface ProveedorFalso extends ProveedorPagos {
   fijarCuenta(cuentaId: string, cuenta: CuentaNormalizada): void;
   /** Con `pagoId` tambien sale en listarContracargos. */
   fijarContracargo(contracargoId: string, contracargo: ContracargoNormalizado, pagoId?: string): void;
+  /** Sin acceso, sus pagos y disputas ya no se pueden leer. */
+  fijarAcceso(cuentaId: string, conAcceso: boolean): void;
   pago(pagoId: string): PagoNormalizado | undefined;
 }
 
@@ -63,6 +66,7 @@ export function crearProveedorFalso(): ProveedorFalso {
   const pagos = new Map<string, PagoGuardado>();
   const cuentas = new Map<string, CuentaNormalizada>();
   const contracargos = new Map<string, { pagoId: string | null; contracargo: ContracargoNormalizado }>();
+  const sinAcceso = new Set<string>();
   let siguiente = 1;
 
   const turno = (metodo: MetodoProgramable): RespuestaProgramada => programadas.get(metodo)?.shift() ?? "ok";
@@ -124,6 +128,11 @@ export function crearProveedorFalso(): ProveedorFalso {
     fijarContracargo(contracargoId, contracargo, pagoId) {
       const suPago = pagoId ?? contracargos.get(contracargoId)?.pagoId ?? null;
       contracargos.set(contracargoId, { pagoId: suPago, contracargo: { ...contracargo } });
+    },
+
+    fijarAcceso(cuentaId, conAcceso) {
+      if (conAcceso) sinAcceso.delete(cuentaId);
+      else sinAcceso.add(cuentaId);
     },
 
     pago(pagoId) {
@@ -202,6 +211,7 @@ export function crearProveedorFalso(): ProveedorFalso {
 
     async consultarPago({ pagoId, cuentaId }) {
       llamadas.push({ metodo: "consultarPago", pagoId });
+      if (sinAcceso.has(cuentaId)) throw new CuentaSinAcceso();
       const r = turno("consultarPago");
       if (r === "desconocido" || r === "desconocido_tras_efecto") throw caido();
       if (r === "rechazo") throw caido();
@@ -217,8 +227,9 @@ export function crearProveedorFalso(): ProveedorFalso {
       return { ...c.contracargo };
     },
 
-    async listarContracargos({ pagoId }) {
+    async listarContracargos({ pagoId, cuentaId }) {
       llamadas.push({ metodo: "listarContracargos", pagoId });
+      if (sinAcceso.has(cuentaId)) throw new CuentaSinAcceso();
       if (turno("listarContracargos") !== "ok") throw caido();
       return [...contracargos.values()].filter((c) => c.pagoId === pagoId).map((c) => ({ ...c.contracargo }));
     },

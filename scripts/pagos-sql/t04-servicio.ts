@@ -34,6 +34,7 @@ export const RPC_SERVICIO = [
   "pagos_purgar_eventos()",
   "pagos_tomar_comparaciones(integer)",
   "pagos_anotar_comparacion(uuid,jsonb,jsonb)",
+  "pagos_anotar_sin_acceso(uuid,boolean)",
 ];
 export const FUNCIONES_T04 = ["aplicar_evento_pago", "registrar_resultado_operacion", "vencer_ordenes"];
 
@@ -152,7 +153,7 @@ export async function pruebasServicio(): Promise<void> {
     // El rol service_role sin el claim de servicio no pasa.
     await sinRastro(async () => {
       for (const f of ["vencer_ordenes()", "pagos_purgar_eventos()", "pagos_tomar_eventos(1)", "pagos_por_vencer(1)",
-        "pagos_tomar_comparaciones(1)", "pagos_anotar_comparacion(NULL, NULL)"])
+        "pagos_tomar_comparaciones(1)", "pagos_anotar_comparacion(NULL, NULL)", "pagos_anotar_sin_acceso(NULL)"])
         await rejectsHint(() => rolDentro("service_role", {}, `SELECT ${f}`), "42501", "canal_de_servidor");
     });
     assert.equal(await asService("SELECT pagos_datos_cuenta($1)", [C]), null);

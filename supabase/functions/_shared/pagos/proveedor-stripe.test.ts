@@ -6,7 +6,7 @@ import Stripe from "npm:stripe@23.3.0";
 
 import { normalizarPagoStripe } from "./eventos.ts";
 import { API_VERSION_STRIPE, crearProveedorStripe } from "./proveedor-stripe.ts";
-import { ErrorPagos } from "./tipos.ts";
+import { CuentaSinAcceso, ErrorPagos } from "./tipos.ts";
 
 interface Peticion {
   url: string;
@@ -265,6 +265,31 @@ Deno.test("listarContracargos: con error, cortada o que no se entiende, lanza y 
     );
     assert.deepEqual(lineas.map((l) => JSON.parse(l).operacion), ["listar_contracargos"], caso);
     assert.doesNotMatch(lineas[0]!, /rk_test|acct_1Falso|pi_1Falso/, caso);
+  }
+});
+
+// Una tienda que cerro su cuenta contesta 403 `account_invalid`. Hacia fuera es el error de siempre.
+Deno.test("al leer un pago o sus disputas, solo el 403 de la cuenta dice que no da acceso", async () => {
+  const error = (type: string, estado: number, code?: string) => () => json({ error: { type, code, message: "x" } }, estado);
+  const casos: Array<[caso: string, sinAcceso: boolean, responder: () => Response]> = [
+    ["la cuenta ya no da acceso", true, error("invalid_request_error", 403, "account_invalid")],
+    ["la llave no tiene ese permiso", false, error("invalid_request_error", 403, "more_permissions_required")],
+    ["un 403 sin codigo", false, error("invalid_request_error", 403)],
+    ["ese codigo en otra respuesta", false, error("invalid_request_error", 400, "account_invalid")],
+    ["la llave vencio", false, error("invalid_request_error", 401, "api_key_expired")],
+    ["demasiadas peticiones", false, error("invalid_request_error", 429, "rate_limit")],
+    ["caido", false, error("api_error", 500)],
+    ["la red se corta", false, () => { throw new TypeError("fetch failed"); }],
+  ];
+  for (const [caso, sinAcceso, responder] of casos) {
+    const proveedor = crearProveedorStripe({ secreta: "rk_test_FALSO", webhook: null, fetch: fetchFalso(responder).f, registrar: () => undefined });
+    for (const leer of [() => proveedor.consultarPago(DE_ESE_PAGO), () => proveedor.listarContracargos(DE_ESE_PAGO)]) {
+      await assert.rejects(leer(), (e: unknown) => {
+        assert.ok(e instanceof ErrorPagos, caso);
+        assert.deepEqual([e.codigo, e.http, e.datos, e instanceof CuentaSinAcceso], ["proveedor_no_disponible", 502, undefined, sinAcceso], caso);
+        return true;
+      });
+    }
   }
 });
 
