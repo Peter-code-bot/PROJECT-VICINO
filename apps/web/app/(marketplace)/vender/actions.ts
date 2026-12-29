@@ -7,6 +7,7 @@ import { revalidatePath } from "@/lib/revalidate-session";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { loginPara } from "@/lib/auth/acceso-invitado";
+import { esDeOtraCuenta, OTRA_CUENTA } from "@/lib/cuentas/otra-cuenta";
 import { CATEGORIES, createProductSchema, normalizeCardCategories, updateProductSchema } from "@vicino/shared";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
@@ -301,6 +302,7 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
   } = await supabase.auth.getUser();
 
   if (!user) return sinSesion("/vender", formData);
+  if (esDeOtraCuenta(formData, user.id)) return { error: OTRA_CUENTA };
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
   if (!rate.ok) return { error: rate.error };

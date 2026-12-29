@@ -543,9 +543,11 @@ jobs:
       # scripts/test-comunidades-leer-con-la-misma-regla-sql.ts (20261231005100:
       # leer publicaciones, fotos y videos sigue esa misma regla),
       # scripts/test-comunidades-como-tiene-que-quedar-sql.ts (20261231003500:
-      # repetir «Unete» o «Me gusta» no lo deshace) y
+      # repetir «Unete» o «Me gusta» no lo deshace),
       # scripts/test-comunidades-descubrir-mas-sql.ts (20261231003600: lo que
-      # sigue en Descubrir despues de las primeras 30).
+      # sigue en Descubrir despues de las primeras 30) y
+      # scripts/test-comunidades-evento-una-sola-vez-sql.ts (20261231007300:
+      # volver a tocar «Crear evento» no deja dos).
       # La de contratos importa modulos de apps/web que usan su alias @/: sin
       # --tsconfig apps/web/tsconfig.json no los resuelve.
       - name: Comunidades para organizadores

@@ -17,6 +17,7 @@ type Resultados = { total: number; ids: string[] };
 
 const REALES = ["@vicino/shared", "@/lib/catalogo/buscar-publicaciones", "@/lib/catalogo/estado-consulta", "@/lib/geo/radius", "@/lib/geo/location-storage", "@/lib/geo/punto-en-direccion", "@/lib/geo/orden-por-cercania", "@/lib/university", "@/lib/perfil/cuentas-de-publicaciones", "@/lib/precio/leer-unidades"];
 const SinResultados = () => null;
+const Enlace = () => null;
 
 const fila = (id: string): Fila => ({
   id, titulo: id, precio: 10, imagen_principal: null, categoria: "comida", slug: id, precio_negociable: false, modo_precio: "fijo",
@@ -51,6 +52,7 @@ async function buscar(params: Record<string, string>, { resultados = { total: 0,
   const { default: Buscar } = await cargarReal<Pagina>("app/(marketplace)/buscar/page.tsx", {
     stubs: {
       "@sentry/nextjs": { captureException },
+      "next/link": { default: Enlace },
       "next/headers": { cookies: async () => ({ get: (nombre: string) => (nombre === "vicino_location" && ubicacion ? { value: ubicacion } : undefined) }) },
       "@/lib/supabase/server": { createClient: async () => cliente },
       "@/lib/session-auth": { usuarioOInvitado: async () => (universidad ? { id: "yo" } : null) },
@@ -70,6 +72,8 @@ async function buscar(params: Record<string, string>, { resultados = { total: 0,
     fallos: buscarPorProp(pantalla, "section", "los resultados de búsqueda").length,
     avisos: captureException.llamadas.length,
     vacio: buscarElementos(pantalla, SinResultados)[0]?.props,
+    /** «Anterior» y «Siguiente»; los números traen `aria-current` o son un cuadro de 36 px. */
+    lados: buscarElementos(pantalla, Enlace).map((e) => e.props as Record<string, unknown>).filter((p) => /[?&]page=/.test(String(p.href)) && !String(p.className).includes("w-9")),
     texto: JSON.stringify(pantalla),
   };
 }
@@ -103,6 +107,17 @@ test("las tarjetas salen en el orden que dio la base, con su sello y su unidad",
   assert.deepEqual(unidadesPedidas, [{ p_ids: ["tacos", "pan", "cafe"] }], "una sola petición");
   assert.match(texto, /\["Página ",2," de ",3\]/);
   assert.deepEqual({ fallos, avisos }, { fallos: 0, avisos: 0 });
+});
+
+test("en el teléfono los botones de los lados son solo la flecha: con la palabra, cinco páginas no caben", async () => {
+  const { lados } = await buscar({ page: "4" }, { resultados: { total: 160, ids: ["pan"] } });
+  assert.deepEqual(lados.map((l) => l.href), ["/buscar?page=3", "/buscar?page=5"]);
+  for (const [i, nombre] of ["Anterior", "Siguiente"].entries()) {
+    // La palabra sigue ahí para quien usa lector de pantalla, y se ve desde 640 px.
+    const palabra = [lados[i]?.children].flat().find((c) => (c as { type?: string })?.type === "span") as { props: { className: string; children: string } };
+    assert.deepEqual(palabra?.props, { className: "sr-only sm:not-sr-only", children: nombre });
+    for (const clase of ["min-h-11", "min-w-11"]) assert.ok(String(lados[i]?.className).split(" ").includes(clase), `${nombre} ${clase}`);
+  }
 });
 
 test("una que se ocultó mientras tanto no sale, y las demás sí", async () => {

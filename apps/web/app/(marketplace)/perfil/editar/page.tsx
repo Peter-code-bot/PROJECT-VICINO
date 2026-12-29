@@ -83,6 +83,7 @@ export default async function EditarPerfilPage({
   return (
     <div className="mx-auto max-w-lg px-4 py-6 pb-8">
       <ProfileForm
+        userId={user.id}
         profile={profile}
         activeProductCount={activeProductCount}
         vieneAVender={vieneAVender}

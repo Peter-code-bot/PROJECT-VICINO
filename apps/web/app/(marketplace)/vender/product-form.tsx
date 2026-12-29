@@ -1062,6 +1062,7 @@ export function ProductForm({ userId, mode = "create", initialValues, sellerInac
         // encuentra esa publicacion en vez de crear otra igual.
         const id = idPublicacionRef.current ??= crypto.randomUUID();
         formData.set("publicacion_id", id);
+        formData.set("expectedUserId", userId);
         // Lo que falta no es que se haya quitado: la accion conserva lo que ya estaba.
         if (recuperadaRef.current) formData.set("recuperado", "1");
         saveStarted = true;

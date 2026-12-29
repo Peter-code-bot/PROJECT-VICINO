@@ -92,7 +92,9 @@ function SettingSwitch({ label, help, checked, onChange }: {
   );
 }
 
-export function ProfileForm({ profile, activeProductCount, vieneAVender = false, tieneConfirmacionVisibilidad }: {
+export function ProfileForm({ userId, profile, activeProductCount, vieneAVender = false, tieneConfirmacionVisibilidad }: {
+  /** De quién es lo que se escribe aquí. En otra pestaña puede entrar otra cuenta. */
+  userId: string;
   profile: ProfileForEdit | null;
   /** Null si no se pudieron contar. */
   activeProductCount: number | null;
@@ -223,6 +225,7 @@ export function ProfileForm({ profile, activeProductCount, vieneAVender = false,
 
     const selected = disabling ? requested.filter((key) => key === "es_vendedor" || sectionOf(key) === "datos-personales") : requested;
     const form = new FormData();
+    form.set("expectedUserId", userId);
     const attempted: EditField[] = [];
     const validation: EditErrors = {};
     for (const key of selected) {
