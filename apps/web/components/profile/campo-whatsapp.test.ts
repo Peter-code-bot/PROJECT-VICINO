@@ -95,6 +95,18 @@ test("un número de otro país se sigue mirando solo por su largo", async () => 
   assert.deepEqual(escribir("+34 612 345 678"), ["34612345678", ""]);
 });
 
+test("una lada que no existe avisa, y la de otro país escrita sin el + se reconoce", async () => {
+  const sinLada = "No reconocemos esa lada. Revísala.";
+  const nuevo = await escribirEn("");
+  assert.deepEqual(nuevo("+999 123 456 780"), ["999123456780", sinLada]);
+  assert.deepEqual(nuevo("+34 612 345 678"), ["34612345678", ""]);
+
+  const guardado = await escribirEn("999123456789");
+  assert.deepEqual(guardado("999123456780"), ["999123456780", sinLada]);
+  assert.deepEqual(guardado("14155552671"), ["14155552671", ""]);
+  assert.deepEqual(guardado("999123456789"), ["999123456789", ""], "el que ya estaba guardado no se marca");
+});
+
 test("el número que ya estaba guardado ni se marca ni se cambia", async () => {
   const escribir = await escribirEn("520000000000");
   assert.equal(escribir("0000000001")[1], NO_EXISTE);

@@ -22,6 +22,9 @@ async function llegar(hash: string) {
   correr();
   return {
     abiertas: () => [...abiertas],
+    cerrar: () => abiertas.clear(),
+    /** Toca un enlace a esa pregunta sin que la dirección cambie. */
+    tocar: (enlace: string) => window.dispatchEvent(Object.defineProperty(new Event("click"), "target", { value: { closest: () => ({ hash: enlace }) } })),
     seguir: (otro: string) => { window.location.hash = otro; window.dispatchEvent(new Event("hashchange")); },
     salir,
   };
@@ -39,6 +42,19 @@ test("si ya está ahí y sigue otro enlace, se abre la otra", async () => {
   pagina.salir();
   pagina.seguir(`#${UNA}`);
   assert.deepEqual(pagina.abiertas(), [OTRA], "al irse deja de escuchar");
+});
+
+test("si la respuesta se cerró a mano, el mismo enlace la vuelve a abrir", async () => {
+  const pagina = await llegar(`#${UNA}`);
+  pagina.cerrar();
+  pagina.tocar(`#${OTRA}`);
+  assert.deepEqual(pagina.abiertas(), [], "el enlace a otra pregunta lo atiende el cambio de dirección");
+  pagina.tocar(`#${UNA}`);
+  assert.deepEqual(pagina.abiertas(), [UNA]);
+  pagina.salir();
+  pagina.cerrar();
+  pagina.tocar(`#${UNA}`);
+  assert.deepEqual(pagina.abiertas(), [], "al irse deja de escuchar");
 });
 
 test("un tema, algo que no existe o una dirección mal escrita no abren ni rompen nada", async () => {

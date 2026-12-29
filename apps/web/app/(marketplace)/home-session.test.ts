@@ -28,6 +28,7 @@ const SIN_PESTANAS = {
 };
 
 test("sin vendedores cerca, el aviso deja cambiar la zona o la distancia ahí mismo", async () => {
+  let validRadius = 10_000;
   const { HomeSession } = await cargarReal<{ HomeSession: ComponentType<{ ranking: ReactNode }> }>("app/(marketplace)/home-session.tsx", {
     stubs: {
       ...SIN_PESTANAS,
@@ -36,18 +37,22 @@ test("sin vendedores cerca, el aviso deja cambiar la zona o la distancia ahí mi
         SessionScroll: () => null,
         DataRetry: () => null,
         useLocationScope: () => null,
-        useSessionData: () => ({ data: { ...datos, fueraDeTuZona: { products: ["una"] } }, error: null, retry: () => undefined, updatedAt: 0 }),
+        useSessionData: () => ({ data: { ...datos, validRadius, fueraDeTuZona: { products: ["una"] } }, error: null, retry: () => undefined, updatedAt: 0 }),
       },
       "@/components/auth/auth-link": { default: (props: object) => createElement("a", props) },
       "@/components/home/fuera-de-tu-zona": { FueraDeTuZona: ({ resultado }: { resultado: { products: string[] } }) => createElement("ul", null, resultado.products) },
       "@/components/home/hoja-de-zona": { ElegirZona: ({ children }: { children: ReactNode }) => createElement("button", null, children) },
       "@/components/home/home-category-order": { HomeCategoryOrder: ({ empty }: { empty: ReactNode }) => empty },
     },
-    aislarEntrada: { reales: ["react", "@vicino/shared", "@/lib/utils", "@/lib/session-scope", "@/lib/university", "@/lib/catalogo/estado-consulta"] },
+    aislarEntrada: { reales: ["react", "@/lib/geo/radius", "@vicino/shared", "@/lib/utils", "@/lib/session-scope", "@/lib/university", "@/lib/catalogo/estado-consulta"] },
   });
-  const html = renderToStaticMarkup(createElement(HomeSession, { ranking: null }));
+  const pintar = () => renderToStaticMarkup(createElement(HomeSession, { ranking: null }));
+  const html = pintar();
+  assert.match(html, /Elige otra zona o amplía la distancia/);
   assert.match(html, /<button>Cambiar zona o distancia<\/button>.*<ul>una<\/ul>/, "y debajo, lo más cercano fuera de ella");
   assert.doesNotMatch(html, /<a /, "ninguna otra salida lleva a la misma zona vacía");
+  validRadius = 50_000;
+  assert.match(pintar(), /Elige otra zona para ver más publicaciones/, "al máximo ya no se puede ampliar");
 });
 
 test("sin cuenta, lo primero bajo las pestañas dice qué es VICINO en un renglón; con cuenta no sale", async () => {

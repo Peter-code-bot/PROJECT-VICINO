@@ -39,6 +39,7 @@ export function CampoWhatsApp({ inicial, activo, descritoPor, invalido, onDraftC
     if (digitos && digitos !== valorInicial) {
       if (requiereDiezDigitos) mensaje = "Escribe los 10 dígitos del número de México.";
       else if (!normalizarNumeroWhatsApp(digitos)) mensaje = "El número con lada debe tener entre 11 y 15 dígitos.";
+      else if (!desglosarWhatsApp(digitos).pais) mensaje = "No reconocemos esa lada. Revísala.";
       else if (siguiente.pais === "MX" && !existeEnMexico(digitos)) mensaje = "Ese número de México no existe. Revísalo.";
     }
     input.setCustomValidity(mensaje);
