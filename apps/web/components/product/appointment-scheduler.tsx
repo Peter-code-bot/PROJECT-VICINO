@@ -623,7 +623,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
             )}
 
             {/* Confirm button — sticky */}
-            <div className="sticky bottom-0 bg-card pt-2 pb-5 px-5 border-t border-border/40">
+            <div className="sticky bottom-0 bg-card pt-2 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] px-5 border-t border-border/40">
               {errorMsg && (
                 <p role="alert" className="mb-3 text-sm text-destructive">
                   {errorMsg}

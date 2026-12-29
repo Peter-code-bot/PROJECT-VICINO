@@ -314,7 +314,8 @@ export function JoinButton({
           Solicitar unirse
         </Button>
         <Dialog open={pedirMensaje} onOpenChange={(v) => (!solicitar.isPending ? setPedirMensaje(v) : undefined)}>
-          <DialogContent className="max-w-sm">
+          {/* Solo en el telefono: con la hoja ancha, el scroll le cortaria el resplandor al boton verde. */}
+          <DialogContent className="max-w-sm max-sm:max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-sm:overflow-y-auto">
             <DialogHeader className="min-w-0">
               <DialogTitle className="break-words font-heading text-lg font-bold">Solicitar unirse a {nombre}</DialogTitle>
               <DialogDescription>

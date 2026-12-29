@@ -97,7 +97,7 @@ export default async function ReviewPage({ searchParams }: Props) {
     : sale.products_services;
 
   return (
-    <div className="w-full min-w-0 max-w-lg mx-auto px-4 py-6 [overflow-wrap:anywhere]">
+    <div className="w-full min-w-0 max-w-lg mx-auto px-4 pt-[calc(env(safe-area-inset-top)+1.5rem)] pb-[calc(env(safe-area-inset-bottom)+1.5rem)] [overflow-wrap:anywhere]">
       <Link
         href={returnHref}
         className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground min-h-11 mb-2 transition-colors"

@@ -80,7 +80,7 @@ export function SellerMobileDrawer({ storeName, vendedorId }: SellerMobileDrawer
             </div>
 
             {/* Nav items */}
-            <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-3">
+            <nav className="flex-1 space-y-1 overflow-y-auto px-3 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
               {SELLER_NAV_ITEMS.map((item) => {
                 const { href, label, icon: Icon } = item;
                 const active = isSellerNavItemActive(item, pathname);

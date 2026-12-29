@@ -22,7 +22,7 @@ export default async function HistorialPage({ searchParams }: { searchParams: Pr
   const data = await loadHistorial(supabase, user.id, location);
 
   return (
-    <div className="w-full min-w-0 max-w-2xl mx-auto px-4 py-6">
+    <div className="w-full min-w-0 max-w-2xl mx-auto px-4 pt-[calc(env(safe-area-inset-top)+1.5rem)] pb-[calc(env(safe-area-inset-bottom)+1.5rem)]">
       <Link 
         href="/" 
         className="flex items-center gap-2 group p-2 -ml-2 mb-4 w-fit rounded-xl hover:bg-card/50 transition-colors shrink-0"

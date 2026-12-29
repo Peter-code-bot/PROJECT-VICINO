@@ -156,7 +156,7 @@ export function ComunidadMiembrosDrawer({
         aria-label={`Integrantes de ${nombre}`}
         className="relative flex h-[100dvh] w-full flex-col rounded-none border-t border-border/50 bg-card shadow-2xl animate-slide-up md:h-auto md:max-h-[90vh] md:max-w-lg md:rounded-3xl"
       >
-        <div className="sticky top-0 z-10 shrink-0 rounded-none bg-card pt-2 pb-3 md:rounded-t-3xl">
+        <div className="sticky top-0 z-10 shrink-0 rounded-none bg-card pt-[calc(env(safe-area-inset-top)+0.5rem)] pb-3 md:rounded-t-3xl md:pt-2">
           <div className="mx-auto mt-2 mb-3 h-1.5 w-12 rounded-full bg-muted-foreground/30 md:hidden" />
           <div className="flex items-center justify-between gap-3 px-5">
             <h2 className="min-w-0 flex-1 truncate font-heading text-lg font-bold text-foreground">{nombre}</h2>
