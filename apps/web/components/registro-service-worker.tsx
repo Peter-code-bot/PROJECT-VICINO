@@ -17,7 +17,8 @@ type VentanaConWorkbox = Window & { workbox?: { register: () => Promise<unknown>
  *     sustituye serviceWorker.register por un stub que rechaza. Son visitas
  *     del rastreador, no de personas.
  *   - «AbortError: Failed to register a ServiceWorker» (VICINO-WEB-17, 1-oct):
- *     un movil que no pudo bajar /sw.js.
+ *     un movil que no pudo bajar /sw.js. Chrome 156 lo llama TypeError
+ *     (VICINO-WEB-25, 23-dic).
  *   - «TypeError: Cannot read properties of undefined (reading 'waiting')»
  *     (VICINO-WEB-1N, 5-dic, Chrome headless): Playwright, con serviceWorkers:
  *     'block', cambia serviceWorker.register por un stub que RESUELVE sin
@@ -76,10 +77,13 @@ export function RegistroServiceWorker() {
  */
 const LECTURA_DE_WAITING = /['".]waiting['"]/;
 
+/** Como dice Chrome que no pudo bajar /sw.js. Con un 404 dice «A bad HTTP response code (404)». */
+const NO_BAJO_EL_ARCHIVO = "An unknown error occurred when fetching the script.";
+
 /**
  * Los tres rechazos que se sabe que no son nuestros, y SOLO esos:
  *   - el stub de GoogleOther, que rechaza con exactamente Error("Rejected");
- *   - AbortError: el navegador no pudo bajar /sw.js (red);
+ *   - AbortError, o el TypeError de NO_BAJO_EL_ARCHIVO: el navegador no pudo bajar /sw.js (red);
  *   - el stub de Playwright que resuelve sin registro: workbox-window rechaza
  *     con un TypeError al leer .waiting de ese registro (LECTURA_DE_WAITING).
  * Lo que NO entra aqui y tiene que seguir viendose en Sentry es justo lo que
@@ -90,5 +94,6 @@ function esRuidoConocido(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   const { name, message } = error as { name?: unknown; message?: unknown };
   if (name === "AbortError" || message === "Rejected") return true;
-  return name === "TypeError" && typeof message === "string" && LECTURA_DE_WAITING.test(message);
+  return name === "TypeError" && typeof message === "string"
+    && (LECTURA_DE_WAITING.test(message) || message.endsWith(NO_BAJO_EL_ARCHIVO));
 }

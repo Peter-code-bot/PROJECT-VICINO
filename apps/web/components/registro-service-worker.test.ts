@@ -110,6 +110,16 @@ test("componente: un AbortError (un movil que no pudo bajar /sw.js) tampoco qued
   assert.equal(aviso.mock.callCount(), 1);
 });
 
+test("componente: Chrome 156 llama TypeError a ese mismo corte de red (VICINO-WEB-25) y tampoco queda sin manejar", async (t) => {
+  const aviso = t.mock.method(console, "warn", () => {});
+  const corte = new TypeError(
+    "Failed to register a ServiceWorker for scope ('https://vicinomarket.com/') with script ('https://vicinomarket.com/sw.js'): An unknown error occurred when fetching the script.",
+  );
+  const rechazos = await rechazosSinManejar(() => montar({ workbox: { register: () => Promise.reject(corte) } }));
+  assert.deepEqual(rechazos, []);
+  assert.equal(aviso.mock.callCount(), 1);
+});
+
 type ClaseWorkbox = new (url: string, opciones?: object) => { register: () => Promise<unknown> };
 
 /**
