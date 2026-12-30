@@ -13,8 +13,8 @@ Son tres pantallas. La llave de Apple no se pega en ningún chat ni archivo del 
 Abre <https://github.com/Peter-code-bot/PROJECT-VICINO/settings/environments/new>.
 
 1. En **Name** escribe `app-store` y pulsa **Configure environment**.
-2. Marca **Required reviewers** y agrega `Peter-code-bot`. Deja **Prevent self-review** sin marcar; si
-   lo marcas, no podrás aprobar lo que tú mismo lances.
+2. Marca **Required reviewers**, agrega `Peter-code-bot` y `Alejandro-estradar05`, y marca **Prevent
+   self-review**: quien lanza una corrida no puede aprobarla; la aprueba la otra persona.
 3. Quita la marca de **Allow administrators to bypass configured protection rules**.
 4. Pulsa **Save protection rules**.
 5. En **Deployment branches and tags** elige **Selected branches and tags** → **Add deployment branch
@@ -53,8 +53,8 @@ Después borra el `.p8` de Descargas y vacía la papelera, o guárdalo en tu ges
    App Store (`apps/web/ios/App/App.xcodeproj/project.pbxproj`, dos veces).
 2. Abre [Subir a TestFlight](https://github.com/Peter-code-bot/PROJECT-VICINO/actions/workflows/testflight.yml)
    → **Run workflow** → rama `master` → **Run workflow**.
-3. Al terminar de compilar pide permiso. **Antes de darlo**, comprueba que la lanzaste tú y que nadie
-   más ha cambiado lo que usa la llave desde la última vez:
+3. Al terminar de compilar pide permiso, y lo da la otra persona, no quien la lanzó. **Antes de
+   darlo**, comprueba con quien la lanzó que fue suya y que nadie más ha cambiado lo que usa la llave desde la última vez:
    [los guiones](https://github.com/Peter-code-bot/PROJECT-VICINO/commits/master/scripts/testflight) y
    [el workflow](https://github.com/Peter-code-bot/PROJECT-VICINO/commits/master/.github/workflows/testflight.yml).
    Si algo no cuadra, o la corrida es de otro día, **Reject**: subiría la app de ese día. Si todo
