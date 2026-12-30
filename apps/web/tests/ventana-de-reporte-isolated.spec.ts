@@ -61,6 +61,16 @@ async function abrir(page: Page, cual: string, ancho: number, alto = 740): Promi
   await page.locator("main").evaluate(async (main) => { await Promise.all(main.getAnimations().map((animacion) => animacion.finished)); });
 }
 
+/** Lo que mide una capa fija puesta en body. El ancho de la página no sirve: según el sistema, la barra de desplazamiento le quita 10 px. */
+const laPantalla = (page: Page) => page.evaluate(() => {
+  const capa = document.createElement("div");
+  capa.style.cssText = "position:fixed;inset:0";
+  document.body.append(capa);
+  const { x, y, width, height } = capa.getBoundingClientRect();
+  capa.remove();
+  return { x, y, width, height };
+});
+
 for (const [donde, titulo] of [["tienda", "Reportar usuario"], ["solicitud", "Reportar solicitud"]] as const) {
   for (const [ancho, alto] of [[320, 568], [375, 812], [1280, 800]] as const) {
     test(`desde una ${donde}, a ${ancho} px, la ventana cubre la pantalla y se alcanza de su título a su botón`, async ({ page }) => {
@@ -69,8 +79,7 @@ for (const [donde, titulo] of [["tienda", "Reportar usuario"], ["solicitud", "Re
       await page.getByRole("menuitem", { name: titulo }).click();
       const ventana = page.getByRole("dialog", { name: titulo });
       await expect(ventana).toBeVisible();
-      const pantalla = await page.evaluate(() => ({ x: 0, y: 0, width: document.documentElement.clientWidth, height: innerHeight }));
-      expect(await ventana.boundingBox()).toEqual(pantalla);
+      expect(await ventana.boundingBox()).toEqual(await laPantalla(page));
       for (const pieza of [ventana.getByRole("heading", { name: titulo }), ventana.getByRole("button", { name: "Cancelar" }), ventana.getByRole("button", { name: "Enviar reporte" })]) {
         await expect(pieza).toBeInViewport({ ratio: 1 });
       }
