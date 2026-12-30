@@ -288,17 +288,24 @@ test("quien atiende de noche: la madrugada es del dia en que empezo la jornada",
 });
 
 /** La hoja en el domingo 27, que atendia al abrir la ficha, con la hora elegida y la cita rechazada por la base. */
-async function domingoRechazado(dias: number[] | null, alLeerDias: RespuestaFalsa) {
+async function domingoRechazado(dias: number[] | null, alLeerDias: RespuestaFalsa, alAgendar = NO_ATIENDE) {
   const cal = await hoja({
     momento: "2026-12-22 10:00", dias,
     alPedir: ({ metodo, recurso }) => (recurso === "products_services" ? alLeerDias
-      : recurso === "appointments" ? (metodo === "POST" ? NO_ATIENDE : { status: 200, body: [] }) : undefined),
+      : recurso === "appointments" ? (metodo === "POST" ? alAgendar : { status: 200, body: [] }) : undefined),
   });
   await cal.tocar("27");
   await cal.tocar("9:00 AM - 10:00 AM");
   await cal.tocar("Confirmar y Agendar");
   return cal;
 }
+
+test("si ya agendo muchas, dice cual tope es y la hora elegida se queda", async () => {
+  const message = "Ya tienes 30 citas por venir con este vendedor.";
+  const cal = await domingoRechazado(null, { status: 200, body: [] }, { status: 429, body: { code: "PT429", details: null, hint: null, message } });
+  assert.equal(cal.alerta(), message);
+  assert.equal(cal.confirmar(), true);
+});
 
 test("si dejo de atender ese dia con la hoja abierta, se dice por que y el dia se apaga", async () => {
   const cal = await domingoRechazado(null, { status: 200, body: [{ appointment_days: ENTRE_SEMANA }] });
