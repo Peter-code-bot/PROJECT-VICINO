@@ -17,7 +17,9 @@ interface SellerCardMiniProps {
 export function SellerCardMini({ seller, className }: SellerCardMiniProps) {
   const initials = inicialDeNombre(publicProfileName(seller, "Vendedor"));
   const { verificada, nivel } = leerConfianza(seller);
+  const calificacion = Number(seller.average_rating ?? 0);
   const totalSales = Number(seller.total_sales ?? 0);
+  const ventas = `${totalSales} ${totalSales === 1 ? "venta" : "ventas"}`;
 
   return (
     <Link
@@ -54,16 +56,16 @@ export function SellerCardMini({ seller, className }: SellerCardMiniProps) {
             <SellerBadge level={nivel} size="sm" />
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted">
-          <RatingStars
-            rating={Number(seller.average_rating ?? 0)}
-            count={Number(seller.reviews_count ?? 0)}
-            size="sm"
-          />
-          <span aria-hidden className="text-fg-dim">·</span>
-          <span>
-            {totalSales} {totalSales === 1 ? "venta" : "ventas"}
-          </span>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-fg-muted">
+          {calificacion > 0 ? (
+            <>
+              <RatingStars rating={calificacion} count={Number(seller.reviews_count ?? 0)} size="sm" />
+              <span>{ventas}</span>
+            </>
+          ) : (
+            // Sin estrellas: cinco dibujadas junto a «0 ventas» se leían como una calificación.
+            <span>Sin reseñas · {ventas}</span>
+          )}
         </div>
       </div>
 

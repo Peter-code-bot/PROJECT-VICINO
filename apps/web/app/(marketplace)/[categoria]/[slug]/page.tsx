@@ -320,7 +320,7 @@ export default async function ProductDetailPage({ params }: Props) {
           // label-del-pivote/href-del-TEXT de 1A. Fallback TEXT activo
           // mientras 1C no corra. label + href = misma fuente.
           href={`/buscar?category=${primaryCat?.slug ?? product.categoria}`}
-          className="hover:text-brand-texto transition-colors capitalize"
+          className="hover:text-brand-texto transition-colors first-letter:uppercase"
         >
           {categoryName ?? product.categoria.replaceAll("-", " ")}
         </Link>

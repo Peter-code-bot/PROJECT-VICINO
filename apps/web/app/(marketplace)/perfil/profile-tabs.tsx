@@ -2,7 +2,7 @@
 
 import { publicProfileName } from "@vicino/shared";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useSessionUI } from "@/components/layout/session-data-provider";
@@ -267,6 +267,12 @@ export function ProfileProducts({ products, isVendedor }: Pick<ProfileTabsProps,
   }
 
 
+  // El aviso y las tarjetas quedan debajo de todo el perfil, con la barra de abajo encima: se llega ya a la vista.
+  const avisoRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (isEditing) avisoRef.current?.scrollIntoView({ block: "start" });
+  }, [isEditing]);
+
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 5 } })
@@ -316,7 +322,7 @@ export function ProfileProducts({ products, isVendedor }: Pick<ProfileTabsProps,
         <div className="relative">
           {/* Edit Banner */}
           {isEditing && (
-            <div className="mb-4 rounded-xl bg-[color:var(--sidebar-bg)] border border-[color:var(--border)] p-3 flex flex-col sm:flex-row items-center justify-between gap-3 animate-fade-in-up">
+            <div ref={avisoRef} className="scroll-mt-[calc(var(--cabecera-alto)+1rem)] mb-4 rounded-xl bg-[color:var(--sidebar-bg)] border border-[color:var(--border)] p-3 flex flex-col sm:flex-row items-center justify-between gap-3 animate-fade-in-up">
               <span className="text-sm font-semibold text-[color:var(--fg)]">
                 Estás editando tus productos, ordénalos a tu gusto.
               </span>

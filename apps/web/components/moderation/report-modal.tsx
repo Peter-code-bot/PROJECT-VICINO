@@ -1,7 +1,7 @@
 "use client";
 
-// La abre y la cierra quien la pone (`open` y `onClose`), y se pinta donde está puesta, no en body: dentro
-// de algo con capa propia, como una barra fija, se lleva a body con createPortal (product/gallery-top-bar.tsx).
+// La abre y la cierra quien la pone (`open` y `onClose`), y se pinta donde está puesta, no en body: dentro de algo
+// con capa propia, `transform` o `backdrop-filter`, se lleva a body con createPortal (report-menu-button.tsx).
 // `data-modal-open` y useCerrarConEscape van juntos: así la cierra también el botón Atrás de Android.
 
 import { useRef, useState } from "react";
