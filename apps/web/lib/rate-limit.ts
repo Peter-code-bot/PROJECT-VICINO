@@ -246,7 +246,8 @@ export const reportRateLimit = makeLimiter("1 h", 10, "rl:report");
 export const reportIpRateLimit = makeLimiter("1 h", 30, "rl:report-ip");
 // Los de seguridad infantil no gastan esas dos: perder uno es peor que recibir
 // de mas. Treinta por minuto corta un bucle y no a una persona. Sin analitica:
-// guardaria quien los manda.
+// guardaria quien los manda. El correo que les sigue la usa aparte, por lo
+// reportado (app/api/admin/report-webhook/route.ts).
 export const reportUrgenteRateLimit = makeLimiter("1 m", 30, "rl:report-urgente", false);
 
 // Verificacion de documento. Cada invocacion es una llamada de vision de

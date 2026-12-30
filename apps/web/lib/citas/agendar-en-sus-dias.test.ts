@@ -136,6 +136,16 @@ async function hoja({ momento, dias, horario = ["09:00", "18:00", 60], lleno = (
     anunciado: () => buscarElementos(pintado.arbol(), "div").filter(({ props: suyas }) => suyas?.role === "status").map(textoDe).join(""),
     confirmar: () => botones().find((boton) => /Agendar|Agendando/.test(textoDe(boton)))?.props?.disabled === false,
     tocar: async (nombre: string) => { await pintado.tocar(nombre); await asentar(); },
+    /** La caja de la nota: escribe en ella y devuelve lo que dice abajo. */
+    escribirNota: async (nota: string) => {
+      const [caja] = buscarElementos(pintado.arbol(), "textarea");
+      assert.equal(caja?.props?.maxLength, 1000);
+      (caja?.props?.onChange as (evento: object) => void)({ target: { value: nota } });
+      await asentar();
+      const abajo = buscarElementos(pintado.arbol(), "p").find(({ props: suyas }) => suyas?.id === caja?.props?.["aria-describedby"]);
+      assert.equal(abajo?.props?.role, "status");
+      return textoDe(abajo);
+    },
     /** Toca sin esperar a que conteste la base. */
     soloTocar: (nombre: string) => pintado.tocar(nombre),
     /** Los avisos que salieron fuera de la hoja. */
@@ -299,6 +309,14 @@ async function domingoRechazado(dias: number[] | null, alLeerDias: RespuestaFals
   await cal.tocar("Confirmar y Agendar");
   return cal;
 }
+
+test("si la nota llega a lo que cabe, la hoja lo dice: el navegador corta lo demas sin avisar", async () => {
+  const { escribirNota, tocar, horarios } = await hoja({ momento: "2026-12-28 08:00", dias: ENTRE_SEMANA });
+  await tocar(horarios()[0]!);
+  assert.equal(await escribirNota("x".repeat(999)), "");
+  assert.match(await escribirNota("x".repeat(1000)), /1,000 letras/);
+  assert.equal(await escribirNota("corta"), "");
+});
 
 test("si ya agendo muchas, dice cual tope es y la hora elegida se queda", async () => {
   const message = "Ya tienes 30 citas por venir con este vendedor.";

@@ -196,8 +196,8 @@ Solo falta el secreto en Vault (Dashboard > Vault): uno llamado
 `webhook_secret`, con el mismo valor que `SUPABASE_WEBHOOK_SECRET` en Vercel.
 Sin él, el reporte se guarda pero no sale ningún correo.
 
-La ruta manda por hora hasta 30 correos de seguridad infantil y, aparte, hasta 30
-de los demás. Lo que pase de ahí está en el panel. El correo no dice quién
+La ruta manda hasta 30 correos de seguridad infantil por minuto sobre una misma
+cosa y, aparte, hasta 30 por hora de los demás motivos. Lo que pase de ahí está en el panel. El correo no dice quién
 reportó: eso también se ve en el panel.
 
 ### 2.6 Asignar rol admin

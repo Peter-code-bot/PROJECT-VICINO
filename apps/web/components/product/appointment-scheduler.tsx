@@ -56,6 +56,8 @@ const SIN_HORARIO = "Este servicio todavía no tiene horarios configurados. Escr
 
 /** Los mismos que acepta la base (20261223235000), que deja uno mas por la madrugada del ultimo. */
 const DIAS_PARA_AGENDAR = 180;
+/** Las letras que caben en la nota. La base acepta hasta 2,000. */
+const MAX_NOTA = 1000;
 
 /** Lo que distingue a un turno: puede haber dos a la 1:00, en dias seguidos. */
 const cuandoEmpieza = (turno: Turno) => `${turno.fecha} ${turno.start}`;
@@ -618,11 +620,15 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                 <textarea
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  maxLength={1000}
+                  maxLength={MAX_NOTA}
+                  aria-describedby="nota-de-la-cita-limite"
                   placeholder="Notas para el prestador del servicio..."
                   rows={3}
                   className="w-full bg-muted rounded-2xl p-4 text-sm text-foreground placeholder:text-muted-foreground/60 border-0 outline-none focus:ring-2 focus:ring-primary/30 resize-none"
                 />
+                <p id="nota-de-la-cita-limite" role="status" className="text-xs text-muted-foreground">
+                  {notes.length >= MAX_NOTA ? "Llegaste a las 1,000 letras. Lo que siga ya no cabe." : ""}
+                </p>
               </div>
             )}
 
