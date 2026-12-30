@@ -4,6 +4,7 @@ import { publicProfileName } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
 import { catalogFailure, type CatalogFailure } from "@/lib/catalogo/estado-consulta";
 import { resumenNegocio } from "@/lib/lealtad/datos";
+import { disponibilidadWallet } from "@/lib/wallet/config";
 import { SellerBackButton } from "@/components/layout/seller-back-button";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { ProgramaForm } from "./programa-form";
@@ -45,7 +46,7 @@ export default async function EditarLealtadPage() {
           programa ya publicado, nace una versión nueva y nadie pierde lo acumulado.
         </p>
       </div>
-      {fallo ? <CatalogQueryState failure={fallo} section="tu programa" /> : <ProgramaForm negocio={negocio} inicial={programa} />}
+      {fallo ? <CatalogQueryState failure={fallo} section="tu programa" /> : <ProgramaForm negocio={negocio} inicial={programa} carteras={disponibilidadWallet()} />}
     </div>
   );
 }

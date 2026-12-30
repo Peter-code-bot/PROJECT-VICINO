@@ -35,7 +35,8 @@ export function RatingStars({
               "transition-colors duration-200",
               star <= Math.round(rating)
                 ? "fill-gold text-gold"
-                : (emptyStarClassName ?? "fill-[color:var(--border)] text-[color:var(--border)]")
+                // Tenue: con `--border`, casi negro de día y casi blanco de noche, las vacías parecían llenas.
+                : (emptyStarClassName ?? "fill-[color:var(--fg)] text-[color:var(--fg)] opacity-20")
             )}
           />
         ))}

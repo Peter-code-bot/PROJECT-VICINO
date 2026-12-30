@@ -30,6 +30,8 @@ interface ProgramaInicial {
 interface ProgramaFormProps {
   negocio: string;
   inicial: ProgramaInicial | null;
+  /** Las carteras donde ya se puede guardar la tarjeta: solo esas se enseñan. */
+  carteras: { apple: boolean; google: boolean };
 }
 
 function colorValido(valor: string): ColorLealtad {
@@ -42,7 +44,7 @@ function plantillaValida(valor: string): PlantillaLealtad {
 const campo =
   "w-full rounded-[var(--r-md)] border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2.5 text-sm text-[color:var(--fg)] outline-none focus:ring-2 focus:ring-[color:var(--brand)]";
 
-export function ProgramaForm({ negocio, inicial }: ProgramaFormProps) {
+export function ProgramaForm({ negocio, inicial, carteras }: ProgramaFormProps) {
   const [nombre, setNombre] = useState(inicial?.nombre ?? "");
   const [premio, setPremio] = useState(inicial?.premio ?? "");
   // Texto y no numero: al borrar el campo no salta a 3; el servidor valida el rango.
@@ -51,7 +53,8 @@ export function ProgramaForm({ negocio, inicial }: ProgramaFormProps) {
   const [condiciones, setCondiciones] = useState(inicial?.condiciones ?? "");
   const [color, setColor] = useState<ColorLealtad>(colorValido(inicial?.color ?? PALETA_LEALTAD[0]));
   const [plantilla, setPlantilla] = useState<PlantillaLealtad>(plantillaValida(inicial?.plantilla ?? "clasica"));
-  const [vista, setVista] = useState<"apple" | "google">("apple");
+  const vistas = (["apple", "google"] as const).filter((cartera) => carteras[cartera]);
+  const [vista, setVista] = useState(vistas[0]);
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
   const enviandoRef = useRef(false);
@@ -262,23 +265,25 @@ export function ProgramaForm({ negocio, inicial }: ProgramaFormProps) {
       </form>
 
       <aside className="space-y-3 md:sticky md:top-24">
-        <div className="flex gap-1 rounded-[var(--r-pill)] bg-[color:var(--sidebar-bg)] p-1" role="tablist" aria-label="Vista previa">
-          {(["apple", "google"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              role="tab"
-              aria-selected={vista === v}
-              onClick={() => setVista(v)}
-              className={cn(
-                "flex-1 rounded-[var(--r-pill)] px-3 py-1.5 text-xs font-semibold transition-colors",
-                vista === v ? "bg-[color:var(--fg)] text-[color:var(--bg)]" : "text-[color:var(--fg-muted)]",
-              )}
-            >
-              {v === "apple" ? "Apple Wallet" : "Google Wallet"}
-            </button>
-          ))}
-        </div>
+        {vistas.length > 1 && (
+          <div className="flex gap-1 rounded-[var(--r-pill)] bg-[color:var(--sidebar-bg)] p-1" role="tablist" aria-label="Vista previa">
+            {vistas.map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                aria-selected={vista === v}
+                onClick={() => setVista(v)}
+                className={cn(
+                  "flex-1 rounded-[var(--r-pill)] px-3 py-1.5 text-xs font-semibold transition-colors",
+                  vista === v ? "bg-[color:var(--fg)] text-[color:var(--bg)]" : "text-[color:var(--fg-muted)]",
+                )}
+              >
+                {v === "apple" ? "Apple Wallet" : "Google Wallet"}
+              </button>
+            ))}
+          </div>
+        )}
         <TarjetaLealtad
           negocio={negocio}
           nombre={nombre || "Nombre del programa"}
@@ -291,7 +296,7 @@ export function ProgramaForm({ negocio, inicial }: ProgramaFormProps) {
           estilo={vista}
         />
         <p className="text-xs text-[color:var(--fg-muted)]">
-          Vista previa aproximada. Cada cartera decide su presentación final; prueba con nombres largos.
+          {vistas.length > 0 ? "Vista previa aproximada. Cada cartera decide su presentación final; prueba" : "Así la ven tus clientes en VICINO. Prueba"} con nombres largos.
         </p>
       </aside>
     </div>

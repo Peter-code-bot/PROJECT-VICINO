@@ -7,8 +7,9 @@ interface NegociablePillProps {
 /**
  * "Negociable" badge surfaced when products_services.precio_negociable is true.
  * Extracted from the JSX that already lived inline in ProductCard so the same
- * visual is reused across the listing card (top-left overlay) and the product
- * detail page (inline next to the price). MP#08 #2 Parte 2b.
+ * visual is reused across the listing card and the desktop detail page, as a
+ * top-left ribbon over the photo. MP#08 #2 Parte 2b. On phones the detail page
+ * says it next to the price: there the back button covers that corner.
  */
 export function NegociablePill({ className }: NegociablePillProps) {
   return (

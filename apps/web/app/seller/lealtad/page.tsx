@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import { resumenNegocio } from "@/lib/lealtad/datos";
 import type { ResumenNegocio } from "@/lib/lealtad/esquemas";
+import { disponibilidadWallet } from "@/lib/wallet/config";
 import { TarjetaLealtad } from "@/components/lealtad/tarjeta-lealtad";
 import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { EstadoPrograma } from "./estado-programa";
@@ -158,6 +159,13 @@ export default async function LealtadPage() {
   );
 }
 
+/** Dónde queda la tarjeta de quien compra: solo se nombra la cartera que ya funciona. */
+function dondeSeGuarda(): string {
+  const { apple, google } = disponibilidadWallet();
+  const carteras = [apple && "Apple Wallet", google && "Google Wallet"].filter(Boolean);
+  return carteras.length > 0 ? `La tarjeta se guarda en ${carteras.join(" o ")}.` : "La tarjeta queda en su cuenta de VICINO.";
+}
+
 function SinPrograma() {
   return (
     <div className="space-y-6 animate-fade-in-up">
@@ -165,7 +173,7 @@ function SinPrograma() {
         <h1 className="text-xl font-bold">Tarjeta de lealtad</h1>
         <p className="text-sm text-[color:var(--fg-muted)]">
           Premia a quienes te compran seguido: cada compra confirmada en VICINO suma un sello y, al completar la meta,
-          el cliente canjea el premio contigo. La tarjeta se guarda en Apple Wallet o Google Wallet.
+          el cliente canjea el premio contigo. {dondeSeGuarda()}
         </p>
       </div>
       <div className="space-y-4 rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)] p-5">

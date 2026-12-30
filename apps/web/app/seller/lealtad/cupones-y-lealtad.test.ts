@@ -112,7 +112,7 @@ async function montar(ruta: string, componente: string, props: object, acciones:
 const cupon = (respuesta: Respuesta) =>
   montar("app/seller/cupones/nuevo/coupon-form.tsx", "CouponForm", {}, { archivo: "../actions", nombre: "createCoupon" }, respuesta);
 const programa = (respuesta: Respuesta, inicial: object | null = null) =>
-  montar("app/seller/lealtad/editar/programa-form.tsx", "ProgramaForm", { negocio: "Tienda", inicial }, { archivo: "../actions", nombre: "guardarPrograma" }, respuesta);
+  montar("app/seller/lealtad/editar/programa-form.tsx", "ProgramaForm", { negocio: "Tienda", inicial, carteras: { apple: false, google: false } }, { archivo: "../actions", nombre: "guardarPrograma" }, respuesta);
 
 for (const [nombre, abrir, cargando] of [["cupón", cupon, "Creando..."], ["programa de lealtad", programa, "Guardando…"]] as const) {
   test(`${nombre}: el botón queda en «${cargando}» en cuanto se toca`, async () => {
