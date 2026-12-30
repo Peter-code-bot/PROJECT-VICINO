@@ -849,6 +849,10 @@ jobs:
       - name: Una cita cae dentro del horario de la publicacion
         run: pnpm exec tsx scripts/test-citas-dentro-del-horario-sql.ts
 
+      # Una persona agenda hasta 20 citas por hora y 30 por venir con cada vendedor, y una cita nueva nace confirmada (20261231007600).
+      - name: Cuantas citas agenda una persona
+        run: pnpm exec tsx scripts/test-citas-con-tope-por-persona-sql.ts
+
       # Los sistemas de coordenadas de PostGIS solo los escribe la base (20261227001200): quien entra
       # por la API los lee, y la reparacion de cada hora sigue funcionando.
       - name: Coordenadas de solo lectura

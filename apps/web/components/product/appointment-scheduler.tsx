@@ -354,6 +354,9 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
         yaNoAtiende(elegido);
       } else if ("message" in error && error.message.includes(REGLA_DE_HORARIO)) {
         await yaNoAtiendeAEsaHora();
+      } else if (error.code === "PT429" && "message" in error) {
+        // Son muchas: la base dice cual de los dos topes es (20261231007600).
+        noSeAgendo(error.message);
       } else if (error.code && error.code !== "23505") {
         noSeAgendo("No se pudo agendar la cita. Intenta de nuevo.");
       } else {
@@ -615,6 +618,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                 <textarea
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
+                  maxLength={1000}
                   placeholder="Notas para el prestador del servicio..."
                   rows={3}
                   className="w-full bg-muted rounded-2xl p-4 text-sm text-foreground placeholder:text-muted-foreground/60 border-0 outline-none focus:ring-2 focus:ring-primary/30 resize-none"
