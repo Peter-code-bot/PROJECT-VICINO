@@ -27,6 +27,8 @@ const NO_LAS_TIENE = [
   ["URL.canParse (17)", /\bURL\.canParse\b/],
   ["toSorted y las demás que copian (16)", /\.(?:toSorted|toReversed|toSpliced)\(/],
   ["requestSubmit (16)", /\.requestSubmit\(/],
+  // Safari 15.4 si lo trae; un WebView de Android sin actualizar, no (Chrome 100). Tiraba toda lectura (VICINO-WEB-2B).
+  ["throwIfAborted (Chrome 100)", /\.throwIfAborted\(/],
   ["una expresión que mira hacia atrás (16.4)", /\(\?<[=!]/],
 ] as const;
 

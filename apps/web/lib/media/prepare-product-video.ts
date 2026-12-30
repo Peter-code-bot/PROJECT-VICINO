@@ -9,13 +9,15 @@ type Options = { signal?: AbortSignal; onProgress?: (progress: number) => void }
 const keys = new WeakMap<File, string>();
 const uploadLocations = new Map<string, string>();
 
-function abort(signal?: AbortSignal) { signal?.throwIfAborted(); }
+/** Lo de `signal.throwIfAborted()`, que un WebView de Android sin actualizar no trae (Chrome 100). */
+const motivoDe = (signal?: AbortSignal): unknown => signal?.reason ?? new DOMException("The operation was aborted.", "AbortError");
+function abort(signal?: AbortSignal) { if (signal?.aborted) throw motivoDe(signal); }
 function wait(ms: number, signal?: AbortSignal) {
   abort(signal);
   return new Promise<void>((resolve, reject) => {
     const finish = () => { signal?.removeEventListener("abort", stop); resolve(); };
     const timer = setTimeout(finish, ms);
-    const stop = () => { clearTimeout(timer); signal?.removeEventListener("abort", stop); reject(signal?.reason); };
+    const stop = () => { clearTimeout(timer); signal?.removeEventListener("abort", stop); reject(motivoDe(signal)); };
     signal?.addEventListener("abort", stop, { once: true });
   });
 }
