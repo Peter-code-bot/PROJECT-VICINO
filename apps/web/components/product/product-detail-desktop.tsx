@@ -81,7 +81,7 @@ export function ProductDetailDesktop({
       {effectiveIsOwner && searchParams.get("from") === "publication" && (
         <BotonRegresar aria-label="Volver a Mi perfil" onClick={() => router.replace("/perfil?tab=products")} />
       )}
-      <div className="sticky top-0 z-30 flex flex-col">
+      <div className="sticky top-(--cabecera-alto) z-30 flex flex-col">
         <ListingStatusBanner isOwner={isOwner} estatus={product.estatus} />
         <PreviewBanner isOwner={isOwner} />
       </div>
@@ -101,7 +101,7 @@ export function ProductDetailDesktop({
         {/* `sticky` encierra el z-index de lo que lleva dentro: sin `lg:z-20`, las reseñas (que van
             después) tapan las hojas que se abren desde aquí. Con una hoja abierta sube también sobre
             la franja de estado y el encabezado. Siempre por debajo del visor de fotos, z-50. */}
-        <div className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-24 lg:z-20 lg:self-start lg:has-[[data-modal-open=true]]:z-[45]">
+        <div className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-[calc(var(--cabecera-alto)+6rem)] lg:z-20 lg:self-start lg:has-[[data-modal-open=true]]:z-[45]">
           <div>
             <MetaRow
               categoria={product.categoria}

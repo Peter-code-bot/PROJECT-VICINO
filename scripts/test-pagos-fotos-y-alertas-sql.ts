@@ -64,6 +64,7 @@ const administra = (quien: string, rol = "admin") => db.query("INSERT INTO user_
 const VARIANTES: readonly (readonly [tipo: string, detalle: Fila])[] = [
   ["contracargo", { estado: "ganado" }], ["contracargo", { estado: "perdido" }],
   ["inconsistencia", { motivo: "vencimiento_fallido" }], ["inconsistencia", { motivo: "sin_comparar" }],
+  ["inconsistencia", { motivo: "cuenta_sin_acceso" }],
 ];
 const EL_GENERAL = "Hay una alerta nueva de pagos";
 

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buscarElementos, buscarPorProp, cargarReal, espia, sentryEspia } from "../../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../../lib/pruebas/pintar-cliente";
+import { OTRA_CUENTA } from "../../../../lib/cuentas/otra-cuenta";
 import { SIN_SESION, SIN_SESION_Y_LO_ESCRITO } from "../../../../lib/perfil/sin-sesion";
 
 const COMPRADOR = {
@@ -20,12 +21,13 @@ async function montarFormulario(
   profile: object,
   respuesta: object = { saved: {}, fieldErrors: {} },
   tieneConfirmacionVisibilidad = false,
-  { sesionCerrada = false } = {},
+  { sesionCerrada = false, activeProductCount = 0 }: { sesionCerrada?: boolean; activeProductCount?: number | null } = {},
 ) {
   const pintor = pintorDeCliente();
   const guardar = espia<[FormData]>();
   const entrar = espia<[]>();
   const push = espia<[string]>();
+  const regresar = espia<[]>();
   let ruta = "?seccion=negocio";
   let respuestaActual = respuesta;
   let montado = true;
@@ -33,10 +35,17 @@ async function montarFormulario(
   let escapeActivo = false;
   let cerrarEscape: () => void = () => {};
   const location = { pathname: "/perfil/editar", get search() { return ruta; } };
-  const cambiarRuta = (_: unknown, __: unknown, destino: string) => { ruta = new URL(destino, "https://test.invalid").search; };
+  const direcciones: string[] = [];
+  let estado: unknown = null;
+  const cambiarRuta = (nuevo: unknown, _: unknown, destino?: string) => {
+    estado = nuevo;
+    if (destino === undefined) return;
+    direcciones.push(destino);
+    ruta = new URL(destino, "https://test.invalid").search;
+  };
   const { ProfileForm } = await cargarReal<{ ProfileForm: (props: object) => unknown }>("app/(marketplace)/perfil/profile-form.tsx", {
     stubs: {
-      react: { ...pintor.react, useId: () => "id", useSyncExternalStore: () => montado },
+      react: { ...pintor.react, useId: () => "id", useSyncExternalStore: () => montado, useLayoutEffect: () => {} },
       "next/navigation": { useRouter: () => ({ push }), useSearchParams: () => new URLSearchParams(ruta) },
       "./editar/actions": { saveProfileEdits: async (datos: FormData) => { guardar(datos); if (respuestaActual instanceof Error) throw respuestaActual; return respuestaActual; } },
       "@/hooks/use-salir-sin-guardar": { useSalirSinGuardar: (hay: () => boolean) => { hayCambios = hay; return null; } },
@@ -47,10 +56,10 @@ async function montarFormulario(
     aislarEntrada: { reales: ["@vicino/shared", "@/lib/perfil/inicial-de-nombre", "@/lib/perfil/sin-sesion", "@/lib/navigation/al-regresar", "./editar/profile-edit-fields", "./editar/profile-edits"] },
     globales: {
       document: { activeElement: null },
-      window: { location, history: { pushState: cambiarRuta, replaceState: cambiarRuta }, scrollTo: () => {}, addEventListener: () => {}, removeEventListener: () => {} },
+      window: { location, history: { get state() { return estado; }, pushState: cambiarRuta, replaceState: cambiarRuta, back: regresar }, scrollTo: () => {}, addEventListener: () => {}, removeEventListener: () => {} },
     },
   });
-  const props = { profile, activeProductCount: 0, tieneConfirmacionVisibilidad };
+  const props = { userId: "cuenta-de-ana", profile, activeProductCount, tieneConfirmacionVisibilidad };
   const pintado = pintor.montar(ProfileForm, props);
   const cambiarCampo = (campo: string, valor: string, seccion = "datos-personales") => {
     ruta = `?seccion=${seccion}&campo=${campo}`;
@@ -58,7 +67,8 @@ async function montarFormulario(
     (editor?.onChange as (valor: string) => void)(valor);
   };
   return {
-    guardar, entrar, push, arbol: pintado.arbol,
+    guardar, entrar, push, regresar, direcciones, arbol: pintado.arbol,
+    direccion: () => location.pathname + location.search,
     hayCambios: () => { pintado.arbol(); return hayCambios(); },
     escape: () => { pintado.arbol(); return { activo: escapeActivo, cerrar: cerrarEscape }; },
     leer: () => textoDe(pintado.arbol()),
@@ -127,6 +137,49 @@ for (const [caso, respuesta, opciones] of [
   });
 }
 
+const tocarRenglon = (arbol: unknown, label: string) => (buscarPorProp(arbol, "label", label)[0]?.onClick as () => void)();
+
+// Con «?seccion=» en la dirección, al regresar de un guardado Next vuelve a pedir la página y las
+// secciones dejan de abrir. Con Next de verdad: scripts/test-editar-perfil-next-real.mjs.
+test("abrir una sección, abrir un dato y guardarlo no cambian la dirección", async () => {
+  const formulario = await montarFormulario(VENDEDOR, { saved: { whatsapp_numero: "2221234567" }, fieldErrors: {} });
+  formulario.ruta("");
+  tocarRenglon(formulario.arbol(), "Contacto y redes sociales");
+  tocarRenglon(formulario.arbol(), "WhatsApp");
+  const editor = () => buscarPorProp(formulario.arbol(), "field", "whatsapp_numero")[0];
+  (editor()?.onChange as (valor: string) => void)("2221234567");
+  (editor()?.onSubmit as () => void)();
+  await new Promise((seguir) => setImmediate(seguir));
+  assert.equal(formulario.guardar.llamadas.length, 1);
+  assert.equal(formulario.regresar.llamadas.length, 1);
+  assert.ok(formulario.leer().includes("Cambios guardados en WhatsApp."), formulario.leer());
+  assert.deepEqual(formulario.direcciones, []);
+});
+
+test("si la sesión se cerró, después de entrar se regresa al mismo dato", async () => {
+  const formulario = await montarFormulario(COMPRADOR, { saved: {}, fieldErrors: {}, error: "Tu sesión terminó. Vuelve a iniciar sesión para guardar." });
+  formulario.ruta("");
+  tocarRenglon(formulario.arbol(), "Datos personales");
+  tocarRenglon(formulario.arbol(), "Biografía");
+  const editor = () => buscarPorProp(formulario.arbol(), "field", "bio")[0];
+  (editor()?.onChange as (valor: string) => void)("La bio nueva");
+  (editor()?.onSubmit as () => void)();
+  await new Promise((seguir) => setImmediate(seguir));
+  await formulario.tocar("Entrar");
+  assert.equal(formulario.entrar.llamadas.length, 1);
+  assert.equal(formulario.direccion(), "/perfil/editar?seccion=datos-personales&campo=bio");
+});
+
+test("dice de qué cuenta es, y si en otra pestaña entró otra conserva lo escrito sin pedir entrar", async () => {
+  const formulario = await montarFormulario(COMPRADOR, { saved: {}, fieldErrors: {}, error: OTRA_CUENTA });
+  formulario.cambiarCampo("bio", "La bio nueva");
+  await formulario.enviarCampo("bio");
+  assert.equal(formulario.guardar.llamadas[0]?.[0].get("expectedUserId"), "cuenta-de-ana");
+  assert.ok(formulario.leer().includes(OTRA_CUENTA), formulario.leer());
+  assert.deepEqual(buscarElementos(formulario.arbol(), "button").filter((boton) => textoDe(boton).includes("Entrar")), []);
+  assert.equal(buscarPorProp(formulario.arbol(), "field", "bio")[0]?.value, "La bio nueva");
+});
+
 test("si la sesión se cerró al subir la foto, también dice que copie lo escrito, y deja entrar", async () => {
   const formulario = await montarFormulario(COMPRADOR);
   formulario.ruta("?seccion=datos-personales");
@@ -160,7 +213,7 @@ test("los saltos de línea de Windows cuentan una vez y no marcan un cambio", as
 });
 
 test("el aviso de desactivar exige confirmación, Escape lo cierra y cancelar conserva los cambios pendientes", async () => {
-  const formulario = await montarFormulario(VENDEDOR, { saved: { es_vendedor: false, seller_type: "casual" }, fieldErrors: {} });
+  const formulario = await montarFormulario(VENDEDOR, { saved: { es_vendedor: false, seller_type: "casual" }, fieldErrors: {} }, false, { activeProductCount: 2 });
   formulario.cambiarCampo("bio", "La bio nueva");
   formulario.editarModo(false);
   await formulario.tocar("Guardar cambios");
@@ -178,10 +231,27 @@ test("el aviso de desactivar exige confirmación, Escape lo cierra y cancelar co
   await formulario.tocar("Guardar cambios");
   await formulario.tocar("Desactivar Modo Vendedor");
   assert.equal(formulario.guardar.llamadas.length, 1);
-  assert.deepEqual(Object.fromEntries(formulario.guardar.llamadas[0]![0]), { es_vendedor: "false" });
+  assert.deepEqual(Object.fromEntries(formulario.guardar.llamadas[0]![0]), { expectedUserId: "cuenta-de-ana", es_vendedor: "false" });
   formulario.ruta("?seccion=datos-personales&campo=bio");
   assert.equal(buscarPorProp(formulario.arbol(), "field", "bio")[0]?.value, "La bio nueva");
 });
+
+for (const [cuantas, dice] of [
+  [3, "Tus 3 publicaciones activas se pausarán y dejarán de verse; se conservarán."],
+  [1, "Tu publicación activa se pausará y dejará de verse; se conservará."],
+  [0, ""],
+  [null, "Si tienes publicaciones activas, se pausarán y dejarán de verse; se conservarán."],
+] as const) {
+  test(`al desactivar con ${cuantas ?? "no se sabe cuántas"} activas, dice una sola vez qué les pasa`, async () => {
+    const formulario = await montarFormulario(VENDEDOR, undefined, false, { activeProductCount: cuantas });
+    formulario.editarModo(false);
+    await formulario.tocar("Guardar cambios");
+    const [descripcion] = buscarPorProp(formulario.arbol(), "id", "disable-seller-description");
+    const texto = textoDe(descripcion?.children);
+    assert.ok(texto.startsWith(`${dice}Tus enlaces de contacto y redes se quitarán de tu perfil público.`), texto);
+    assert.doesNotMatch(texto.slice(dice.length), /pausar|activas?\b/);
+  });
+}
 
 test("useSalirSinGuardar refleja cambios pendientes y Volver al perfil usa ConfirmacionCuenta", async () => {
   const formulario = await montarFormulario(COMPRADOR, { saved: { bio: "Bio actualizada" }, fieldErrors: {} });
@@ -238,7 +308,7 @@ test("una repintada del perfil no envía el modo vendedor que se abrió antes", 
   formulario.repintar(VENDEDOR);
   formulario.cambiarCampo("nombre", "Ana María");
   await formulario.enviarCampo("nombre");
-  assert.deepEqual(Object.fromEntries(formulario.guardar.llamadas[0]![0]), { nombre: "Ana María" });
+  assert.deepEqual(Object.fromEntries(formulario.guardar.llamadas[0]![0]), { expectedUserId: "cuenta-de-ana", nombre: "Ana María" });
 });
 
 test("el fallo general del guardado no se borra al quitar el aviso de la foto", async () => {
@@ -256,7 +326,7 @@ test("el fallo general del guardado no se borra al quitar el aviso de la foto", 
 });
 
 /** La página, con lo que contesta la lectura del perfil. */
-async function abrirPagina(lectura: { data: object | null; error: object | null }) {
+async function abrirPagina(lectura: { data: object | null; error: object | null }, conteo: object = { count: 3, error: null }) {
   const Formulario = () => null;
   const sentry = sentryEspia();
   let columnas: string[] = [];
@@ -271,7 +341,7 @@ async function abrirPagina(lectura: { data: object | null; error: object | null 
       return consulta;
     },
     single: async () => lectura,
-    then: (seguir: (valor: object) => void) => seguir({ count: 3 }),
+    then: (seguir: (valor: object) => void) => seguir(conteo),
   };
   const { default: Pagina } = await cargarReal<{ default: (props: object) => Promise<unknown> }>("app/(marketplace)/perfil/editar/page.tsx", {
     stubs: {
@@ -305,6 +375,15 @@ for (const [caso, error] of [["falla", CORTE], ["no trae nada", null]] as const)
   });
 }
 
+test("si no se pudieron contar las activas, el formulario se abre sin decir que son cero, y se reporta", async () => {
+  // Al contar sin pedir filas, la respuesta puede llegar sin número y sin error.
+  for (const [error, reportes] of [[CORTE, 1], [null, 0]] as const) {
+    const { sentry, formularios } = await abrirPagina({ data: VENDEDOR, error: null }, { count: null, error });
+    assert.equal(formularios[0]?.props?.activeProductCount, null);
+    assert.equal(sentry.captureException.llamadas.length, reportes);
+  }
+});
+
 test("la página pide si la identidad está verificada", async () => {
   const { columnas } = await abrirPagina({ data: VENDEDOR, error: null });
   assert.ok(columnas.includes("is_verified"));
@@ -318,7 +397,8 @@ test("las activas que cuenta el formulario son las que ve cualquiera: una en rev
 
 test("con el perfil leído, el formulario recibe lo guardado", async () => {
   const { sentry, formularios } = await abrirPagina({ data: VENDEDOR, error: null });
-  const props = formularios[0]?.props as { profile: { bio: string }; activeProductCount: number };
+  const props = formularios[0]?.props as { userId: string; profile: { bio: string }; activeProductCount: number };
+  assert.equal(props.userId, "u1");
   assert.equal(props.profile.bio, "La bio guardada");
   assert.equal(props.activeProductCount, 3);
   assert.deepEqual(sentry.captureException.llamadas, []);

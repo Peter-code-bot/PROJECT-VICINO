@@ -162,6 +162,12 @@ const ESTADO_SIN_COMPROBAR =
 const ESTADO_CAMBIADO =
   "Tu verificación cambió mientras guardábamos, así que no la tocamos. Arriba ves cómo quedó.";
 
+/** Cada persona tiene una sola solicitud por decidir (20261231004300): la segunda contesta este código. */
+const YA_HAY_SOLICITUD = "23505";
+
+const YA_RECIBIDA =
+  "Ya recibimos tu solicitud, quizá desde otro dispositivo, así que no abrimos otra. Revisa aquí si falta alguna foto.";
+
 /** Lo que la pantalla lee de la solicitud justo antes de escribirla. */
 type SolicitudLeida = Pick<
   Database["public"]["Tables"]["seller_verification"]["Row"],
@@ -732,6 +738,13 @@ export function VerificationUpload({
     // y no la respuesta, que se pudo perder con el guardado ya hecho.
     limpiarAlTerminar(guardando, [path, ...rutasDe(leido, [key])]);
     const { data: filas, error: dbError } = await conTope(guardando);
+
+    // El refresh trae la solicitud que ya habia, y las fotos que falten van a esa.
+    if (dbError?.code === YA_HAY_SOLICITUD) {
+      setNotice(YA_RECIBIDA);
+      router.refresh();
+      return;
+    }
 
     const filaAfectada = filas?.[0]?.id ?? null;
 
@@ -1356,7 +1369,7 @@ export function VerificationUpload({
       )}
 
       {error && (
-        <div className="rounded-[var(--r-lg)] bg-[color:var(--danger)]/10 p-3 text-sm text-[color:var(--danger)]">
+        <div role="alert" className="rounded-[var(--r-lg)] bg-[color:var(--danger)]/10 p-3 text-sm text-[color:var(--danger)]">
           {error}
         </div>
       )}
@@ -1470,12 +1483,13 @@ export function VerificationUpload({
                   </button>
                 )}
                 {/* Botón Galería */}
-                <label className="cursor-pointer">
+                <label className="relative cursor-pointer rounded-full has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[color:var(--ring)]">
                   <input
                     type="file"
                     id={`file-upload-${key}`}
                     accept={accept}
-                    className="hidden"
+                    aria-label={`Galería: ${label}`}
+                    className="sr-only"
                     onChange={(e) => {
                       // El input se limpia ANTES de subir: si se queda con el
                       // valor puesto, reintentar con el MISMO archivo tras un
@@ -1492,13 +1506,14 @@ export function VerificationUpload({
                   </span>
                 </label>
                 {/* Botón Cámara */}
-                <label className="cursor-pointer">
+                <label className="relative cursor-pointer rounded-full has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[color:var(--ring)]">
                   <input
                     type="file"
                     id={`file-camera-${key}`}
                     accept="image/*"
                     capture={key === "selfie" ? "user" : "environment"}
-                    className="hidden"
+                    aria-label={`Cámara: ${label}`}
+                    className="sr-only"
                     onChange={(e) => {
                       // Igual que en el de galeria: el valor se limpia antes de
                       // subir para que repetir la misma foto vuelva a disparar.
@@ -1624,7 +1639,8 @@ function ConfirmacionDeCambio({
   useBodyScrollLock(true);
 
   useEffect(() => {
-    cancelarRef.current?.focus();
+    // Sin desplazar: con la letra grande, la ventana se abriria por los botones y no por la pregunta.
+    cancelarRef.current?.focus({ preventScroll: true });
   }, []);
 
   useEffect(() => {
@@ -1689,7 +1705,7 @@ function ConfirmacionDeCambio({
         role="dialog"
         aria-modal="true"
         aria-labelledby="titulo-cambio-documento"
-        className="relative w-full max-w-sm rounded-[var(--r-lg)] border border-border bg-card p-5 shadow-[var(--shadow-lg)]"
+        className="relative max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full max-w-sm overflow-y-auto rounded-[var(--r-lg)] border border-border bg-card p-5 shadow-[var(--shadow-lg)]"
       >
         <div className="flex items-start gap-3">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[color:var(--danger)]" />

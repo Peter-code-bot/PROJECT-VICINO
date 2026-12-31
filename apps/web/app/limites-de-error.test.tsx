@@ -1,5 +1,5 @@
 /**
- * El botón «Reintentar» de los límites de error: app/error.tsx,
+ * El botón «Reintentar» de los límites de error: app/error.tsx, app/global-error.tsx,
  * app/(account)/historial/review/error.tsx y app/(marketplace)/pagar/[orden]/error.tsx.
  *
  * Desde apps/web:
@@ -28,8 +28,11 @@ import { ErrorBoundaryHandler } from "next/dist/client/components/error-boundary
 import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import ErrorDePagina from "@/app/error";
+import ErrorDeTodo from "@/app/global-error";
 import ReviewError from "@/app/(account)/historial/review/error";
 import PagarError from "@/app/(marketplace)/pagar/[orden]/error";
+import { cargarReal, espia } from "@/lib/pruebas/cargar-real";
+import { conEfectos, pintorDeCliente } from "@/lib/pruebas/pintar-cliente";
 
 /** Un error.tsx: Next lo pinta con las props de su límite de error. */
 type LimiteDeError = (props: ErrorInfo) => ReactNode;
@@ -55,6 +58,7 @@ const ROUTER: AppRouterInstance = {
 
 const LIMITES: ReadonlyArray<readonly [string, LimiteDeError]> = [
   ["app/error.tsx", ErrorDePagina],
+  ["app/global-error.tsx", ErrorDeTodo],
   ["app/(account)/historial/review/error.tsx", ReviewError],
   ["app/(marketplace)/pagar/[orden]/error.tsx", PagarError],
 ];
@@ -144,14 +148,61 @@ for (const [ruta, componente] of LIMITES) {
   });
 }
 
-for (const [ruta, componente] of LIMITES.slice(0, 2)) {
+for (const [ruta, componente] of LIMITES.slice(0, 3)) {
   test(`${ruta}: mientras vuelve a pedir la página dice «Reintentando…» y no se puede tocar otra vez`, () => {
-    const { props } = caerEnElLimite(componente);
+    const { props, efectos } = caerEnElLimite(componente);
     const boton = (reintentando: boolean) => buscar(pintar(componente, props, reintentando), (elemento) => elemento.type === "button")!.props;
-    assert.deepEqual([texto(boton(true).children as ReactNode), boton(true).disabled], ["Reintentando…", true]);
-    assert.deepEqual([texto(boton(false).children as ReactNode), boton(false).disabled], ["Reintentar", false]);
+    assert.deepEqual([texto(boton(true).children as ReactNode), boton(true)["aria-disabled"]], ["Reintentando…", true]);
+    assert.deepEqual([texto(boton(false).children as ReactNode), boton(false)["aria-disabled"]], ["Reintentar", false]);
+    (boton(true).onClick as () => void)();
+    assert.equal(efectos.refrescos, 0, "ya hay un reintento en marcha");
+  });
+
+  test(`${ruta}: «Reintentando…» se lee igual de bien que el botón y no pierde el foco`, () => {
+    const { props } = caerEnElLimite(componente);
+    const { className, disabled } = buscar(pintar(componente, props, true), (elemento) => elemento.type === "button")!.props;
+    assert.equal(disabled, undefined, "desactivado soltaria el foco");
+    assert.doesNotMatch(String(className), /opacity/);
   });
 }
+
+for (const [ruta] of LIMITES.filter(([, componente]) => componente !== ErrorDeTodo)) {
+  test(`${ruta}: lo que la tumbó en el teléfono se reporta una vez; lo que ya reportó el servidor y un corte de red, no`, async () => {
+    const reportarError = espia();
+    const pintor = pintorDeCliente();
+    const { react, correr } = conEfectos(pintor.react);
+    const { default: Pantalla } = await cargarReal<{ default: (props: ErrorInfo) => unknown }>(ruta, {
+      stubs: {
+        react,
+        "next/navigation": { useSearchParams: () => new URLSearchParams() },
+        "@/lib/observability/reportar": { reportarError },
+      },
+    });
+    const caer = (error: unknown) => {
+      pintor.montar(Pantalla, { error, reset() {}, retry() {} }).arbol();
+      correr();
+    };
+    const roto = new TypeError("x.map no es una función");
+    caer(roto);
+    caer(roto);
+    caer(Object.assign(new Error("An error occurred in the Server Components render."), { digest: "1234567" }));
+    caer(new TypeError("Failed to fetch"));
+    assert.deepEqual(reportarError.llamadas, [[roto, { tags: { action: "pantallaDeError" } }]]);
+  });
+}
+
+// Sale cuando falló el marco entero: ahí no hay proveedores, ni hojas de estilo, ni el enrutador que mueve los enlaces.
+test("app/global-error.tsx: pintada sola dice lo mismo que app/error.tsx, en español, y deja ir al inicio", () => {
+  const { props } = caerEnElLimite(ErrorDeTodo);
+  const html = renderToStaticMarkup(<ErrorDeTodo {...props} />);
+  assert.match(html, /^<html lang="es"/);
+  const dice = (marcado: string) => marcado.replace(/<title>.*?<\/title>/, "").replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
+  assert.deepEqual(dice(html), [...dice(renderToStaticMarkup(<ErrorDePagina {...props} />)), "Ir al inicio"]);
+  assert.match(html, /<a href="\/"[^>]*>Ir al inicio<\/a>/);
+  assert.match(html, /<meta name="viewport" content="width=device-width/, "sin él, el teléfono la pinta como en una computadora");
+  assert.doesNotMatch(html, /class=|var\(--/, "las clases y los colores de la app viven en hojas que quizá no cargaron");
+  assert.equal(html.match(/min-height:48px/g)?.length, 2, "los dos se pueden tocar");
+});
 
 // React monta otra vez el error.tsx cada vez que el límite vuelve a caer, así que lo que recordaba se pierde: lo que
 // dice que ya se había reintentado es el `retry`, que es el mismo mientras siga el mismo límite.

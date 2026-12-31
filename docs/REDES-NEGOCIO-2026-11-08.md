@@ -94,7 +94,7 @@ el enlace al sistema, que abre la app de la red o el navegador. No hace falta AA
 | Staging (PostgREST, RLS y privilegios reales) | `node scripts/staging/probar-redes-negocio.mjs`: lectura pública, escritura directa prohibida, claves ausentes intactas, null quita, 19 formatos malos (también rutas que no son perfil y U+202E en YouTube), guardado vacío sin reescribir, clave desconocida sin eco, Messenger atado a Facebook, CHECK como postgres, sin modo vendedor, sin sesión, RPC viejo intacto, clics de canales nuevos, conteo agrupado, apagar todo, reversión ensayada | 18/18 |
 | CI (`security.yml`, paso «Enlaces y redes del negocio») | `redes-negocio.test.ts` (14, con ida y vuelta de lo guardado), `enlaces-negocio.test.ts` (15), `abrir-enlace-externo.test.ts` (3), `app/actions/enlaces-negocio.test.ts` (6), `perfil/actions.enlaces.test.ts` (11, módulo real) | 49/49 en local |
 
-Falta, en dispositivo (Pedro y Alejandro), después de aplicar la migración, por cada red:
+La migración ya está aplicada. Falta, en dispositivo (Pedro y Alejandro), por cada red:
 con la app instalada abre la app; sin la app, el navegador; al volver, la ficha sigue
 donde estaba. Además: el chip «Redes sociales» con 4 o más, Messenger abre el chat, los
 clics suben en Estadísticas y apagar el modo vendedor quita todas.

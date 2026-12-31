@@ -100,5 +100,6 @@ export async function getTotalUnreadNotifications() {
     .eq("leida", false)
     .neq("tipo", "message");
 
-  return { count: count ?? 0, userId: user.id, error: error ? "No se pudo actualizar el contador" : null };
+  // Sin error y sin numero tampoco se sabe: con un 0 se quitaria el globo.
+  return { count: count ?? 0, userId: user.id, error: error || count === null ? "No se pudo actualizar el contador" : null };
 }

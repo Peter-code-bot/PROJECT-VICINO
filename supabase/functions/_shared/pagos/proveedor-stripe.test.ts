@@ -6,7 +6,7 @@ import Stripe from "npm:stripe@23.3.0";
 
 import { normalizarPagoStripe } from "./eventos.ts";
 import { API_VERSION_STRIPE, crearProveedorStripe } from "./proveedor-stripe.ts";
-import { ErrorPagos } from "./tipos.ts";
+import { CuentaSinAcceso, ErrorPagos } from "./tipos.ts";
 
 interface Peticion {
   url: string;
@@ -268,6 +268,31 @@ Deno.test("listarContracargos: con error, cortada o que no se entiende, lanza y 
   }
 });
 
+// Una tienda que cerro su cuenta contesta 403 `account_invalid`. Hacia fuera es el error de siempre.
+Deno.test("al leer un pago o sus disputas, solo el 403 de la cuenta dice que no da acceso", async () => {
+  const error = (type: string, estado: number, code?: string) => () => json({ error: { type, code, message: "x" } }, estado);
+  const casos: Array<[caso: string, sinAcceso: boolean, responder: () => Response]> = [
+    ["la cuenta ya no da acceso", true, error("invalid_request_error", 403, "account_invalid")],
+    ["la llave no tiene ese permiso", false, error("invalid_request_error", 403, "more_permissions_required")],
+    ["un 403 sin codigo", false, error("invalid_request_error", 403)],
+    ["ese codigo en otra respuesta", false, error("invalid_request_error", 400, "account_invalid")],
+    ["la llave vencio", false, error("invalid_request_error", 401, "api_key_expired")],
+    ["demasiadas peticiones", false, error("invalid_request_error", 429, "rate_limit")],
+    ["caido", false, error("api_error", 500)],
+    ["la red se corta", false, () => { throw new TypeError("fetch failed"); }],
+  ];
+  for (const [caso, sinAcceso, responder] of casos) {
+    const proveedor = crearProveedorStripe({ secreta: "rk_test_FALSO", webhook: null, fetch: fetchFalso(responder).f, registrar: () => undefined });
+    for (const leer of [() => proveedor.consultarPago(DE_ESE_PAGO), () => proveedor.listarContracargos(DE_ESE_PAGO)]) {
+      await assert.rejects(leer(), (e: unknown) => {
+        assert.ok(e instanceof ErrorPagos, caso);
+        assert.deepEqual([e.codigo, e.http, e.datos, e instanceof CuentaSinAcceso], ["proveedor_no_disponible", 502, undefined, sinAcceso], caso);
+        return true;
+      });
+    }
+  }
+});
+
 Deno.test("capturar manda Idempotency-Key y Stripe-Account", async () => {
   const { f, peticiones } = fetchFalso(() => json(PI));
   const proveedor = crearProveedorStripe({ secreta: "rk_test_FALSO", webhook: null, fetch: f });
@@ -334,6 +359,42 @@ Deno.test("verificarWebhook acepta una firma buena y rechaza un cuerpo cambiado"
   const esFirmaInvalida = (e: unknown) => e instanceof ErrorPagos && e.codigo === "firma_invalida";
   await assert.rejects(proveedor.verificarWebhook(cuerpo.replace("pi_1Falso", "pi_2Falso"), firma), esFirmaInvalida);
   await assert.rejects(proveedor.verificarWebhook(cuerpo, null), esFirmaInvalida);
+});
+
+// docs.stripe.com/refunds: el banco puede rechazar una devolucion despues, y entonces queda `failed` en la lista del cargo.
+Deno.test("consultarPago pide las devoluciones del cargo y no cuenta la que rechazo el banco", async () => {
+  const devolucion = (status: string, amount: number) => ({ id: `re_${status}`, object: "refund", status, amount });
+  const cargo = { ...PI.latest_charge, amount_refunded: 15000,
+    refunds: { object: "list", has_more: false, data: [devolucion("failed", 11000), devolucion("succeeded", 4000)] } };
+  const { f, peticiones } = fetchFalso(() => json({ ...PI, latest_charge: cargo }));
+  const proveedor = crearProveedorStripe({ secreta: "rk_test_FALSO", webhook: null, fetch: f });
+  assert.equal((await proveedor.consultarPago({ pagoId: "pi_1Falso", cuentaId: "acct_1Falso" })).reembolsado, 4000);
+  const pedido = new URL(peticiones[0]!.url).searchParams;
+  assert.deepEqual([pedido.get("expand[0]"), pedido.get("expand[1]")], ["latest_charge", "latest_charge.refunds"]);
+});
+
+Deno.test("reembolsar: una devolucion que nace rechazada es un rechazo, con su motivo", async () => {
+  const pedir = (devolucion: Record<string, unknown>) => {
+    const { f, peticiones } = fetchFalso((p) => json(p.metodo === "POST" ? { id: "re_1Falso", object: "refund", amount: 15000, ...devolucion } : PI));
+    return crearProveedorStripe({ secreta: "rk_test_FALSO", webhook: null, fetch: f, registrar: () => undefined })
+      .reembolsar({ pagoId: "pi_1Falso", cuentaId: "acct_1Falso", monto: 15000, clave: "op-7" }).then((r) => ({ r, peticiones }));
+  };
+  const casos: [Record<string, unknown>, string][] = [
+    [{ status: "failed", failure_reason: "expired_or_canceled_card" }, "expired_or_canceled_card"],
+    [{ status: "failed", failure_reason: "Con Espacios" }, "rechazo_proveedor"],
+    [{ status: "canceled" }, "rechazo_proveedor"],
+  ];
+  for (const [devolucion, codigo] of casos) {
+    const { r, peticiones } = await pedir(devolucion);
+    assert.deepEqual(r, { resultado: "rechazo", codigo });
+    assert.equal(peticiones.length, 1);
+  }
+  // En camino o hecha, se relee el pago.
+  for (const status of ["pending", "succeeded"]) {
+    const { r, peticiones } = await pedir({ status });
+    assert.equal(r.resultado, "ok");
+    assert.deepEqual(peticiones.map((p) => p.metodo), ["POST", "GET"]);
+  }
 });
 
 Deno.test("un error de red en capturar es desconocido", async () => {

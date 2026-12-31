@@ -34,7 +34,7 @@ export default async function AdministrarPage({ params }: Props) {
   });
   if (detalleError) {
     Sentry.captureException(detalleError, { tags: { action: "detalle_comunidad@administrar" } });
-    return <ComunidadNoDisponible titulo={traducirErrorComunidad(detalleError)} />;
+    return <ComunidadNoDisponible error={detalleError} />;
   }
   const detalle = (await withCommunityPhotos(supabase, detalleData ?? []))[0];
   if (!detalle) return <ComunidadNoDisponible />;

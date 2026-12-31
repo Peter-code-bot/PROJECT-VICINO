@@ -27,8 +27,10 @@ async function abrirMenu(props: Props, bloquear: () => Promise<boolean> = async 
   const bloqueadas: string[] = [];
   const ConfirmacionCuenta = () => null;
   const { ReportMenuButton } = await cargarReal<Menu>("components/moderation/report-menu-button.tsx", {
+    globales: { document: { body: {} } },
     stubs: {
       react: pintor.react,
+      "react-dom": { createPortal: (nodo: unknown) => nodo },
       sonner: { toast: {} },
       "./report-modal": { ReportModal: () => null },
       "@/components/cuentas/confirmacion-cuenta": { ConfirmacionCuenta },
@@ -55,6 +57,8 @@ const TEXTOS: Record<ReportTargetType, string> = {
   review: "Reportar reseña",
   community_post: "Reportar publicación",
   community_event: "Reportar evento",
+  community: "Reportar comunidad",
+  purchase_request: "Reportar solicitud",
 };
 
 for (const [targetType, texto] of Object.entries(TEXTOS) as Array<[ReportTargetType, string]>) {
@@ -147,4 +151,57 @@ test("mientras se bloquea, la pregunta espera; si no se pudo, se puede volver a 
   assert.equal(menu.pregunta(), undefined);
   await menu.tocar("Más opciones");
   assert.ok(menu.botones().includes("Bloquear usuario"));
+});
+
+for (const conFoco of [true, false]) {
+  test(`al elegir «Reportar» ${conFoco ? "con el foco en el menú, pasa a «Más opciones», que es a donde regresa al cerrar la ventana" : "sin el foco ahí, como con el dedo en iPhone, no se mueve"}`, async () => {
+    const menu = await abrirMenu({ targetType: "listing", targetId: ANA });
+    const ref = (nodo?: { ref?: unknown; props?: { ref?: unknown } }) => (nodo?.ref ?? nodo?.props?.ref) as { current: unknown };
+    let enfocado = 0;
+    ref(buscarPorProp(menu.arbol(), "aria-label", "Más opciones")[0]).current = { focus: () => { enfocado += 1; } };
+    ref(buscarPorProp(menu.arbol(), "className", "relative inline-block")[0]).current = { matches: (selector: string) => selector === ":focus-within" && conFoco, closest: () => null };
+    await menu.tocar("Reportar esta publicación");
+    assert.equal(enfocado, conFoco ? 1 : 0);
+    assert.deepEqual(menu.botones(), ["Más opciones"]);
+  });
+}
+
+/** Abre «Reportar usuario» y dice en qué nodo queda la ventana. `alrededor`: el diálogo donde ya está el botón, si hay. */
+async function reportar(alrededor: object | null) {
+  const body = { nombre: "body" };
+  let donde: unknown = null;
+  const ReportModal = () => null;
+  const pintor = pintorDeCliente();
+  const { ReportMenuButton } = await cargarReal<Menu>("components/moderation/report-menu-button.tsx", {
+    globales: { document: { body } },
+    stubs: {
+      react: pintor.react, sonner: { toast: {} }, "./report-modal": { ReportModal },
+      "react-dom": { createPortal: (nodo: unknown, destino: unknown) => { donde = destino; return nodo; } },
+      "@/components/cuentas/confirmacion-cuenta": { ConfirmacionCuenta: () => null },
+      "@/lib/moderation/use-block-user": { useBlockUser: () => async () => true },
+    },
+  });
+  const menu = pintor.montar(ReportMenuButton, PERFIL_DE_ANA);
+  await menu.tocar("Más opciones");
+  const [caja] = buscarPorProp(menu.arbol(), "className", "relative inline-block");
+  (caja?.ref as { current: object }).current = {
+    matches: () => false,
+    closest: (selector: string) => { assert.equal(selector, '[role="dialog"]'); return alrededor; },
+  };
+  await menu.tocar("Reportar usuario");
+  const ventana = () => buscarElementos(menu.arbol(), ReportModal)[0]?.props as { open: boolean; targetId: string; onClose: () => void } | undefined;
+  return { body, donde: () => { ventana(); return donde; }, ventana };
+}
+
+test("la ventana de reportar se pinta en body, y no dentro de la tienda o de la barra donde está el botón", async () => {
+  const { body, donde, ventana } = await reportar(null);
+  assert.equal(donde(), body);
+  assert.deepEqual([ventana()?.open, ventana()?.targetId], [true, ANA]);
+  ventana()?.onClose();
+  assert.equal(ventana(), undefined);
+});
+
+test("dentro de un diálogo se queda en él: lo de afuera no se puede tocar mientras está abierto", async () => {
+  const cajon = { nombre: "cajón de reseñas" };
+  assert.equal((await reportar(cajon)).donde(), cajon);
 });

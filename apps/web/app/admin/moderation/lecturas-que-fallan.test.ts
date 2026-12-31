@@ -14,6 +14,8 @@ const QUIEN_MODERA = "00000000-0000-4000-8000-000000000001";
 const REPORTADO = "00000000-0000-4000-8000-00000000000a";
 const COMUNIDAD = "00000000-0000-4000-8000-00000000000c";
 const FOTO = `${COMUNIDAD}/00000000-0000-4000-8000-000000000002/foto.webp`;
+/** La de una comunidad, en la carpeta de esa comunidad. */
+const FOTO_DE_GRUPO = `${REPORTADO}/00000000-0000-4000-8000-000000000002/00000000-0000-4000-8000-000000000003.webp`;
 const FALLO: RespuestaFalsa = { status: 500, body: { code: "XX000", message: "fallo sintetico" } };
 /** Lo que contesta PostgREST mientras no conoce una tabla. */
 const SIN_TABLA: RespuestaFalsa = { status: 404, body: { code: "PGRST205", message: "fallo sintetico" } };
@@ -26,6 +28,8 @@ const COLAS = [
   { cola: "users", tabla: "profiles", yaNoExiste: "Usuario no encontrado" },
   { cola: "community-posts", tabla: "community_posts", yaNoExiste: "Publicación no encontrada" },
   { cola: "community-events", tabla: "community_events", yaNoExiste: "Evento no encontrado" },
+  { cola: "communities", tabla: "communities", yaNoExiste: "Comunidad no encontrada" },
+  { cola: "requests", tabla: "purchase_requests", yaNoExiste: "Solicitud no encontrada" },
 ];
 
 const REPORTE: Fila = {
@@ -55,8 +59,13 @@ async function abrir(
   pagina: string,
   { rol = "moderator", reportes = [REPORTE], contenido = {}, fallan = [], fallo = FALLO, sinFirmas }: Escena = {},
 ) {
+  /** Los de ese tipo, si la consulta lo pide y el reporte lo dice. */
+  const delTipo = (url: URL) => {
+    const tipo = url.searchParams.get("target_type")?.replace("eq.", "");
+    return reportes.filter(({ target_type }) => !tipo || !target_type || target_type === tipo);
+  };
   const base = {
-    tablas: { user_roles: [{ role: rol }], reports: reportes, ...contenido },
+    tablas: { user_roles: [{ role: rol }], reports: delTipo, ...contenido },
     errores: Object.fromEntries(fallan.map((tabla) => [tabla, fallo])),
   };
   const storage = {
@@ -78,10 +87,19 @@ async function abrir(
   // De los reportes, el servidor solo pide los de seguridad infantil.
   const infantiles = reportes.filter(({ reason }) => reason === "child_safety");
   const servidor = { ...base, tablas: { ...base.tablas, reports: infantiles } };
-  const conFotos = (usuario: { id: string } | null) => ({
-    ...crearSupabaseFalso({ usuario, ...(usuario ? base : servidor) }).cliente,
-    storage,
-  });
+  const conteos: string[] = [];
+  const criticos: string[] = [];
+  const conFotos = (usuario: { id: string } | null) => {
+    const { cliente } = crearSupabaseFalso({
+      usuario, ...(usuario ? base : servidor),
+      alPedir: ({ recurso, url }) => {
+        if (usuario && recurso === "reports") conteos.push(url);
+        if (recurso === "critical_reports") criticos.push(url);
+        return undefined;
+      },
+    });
+    return { ...cliente, storage };
+  };
   const sentry = sentryEspia();
   const { default: Pagina } = await cargarReal<{ default: () => Promise<ReactNode> }>(
     `app/admin/moderation/${pagina}`,
@@ -98,6 +116,7 @@ async function abrir(
           "@/lib/admin/seguridad-infantil",
           "@/lib/chat/attachments",
           "@/lib/comunidades/media",
+          "@/lib/comunidades/group-photo",
           "@/lib/comunidades/eventos/leer-eventos",
           "@/lib/comunidades/eventos/vista-evento",
         ],
@@ -117,6 +136,9 @@ async function abrir(
     html: renderToStaticMarkup(await Pagina()),
     avisados: sentry.captureException.llamadas.map(([, contexto]) => (contexto?.tags as { action: string }).action),
     errores: sentry.captureException.llamadas.map(([error]) => (error as { message?: string } | null)?.message),
+    /** Lo que se pidio de los reportes con la sesion. */
+    pedidos: conteos.map((url) => new URL(url).searchParams),
+    pedidosCriticos: criticos.map((url) => new URL(url).searchParams),
   };
 }
 
@@ -162,6 +184,10 @@ const CON_FOTO: Record<string, Fila> = {
     inicia_at: "2026-12-25T01:30:00Z", termina_at: null, lugar_nombre: "Parque", lugar_direccion: null,
     cancelado_at: null, comunidad: null, creador: null,
   },
+  communities: {
+    nombre: "Comunidad de prueba", descripcion: null, foto_path: FOTO_DE_GRUPO, es_privada: true, is_hidden: true,
+    archived_at: null, miembros_count: 3, administra: null,
+  },
 };
 
 for (const [cola, fila] of Object.entries(CON_FOTO)) {
@@ -176,7 +202,8 @@ for (const [cola, fila] of Object.entries(CON_FOTO)) {
     }
 
     const bien = await abrir(`${cola}/page.tsx`, { contenido });
-    assert.equal(cuantas(bien.html, `src="https://fotos.invalid/${FOTO}"`), 1);
+    const foto = cola === "communities" ? FOTO_DE_GRUPO : FOTO;
+    assert.equal(cuantas(bien.html, `src="https://fotos.invalid/${foto}"`), 1);
     assert.equal(cuantas(bien.html, "Foto no disponible"), 0);
     assert.deepEqual(bien.avisados, []);
   });
@@ -205,6 +232,21 @@ test("reportes criticos: si no se puede leer el historial, lo dice sin tapar los
   assert.deepEqual(avisados, ["critical_reports@historial"]);
 });
 
+test("reportes criticos: cada uno dice si su reporte sigue abierto, se resolvió o se desestimó", async () => {
+  const critico = (numero: number, status: string) => ({
+    id: `00000000-0000-4000-8000-00000000020${numero}`, created_at: "2026-12-21T18:00:00Z", notes: null,
+    authority_notified_at: null, authority_notification_reference: null,
+    report: { ...REPORTE, target_type: "listing", status },
+  });
+  const estados = { pending: "Reporte abierto", reviewed: "Reporte abierto", resolved: "Reporte resuelto", dismissed: "Reporte desestimado" };
+  for (const [status, dice] of Object.entries(estados)) {
+    const { html, pedidosCriticos } = await abrir("critical/page.tsx", { rol: "admin", contenido: { critical_reports: [critico(1, status)] } });
+    assert.equal(cuantas(html, dice), 1, status);
+    for (const otro of new Set(Object.values(estados))) if (otro !== dice) assert.equal(cuantas(html, otro), 0, `${status}: ${otro}`);
+    assert.match(pedidosCriticos[0]?.get("select") ?? "", /report:reports!report_id\([^)]*\bstatus\b/);
+  }
+});
+
 test("reportes criticos: sin ninguno, lo dice", async () => {
   const vacia = await abrir("critical/page.tsx", { rol: "admin" });
   assert.match(vacia.html, /Sin reportes críticos pendientes/);
@@ -223,6 +265,25 @@ test("indice: si no se pudieron contar, ninguna tarjeta dice «Sin pendientes»"
   assert.deepEqual(normal.avisados, []);
 });
 
+test("indice: cuenta la base, sin traer los reportes, y si falla un tipo los demas se siguen contando", async () => {
+  const muchos = Array.from({ length: 1200 }, () => ({ target_type: "listing" }));
+  const { html, pedidos } = await abrir("page.tsx", { reportes: [...muchos, { target_type: "review" }] });
+  assert.match(html, /1200 pendientes/);
+  assert.match(html, /1 pendiente</);
+  assert.equal(pedidos.length, COLAS.length);
+  for (const pedido of pedidos) {
+    assert.equal(pedido.get("limit"), "1", "a las 1000 filas PostgREST corta sin avisar");
+    assert.equal(pedido.get("status"), "eq.pending");
+  }
+
+  const una = await abrir("page.tsx", {
+    reportes: muchos, fallan: ["reports"], fallo: (url) => (url.searchParams.get("target_type") === "eq.review" ? FALLO : undefined),
+  });
+  assert.equal(cuantas(una.html, "No se pudo contar"), 1);
+  assert.match(una.html, /1200 pendientes/);
+  assert.deepEqual(una.avisados, ["reports@moderation"]);
+});
+
 test("indice: si no se pudieron contar los criticos, el admin ve que falta revisarlos", async () => {
   for (const fallo of [SIN_TABLA, FALLO]) {
     const { html, avisados, errores } = await abrir("page.tsx", { rol: "admin", fallan: ["critical_reports"], fallo });
@@ -231,6 +292,10 @@ test("indice: si no se pudieron contar los criticos, el admin ve que falta revis
     // Lo que llega a Sentry dice que paso.
     assert.deepEqual(errores, ["fallo sintetico"], String(fallo.status));
   }
+  // Contesta bien, pero sin el total: tampoco es un cero.
+  const sinTotal = await abrir("page.tsx", { rol: "admin", fallan: ["critical_reports"], fallo: { status: 200, body: [] } });
+  assert.match(sinTotal.html, /No se pudieron contar los reportes críticos/);
+  assert.equal(sinTotal.avisados.length, 1);
 
   const sinCriticos = await abrir("page.tsx", { rol: "admin" });
   assert.equal(cuantas(sinCriticos.html, "/admin/moderation/critical"), 0);

@@ -11,7 +11,7 @@ export default function Loading() {
           <div className="h-11 w-40 skeleton rounded-2xl" />
           <div className="h-4 w-24 skeleton rounded-md" />
         </div>
-        <div className="h-[calc(100dvh-260px-var(--bottom-nav-h))] min-h-[340px] w-full skeleton rounded-3xl md:h-[calc(100dvh-260px)] md:min-h-[440px]" />
+        <div className="h-[calc(100dvh-260px-var(--bottom-nav-h))] min-h-[340px] w-full skeleton rounded-3xl menu-lateral:h-[calc(100dvh-260px)] md:min-h-[440px]" />
       </div>
     </PantallaEnCamino>
   );

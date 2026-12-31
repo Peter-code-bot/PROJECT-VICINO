@@ -3,8 +3,8 @@
  *
  * Encendida, las tiendas que habilitó el equipo: vender no basta. Para los demás, y para todos
  * si está apagada, no existe, igual que «Cobros con tarjeta»; menos para quien ya conectó
- * alguna por su cuenta, que la sigue pudiendo ver, comprobar y soltar. Cada red sale como la
- * tiene la base: aquí no hay estados inventados.
+ * alguna por su cuenta, que la sigue pudiendo ver, comprobar, soltar y quitar. Cada red sale
+ * como la tiene la base: aquí no hay estados inventados.
  */
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
@@ -38,6 +38,8 @@ afterEach(() => {
 
 const SIN_BASE: RespuestaFalsa = { status: 503, body: { code: "PGRST000", message: "sin conexion con la base", details: null, hint: null } };
 const SIN_TABLA: RespuestaFalsa = { status: 404, body: { code: "PGRST205", message: "Could not find the table in the schema cache", details: null, hint: null } };
+/** La base de antes de 20261231001100, que todavía no borra. */
+const NO_BORRA: RespuestaFalsa = { status: 400, body: { code: "42703", message: "column conversaciones_meta.borrada_hasta does not exist", details: null, hint: null } };
 
 const canal = (datos: Fila = {}): Fila => ({
   id: "c1", negocio_id: ANA, plataforma: "messenger", cuenta_id: "500000000000005", pagina_id: "500000000000005", nombre_mostrado: "Panadería Ana",
@@ -95,8 +97,28 @@ test("apagada, quien ya conectó alguna por su cuenta entra y ve solo las que ti
   assert.deepEqual((await dos.lista()).redes, [["instagram", "conectado", "@panaderia"], ["messenger", "desconectado", "Panadería Ana"]]);
   assert.deepEqual((await (await cargar({ numeros: [numero()] })).lista()).redes, [["whatsapp", "conectado", "+52 1 222 555 0101"]]);
   const arbol = textoDe(await dos.Pagina());
-  assert.match(arbol, /Por ahora no se pueden conectar más redes/);
+  assert.match(arbol, /Por ahora no se pueden conectar más redes\. Aquí revisas, desconectas o quitas las que ya tienes\./);
   assert.doesNotMatch(arbol, /Recibe y contesta/);
+});
+
+test("con la base que todavía no borra, ve las suyas como siempre y no se le ofrece quitarlas", async () => {
+  const conQuitar = async (escena: Escena) => {
+    const { Pagina, MisRedes } = await cargar({ canales: [canal({ conexion: "desconectada", conexion_at: "2026-12-24T18:00:00Z" }), DEL_EQUIPO], ...escena });
+    const arbol = await Pagina();
+    const redes = buscarElementos(arbol, MisRedes)[0]?.props?.redes as ConexionDeRed[];
+    return { texto: textoDe(arbol), redes: redes.map(({ red, estado, paraQuitar, siguenHasta }) => [red, estado, paraQuitar, siguenHasta]) };
+  };
+  const deAntes = await conQuitar({ fallos: { conversaciones_meta: NO_BORRA } });
+  assert.deepEqual(deAntes.redes, [["instagram", "conectado", undefined, undefined], ["messenger", "desconectado", undefined, undefined]]);
+  assert.match(deAntes.texto, /Aquí revisas o desconectas las que ya tienes\./);
+  // Ya con la nueva, la suya se puede quitar y la del equipo no.
+  const conLaNueva = await conQuitar({});
+  assert.deepEqual(conLaNueva.redes, [["instagram", "conectado", undefined, undefined], ["messenger", "desconectado", "c1", "23 de enero de 2027"]]);
+  assert.match(conLaNueva.texto, /Aquí revisas, desconectas o quitas las que ya tienes\./);
+  // Si la única suya está en pausa no hay botón de quitar, y arriba no se anuncia.
+  const enPausa = await conQuitar({ canales: [canal({ conexion: "desconectada", conexion_at: "2026-12-24T18:00:00Z", estado: "pausado" })] });
+  assert.deepEqual(enPausa.redes, [["messenger", "desconectado", undefined, "23 de enero de 2027"]]);
+  assert.match(enPausa.texto, /Aquí revisas o desconectas las que ya tienes\./);
 });
 
 test("encendida, quien ya no está en la lista sigue entrando si conectó alguna, y ya no puede conectar", async () => {
@@ -177,6 +199,7 @@ test("con una cuenta conectada la enseña en su red, y solo pide las de esa tien
   ]);
   const suyas = peticiones.filter(({ recurso }) => recurso.startsWith("canales_"));
   assert.deepEqual(suyas.map(({ url }) => new URL(url).searchParams.get("negocio_id")), [`eq.${ANA}`, `eq.${ANA}`]);
-  // Al navegador solo va lo que se pinta: ni los ids de la cuenta en Meta ni el de la fila.
-  assert.doesNotMatch(JSON.stringify(redes), /500000000000005|400000000000004|600000000000006|c1|c3/);
+  // Al navegador va lo que se pinta y, para quitar justo la que se ve, el id de su fila. Los de la cuenta en Meta, no.
+  assert.deepEqual(redes.map(({ paraQuitar }) => paraQuitar), [undefined, "c1", "c3"]);
+  assert.doesNotMatch(JSON.stringify(redes.map((una) => ({ ...una, paraQuitar: undefined }))), /500000000000005|400000000000004|600000000000006|c1|c3/);
 });

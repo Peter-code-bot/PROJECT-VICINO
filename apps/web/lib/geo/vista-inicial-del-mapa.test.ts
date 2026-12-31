@@ -25,9 +25,13 @@ test("la distancia que alguien eligió antes no cambia la vista de quien no tien
 });
 
 test("con zona, o con un enlace que trae la suya, abre ahí como siempre", () => {
-  const cdmx = { lat: 19.4326, lng: -99.1332 };
+  const cdmx = { lat: 19.433, lng: -99.133 };
   assert.deepEqual(queryFromMapParams({}, cdmx, 5_000).bounds, boundsAround(cdmx, 5_000));
   assert.deepEqual(queryFromMapParams({ lat: "19.4326", lng: "-99.1332", radio: "2000" }, null, 10_000).bounds, boundsAround(cdmx, 2_000));
+});
+
+test("un enlace con el punto más fino se lee con tres decimales", () => {
+  assert.deepEqual(queryFromMapParams({ lat: "19.43264", lng: "-99.13321" }, null, 10_000).center, { lat: 19.433, lng: -99.133 });
 });
 
 test("la vista de Puebla pide de una vez el detalle de la zona, no el resumen del país", () => {

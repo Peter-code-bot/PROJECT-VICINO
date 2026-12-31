@@ -1,6 +1,7 @@
 /**
- * Las hojas de Administrar y la foto ampliada del muro en un telefono, con la barra de abajo puesta: los componentes y
- * el CSS de verdad, y las acciones de servidor, el mapa y Next sustituidos. Sin servidor, sin cuentas y sin .env.
+ * Las hojas de Administrar, la foto ampliada del muro y el filtro de categorias en un telefono, con la barra de abajo
+ * puesta: los componentes y el CSS de verdad, y las acciones de servidor, el mapa y Next sustituidos. Sin servidor, sin
+ * cuentas y sin .env.
  *
  * La barra (BottomNav) va despues del contenido en la pagina: una hoja en su misma capa le queda debajo, y la barra
  * tapa los botones que la hoja tenga hasta abajo. A 375 px, «Crear evento» no se podia tocar.
@@ -46,13 +47,23 @@ const SUSTITUTOS: Record<string, string> = {
     export const captureMessage = () => {};`,
   "@/app/(marketplace)/comunidades/actions": `
     export const alternarLike = async () => ({ error: "No se usa en esta prueba" });
-    export const eliminarPublicacion = alternarLike;`,
+    export const eliminarPublicacion = alternarLike;
+    export const editarCentro = () => new Promise(() => {});`,
+  // Lo de adentro del mapa recibe el foco, pero desde la ventana no se ve.
+  "@/components/map/apple-map-container": `
+    export default function Mapa() {
+      return <div style={{ height: 240 }} ref={(caja) => {
+        if (!caja || caja.shadowRoot) return;
+        caja.attachShadow({ mode: "open" }).innerHTML = '<div tabindex="0">Mapa</div>';
+      }} />;
+    }`,
   "@/app/(marketplace)/comunidades/acciones-muro": `
     export const fijarPublicacion = async () => ({ error: "No se usa en esta prueba" });
     export const establecerPublicacionGuardada = fijarPublicacion;`,
   "@/app/(marketplace)/comunidades/acciones-eventos": `
     export const crearEvento = async () => ({ error: "No se usa en esta prueba" });
     export const editarEvento = crearEvento;`,
+  "@/app/(marketplace)/comunidades/acciones-fotos": "export const descartarFotos = async () => {};",
   // De estas hojas, solo la lista de asistentes se pide por su ruta.
   "@/lib/net/segundo-plano": `
     const vecinas = (a, b) =>
@@ -67,22 +78,26 @@ const SUSTITUTOS: Record<string, string> = {
 const ENTRADA = `
   import { createRoot } from "react-dom/client";
   import { AsistentesSheet } from "./components/comunidades/admin/asistentes-sheet";
+  import { MoverCentroSheet } from "./components/comunidades/admin/mover-centro-sheet";
   import { EventoFormSheet } from "./components/comunidades/eventos/evento-form-sheet";
   import { ImagenesPublicacion } from "./components/comunidades/post-card";
   import { BottomNav } from "./components/layout/bottom-nav";
+  import { FiltroCategoriasDrawer } from "./components/shared/filtro-categorias-drawer";
 
   const EVENTO = { id: "e1", titulo: "Limpieza del parque", asistentes_count: ${VAN}, cupo: null };
   const HOJAS = {
     evento: <EventoFormSheet communityId="00000000-0000-4000-8000-000000000001" evento={null} open onClose={() => {}} />,
     asistentes: <AsistentesSheet evento={EVENTO} open onClose={() => {}} />,
     foto: <ImagenesPublicacion rutas={["uno.jpg"]} autorNombre="Ana" />,
+    filtro: <FiltroCategoriasDrawer seleccionadas={[]} onAplicar={() => {}} />,
+    centro: <MoverCentroSheet communityId="c1" centro={{ lat: 19, lng: -98 }} open onClose={() => {}} onMovido={() => {}} />,
   };
   // La barra va despues del contenido, como en app/(marketplace)/layout.tsx.
   window.montar = (cual) =>
     createRoot(document.getElementById("root")).render(<><main>{HOJAS[cual]}</main><BottomNav isVendedor /></>);
 `;
 
-type Hoja = "evento" | "asistentes" | "foto";
+type Hoja = "evento" | "asistentes" | "foto" | "filtro" | "centro";
 type Ventana = Window & { montar: (cual: Hoja) => void };
 
 let script: string;
@@ -134,8 +149,11 @@ test.beforeAll(async () => {
 @source "../components/product/bottom-sheet.tsx";
 @source "../components/layout/bottom-nav.tsx";
 @source "../components/comunidades/admin/asistentes-sheet.tsx";
+@source "../components/comunidades/admin/mover-centro-sheet.tsx";
+@source "../components/comunidades/admin/centro-map.tsx";
 @source "../components/comunidades/eventos";
 @source "../components/comunidades/post-card.tsx";
+@source "../components/shared/filtro-categorias-drawer.tsx";
 @source "../components/ui";`,
   );
   const tailwind = requireLocal("@tailwindcss/postcss") as () => unknown;
@@ -217,4 +235,66 @@ test("Asistentes: «Cargar más» se toca aunque este la barra", async ({ page }
 
   await expect(hoja.getByRole("listitem")).toHaveCount(VAN);
   expect(await pestanasQueAsoman(page)).toEqual([]);
+});
+
+test("Filtro de categorías: con teclado, el foco se queda dentro, sin anillo, y al cerrar regresa", async ({ page }) => {
+  await abrir(page, "filtro");
+  const boton = page.getByTestId("filtro-categorias-trigger");
+  await boton.focus();
+  await page.keyboard.press("Enter");
+
+  const hoja = page.getByRole("dialog", { name: "Categorías" });
+  await expect(hoja).toBeFocused();
+  expect(await hoja.evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).borderRadius])).toEqual(["none", "0px"]);
+
+  // Hacia atrás desde la hoja va a su último botón; de ahí, hacia adelante, al primero.
+  await page.keyboard.press("Shift+Tab");
+  await expect(hoja.getByRole("button", { name: "Aplicar" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(hoja.getByRole("button", { name: "Cerrar" })).toBeFocused();
+
+  await page.keyboard.press("Escape");
+  await expect(hoja).toHaveCount(0);
+  await expect(boton).toBeFocused();
+});
+
+test("Mover el centro: con teclado se llega al mapa y a cada botón encendido, también mientras guarda", async ({ page }) => {
+  await abrir(page, "centro");
+  const hoja = page.getByRole("dialog", { name: "Mover el centro de la comunidad" });
+  await expect(hoja.getByText("Arrastra el pin o toca el mapa para mover el centro")).toBeVisible();
+  await expect(hoja).toBeFocused();
+
+  /** Por dónde pasa el foco en `veces` teclazos. */
+  const recorrer = async (tecla: "Tab" | "Shift+Tab", veces: number) => {
+    const paradas: string[] = [];
+    for (let i = 0; i < veces; i++) {
+      await page.keyboard.press(tecla);
+      // La vuelta que no da la ventana la corrige en el siguiente turno.
+      await page.waitForTimeout(50);
+      paradas.push(await hoja.evaluate((ventana) => {
+        const activo = document.activeElement;
+        if (activo === ventana) return "la ventana";
+        if (!ventana.contains(activo)) return "fuera";
+        return activo!.closest("button") ? activo!.getAttribute("aria-label") ?? activo!.textContent! : "el mapa";
+      }));
+    }
+    return paradas;
+  };
+  const TODAS = ["Cerrar", "Guardar nuevo centro", "Usar mi ubicación actual", "el mapa"];
+  for (const tecla of ["Tab", "Shift+Tab"] as const) {
+    expect([...new Set(await recorrer(tecla, 6))].sort(), tecla).toEqual(TODAS);
+  }
+  const mapa = hoja.getByRole("group", { name: "Mapa para mover el centro" });
+  await mapa.focus();
+  // Las esquinas del mapa, no las de la regla general del foco.
+  expect(await mapa.evaluate((el) => [el.matches(":focus-visible"), getComputedStyle(el).borderRadius])).toEqual([true, "16px"]);
+
+  // Al guardar se apagan todos los botones: queda el mapa.
+  await hoja.getByRole("button", { name: "Guardar nuevo centro" }).click();
+  await expect(hoja.getByRole("button", { name: "Guardar nuevo centro" })).toBeDisabled();
+  for (const tecla of ["Tab", "Shift+Tab"] as const) {
+    const paradas = await recorrer(tecla, 4);
+    expect(paradas, tecla).toContain("el mapa");
+    expect(paradas, tecla).not.toContain("fuera");
+  }
 });

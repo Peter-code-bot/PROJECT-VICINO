@@ -44,6 +44,9 @@
  *   y de sus fotos (RUTA_DE_CHAT).
  * - Los parametros que la CDN de Vercel anade a la query de una ruta dinamica
  *   (nxtP<segmento>, nxtI<segmento>): repiten la ruta, dispositivo incluido.
+ *
+ * Un ? o un # codificados (%3F, %23, %253F) cuentan como los de verdad: lo que
+ * va detras se revisa con las mismas reglas.
  */
 
 import { REDACTADO, esClaveDeUbicacion, sinUuids } from "./saneo-coordenadas";
@@ -110,6 +113,12 @@ const PARAMETROS_CON_LLAVE: ReadonlySet<string> = new Set([
   "boleto",
   "conexion",
 ]);
+/** Y todo parametro que se llame token o secreto, solo o con apellido: long_lived_token, pageToken. */
+const CLAVE_DE_LLAVE = /(?:^|[^a-z])(?:token|secret)$/;
+
+function esLlave(clave: string): boolean {
+  return PARAMETROS_CON_LLAVE.has(clave.toLowerCase()) || CLAVE_DE_LLAVE.test(clave.replace(/([a-z\d])([A-Z])/g, "$1_$2").toLowerCase());
+}
 
 /**
  * El segmento del dispositivo en la ruta del servicio web de Apple Wallet, en
@@ -147,7 +156,7 @@ export function esParametroFuera(clave: string): boolean {
     esClaveDeUbicacion(clave) ||
     PARAMETROS_DE_PERSONA.has(limpia.toLowerCase()) ||
     PARAMETROS_DE_PAGO.has(limpia.toLowerCase()) ||
-    PARAMETROS_CON_LLAVE.has(limpia.toLowerCase()) ||
+    esLlave(limpia) ||
     PARAMETRO_DE_RUTA_DE_NEXT.test(limpia)
   );
 }
@@ -239,8 +248,13 @@ function esRutaDeAdmin(ruta: string): boolean {
   return RUTA_DE_ADMIN.test(normalizarRuta(ruta));
 }
 
-function antesDeQuery(url: string): string {
-  return url.split(/[?#]/, 1)[0] ?? "";
+/** Donde acaba la ruta: en ? o #, tal cual o codificados una o mas veces. */
+const FIN_DE_RUTA = /[?#]|%(?:25)*(?:3f|23)/i;
+const FIN_DE_RUTA_CODIFICADO = /%((?:25)*)(?:3f|23)/i;
+
+/** La ruta sola: sin query ni fragmento, vengan escritos como vengan. */
+export function antesDeQuery(url: string): string {
+  return url.split(FIN_DE_RUTA, 1)[0] ?? "";
 }
 
 /** Ruta /admin o /admin/..., con o sin host, metodo, query o variantes codificadas. */
@@ -261,12 +275,16 @@ export function pareceUrl(texto: string): boolean {
   return PARECE_URL.test(texto);
 }
 
-/** El valor de un parametro si es otra URL (codificada una o dos veces, %2F o %252F). */
+/**
+ * El valor de un parametro si es otra URL (codificada una o dos veces, %2F o
+ * %252F), o si lleva su propia query aunque no empiece con una barra.
+ */
 function urlDelValor(valor: string): string | undefined {
   const una = decodificarSeguro(valor);
   if (pareceUrl(una)) return una;
   const dos = decodificarSeguro(una);
-  return dos !== una && pareceUrl(dos) ? dos : undefined;
+  if (dos !== una && pareceUrl(dos)) return dos;
+  return FIN_DE_RUTA.test(una) ? una : undefined;
 }
 
 function sanearValorDelPar(valor: string, profundidad: number): string {
@@ -308,6 +326,23 @@ function filtrarPares(texto: string, profundidad: number): string {
  */
 const PERSONA_DE_GRAPH = /((?:^|[\\/])v\d+\.\d+[\\/]+)\d{5,32}$/i;
 
+/**
+ * La URL con su primer ? o # codificado escrito tal cual, y lo de detras
+ * decodificado las mismas veces: /buscar%3Fq%3Dpan se lee /buscar?q=pan.
+ * undefined si no lleva ninguno. Codificado mas veces de las que se desanidan,
+ * lo de detras no se puede revisar: queda la ruta sola, sin ?.
+ */
+function conSuQueryALaVista(ruta: string, resto: string): string | undefined {
+  const corte = FIN_DE_RUTA_CODIFICADO.exec(ruta);
+  if (!corte) return undefined;
+  const base = ruta.slice(0, corte.index);
+  const vueltas = (corte[1] ?? "").length / 2 + 1;
+  if (vueltas > PROFUNDIDAD_MAXIMA) return base;
+  let detras = ruta.slice(corte.index + corte[0].length);
+  for (let vuelta = 0; vuelta < vueltas; vuelta++) detras = decodificarSeguro(detras);
+  return `${base}?${detras}${resto.startsWith("?") ? `&${resto.slice(1)}` : resto}`;
+}
+
 function sanearUrlCon(url: string, sinQuery: boolean, profundidad: number): string {
   if (/^data:/i.test(url)) return url;
   const inicioFragmento = url.indexOf("#");
@@ -316,6 +351,12 @@ function sanearUrlCon(url: string, sinQuery: boolean, profundidad: number): stri
   const ruta = inicioQuery === -1 ? sinFragmento : sinFragmento.slice(0, inicioQuery);
   // La ruta se sanea siempre, tenga o no query: el dispositivo de Wallet va en ella.
   const base = sanearRuta(ruta).replace(PERSONA_DE_GRAPH, `$1${REDACTADO}`);
+  const leida = conSuQueryALaVista(base, url.slice(ruta.length));
+  if (leida !== undefined) {
+    const limpia = sanearUrlCon(leida, sinQuery, profundidad);
+    // Sin nada que quitar se queda como llego: ese signo puede ser parte de un nombre.
+    return limpia === leida && leida.includes("?") ? `${base}${url.slice(ruta.length)}` : limpia;
+  }
   if (inicioQuery === -1 && inicioFragmento === -1) return base;
   if (sinQuery || profundidad >= PROFUNDIDAD_MAXIMA || exigeSinQuery(base)) return base;
   const query = inicioQuery === -1 ? undefined : sinFragmento.slice(inicioQuery + 1);

@@ -15,8 +15,8 @@ import test from "node:test";
 import ts from "typescript";
 import { WEB } from "./pruebas/cargar-real";
 
-/** 800 835 4324, (222) 123 45 67, 222.123.4567, 55 1234 5678, 2221234567 o +522221234567. */
-const TELEFONO = /(?<!\d)(?:521?)?(?:\d{10}|(?:\d{3}(?:\) ?|[ .-])\d{3}|\d{2}(?:\) ?|[ .-])\d{4})[ .-]\d{2}[ .-]?\d{2})(?!\d)/;
+/** 800 835 4324, (222) 123 45 67, 222.123.4567, 222 1234567, 55 1234 5678, (55)12345678, 2221234567 o +522221234567. */
+const TELEFONO = /(?<!\d)(?:521?)?(?:\d{10}|(?:\d{3}(?:\) ?|[ .-])\d{3}|\d{2}(?:\) ?|[ .-])\d{4})[ .-]?\d{2}[ .-]?\d{2})(?!\d)/;
 
 /** Las lineas con un telefono que Safari convertiria en enlace. */
 function telefonosSueltos(codigo: string): number[] {
@@ -51,6 +51,8 @@ test("la guardia distingue el telefono suelto del que ya es enlace", () => {
     ["con lada de dos cifras y el final de dos en dos", "<p>55 1234 56 78</p>", [1]],
     ["con el prefijo de México, todo junto", "<p>+522221234567</p>", [1]],
     ["con el prefijo viejo de los celulares", "<p>+5212221234567</p>", [1]],
+    ["con el número sin partir", "<p>222 1234567</p>", [1]],
+    ["con la lada entre paréntesis y todo junto", "<p>(55)12345678 o (222)1234567</p>", [1]],
     ["en un enlace", '<p>Tel. <a href="tel:8008354324">800 835 4324</a>.</p>', []],
     ["en negritas dentro de un enlace", '<a href="tel:8008354324"><b>800 835 4324</b></a>', []],
     ["de ejemplo en un campo", '<input placeholder="222 123 4567" />', []],

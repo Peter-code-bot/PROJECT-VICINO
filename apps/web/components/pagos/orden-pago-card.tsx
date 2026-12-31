@@ -13,6 +13,7 @@ import { fechaAlFinal } from "@/lib/pagos/fechas";
 import { pagosHabilitado } from "@/lib/pagos/flag";
 import { avisoDeTarde, llegoTarde, trasLeer, type Intento, type LlegoTarde } from "@/lib/pagos/llego-tarde";
 import { formatearCentavos } from "@/lib/pagos/montos";
+import { regresoOtro } from "@/lib/pagos/reembolsos";
 import { MOTIVOS_CANCELACION, type EstadoOrden, type MotivoCancelacion, type OrdenPagoVista, type ReclamoVista } from "@/lib/pagos/tipos";
 import { traerALaVista } from "@/lib/traer-a-la-vista";
 import { cn } from "@/lib/utils";
@@ -277,6 +278,7 @@ export function OrdenPagoCard(i: {
         <ReclamoOrden
           ordenId={orden.id}
           reclamo={reclamo}
+          regresaron={regresoOtro(orden, reclamo)}
           chatId={i.chatId}
           userId={i.userId}
           puedeAbrir={tiene("abrir_reclamo")}

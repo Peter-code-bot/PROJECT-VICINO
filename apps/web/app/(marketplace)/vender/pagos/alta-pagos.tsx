@@ -22,7 +22,8 @@ const LO_QUE_PIDE_STRIPE = [
   "Una foto de tu identificación oficial vigente.",
   "A qué te dedicas y qué vendes.",
   "Un teléfono que verán tus clientes: puede ser el de tu negocio.",
-  "Una página donde se vea lo que vendes. Si no tienes, puedes poner el enlace completo de tu perfil de Facebook o Instagram, si se ve sin contraseña.",
+  // Las mismas palabras que la ayuda (lib/ayuda/pago-con-tarjeta.ts, «pagina-web-para-stripe»).
+  "Una página donde se vea lo que vendes. Si no tienes, pon el enlace de tu página pública de VICINO: abre tu perfil, toca los tres puntos y elige «Compartir perfil». Revisa que tengas al menos una publicación activa. También puedes poner el enlace completo de tu página de Facebook o Instagram, si se ve sin contraseña.",
 ] as const;
 
 function textoDeEstado(estado: DatosEstadoAlta): string {

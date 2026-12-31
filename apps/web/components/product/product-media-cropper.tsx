@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import Cropper from "react-easy-crop";
 import { ZoomIn, ZoomOut, RotateCcw, Loader2, Crop } from "lucide-react";
 import { getCroppedProductBlob, type CropArea } from "@/lib/crop-image";
@@ -46,6 +47,22 @@ interface ProductMediaCropperProps {
 /*  Component                                                          */
 /* ------------------------------------------------------------------ */
 
+/** El fotograma que se ve, recortado al encuadre. */
+async function sacarPortada(v: HTMLVideoElement, area: CropArea, signal: AbortSignal): Promise<Blob> {
+  const canvas = document.createElement("canvas");
+  canvas.width = v.videoWidth;
+  canvas.height = v.videoHeight;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("No canvas context");
+  ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+  try {
+    return await getCroppedProductBlob(dataUrl, area, { signal });
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
+
 export function ProductMediaCropper({
   open,
   mediaSrc,
@@ -83,6 +100,8 @@ export function ProductMediaCropper({
   // Escape (y el Atras de Android) = Cancelar, que descarta este archivo a
   // proposito. Mientras guarda no hace nada, igual que el boton deshabilitado.
   useCerrarConEscape(mounted && open && !!mediaSrc && !saving, onCancel);
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(mounted && open && !!mediaSrc, ventanaRef);
 
   // Reset state when a new media source is presented
   useEffect(() => {
@@ -139,6 +158,8 @@ export function ProductMediaCropper({
     }
   }, [mediaType]);
 
+  // Va en onCropAreaChange: onCropComplete no avisa cuando la posición la cambia la app, como «Restablecer», y se entregaba el
+  // encuadre anterior.
   const onCropDone = useCallback(
     (_: unknown, pixels: CropArea) => {
       setCroppedArea(pixels);
@@ -174,20 +195,15 @@ export function ProductMediaCropper({
           return;
         }
 
-        const canvas = document.createElement("canvas");
-        canvas.width = v.videoWidth;
-        canvas.height = v.videoHeight;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          toast.error("No pudimos leer este video, intenta con otro", { duration: 2000 });
-          onCancelRef.current();
-          return;
+        // Sin portada el video sale igual: reintentar da lo mismo, y cancelar lo quita.
+        let portada: Blob | null = null;
+        try {
+          portada = await sacarPortada(v, croppedArea, controller.signal);
+        } catch (err) {
+          if (controller.signal.aborted) return;
+          console.error("Crop failed:", err);
+          toast("No pudimos usar la portada que encuadraste. El video se publica igual.", { duration: 5000 });
         }
-        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
-
-        const portada = await getCroppedProductBlob(dataUrl, croppedArea, { signal: controller.signal });
-        canvas.width = canvas.height = 0;
         if (controller.signal.aborted) return;
         onCropComplete({
           type: "video",
@@ -199,11 +215,7 @@ export function ProductMediaCropper({
     } catch (err) {
       if (controller.signal.aborted) return;
       console.error("Crop failed:", err);
-      setError(
-        mediaType === "video"
-          ? "No se pudo recortar el video. Intenta de nuevo u omite el recorte."
-          : "No se pudo recortar la imagen. Intenta de nuevo o cancela y elige otra.",
-      );
+      setError("No se pudo recortar la imagen. Intenta de nuevo o cancela y elige otra.");
     } finally {
       if (!controller.signal.aborted) setSaving(false);
     }
@@ -226,6 +238,7 @@ export function ProductMediaCropper({
     <div
       className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
       data-modal-open="true"
+      ref={ventanaRef}
       role="dialog"
       aria-modal="true"
       aria-label="Ajustar foto o video"
@@ -234,7 +247,7 @@ export function ProductMediaCropper({
       // proposito. Un toque accidental fuera no debe publicar ni borrar nada.
     >
       <div
-        className="bg-card w-full max-w-md rounded-3xl overflow-hidden shadow-2xl border border-border acostado:grid acostado:h-full acostado:max-w-2xl acostado:grid-cols-2 acostado:grid-rows-[auto_auto_auto_1fr] acostado:overflow-y-auto"
+        className="bg-card w-full max-w-md max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] rounded-3xl overflow-hidden overflow-y-auto shadow-2xl border border-border acostado:grid acostado:h-full acostado:max-w-2xl acostado:grid-cols-2 acostado:grid-rows-[auto_auto_auto_1fr]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -247,11 +260,11 @@ export function ProductMediaCropper({
         </div>
 
         {/* El cuadro del recorte cede alto cuando la pantalla es baja, y con el telefono acostado va a la izquierda con
-            los controles al lado: esta ventana no se desplaza, y lo que quedaba fuera (el titulo, «Cancelar» y el boton de
-            aceptar) no se podia tocar. */}
+            los controles al lado: el titulo, «Cancelar» y el boton de aceptar se ven sin desplazar la ventana. Con la letra
+            grande del telefono no cabe todo, y entonces se desplaza. */}
         {/* Video branch */}
         {mediaType === "video" ? (
-          <div ref={contenedorRef} className="relative w-full aspect-square min-h-40 max-h-[calc(100dvh-22rem)] bg-black acostado:col-start-1 acostado:row-start-1 acostado:row-span-4 acostado:h-full acostado:max-h-none acostado:aspect-auto">
+          <div ref={contenedorRef} className="relative w-full aspect-square min-h-40 max-h-[calc(100dvh-22rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] bg-black acostado:col-start-1 acostado:row-start-1 acostado:row-span-4 acostado:h-full acostado:max-h-none acostado:aspect-auto">
             <Cropper
               video={mediaSrc}
               crop={crop}
@@ -261,7 +274,7 @@ export function ProductMediaCropper({
               showGrid={true}
               onCropChange={setCrop}
               onZoomChange={setZoom}
-              onCropComplete={onCropDone}
+              onCropAreaChange={onCropDone}
               onMediaLoaded={handleMediaLoaded}
               minZoom={1}
               maxZoom={3}
@@ -280,7 +293,7 @@ export function ProductMediaCropper({
             />
           </div>
         ) : (
-          <div className="relative w-full aspect-square min-h-40 max-h-[calc(100dvh-18rem)] bg-black acostado:col-start-1 acostado:row-start-1 acostado:row-span-4 acostado:h-full acostado:max-h-none acostado:aspect-auto">
+          <div className="relative w-full aspect-square min-h-40 max-h-[calc(100dvh-18rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] bg-black acostado:col-start-1 acostado:row-start-1 acostado:row-span-4 acostado:h-full acostado:max-h-none acostado:aspect-auto">
             <Cropper
               image={mediaSrc}
               crop={crop}
@@ -290,7 +303,7 @@ export function ProductMediaCropper({
               showGrid={true}
               onCropChange={setCrop}
               onZoomChange={setZoom}
-              onCropComplete={onCropDone}
+              onCropAreaChange={onCropDone}
               minZoom={1}
               maxZoom={3}
               mediaProps={{

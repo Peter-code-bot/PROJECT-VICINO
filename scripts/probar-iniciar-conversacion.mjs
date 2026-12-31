@@ -132,8 +132,11 @@ console.log(`usuarios de esta corrida: ${comprador.email}, ${otro.email}, ${glot
   check("D. contacto ignora la clave: message_id null, repetida false", g.status === 200 && g.body.message_id === null && g.body.repetida === false, JSON.stringify(g.body));
   const forja = await rest(comprador.token, "messages", { method: "POST", body: JSON.stringify({ chat_id: r1.body.chat_id, autor_id: comprador.id, texto: "aviso falso", message_type: "purchase_intent" }) });
   check("D. INSERT directo con message_type purchase_intent: 42501", forja.status === 403 || forja.body?.code === "42501", `${forja.status} ${forja.body?.code ?? ""}`);
-  const forja2 = await rest(comprador.token, "messages", { method: "POST", body: JSON.stringify({ chat_id: r1.body.chat_id, autor_id: comprador.id, texto: "con clave", clave_idempotencia: crypto.randomUUID() }) });
-  check("D. INSERT directo con clave_idempotencia: 42501", forja2.status === 403 || forja2.body?.code === "42501", `${forja2.status} ${forja2.body?.code ?? ""}`);
+  // Desde 20261231006400 un mensaje normal lleva su clave: el segundo intento no guarda otro.
+  const conClave = JSON.stringify({ chat_id: r1.body.chat_id, autor_id: comprador.id, texto: "con clave", clave_idempotencia: crypto.randomUUID() });
+  const uno = await rest(comprador.token, "messages", { method: "POST", body: conClave });
+  const otraVez = await rest(comprador.token, "messages", { method: "POST", body: conClave });
+  check("D. INSERT directo con clave_idempotencia: entra una vez y la segunda da 23505", uno.status === 201 && otraVez.body?.code === "23505", `${uno.status} ${otraVez.status} ${otraVez.body?.code ?? ""}`);
   const normal = await rest(comprador.token, "messages", { method: "POST", body: JSON.stringify({ chat_id: r1.body.chat_id, autor_id: comprador.id, texto: "hola, sigue disponible?" }) });
   check("D. INSERT directo de texto normal sigue entrando (sendMessage)", normal.status === 201, `${normal.status} ${normal.body?.code ?? ""}`);
 }

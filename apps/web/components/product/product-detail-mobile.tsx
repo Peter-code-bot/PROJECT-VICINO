@@ -12,7 +12,6 @@ import { GalleryTopBar } from "./gallery-top-bar";
 import { ListingStatusBanner } from "./listing-status-banner";
 import { LocationBanner } from "./location-banner";
 import { MetaRow } from "./meta-row";
-import { NegociablePill } from "./negociable-pill";
 import { PaymentChips } from "./payment-chips";
 import { PreviewBanner } from "./preview-banner";
 import { ProductGalleryCarousel } from "./product-gallery-carousel";
@@ -86,7 +85,6 @@ export function ProductDetailMobile({
           savedSizes={product.gallery_sizes}
           productId={product.id}
         />
-        {product.precio_negociable && <NegociablePill />}
       </div>
 
       <div className="flex flex-col gap-5 px-4 py-5">
@@ -111,6 +109,10 @@ export function ProductDetailMobile({
                 size="lg"
                 className="text-3xl"
               />
+              {/* Con palabras y no con el listón: aquí la flecha de regresar va en esa misma esquina de la foto y lo tapaba. */}
+              {product.precio_negociable && (
+                <span className="rounded-full bg-brand-tint px-3 py-1 text-sm font-semibold text-brand-texto">Negociable</span>
+              )}
             </div>
           </div>
         </div>

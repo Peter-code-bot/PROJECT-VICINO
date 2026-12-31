@@ -18,6 +18,7 @@ const mocks: Record<string, string> = {
   "next/dynamic": `import React from 'react';export default function dynamic(){return function Map({lat,lng,onMove}){return <div style={{height:200}}><output data-testid="map-point">{lat},{lng}</output><button onClick={()=>onMove(19.08,-98.23)}>Elegir punto</button></div>}}`,
   "@/lib/geo/cobertura": `export const useReglaCobertura=()=>({modo:'pais'});`,
   "@/lib/haptics": `export const hapticSelection=async()=>{};`,
+  "@/lib/observability/reportar": `export const reportarError=()=>{};`,
   "@/lib/geo/apple-geocoder": `export async function reverseGeocodeWithApple(lat,lng,signal){const f=window.f;const label={name:'Dirección GPS',fullName:'Dirección GPS, Puebla'};if(f.labels==='pending')return new Promise(resolve=>f.labelsPending.push({resolve,signal}));if(f.labels==='slow'){f.labelStarted=performance.now();await new Promise(resolve=>setTimeout(resolve,4000));f.labelFinished=performance.now()}return label;}`,
   "@/lib/geo/location-search": `export const clasificarResultado=p=>Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&p.lat>=14.5&&p.lat<=32.8?'ok':'coordenadas';export async function searchLocations(query){window.f.searchCalls++;if(window.f.search==='pending')return new Promise(resolve=>window.f.searchPending.push({query,resolve}));if(window.f.search==='throw')throw new Error('offline');if(window.f.search==='error')return {results:[],outOfCoverage:false,error:'unavailable'};return {results:[],outOfCoverage:false}};export const resolveLocationCoordinates=async p=>p;`,
 };
@@ -112,7 +113,7 @@ async function main() {
     console.log('PASS late labels after recent, map selection and closing cannot overwrite state');
     await reset();await open();await page.evaluate(()=>{(window as any).f.labels='pending'});await gps();await expect.poll(cookie).toContain('19.072,-98.224');
     await expect(dialog().getByRole('textbox')).toHaveValue('Mi ubicación');await dialog().getByRole('textbox').fill('Texto conservado');await page.evaluate(()=>{for(const item of (window as any).f.labelsPending)item.resolve({name:'Nuevo nombre',fullName:'Nuevo nombre'})});await expect(dialog().getByRole('textbox')).toHaveValue('Texto conservado');
-    await reset();await open();await dialog().getByRole('button',{name:/Usar mi ubicación actual/}).click();await page.evaluate(()=>{(window as any).f.gps.at(-1).fail({code:1})});await expect(dialog().getByText('Permiso de ubicación denegado')).toBeVisible();assert.ok((await cookie()).includes('19.040,-98.200'));
+    await reset();await open();await dialog().getByRole('button',{name:/Usar mi ubicación actual/}).click();await page.evaluate(()=>{(window as any).f.gps.at(-1).fail({code:1})});await expect(dialog().getByText('No tenemos permiso para usar tu ubicación')).toBeVisible();assert.ok((await cookie()).includes('19.040,-98.200'));
     console.log('PASS typed search survives enrichment; denied GPS preserves previous zone');
     for(const code of [2,3]){
       await reset();await open();await dialog().getByRole('button',{name:/Usar mi ubicación actual/}).click();await page.evaluate((code: number)=>{(window as any).f.gps.at(-1).fail({code})},code);

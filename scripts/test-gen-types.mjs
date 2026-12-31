@@ -5,6 +5,7 @@
 //
 //   node --test scripts/test-gen-types.mjs
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { motivoDelFallo } from './lib/fallo-cli-supabase.mjs';
@@ -50,4 +51,13 @@ test('el token se tacha si el CLI lo repite, y la linea se recorta', () => {
   assert.ok(!motivo.includes(TOKEN), motivo);
   assert.match(motivo, /^token \*\*\* invalido/);
   assert.ok(motivo.length <= 200, `mide ${motivo.length}`);
+});
+
+test('el CLI se pide con su version exacta: una nueva no entra sin que nadie la revise', () => {
+  const guion = readFileSync(new URL('./gen-types.mjs', import.meta.url), 'utf8');
+  const pedidas = [...guion.matchAll(/'supabase@([^']+)'/g)].map(([, version]) => version);
+  assert.equal(pedidas.length, 1, `se pide ${pedidas.length} veces`);
+  assert.match(pedidas[0], /^\d+\.\d+\.\d+$/);
+  // La 4 ya no acepta --project-id: al subir de version mayor, los dos cambian juntos.
+  assert.equal(guion.includes("'--project-id'"), Number(pedidas[0].split('.')[0]) < 4);
 });

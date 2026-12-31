@@ -8,6 +8,7 @@
  *   cuota de 5K errores al mes. "ResizeObserver loop" lo emite el navegador
  *   cuando un observador no alcanza a entregar en un cuadro; "Non-Error promise
  *   rejection captured" es un rechazo con algo que no es un Error, sin pila.
+ *   "A network error occurred.", tal cual, es un recurso que no bajo por la red.
  *   Tampoco el aviso de redirect() de Next (esAvisoDeRedireccion).
  * - Todo lo demas sale saneado (sanearEvento): sin coordenadas, sin la busqueda
  *   del panel de admin, sin cuerpos ni cookies. Nunca null por el saneo.
@@ -15,7 +16,7 @@
 
 import { sanearEvento, type EventoSaneable } from "./saneo-ubicacion";
 
-const RUIDO_CONOCIDO = /ResizeObserver loop|Non-Error promise rejection captured/;
+const RUIDO_CONOCIDO = /ResizeObserver loop|Non-Error promise rejection captured|^(?:NetworkError: )?A network error occurred\.$/;
 
 /** Lo que se lee de la pista (EventHint) que el SDK pasa a beforeSend. */
 export interface PistaDeError {

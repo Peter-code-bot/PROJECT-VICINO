@@ -30,7 +30,7 @@ const TARJETAS: Record<string, (cuenta: Cuenta) => ReactElement> = {
     id: ID, titulo: "Pan", precio: 20, imagen: null, categoria: "comida", slug: "pan", rating: 0, reviewsCount: 0,
     vendedor: { nombre: "Ana", trust_level: trust_level as "nuevo", is_verified },
   }),
-  "las filas de Inicio": (cuenta) => createElement(ProductCarousel, { products: [{ ...publicacion, profiles: perfil(cuenta) }] }),
+  "las filas de Inicio": (cuenta) => createElement(ProductCarousel, { fila: "recientes", products: [{ ...publicacion, profiles: perfil(cuenta) }] }),
   "«Cerca de ti»": ({ is_verified, trust_level }) => createElement(LocationBar, {
     managed: true, hayUbicacionEnServidor: true,
     productosIniciales: [{

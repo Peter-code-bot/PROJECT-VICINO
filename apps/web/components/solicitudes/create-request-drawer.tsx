@@ -18,10 +18,16 @@ import "@/lib/respaldo-de-inert";
 import { createPortal } from "react-dom";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import dynamic from "next/dynamic";
 import Image from "next/image";
+import { bajarPestana } from "@/components/home/pestana-diferida";
 
-const DeliveryMap = dynamic(() => import("@/components/map/delivery-map"), { ssr: false });
+const bajarMapa = bajarPestana(() => import("@/components/map/delivery-map").then((m) => m.default), {
+  aviso: "No pudimos cargar el mapa. Revisa tu conexión e intenta de nuevo.",
+  action: "pedir",
+});
+const DeliveryMap = dynamic(bajarMapa, { ssr: false });
 
 interface CategorySelection {
   slug: string;
@@ -100,9 +106,22 @@ export function CreateRequestDrawer({
   const [error, setError] = useState<string | null>(null);
   const [locationData, setLocationData] = useState(alAbrir.locationData);
 
+  // Al elegir la foto, su campo deja el lugar al botón de quitarla, y al revés: si el foco estaba ahí, pasa a lo que quedó.
+  const lugarDeLaFoto = useRef<HTMLDivElement>(null);
+  const focoEnLaFoto = useRef(false);
+  const cambiarFoto = (foto: File | null) => {
+    focoEnLaFoto.current = lugarDeLaFoto.current?.contains(document.activeElement) ?? false;
+    setImageFile(foto);
+  };
+  useEffect(() => {
+    if (!focoEnLaFoto.current) return;
+    focoEnLaFoto.current = false;
+    lugarDeLaFoto.current?.querySelector<HTMLElement>("button, input")?.focus({ preventScroll: true });
+  }, [imagePreview]);
+
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) setImageFile(file);
+    if (file) cambiarFoto(file);
   };
 
   useEffect(() => {
@@ -242,6 +261,8 @@ export function CreateRequestDrawer({
     onClose(seToco && !unresolved ? escrito : null);
   };
   useCerrarConEscape(true, closeDrawer);
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(mounted, ventanaRef);
 
   if (!mounted) return null;
 
@@ -259,13 +280,14 @@ export function CreateRequestDrawer({
 
       {/* Drawer */}
       <div
+        ref={ventanaRef}
         role="dialog"
         aria-modal="true"
         aria-label="Nueva solicitud"
         className="relative flex flex-col w-full h-[100dvh] bg-card shadow-2xl animate-slide-up rounded-none md:h-auto md:max-h-[90vh] md:max-w-lg md:rounded-3xl border-t border-border/50"
       >
         {/* Handle */}
-        <div className="shrink-0 sticky top-0 z-10 bg-card rounded-none md:rounded-t-3xl pt-2 pb-3">
+        <div className="shrink-0 sticky top-0 z-10 bg-card rounded-none md:rounded-t-3xl pt-[calc(env(safe-area-inset-top)+0.5rem)] pb-3 md:pt-2">
           <div className="mx-auto mt-2 mb-3 h-1.5 w-12 rounded-full bg-muted-foreground/30 md:hidden" />
           <div className="flex items-center justify-between px-5">
             <h2 className="font-heading text-lg font-bold text-foreground">
@@ -275,7 +297,7 @@ export function CreateRequestDrawer({
               type="button"
               onClick={closeDrawer}
               aria-label="Cerrar"
-              className="h-8 w-8 rounded-full flex items-center justify-center bg-muted hover:bg-muted/80 transition-colors"
+              className="relative h-8 w-8 rounded-full flex items-center justify-center bg-muted hover:bg-muted/80 transition-colors after:absolute after:-inset-1.5 after:content-['']"
             >
               <X className="h-4 w-4 text-muted-foreground" />
             </button>
@@ -330,7 +352,7 @@ export function CreateRequestDrawer({
 
             {/* Selected chips */}
             {categories.length > 0 && (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-x-2 gap-y-3">
                 {categories.map((cat) => (
                   <div
                     key={cat.slug}
@@ -345,7 +367,8 @@ export function CreateRequestDrawer({
                           prev.filter((c) => c.slug !== cat.slug)
                         )
                       }
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-full transition-colors hover:bg-destructive/15"
+                      // Se ve de 24 px y se toca en 44, hacia el nombre de su propia categoría.
+                      className="relative inline-flex h-6 w-6 items-center justify-center rounded-full transition-colors hover:bg-destructive/15 after:absolute after:-left-3 after:-right-2 after:-inset-y-2.5 after:content-['']"
                     >
                       <X className="h-3 w-3" strokeWidth={2.5} />
                     </button>
@@ -490,7 +513,7 @@ export function CreateRequestDrawer({
           </div>
 
           {/* Image */}
-          <div className="space-y-1.5">
+          <div ref={lugarDeLaFoto} className="space-y-1.5">
             <label className="text-sm font-medium text-foreground/80">
               Foto de referencia{" "}
               <span className="text-muted-foreground font-normal">
@@ -510,7 +533,7 @@ export function CreateRequestDrawer({
                 <button
                   type="button"
                   onClick={() => {
-                    setImageFile(null);
+                    cambiarFoto(null);
                     setImagePreview(null);
                   }}
                   aria-label="Quitar foto"
@@ -522,13 +545,14 @@ export function CreateRequestDrawer({
                 </button>
               </div>
             ) : (
-              <label className="flex h-20 w-20 cursor-pointer items-center justify-center rounded-xl border-2 border-dashed border-border hover:border-foreground/30 transition-colors">
+              <label className="relative flex h-20 w-20 cursor-pointer items-center justify-center rounded-xl border-2 border-dashed border-border hover:border-foreground/30 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[color:var(--ring)]">
                 <ImagePlus className="h-6 w-6 text-muted-foreground" />
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   onChange={handleImageSelect}
-                  className="hidden"
+                  aria-label="Agregar foto de referencia"
+                  className="sr-only"
                 />
               </label>
             )}

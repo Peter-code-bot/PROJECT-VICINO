@@ -28,8 +28,8 @@ function Retry({ onRetry }: { onRetry: () => void }) {
   return <div role="alert" className="py-6 text-sm text-fg"><p>No pudimos cargar las solicitudes.</p><button type="button" className="mt-2 min-h-11 underline underline-offset-4" onClick={onRetry}>Reintentar</button></div>;
 }
 /** `alto`: el de las tarjetas que vienen, para que al llegar no muevan nada. */
-function Skeleton({ alto = "h-[19.65rem] sm:h-[21.65rem]" }: { alto?: string }) {
-  return <div className="flex gap-3 overflow-hidden" aria-label="Cargando solicitudes" aria-busy="true">{[1,2,3].map(i => <div key={i} className={`${alto} w-40 shrink-0 animate-pulse rounded-2xl bg-bg-elev-2 sm:w-48`} />)}</div>;
+function Skeleton({ alto = "h-[calc(9.65rem+var(--tarjeta-en-fila))]" }: { alto?: string }) {
+  return <div className="flex gap-3 overflow-hidden" aria-label="Cargando solicitudes" aria-busy="true">{[1,2,3].map(i => <div key={i} className={`${alto} w-(--tarjeta-en-fila) shrink-0 animate-pulse rounded-2xl bg-bg-elev-2`} />)}</div>;
 }
 function CategoryRowContent({ zone, category, onNavigate }: { zone: RequestZone; category: Category | null; onNavigate: () => void }) {
   const page = useRequestPage(zone, category?.slug ?? null);
@@ -43,7 +43,7 @@ function RequestStrip({ requests, category, scope, onNavigate, accion }: { reque
   // Embla itself needs IntersectionObserver. Keep horizontal navigation usable
   // with native scrolling on the same browsers that need our proximity fallback.
   if (typeof IntersectionObserver === "undefined") return <div className="-mx-4 overflow-x-auto px-4" data-no-page-swipe>
-    <div className="flex gap-3">{requests.map(request => <div key={request.id} className="w-40 shrink-0 sm:w-48"><RequestCard data={request} category={category} onNavigate={onNavigate} accion={accion} /></div>)}</div>
+    <div className="flex gap-3">{requests.map(request => <div key={request.id} className="w-(--tarjeta-en-fila) shrink-0"><RequestCard data={request} category={category} onNavigate={onNavigate} accion={accion} /></div>)}</div>
   </div>;
   return <RequestCarousel requests={requests} category={category} scope={scope} onNavigate={onNavigate} accion={accion} />;
 }
@@ -93,7 +93,7 @@ function CategoryRow({ zone, category, eager = false, onViewMore, onNavigate }: 
   }, [active]);
   return <section ref={row} data-request-row={category?.slug ?? "all"} onFocusCapture={event => { if (!active && event.target.matches(":focus-visible")) activate.current(true); }}>
     <div className="mb-3 flex items-center justify-between gap-3"><h2 className="font-heading text-base font-bold text-fg">{category?.nombre ?? "Recientes"}</h2><button type="button" onClick={onViewMore} className="min-h-10 px-2 text-sm font-medium underline underline-offset-4">Ver más<span className="sr-only"> {category?.nombre ?? "solicitudes recientes"}</span></button></div>
-    <div className="min-h-[19.65rem] sm:min-h-[21.65rem]">{active ? <CategoryRowContent zone={zone} category={category} onNavigate={onNavigate} /> : <Skeleton />}</div>
+    <div className="min-h-[calc(9.65rem+var(--tarjeta-en-fila))]">{active ? <CategoryRowContent zone={zone} category={category} onNavigate={onNavigate} /> : <Skeleton />}</div>
   </section>;
 }
 /** Para quien vende: lo que piden en su zona de las categorias que ya vende. A los demas no les sale. */
@@ -106,9 +106,9 @@ function Oportunidades({ zone, userId, esVendedor, onNavigate }: { zone: Request
       {requests?.length === OPORTUNIDADES_MAX && <p className="text-sm text-fg-muted">Las {OPORTUNIDADES_MAX} más nuevas</p>}
     </div>
     {/* Más alto que las otras filas: estas tarjetas llevan el botón «Ofrecer». Sin nada que enseñar, el lugar se cierra. */}
-    <div className={`transition-[min-height] duration-300 motion-reduce:transition-none ${cargando || requests?.length ? "min-h-[22.275rem] sm:min-h-[24.275rem]" : "min-h-0"}`}>
+    <div className={`transition-[min-height] duration-300 motion-reduce:transition-none ${cargando || requests?.length ? "min-h-[calc(12.275rem+var(--tarjeta-en-fila))]" : "min-h-0"}`}>
       {requests?.length ? <RequestStrip requests={requests} scope={`${zone.cacheScope}:oportunidades`} onNavigate={onNavigate} accion="Ofrecer" />
-        : cargando ? <Skeleton alto="h-[22.275rem] sm:h-[24.275rem]" />
+        : cargando ? <Skeleton alto="h-[calc(12.275rem+var(--tarjeta-en-fila))]" />
         : error ? <Retry onRetry={retry} />
         : <p className="py-4 text-sm text-fg-muted">Por ahora nadie cerca de ti pide lo que vendes.</p>}
     </div>

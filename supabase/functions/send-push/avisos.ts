@@ -8,6 +8,7 @@ const ruta = (base: string, id: unknown, lista: string): string =>
   typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id) ? `${base}/${id}` : lista;
 
 const abrirCita = (data: Datos): string => ruta("/citas", data.appointment_id, "/citas");
+const abrirChat = (data: Datos): string => ruta("/chat", data.chat_id, "/chat");
 const abrirSolicitud = (data: Datos): string => ruta("/solicitudes", data.request_id, "/?feed=solicitudes");
 
 /** La pagina del evento; si falta su id, la de su comunidad. */
@@ -34,6 +35,7 @@ export const AVISOS_DE_LA_CAMPANA: ReadonlyMap<string, AvisoDeLaCampana> = new M
   ["recordatorio_cita_1d", { interruptor: "ventas", abre: abrirCita }],
   ["recordatorio_cita_1h", { interruptor: "ventas", abre: abrirCita }],
   ["solicitud_oferta", { interruptor: "ventas", abre: abrirSolicitud }],
+  ["recordatorio_cliente", { interruptor: "ventas", abre: abrirChat }],
   ["comunidad_evento_recordatorio", { interruptor: "comunidades", abre: abrirEvento }],
 ]);
 
@@ -46,7 +48,9 @@ export const interruptorDelMensaje = (mensaje: Datos): "chat" | "ventas" =>
   mensaje.es_aviso_automatico !== true && (mensaje.message_type ?? "user_text") === "user_text" ? "chat" : "ventas";
 
 /** Como empieza el mensaje que deja una cita nueva: avisarCitaEnChat (apps/web/app/(marketplace)/chat/actions.ts). */
-export const CITA_EN_EL_CHAT = 'Agende una cita para "';
+export const CITA_EN_EL_CHAT = 'Agendé una cita para "';
+/** Como empezaba antes de 20261231002500: lo manda todavia quien no ha recargado la app. */
+export const CITA_EN_EL_CHAT_ANTES = 'Agende una cita para "';
 
 /**
  * Los mensajes de un hecho que ya suena con su propia fila, que dice mas: la venta por confirmar
@@ -56,7 +60,8 @@ export const CITA_EN_EL_CHAT = 'Agende una cita para "';
  */
 export const yaSuenaPorOtroLado = ({ message_type, es_aviso_automatico, texto }: Datos): boolean =>
   message_type === "sale_proposed" ||
-  (message_type === "user_text" && es_aviso_automatico === true && String(texto).startsWith(CITA_EN_EL_CHAT));
+  (message_type === "user_text" && es_aviso_automatico === true &&
+    [CITA_EN_EL_CHAT, CITA_EN_EL_CHAT_ANTES].some((inicio) => String(texto).startsWith(inicio)));
 
 // El cliente de supabase-js se usa solo por su forma: from().select()...
 // deno-lint-ignore no-explicit-any
@@ -167,21 +172,70 @@ export async function leerTelefonos(db: Db, userId: string): Promise<string[]> {
     .eq("user_id", userId)
     .order("registrado_en", { ascending: false })
     .limit(TOPE_TELEFONOS);
-  if (error) throw new Error(`Could not read devices: ${error.code ?? error.message}`);
+  if (error) throw Object.assign(new Error(`Could not read devices: ${error.code ?? error.message}`), { code: error.code });
   return data.map((fila: { token: string }) => fila.token);
+}
+
+/** Lo que se espera a un dato de la venta: si tarda, el aviso sale sin el. */
+const TOPE_DE_LA_VENTA_MS = 3_000;
+
+/** Los id que contesta, o ninguno si no hay o no se pudo leer. Nunca lanza. */
+// deno-lint-ignore no-explicit-any
+async function idsDe(que: string, consulta: any): Promise<string[]> {
+  try {
+    const { data, error } = await consulta.abortSignal(AbortSignal.timeout(TOPE_DE_LA_VENTA_MS));
+    if (error) throw error;
+    return (data ?? []).map((fila: { id: string }) => fila.id);
+  } catch (error) {
+    console.warn("send-push: la venta se avisa sin saber", que, (error as { code?: unknown })?.code || "sin respuesta");
+    return [];
+  }
+}
+
+/** Lo que abre una venta: su chat; si no lo guardo, el de esas dos personas; si no tienen, el historial. */
+export async function abrirVenta(db: Db, { chat_id, buyer_id, seller_id }: Datos): Promise<string> {
+  const chat = chat_id ?? (await idsDe("su chat", db.from("chats").select("id").or(
+    `and(comprador_id.eq.${buyer_id},vendedor_id.eq.${seller_id}),and(comprador_id.eq.${seller_id},vendedor_id.eq.${buyer_id})`,
+  )))[0];
+  return chat ? `/chat/${chat}` : "/historial";
+}
+
+/** El mismo rato que notify_sale_confirmation_created y apps/web/lib/chat/avisar-venta-cerrada.ts. */
+const RATO_MS = 10 * 60_000;
+
+/**
+ * Si quien propone esta venta ya se la propuso dos veces en este rato a la misma persona, de la misma publicacion, y las
+ * cancelo. Con una sola no: esa cancelacion sono, y lo ultimo que se oye no puede ser que ya no hay venta cuando hay una por
+ * confirmar. De ahi en adelante las cancelaciones tampoco suenan (avisar-venta-cerrada.ts). Si no se puede saber, suena.
+ */
+export async function esVentaRepetida(db: Db, venta: Datos): Promise<boolean> {
+  const creada = Date.parse(String(venta.created_at));
+  if (Number.isNaN(creada)) return false;
+  return (await idsDe("si se repite", db.from("sale_confirmations")
+    .select("id")
+    .eq("buyer_id", venta.buyer_id)
+    .eq("seller_id", venta.seller_id)
+    .eq("product_id", venta.product_id)
+    .eq("initiated_by", venta.initiated_by)
+    .eq("cancelled_by", venta.initiated_by)
+    .neq("id", venta.id)
+    .gt("created_at", new Date(creada - RATO_MS).toISOString())
+    .limit(2))).length === 2;
 }
 
 type Envio = "enviado" | "quitado" | "fallo";
 
 /**
  * Manda el aviso a cada telefono y dice que paso con cada uno. El fallo de uno
- * no frena a los demas. Nunca se registra un token.
+ * no frena a los demas. Nunca se registra un token. `alFallar` recibe el motivo
+ * de cada fallo: con que estado lo rechazo FCM, o el error.
  */
 export function avisarTelefonos(
   db: Db,
   userId: string,
   tokens: string[],
   enviar: (token: string) => Promise<Response>,
+  alFallar: (motivo: unknown) => void = () => {},
 ): Promise<Envio[]> {
   return Promise.all(tokens.map(async (token): Promise<Envio> => {
     try {
@@ -192,6 +246,7 @@ export function avisarTelefonos(
       const cuerpo = await respuesta.text();
       if (!esTokenMuerto(respuesta.status, cuerpo)) {
         console.error("FCM Error", respuesta.status, cuerpo.slice(0, 2000));
+        alFallar({ status: respuesta.status });
         return "fallo";
       }
       // El token ya no existe en FCM (app desinstalada o token rotado).
@@ -201,8 +256,10 @@ export function avisarTelefonos(
         return "quitado";
       }
       console.error("send-push: token UNREGISTERED y no se pudo soltar", JSON.stringify({ userId }));
+      alFallar(limpieza.error);
     } catch (error) {
       console.error("send-push: no se pudo mandar a un telefono", error);
+      alFallar(error);
     }
     return "fallo";
   }));

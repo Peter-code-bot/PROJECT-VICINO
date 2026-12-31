@@ -56,6 +56,10 @@ test("los botones y las pantallas que nombra existen con ese nombre", () => {
   assert.deepEqual(nombrados.filter((nombre) => !codigo.includes(nombre)), []);
 });
 
+test("dice cómo quitar la ubicación guardada, no solo cómo ponerla", () => {
+  assert.match(respuesta("elegir-mi-zona"), /Para quitar la que guardaste, toca «Quitar mi ubicación» ahí mismo\./);
+});
+
 test("cada enlace lleva a una pantalla que existe", () => {
   const paginas = new Set(archivos(path.join(WEB, "app")).filter((r) => r.endsWith(`${path.sep}page.tsx`)).map((ruta) => {
     const partes = path.relative(path.join(WEB, "app"), path.dirname(ruta)).split(path.sep).filter((p) => p && !p.startsWith("("));
@@ -78,6 +82,13 @@ test("los topes salen de donde la app los aplica", () => {
   for (const { label, minPoints } of Object.values(TRUST_LEVELS)) {
     assert.ok(respuesta("niveles-de-confianza").includes(minPoints === 0 ? label : `${label} (${minPoints})`), label);
   }
+});
+
+test("de editar el perfil dice con qué botón se guarda cada cosa", () => {
+  const texto = respuesta("editar-mi-perfil");
+  assert.match(texto, /«Listo»/);
+  assert.match(texto, /La foto[^.]*«Guardar cambios»/);
+  assert.match(texto, /El correo de la cuenta no se puede cambiar\./);
 });
 
 test("con el pago con tarjeta apagado se lee lo de hoy: nadie manda a un botón que no sale", () => {
@@ -108,6 +119,19 @@ test("del dinero dice lo que pasa: lo aparta el banco, se cobra con el código y
   assert.match(respuesta("nombre-en-mi-estado-de-cuenta", ENCENDIDA), /El que registró quien te vendió, no VICINO\. Puede ser su nombre, el de su negocio o la dirección de su página web/);
   assert.match(respuesta("cuando-llega-mi-dinero", ENCENDIDA), /Stripe lo deposita .*Ese dinero nunca pasa por VICINO/);
   assert.match(respuesta("devolver-un-pago", ENCENDIDA), /sale de tu saldo de Stripe\. Stripe no regresa la tarifa que ya cobró\./);
+});
+
+test("quien activa sus cobros sabe qué tener a la mano, qué página poner y con qué nombre saldrá su cargo", () => {
+  const cobrar = respuesta("cobrar-con-tarjeta", ENCENDIDA);
+  for (const dato of [/tu RFC/, /tu CLABE/, /tu INE/, /un teléfono que puedan ver tus clientes/]) assert.match(cobrar, dato);
+  const pagina = respuesta("pagina-web-para-stripe", ENCENDIDA);
+  assert.match(pagina, /tu página pública de VICINO/);
+  assert.match(pagina, /«Compartir perfil»/);
+  assert.match(pagina, /al menos una publicación activa/);
+  // El cargo es de su cuenta de Stripe: VICINO no le pone nombre, y sin uno Stripe toma la dirección de la página.
+  const nombre = respuesta("nombre-que-ve-quien-me-compra", ENCENDIDA);
+  assert.match(nombre, /El que tú registres en Stripe, no el de VICINO/);
+  assert.match(nombre, /Si no pones ninguno, puede salir la dirección de la página web que diste/);
 });
 
 test("para pagar con tarjeta confirma primero quien vende: si lo hace quien compra, la venta se cierra sin ella", () => {

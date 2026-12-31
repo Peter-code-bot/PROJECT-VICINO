@@ -91,7 +91,8 @@ interface ProfileHeaderProps {
   /** Id del usuario autenticado. Se usa para esconder el botón de reportar
    *  cuando el perfil mostrado es el del propio usuario. */
   currentUserId?: string | null;
-  isFollowing?: boolean;
+  /** null: no se pudo saber, y no se ofrece «Seguir» a quien quizá ya la sigue. */
+  isFollowing?: boolean | null;
   followersCount?: ReactNode;
   followingCount?: ReactNode;
 }
@@ -120,6 +121,12 @@ export function ProfileHeader({
   // Lo que cuenta de su negocio y lo que cuenta de sí, una sola vez si escribió lo mismo.
   const deQueVa = [profile.es_vendedor && profile.seller_type === "business" ? profile.descripcion_negocio : null, profile.bio];
   const textos = [...new Set(deQueVa.map((texto) => texto?.trim()).filter((texto): texto is string => Boolean(texto)))];
+  const conCalificacion = Number(profile.average_rating) > 0;
+  // Con los cuatro datos, a 360 px los letreros solo caben sin espaciar la letra; a 320 px el último baja de renglón.
+  const letrero = cn(
+    "text-[9px] font-semibold uppercase text-muted-foreground leading-none",
+    conCalificacion ? "sm:tracking-[0.5px]" : "tracking-[0.5px]",
+  );
   const puedeModerar = Boolean(currentUserId && currentUserId !== profile.id);
   const compartirPerfil = profile.es_vendedor && !profile.is_hidden
     ? { titulo: displayName, url: urlPerfilVendedor(profile.id) }
@@ -174,14 +181,14 @@ export function ProfileHeader({
 
 
             {/* Fila de stats */}
-            <div className="flex w-full text-center py-1">
+            <div className={cn("flex w-full text-center py-1", conCalificacion && "flex-wrap gap-x-1.5 gap-y-2")}>
 
               {/* Productos */}
               <div className="flex-1 flex flex-col items-center gap-1">
                 <p className="font-heading font-bold text-[13px] sm:text-[15px] leading-none text-foreground">
                   {productCount}
                 </p>
-                <p className="text-[9px] font-semibold uppercase tracking-[0.5px] text-muted-foreground leading-none">
+                <p className={letrero}>
                   Productos
                 </p>
               </div>
@@ -192,7 +199,7 @@ export function ProfileHeader({
                   <p className="font-heading font-bold text-[13px] sm:text-[15px] leading-none text-foreground">
                     {followersCount}
                   </p>
-                  <p className="text-[9px] font-semibold uppercase tracking-[0.5px] text-muted-foreground leading-none">
+                  <p className={letrero}>
                     Seguidores
                   </p>
                 </div>
@@ -203,20 +210,21 @@ export function ProfileHeader({
                 <p className="font-heading font-bold text-[13px] sm:text-[15px] leading-none text-foreground">
                   {followingCount}
                 </p>
-                <p className="text-[9px] font-semibold uppercase tracking-[0.5px] text-muted-foreground leading-none">
+                <p className={letrero}>
                   Siguiendo
                 </p>
               </div>
 
-              {/* Rating — solo si tiene calificaciones */}
-              {Number(profile.average_rating) > 0 && (
+              {/* Calificación — solo si tiene */}
+              {conCalificacion && (
                 <div className="flex-1 flex flex-col items-center gap-1 border-l border-white/[0.07]">
                   <p className="font-heading font-bold text-[13px] sm:text-[15px] leading-none text-foreground flex items-center gap-0.5">
                     <Star className="w-3 h-3 text-gold fill-gold" />
                     {Number(profile.average_rating).toFixed(1)}
+                    <span className="sr-only"> de 5 en</span>
                   </p>
-                  <p className="text-[9px] font-semibold uppercase tracking-[0.5px] text-muted-foreground leading-none">
-                    Rating
+                  <p className={letrero}>
+                    Reseñas
                   </p>
                 </div>
               )}
@@ -263,10 +271,10 @@ export function ProfileHeader({
       {/* Action buttons */}
       {isPublic ? (
         <div className="flex items-center gap-2.5 w-full">
-          {currentUserId && currentUserId !== profile.id && profile.es_vendedor && (
+          {currentUserId && currentUserId !== profile.id && profile.es_vendedor && isFollowing !== null && (
             <FollowButton
               storeId={profile.id}
-              following={isFollowing ?? false}
+              following={isFollowing}
               variant="profile"
             />
           )}

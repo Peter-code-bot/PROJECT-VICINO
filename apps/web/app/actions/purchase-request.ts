@@ -43,6 +43,8 @@ export async function createPurchaseRequest(input: unknown): Promise<RequestCrea
       request_description: request.request_description || undefined, request_budget: request.request_budget ?? undefined,
       request_image_url: request.request_image_url ?? undefined, expiry_hours: request.expiry_hours,
     });
+    // El tope por cuenta que lleva la base: no guardó nada, así que se puede volver a intentar.
+    if (error?.code === "PT429") return { status: "rejected", message: "Publicaste muchas solicitudes seguidas. Espera un minuto e intenta de nuevo." };
     if (error && isKnownRequestRejection(error.code)) {
       return { status: "rejected", message: error.code === "22023"
         ? "Revisa las categorías y elige una ubicación dentro de la zona donde VICINO opera."

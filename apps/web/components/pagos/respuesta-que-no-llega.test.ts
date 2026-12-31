@@ -62,6 +62,8 @@ interface Donde {
   adentro?: string;
   props: object;
   subir?: (...args: unknown[]) => Promise<Adjunto[]>;
+  /** VICINO contesta: el telefono si tiene red. */
+  hayRed?: boolean;
 }
 
 /** La tarjeta con su cliente de pagos de verdad y un servidor que no contesta. */
@@ -72,6 +74,7 @@ async function montar(i: Donde, servidor = NO_CONTESTA) {
   const onCambio = espia();
   const mandados = espia<[string]>();
   const borradas = espia<[string[]]>();
+  const reportarError = espia<[Error, { tags: object }]>();
   const mandar = (como: keyof Servidor) => (nombre: string) => {
     mandados(nombre);
     return servidor[como]();
@@ -87,6 +90,8 @@ async function montar(i: Donde, servidor = NO_CONTESTA) {
         }),
       },
       "@/lib/chat/attachments": { CHAT_BUCKET: "chat-media", subirAdjuntos: i.subir ?? (async () => []) },
+      "@/lib/hay-conexion": { hayConexion: async () => i.hayRed ?? false },
+      "@/lib/observability/reportar": { reportarError },
     },
     aislarEntrada: {
       reales: [
@@ -102,7 +107,7 @@ async function montar(i: Donde, servidor = NO_CONTESTA) {
     pintor = pintorDeCliente();
     tarjeta = pintor.montar(elemento.type as Componente, elemento.props as object);
   }
-  return { tarjeta, onCambio, mandados, borradas };
+  return { tarjeta, onCambio, mandados, borradas, reportarError };
 }
 
 const orden = {
@@ -225,26 +230,29 @@ for (const [como, servidor, aviso] of [["sin respuesta", NO_CONTESTA, NO_SE_SABE
 const SON_LAS_FOTOS = "Las fotos no son válidas (máximo 3).";
 const NO_SON_LAS_FOTOS = "No se pudo completar. Intenta de nuevo.";
 /** La causa que deja el almacen. Sin causa, la foto no se pudo ni abrir. */
-const NO_SUBEN: Array<[porque: string, aviso: string, causa?: { name: string; status?: number; statusCode?: string }]> = [
+const NO_SUBEN: Array<[porque: string, aviso: string, causa?: { name: string; status?: number; statusCode?: string }, hayRed?: boolean]> = [
   ["se corta la conexión", "Se cortó la conexión. Revisa tu internet e inténtalo de nuevo.", { name: "StorageUnknownError" }],
+  ["el almacén no llegó a contestar y el teléfono sí tiene red", NO_SON_LAS_FOTOS, { name: "StorageUnknownError" }, true],
   ["el almacén está caído", NO_SON_LAS_FOTOS, { name: "StorageApiError", status: 503, statusCode: "503" }],
   ["la sesión venció", NO_SON_LAS_FOTOS, { name: "StorageApiError", status: 400, statusCode: "403" }],
   ["una no se puede abrir", SON_LAS_FOTOS],
   ["una pesa de más", SON_LAS_FOTOS, { name: "StorageApiError", status: 400, statusCode: "413" }],
   ["una pesa de más y ni llega al almacén", SON_LAS_FOTOS, { name: "StorageApiError", status: 413 }],
 ];
-for (const [porque, aviso, causa] of NO_SUBEN) {
+for (const [porque, aviso, causa, hayRed] of NO_SUBEN) {
   test(`si las fotos no suben porque ${porque}, el reclamo no se manda y el aviso lo dice`, async () => {
     const subir = async () => {
       throw new Error("no se pudo subir una de ellas. Intenta de nuevo.", causa && { cause: Object.assign(new Error("x"), causa) });
     };
-    const { tarjeta, mandados } = await montar({ ...ABRIR, subir });
+    const { tarjeta, mandados, reportarError } = await montar({ ...ABRIR, subir, hayRed });
     await llenarReclamo(tarjeta, 1);
     mandarFormulario(tarjeta);
     await vuelta();
     assert.equal(girando(tarjeta), false);
     assert.ok(textoDe(tarjeta.arbol()).includes(aviso), textoDe(tarjeta.arbol()));
     assert.deepEqual(mandados.llamadas, []);
+    // Lo demás ya lo reporta quien sube las fotos.
+    assert.deepEqual(reportarError.llamadas.map(([error, { tags }]) => [error.name, tags]), hayRed ? [["StorageUnknownError", { action: "fotosDelReclamo" }]] : []);
   });
 }
 

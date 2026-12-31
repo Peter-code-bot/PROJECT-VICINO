@@ -8,15 +8,21 @@ import Image from "next/image";
 import { Camera, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
+import { conTope } from "@/lib/auth/con-tope";
 import { avisarError } from "@/lib/avisar-error";
 import { fileToDataURL } from "@/lib/crop-image";
 import { reportarError } from "@/lib/observability/reportar";
 import { inicialDeNombre } from "@/lib/perfil/inicial-de-nombre";
+import { bajarPestana } from "@/components/home/pestana-diferida";
 
-const AvatarCropperModal = dynamic(
+const bajarRecortador = bajarPestana(
   () => import("./avatar-cropper-modal").then((m) => m.AvatarCropperModal),
-  { ssr: false }
+  { action: "recortar_avatar" },
 );
+const AvatarCropperModal = dynamic(bajarRecortador, { ssr: false });
+
+// Mientras guarda, la ventana del recorte no se puede cerrar. Es el tope de Publicar para una foto en una red lenta.
+const TOPE_FOTO_MS = 90_000;
 
 interface AvatarWithUploadProps {
   userId: string;
@@ -55,13 +61,20 @@ export function AvatarWithUpload({
       return;
     }
 
+    // El recortador se baja aquí: mientras llega, la foto enseña que está trabajando.
+    setUploading(true);
     try {
-      const dataUrl = await fileToDataURL(file);
-      setImageSrc(dataUrl);
-      setCropperOpen(true);
+      const [dataUrl] = await Promise.all([fileToDataURL(file), bajarRecortador()]);
+      if (bajarRecortador.yaLlego()) {
+        setImageSrc(dataUrl);
+        setCropperOpen(true);
+      } else {
+        toast.error("No pudimos abrir el editor de fotos. Revisa tu conexión y elige tu foto otra vez.");
+      }
     } catch {
       toast.error("No pudimos abrir esa foto. Intenta con otra.");
     }
+    setUploading(false);
   }
 
   async function handleSaveCropped(blob: Blob) {
@@ -70,21 +83,21 @@ export function AvatarWithUpload({
       const supabase = createClient();
       const path = `${userId}/avatar-${Date.now()}.jpg`;
 
-      const { error: upErr } = await supabase.storage
-        .from("avatars")
-        .upload(path, blob, {
+      const { error: upErr } = await conTope(
+        supabase.storage.from("avatars").upload(path, blob, {
           contentType: "image/jpeg",
           upsert: true,
           cacheControl: CACHE_INMUTABLE,
-        });
+        }),
+        TOPE_FOTO_MS,
+      );
       if (upErr) throw upErr;
 
       const { data } = supabase.storage.from("avatars").getPublicUrl(path);
 
-      const { error: dbErr } = await supabase
-        .from("profiles")
-        .update({ foto: data.publicUrl })
-        .eq("id", userId);
+      const { error: dbErr } = await conTope(
+        Promise.resolve(supabase.from("profiles").update({ foto: data.publicUrl }).eq("id", userId)),
+      );
       if (dbErr) throw dbErr;
 
       setPreview(data.publicUrl);
@@ -114,6 +127,7 @@ export function AvatarWithUpload({
 
       {isOwnProfile && (
         <button
+          aria-label="Cambiar foto de perfil"
           onClick={() => fileRef.current?.click()}
           disabled={uploading}
           className="hidden md:flex absolute inset-0 w-20 h-20 sm:w-24 sm:h-24 rounded-full items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
@@ -124,6 +138,7 @@ export function AvatarWithUpload({
 
       {isOwnProfile && (
         <button
+          aria-label="Cambiar foto de perfil"
           onClick={() => fileRef.current?.click()}
           disabled={uploading}
           className="md:hidden absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center border-2 border-background shadow-md"
@@ -136,13 +151,15 @@ export function AvatarWithUpload({
         <input ref={fileRef} type="file" accept="image/*" onChange={handleFileSelect} className="hidden" disabled={uploading} />
       )}
 
-      <AvatarCropperModal
-        open={cropperOpen}
-        imageSrc={imageSrc}
-        onCancel={() => { setCropperOpen(false); setImageSrc(null); }}
-        onSave={handleSaveCropped}
-        saving={uploading}
-      />
+      {cropperOpen && (
+        <AvatarCropperModal
+          open
+          imageSrc={imageSrc}
+          onCancel={() => { setCropperOpen(false); setImageSrc(null); }}
+          onSave={handleSaveCropped}
+          saving={uploading}
+        />
+      )}
     </div>
   );
 }

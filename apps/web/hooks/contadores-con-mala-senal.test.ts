@@ -52,6 +52,7 @@ async function preparar({ archivo, hook, canal }: (typeof CONTADORES)[number], a
   const modulo = await cargarReal<Record<(typeof CONTADORES)[number]["hook"], Contar>>(archivo, {
     globales: {
       document: Object.assign(new EventTarget(), { visibilityState: "visible" }),
+      window: new EventTarget(),
       fetch: (ruta: string, { signal }: { signal: AbortSignal }) => new Promise<Response>((listo, falla) => {
         const pedido: Pedido = { ruta, cuando: ahora, contestar: (dice) => listo(Response.json(dice)) };
         pedidos.push(pedido);

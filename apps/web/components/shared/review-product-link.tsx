@@ -27,14 +27,16 @@ interface ReviewProductLinkProps {
         product_categories?: unknown;
       }
     | null;
+  /** Lo que se vendió, para cuando la publicación ya no se puede ver. */
+  titulo?: string | null;
   className?: string;
 }
 
-export function ReviewProductLink({ product, className }: ReviewProductLinkProps) {
+export function ReviewProductLink({ product, titulo, className }: ReviewProductLinkProps) {
   if (!product) {
     return (
-      <span className={cn("text-xs text-muted-foreground italic", className)}>
-        Producto no disponible
+      <span className={cn("text-xs text-muted-foreground", titulo ? "block truncate font-medium" : "italic", className)}>
+        {titulo ?? "Producto no disponible"}
       </span>
     );
   }

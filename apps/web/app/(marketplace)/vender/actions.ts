@@ -7,23 +7,48 @@ import { revalidatePath } from "@/lib/revalidate-session";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { loginPara } from "@/lib/auth/acceso-invitado";
+import { esDeOtraCuenta, OTRA_CUENTA } from "@/lib/cuentas/otra-cuenta";
 import { CATEGORIES, createProductSchema, normalizeCardCategories, updateProductSchema } from "@vicino/shared";
 import { enforce, writeRateLimit } from "@/lib/rate-limit";
 import { traducirError } from "@/lib/errores/traducir";
 import { cleanupRemovedMedia } from "@/lib/media/cleanup";
 import { VIDEO_EXT_RE } from "@/lib/video-thumbnail";
 import type { MediaAssetInsert } from "@vicino/shared";
+import type { Database } from "@/types/database.types";
 import { parseProductGallery, validateProductGallery } from "@/lib/media/validate-product-gallery";
 import { cambiosAlEditar, leerEntradaUbicacion, ubicacionAlCrear, type UbicacionGuardada } from "@/lib/geo/escritura-ubicacion";
 import { uuidDeInteraccion } from "@/lib/metricas/interacciones-controles";
 import { avisoDeSuspension } from "@/lib/perfil/cuenta-en-revision";
 import { guardarConUnidad, publicadaSinUnidad } from "@/lib/precio/guardar-con-unidad";
 import { diasPorGuardar, guardarConDias, publicadaSinDias } from "./dias-al-guardar";
+import { versionDePublicacion } from "./version-de-publicacion";
+
+type CambiosDePublicacion = Database["public"]["Tables"]["products_services"]["Update"];
 
 const RETORNO_PUBLICACION = "/perfil?tab=products";
 
-/** Lo que contestan publicar y guardar cuando no abren la ficha. `guardada`: la publicación sí quedó y falta terminarla. */
-type AvisoAlGuardar = { error?: string; guardada?: true };
+/**
+ * Lo que contestan publicar y guardar cuando no abren la ficha. `guardada`: la publicación sí quedó; con `error`, falta
+ * terminarla, y sin él, la persona ya había salido del formulario. `cambio`: no se guardó porque cambió por otro lado.
+ */
+type AvisoAlGuardar = { error?: string; guardada?: true; cambio?: true };
+
+const CAMBIO: AvisoAlGuardar = {
+  error: "Esta publicación cambió después de que abriste este formulario, quizá en otra pestaña o teléfono. Para dejar lo que ves aquí, vuelve a tocar «Guardar». Para ver cómo quedó, toca «Actualizar»: se borra lo que cambiaste aquí.",
+  cambio: true,
+};
+
+/** Sin sesión manda a entrar, salvo a quien ya salió del formulario. */
+function sinSesion(regreso: string, formData: FormData): AvisoAlGuardar {
+  if (formData.get("sin_abrir") === "1") return { error: "Tu sesión se cerró. Entra otra vez." };
+  redirect(loginPara(regreso));
+}
+
+/** Abre la ficha en lugar del formulario. Quien ya salió manda `sin_abrir` y se queda donde está. */
+function abrirFicha(ficha: string, formData: FormData): AvisoAlGuardar {
+  if (formData.get("sin_abrir") === "1") return { guardada: true };
+  redirect(ficha, RedirectType.replace);
+}
 
 /** La publicación ya quedó guardada y sus categorías no: basta repetir, o hay que elegir otra. */
 type CategoriasPendientes = "sin guardar" | "no disponible";
@@ -200,15 +225,14 @@ function primarySlug(
   return categories.find((c) => c.is_primary)?.slug ?? null;
 }
 
-// Best-effort dual-write helper: inserts gallery URLs into media_assets
-// alongside galeria_imagenes during MP#07 #7-5b coexistence. A failure here
-// (RLS, network, supabase outage) does NOT abort the caller: galeria_imagenes
-// already commit and render keeps working from it. The error is reported to
-// Sentry with action + step tags so we observe drift without users noticing.
+// Copia la galería a media_assets, a la par de galeria_imagenes (MP#07 #7-5b).
+// La base la escribe de una vez desde lo que ya quedó guardado: o queda entera,
+// o se queda la que había. Un fallo aquí NO detiene a quien llama: la ficha lee
+// galeria_imagenes, que ya se guardó, y el error se apunta en Sentry.
 //
-// 5c caveat: if delete succeeds but insert fails on update, media_assets is
-// left empty for that product and out-of-sync with galeria_imagenes. The
-// render switch in 5c must reconcile before flipping the flag.
+// Mientras la base no tenga copiar_galeria_de_publicacion, se escribe a mano en
+// dos pasos; ahí, si falla el segundo, la copia de esa publicación queda vacía
+// hasta que se vuelva a guardar.
 async function syncMediaAssetsForProduct(
   supabase: Awaited<ReturnType<typeof createClient>>,
   args: {
@@ -219,6 +243,16 @@ async function syncMediaAssetsForProduct(
   },
 ): Promise<void> {
   const { productId, ownerType, galeria, mode } = args;
+
+  const { error: rpcErr } = await supabase.rpc("copiar_galeria_de_publicacion", { p_publicacion: productId });
+  if (!rpcErr) return;
+  if (rpcErr.code !== "PGRST202") {
+    Sentry.captureException(rpcErr, {
+      tags: { action: "syncMediaAssets", step: "rpc", mode },
+      contexts: { product: { id: productId }, supabase: { code: rpcErr.code } },
+    });
+    return;
+  }
 
   if (mode === "update") {
     const { error: deleteErr } = await supabase
@@ -267,9 +301,8 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) {
-    redirect(loginPara("/vender"));
-  }
+  if (!user) return sinSesion("/vender", formData);
+  if (esDeOtraCuenta(formData, user.id)) return { error: OTRA_CUENTA };
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
   if (!rate.ok) return { error: rate.error };
@@ -531,7 +564,7 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
 
   // Sustituye el formulario completado; la ficha conserva un regreso explícito al perfil.
   // `nueva` abre ahí el aviso de recién publicada (AvisoRecienPublicada).
-  redirect(`/${primaryCategoria}/${data.slug}?from=publication&nueva=1`, RedirectType.replace);
+  return abrirFicha(`/${primaryCategoria}/${data.slug}?from=publication&nueva=1`, formData);
 }
 
 export async function updateProductFull(
@@ -544,18 +577,23 @@ export async function updateProductFull(
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) {
-    redirect(loginPara(`/vender/${id}/editar`));
-  }
+  if (!user) return sinSesion(`/vender/${id}/editar`, formData);
 
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
   if (!rate.ok) return { error: rate.error };
 
   // Trust legacy media only when it is already attached to this owner's row.
-  const { data: existingProduct, error: existingError } = await supabase
-    .from("products_services").select("galeria_imagenes, tipo, categoria, product_categories(is_primary, categories(slug, nombre))")
+  const leerGuardada = () => supabase
+    .from("products_services")
+    .select(`tipo, categoria, updated_at, titulo, descripcion, precio, modo_precio, ubicacion, tipo_entrega, estado, color, precio_negociable,
+      allow_appointments, appointment_start_time, appointment_end_time, appointment_duration_minutes, galeria_imagenes,
+      product_categories(is_primary, categories(slug, nombre))`)
     .eq("id", id).eq("creador_id", user.id).neq("estatus", "eliminado").single();
+  const { data: existingProduct, error: existingError } = await leerGuardada();
   if (existingError || !existingProduct) return { error: "No se encontró la publicación." };
+  // La que tenía al abrir el formulario. Sin ella se guarda sin comparar: ya se le avisó, o el cambio puede ser suyo.
+  const version = formData.get("version") || null;
+  if (version !== null && version !== versionDePublicacion(existingProduct)) return CAMBIO;
   const existingGallery = (existingProduct.galeria_imagenes ?? []).filter((url): url is string => typeof url === "string");
 
   // Validate base fields via the partial schema. `tipo` is intentionally
@@ -681,7 +719,7 @@ export async function updateProductFull(
 
   // Build UPDATE object — galeria_imagenes + imagen_principal ALWAYS in,
   // everything else only when explicitly provided (no-NULL-overwrite).
-  const updateObj: Record<string, unknown> = {
+  const updateObj: CambiosDePublicacion = {
     galeria_imagenes: galeriaImagenes,
     imagen_principal: galeriaImagenes[0] ?? null,
   };
@@ -772,15 +810,28 @@ export async function updateProductFull(
   // .eq creador_id es defense-in-depth con RLS. .neq estatus impide editar
   // soft-deleted. .select detecta el 0-row case (race con delete).
   const unidadElegida = parsed.data.unidad_precio;
-  const { data: updated, error: updateErr, faltanDias, faltaUnidad } = await guardarConDias(dias.columna, (columna) =>
-    guardarConUnidad(unidadElegida === undefined ? {} : { unidad_precio: unidadElegida }, (unidad) => supabase
-    .from("products_services")
-    .update({ ...updateObj, ...columna, ...unidad })
-    .eq("id", id)
-    .eq("creador_id", user.id)
-    .neq("estatus", "eliminado")
-    .select("id, tipo, categoria, slug")
-    .maybeSingle()));
+  let leidaEl = version === null ? null : existingProduct.updated_at;
+  const escribir = () => guardarConDias(dias.columna, (columna) =>
+    guardarConUnidad(unidadElegida === undefined ? {} : { unidad_precio: unidadElegida }, (unidad) => {
+      const escritura = supabase
+        .from("products_services")
+        .update({ ...updateObj, ...columna, ...unidad })
+        .eq("id", id)
+        .eq("creador_id", user.id)
+        .neq("estatus", "eliminado");
+      return (leidaEl === null ? escritura : escritura.eq("updated_at", leidaEl))
+        .select("id, tipo, categoria, slug")
+        .maybeSingle();
+    }));
+  let escrita = await escribir();
+  // La fecha también la mueve una vista: antes de avisar se mira si de verdad cambió algo.
+  for (let otra = 0; otra < 3 && version !== null && !escrita.error && !escrita.data; otra++) {
+    const { data: ahora } = await leerGuardada();
+    if (!ahora || versionDePublicacion(ahora) !== version) break;
+    leidaEl = ahora.updated_at;
+    escrita = await escribir();
+  }
+  const { data: updated, error: updateErr, faltanDias, faltaUnidad } = escrita;
 
   if (updateErr) {
     // Sentry SIEMPRE primero: el 42501 solia salir por un return anterior y
@@ -808,6 +859,7 @@ export async function updateProductFull(
   }
 
   if (!updated) {
+    if (version !== null) return CAMBIO;
     return { error: "Esta publicación ya no existe." };
   }
 
@@ -847,7 +899,7 @@ export async function updateProductFull(
   const categoria = primarySlug(parsed.data.categories ?? []) ?? updated.categoria;
   // Solo el alta manda `publicacion_id`: es el reintento de una publicación que sí se había guardado.
   const nueva = formData.has("publicacion_id") ? "&nueva=1" : "";
-  redirect(`/${categoria}/${updated.slug}?from=publication${nueva}`, RedirectType.replace);
+  return abrirFicha(`/${categoria}/${updated.slug}?from=publication${nueva}`, formData);
 }
 
 export async function deleteProduct(id: string) {

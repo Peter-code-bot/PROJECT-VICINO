@@ -24,7 +24,7 @@
 
 ## 5. Para encenderla (Pedro; pasos en la guía)
 
-- [ ] 5.1 Aplicar en producción las dos migraciones, en orden: `20261222235500` y `20261223235800`.
+- [x] 5.1 Aplicar en producción las dos migraciones, en orden: `20261222235500` y `20261223235800`.
 - [ ] 5.2 Meta: casos de uso, app publicada, token propio de estas redes y webhooks.
 - [ ] 5.3 Vercel: `META_ACCESS_TOKEN` (el de WhatsApp no se toca) y `NEXT_PUBLIC_VICINO_BANDEJA_META=1`.
 - [ ] 5.4 Conectar una página propia y probar el paso 15 de la guía (que nada salga repetido).
@@ -33,12 +33,14 @@
 
 ## 6. Después
 
-- [ ] 6.1 Que `/api/cron/whatsapp-latido` mire también estas cuentas.
-- [ ] 6.2 Que cada negocio conecte su cuenta sin pasar por el equipo (Facebook Login for Business).
+- [x] 6.1 Que `/api/cron/whatsapp-latido` mire también estas cuentas.
+- [ ] 6.2 Que cada negocio conecte su cuenta sin pasar por el equipo (Facebook Login for Business). Escrito:
+      es «Mis redes» (`/vender/redes`), apagado. Falta encenderlo y probarlo con una cuenta de verdad.
 
 Antes de abrirla a negocios de verdad:
 
-- [ ] 6.3 Borrar la conversación de una persona sin desconectar al negocio (solo administradores).
+- [x] 6.3 Borrar la conversación de una persona sin desconectar al negocio: la borra él, o el equipo con una sola
+      llamada (`20261231001100_borrar_en_las_redes.sql`).
 - [x] 6.4 Al darse de baja un negocio, quitar la suscripción de su página en Meta (`lib/redes/avisos.ts`).
 - [x] 6.5 Guardar una edición que llega antes que su mensaje (`20261223235800_redes_edicion_y_visto.sql`).
 - [x] 6.6 Que una cuenta suspendida no mande el «visto» (la misma migración).

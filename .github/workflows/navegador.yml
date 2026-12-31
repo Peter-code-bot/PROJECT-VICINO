@@ -36,7 +36,8 @@ jobs:
   aisladas:
     name: Componentes en Chrome (${{ matrix.grupo }})
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    # Los topes de este archivo son el doble de lo que tarda: la maquina de GitHub no siempre es igual de rapida.
+    timeout-minutes: 16
     strategy:
       fail-fast: false
       matrix:
@@ -53,6 +54,7 @@ jobs:
               tests/behavior-metrics.playwright.config.ts
               tests/reviews-ui.playwright.config.ts
               tests/app-movil.playwright.config.ts
+              tests/publicar-y-citas.playwright.config.ts
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -68,7 +70,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # Corren todas aunque falle una, para ver todos los rojos de una vez.
+      # Si se cuelgan, se corta el paso y no el trabajo: cancelado no guarda capturas.
       - name: Pintar y probar
+        timeout-minutes: 10
         working-directory: apps/web
         env:
           CONFIGURACIONES: ${{ matrix.configuraciones }}
@@ -78,6 +82,10 @@ jobs:
           while read -r configuracion pruebas; do
             [ -n "$configuracion" ] || continue
             echo "##### $configuracion $pruebas"
+            # Playwright da verde si encuentra una de dos.
+            for prueba in $pruebas; do
+              if [ ! -f "tests/$prueba.spec.ts" ]; then echo "::error title=Falta una prueba::$prueba"; rojo=1; fi
+            done
             pnpm exec playwright test -c "$configuracion" $pruebas --forbid-only --workers=3 --reporter=list,github \
               --output "$CAPTURAS/$(basename "$configuracion" .config.ts)" < /dev/null || rojo=1
           done <<< "$CONFIGURACIONES"
@@ -90,19 +98,19 @@ jobs:
         with:
           name: capturas-${{ matrix.carpeta }}
           path: ${{ runner.temp }}/capturas
-          if-no-files-found: ignore
+          if-no-files-found: warn
           retention-days: 3
 
   # Los guiones que arman su propia pagina con componentes reales. No usan el
   # corredor de Playwright, asi que no caben en las configuraciones de arriba.
   #
-  # Uno nuevo se agrega al grupo que menos tarde. Quedan fuera los que necesitan la
-  # app corriendo o cuentas (home-guest-http, registro-http, onboarding-performance,
-  # verify-s01-browser) y test-browser-video, que pide ffmpeg.
+  # Uno nuevo se agrega al grupo que menos tarde. home-guest-http y registro-http
+  # necesitan la app corriendo: van en el trabajo de la primera visita. Queda fuera
+  # verify-s01-browser: busca y entra a su perfil sin cuenta, y eso ya la pide.
   guiones:
     name: Guiones en Chrome (${{ matrix.grupo }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -123,8 +131,11 @@ jobs:
               scripts/test-s11-preview-browser.ts
               scripts/test-request-browser.ts
               scripts/verify-publicacion-perfil.mjs
+              scripts/test-editar-perfil-next-real.mjs
+              scripts/test-regresar-next-real.mjs
           - grupo: mapa, cuentas y bandeja
             compilar: false
+            video: true
             guiones: |
               scripts/test-mapa-temprano-browser.ts
               scripts/test-pestana-del-servidor-browser.ts
@@ -147,6 +158,7 @@ jobs:
               scripts/test-borrar-cuenta-ui.mjs
               scripts/test-confirmacion-cuenta-ui.mjs
               scripts/test-mis-redes-ui.mjs
+              scripts/test-borrar-en-el-hilo-ui.mjs
               scripts/test-onboarding-vendedor.ts
               scripts/test-onboarding-next-navigation.mjs
               scripts/test-challenger2-adversarial.mjs
@@ -160,6 +172,7 @@ jobs:
               scripts/test-historial-responsive.mjs
               scripts/test-mis-ventas-browser.ts
               scripts/test-onboarding-ui.mjs
+              scripts/test-alta-next-real.mjs
               scripts/test-plan-20260929.mjs
               scripts/test-challenger2-next-integration.mjs
     steps:
@@ -205,6 +218,32 @@ jobs:
           done <<< "$GUIONES"
           exit $rojo
 
+      # Reduce videos de verdad con el codificador de Chrome. Los hace ffmpeg, que la maquina no trae. La descarga puede
+      # quedarse pegada: van tres intentos cortos, y tras el primer fallo ya sin el espejo de Azure, el primero de la lista.
+      - name: Reducir videos en el navegador
+        if: ${{ !cancelled() && matrix.video }}
+        timeout-minutes: 10
+        run: |
+          for intento in 1 2 3; do
+            sudo timeout -k 5 50 bash -c 'apt-get update -q && apt-get install -y -q --no-install-recommends --download-only ffmpeg' && break
+            echo "::warning title=ffmpeg::No se pudo bajar (intento $intento de 3)"
+            sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt || true
+          done
+          sudo apt-get install -y -qq --no-install-recommends --no-download ffmpeg
+          timeout 120 node apps/web/scripts/test-browser-video.mjs
+
+      # Con pocas vueltas: no compara tiempos, ve que cada paso del alta responde.
+      - name: Medir los pasos del alta
+        if: ${{ !cancelled() && matrix.historia && steps.compilar.outcome == 'success' }}
+        timeout-minutes: 8
+        env:
+          VUELTAS: "10"
+        run: |
+          node scripts/test-onboarding-ui.mjs serve &
+          trap "kill $!" EXIT
+          curl --silent --show-error --fail --output /dev/null --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:4179/completar-perfil/nombre
+          timeout 180 node scripts/test-onboarding-performance.mjs http://127.0.0.1:4179 candidate
+
       # Dos de Playwright que tambien leen el CSS compilado.
       - name: Selector de ubicacion y recuperacion del mapa
         if: ${{ !cancelled() && matrix.configuracion && steps.compilar.outcome == 'success' }}
@@ -217,7 +256,7 @@ jobs:
   primera-visita:
     name: Primera visita en Chrome
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       NEXT_PUBLIC_SUPABASE_URL: https://supabase-falso.invalid
       NEXT_PUBLIC_SUPABASE_ANON_KEY: falsa
@@ -239,6 +278,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Compilar
+        id: compilar
         working-directory: apps/web
         run: pnpm exec next build --webpack
 
@@ -258,3 +298,24 @@ jobs:
           # Sin ella, Solicitudes y Comunidades no abren sin cuenta.
           SUPABASE_SERVICE_ROLE_KEY: falsa
         run: pnpm exec playwright test -c playwright.primera-visita.config.ts --forbid-only --reporter=list,github
+
+      # La misma app, con una base que contesta sin filas: que abre sin cuenta, que
+      # manda a entrar y a donde se vuelve despues.
+      - name: Entrar sin cuenta
+        if: ${{ !cancelled() && steps.compilar.outcome == 'success' }}
+        timeout-minutes: 12
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: falsa
+          HOME_GUEST_BASE_URL: http://localhost:3116
+          REGISTRO_BASE_URL: http://localhost:3116
+          REGISTRO_SIN_CATALOGO: "1"
+        run: |
+          (cd apps/web && NODE_OPTIONS="--import=$GITHUB_WORKSPACE/scripts/lib/base-vacia.mjs" exec node_modules/.bin/next start -p 3116) &
+          trap "kill $!" EXIT
+          curl --silent --show-error --fail --output /dev/null --retry 30 --retry-delay 1 --retry-connrefused http://localhost:3116/offline.html
+          rojo=0
+          for guion in scripts/test-home-guest-http.ts scripts/test-registro-http.ts; do
+            echo "##### $guion"
+            timeout 150 pnpm exec tsx "$guion" < /dev/null || { rojo=1; echo "::error title=Guion en rojo::$guion"; }
+          done
+          exit $rojo

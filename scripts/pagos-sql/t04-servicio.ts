@@ -34,6 +34,7 @@ export const RPC_SERVICIO = [
   "pagos_purgar_eventos()",
   "pagos_tomar_comparaciones(integer)",
   "pagos_anotar_comparacion(uuid,jsonb,jsonb)",
+  "pagos_anotar_sin_acceso(uuid,boolean)",
 ];
 export const FUNCIONES_T04 = ["aplicar_evento_pago", "registrar_resultado_operacion", "vencer_ordenes"];
 
@@ -152,7 +153,7 @@ export async function pruebasServicio(): Promise<void> {
     // El rol service_role sin el claim de servicio no pasa.
     await sinRastro(async () => {
       for (const f of ["vencer_ordenes()", "pagos_purgar_eventos()", "pagos_tomar_eventos(1)", "pagos_por_vencer(1)",
-        "pagos_tomar_comparaciones(1)", "pagos_anotar_comparacion(NULL, NULL)"])
+        "pagos_tomar_comparaciones(1)", "pagos_anotar_comparacion(NULL, NULL)", "pagos_anotar_sin_acceso(NULL)"])
         await rejectsHint(() => rolDentro("service_role", {}, `SELECT ${f}`), "42501", "canal_de_servidor");
     });
     assert.equal(await asService("SELECT pagos_datos_cuenta($1)", [C]), null);
@@ -969,8 +970,8 @@ export async function pruebasServicio(): Promise<void> {
       const de = (orden_id: string, pago_externo_id: string) =>
         ({ orden_id, proveedor: "falso", cuenta_externa_id: "acct_falso_B", pago_externo_id });
       assert.deepEqual(await porVencer(), [de(casi, "pi_casi"), de(sinPagar, "pi_sin_pagar"), de(apartada, "pi_apartada")]);
-      // La de plazo mas nuevo primero: una vieja que no puede vencer no le quita el lugar.
-      for (const n of [1, 0, -5]) assert.deepEqual(await porVencer(n), [de(casi, "pi_casi")], `con limite ${n}`);
+      // Si no caben todas, se queda la de plazo mas viejo: es la que vence primero.
+      for (const n of [1, 0, -5]) assert.deepEqual(await porVencer(n), [de(apartada, "pi_apartada")], `con limite ${n}`);
       assert.equal((await porVencer(null)).length, 3);
 
       // Lo que hace el trabajador con cada una, y despues vence.

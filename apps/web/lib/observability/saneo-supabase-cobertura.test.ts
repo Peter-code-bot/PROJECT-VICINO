@@ -45,6 +45,8 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "alternar_asistencia_evento",
   "alternar_like_publicacion",
   "alternar_membresia_comunidad",
+  "establecer_like_publicacion",
+  "establecer_membresia_comunidad",
   "archivar_comunidad",
   "asistentes_de_evento",
   "cancelar_evento_comunidad",
@@ -54,6 +56,7 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "comunidades_limite",
   "crear_invitacion_comunidad",
   "descubrir_comunidades",
+  "descubrir_mas_comunidades",
   "detalle_comunidad",
   "detalle_evento",
   "editar_centro_comunidad",
@@ -98,10 +101,13 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "get_product_location",
   "get_ranking_hiperlocal",
   "home_guest_requests_preview",
-  "increment_product_view",
+  // Dos ids y un canal de una lista cerrada; y un dia.
+  "contar_visita",
+  "mis_visitas_por_canal",
   "nearby_request_categories",
   "autor_vetado_para_mi",
   "cambiar_categorias_de_publicacion",
+  "copiar_galeria_de_publicacion",
   "publicaciones_de_mis_citas",
   // Sin argumentos: devuelve a cada quien lo que guardo.
   "titulos_de_mis_guardados",
@@ -159,7 +165,6 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   "moderate_set_content_hidden",
   "tiene_consentimiento_biometrico",
   // Metricas y atribucion: ids opacos, codigos de campana con formato fijo, dias y presencia.
-  "clics_enlaces_negocio_por_canal",
   "iniciar_sesion_metricas",
   "metricas_resumen_externas",
   "obtener_actividad_panel",
@@ -218,6 +223,13 @@ const RPC_SIN_DATOS_DE_PERSONA: ReadonlySet<string> = new Set([
   // Soltarla: la red y el id de su fila. Y si otra tienda usa esa cuenta de WhatsApp: dos ids.
   "desconectar_mi_red",
   "otra_tienda_usa_la_cuenta_de_whatsapp",
+  // Borrar lo suyo: tambien, la red y el id de su fila.
+  "quitar_mi_red",
+  "borrar_conversacion_de_red",
+  "borrar_mensaje_de_red",
+  // Atender a quien pide que se borre lo suyo: nada, y quien administra, la red y el id de la conversacion.
+  "solicitudes_de_borrado_abiertas",
+  "vaciar_conversacion_de_red",
   // Agregar o quitar una tienda, o abrirlas a todas: el id de quien administra, que se deja como en pagos, el de la tienda y una bandera.
   "habilitar_redes_de_vendedor",
   "abrir_redes_a_todos",

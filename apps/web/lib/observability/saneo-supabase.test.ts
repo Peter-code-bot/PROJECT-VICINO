@@ -83,6 +83,8 @@ const RPC_CON_DATOS_DE_PERSONA: Readonly<Record<string, CasoRpc>> = {
     dejar: { p_firmada_at: "2026-12-24T18:00:00.000Z" },
   },
   ver_solicitud_de_borrado: { tachar: { p_codigo: "0a".repeat(16) }, dejar: {} },
+  cerrar_solicitud_de_borrado: { tachar: { p_codigo: "0a".repeat(16) }, dejar: { p_actor_id: ID_FILA } },
+  buscar_conversacion_para_vaciar: { tachar: { p_palabra: "jacaranda" }, dejar: { p_actor_id: ID_FILA } },
   registration_email_exists: { tachar: { p_email: CORREO }, dejar: {} },
   update_profile_and_pause_products: {
     tachar: {

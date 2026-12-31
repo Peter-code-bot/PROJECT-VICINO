@@ -25,8 +25,16 @@ async function abrirElChat({ stop = () => Promise.resolve(), enLaApp = false }: 
   const addIntegration = espia();
   const avisoDeSentry = espia();
   const avisoNativo = espia();
+  const location = { pathname: "/chat/1", search: "", href: `${SITIO}/chat/1` };
+  /** Como el del navegador: cambia la direccion en el acto. */
+  const escribir = (_estado: unknown, _titulo: string, url?: string | URL | null): void => {
+    const { pathname, search, href } = new URL(url ?? "", location.href);
+    Object.assign(location, { pathname, search, href });
+  };
+  const history = { pushState: escribir, replaceState: escribir };
   const window = {
-    location: { pathname: "/chat/1", href: `${SITIO}/chat/1` },
+    location,
+    history,
     requestIdleCallback: (tarea: () => void) => enEspera.push(tarea),
     ...(enLaApp && { Capacitor: { isNativePlatform: () => true } }),
   };
@@ -62,6 +70,9 @@ async function abrirElChat({ stop = () => Promise.resolve(), enLaApp = false }: 
       return addIntegration.llamadas.length === 1;
     },
     detenida: () => detenida.llamadas.length,
+    /** Next pone la direccion a la que mando el servidor, sin haber avisado que iba ahi. */
+    llegar: (direccion: string, paso: "pushState" | "replaceState" = "pushState") => window.history[paso](null, "", direccion),
+    direccion: () => location.href,
     avisoDeSentry,
     avisoNativo,
   };
@@ -157,4 +168,40 @@ test("en la app nativa, que no graba, el paso se mide igual que antes", async ()
   app.ir(PAGAR, "push");
   assert.deepEqual(app.avisoNativo.llamadas, [[PAGAR, "/chat/1"]]);
   assert.equal(app.avisoDeSentry.llamadas.length, 0);
+});
+
+test("si el servidor redirige a pagar, se detiene en cuanto cambia la direccion", async () => {
+  for (const paso of ["pushState", "replaceState"] as const) {
+    for (const direccion of [PAGAR, `${SITIO}${PAGAR}?volver=chat`, `/login?next=${encodeURIComponent(PAGAR)}`]) {
+      const chat = await grabandoElChat();
+      chat.ir("/chat/2", "push");
+      assert.equal(chat.detenida(), 0, "Next aviso de otra ruta");
+      chat.llegar(direccion, paso);
+      assert.equal(chat.detenida(), 1, `${paso} ${direccion}`);
+      assert.equal(chat.direccion(), new URL(direccion, SITIO).href, "la direccion cambia igual");
+      mock.timers.reset();
+    }
+  }
+});
+
+test("llegar a cualquier otra ruta no la detiene, y si falla al detenerse la persona cambia de pantalla igual", async () => {
+  const chat = await grabandoElChat();
+  for (const direccion of ["/chat/2", "/buscar?q=/pagar/1", "#abajo"]) chat.llegar(direccion);
+  assert.equal(chat.detenida(), 0);
+  mock.timers.reset();
+
+  for (const stop of [() => { throw new Error("sintetico"); }, () => Promise.reject(new Error("sintetico"))]) {
+    const falla = await grabandoElChat({ stop });
+    assert.doesNotThrow(() => falla.llegar(PAGAR));
+    await turno();
+    assert.equal(falla.direccion(), `${SITIO}${PAGAR}`);
+    mock.timers.reset();
+  }
+});
+
+test("si redirige a pagar mientras la grabacion baja, no arranca", async () => {
+  const chat = await abrirElChat();
+  chat.bajarGrabacion();
+  chat.llegar(PAGAR);
+  assert.equal(await chat.graba(), false);
 });

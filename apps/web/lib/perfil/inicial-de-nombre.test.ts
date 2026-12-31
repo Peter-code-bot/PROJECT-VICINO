@@ -35,8 +35,8 @@ test("el avatar sin foto llega al navegador como lo escribió el servidor", asyn
   assert.match(html, /<span>🌮<\/span>/);
 });
 
-/** El principio de un texto: s[0], s.at(0), s.charAt(0), s.slice(0, 1) o s.substring(0, 1). */
-const CORTE = String.raw`(?:\[0\]|\.(?:at|charAt)\(0\)|\.(?:slice|substring)\(0, 1\))`;
+/** El principio de un texto: s[0], s.at(0), s.charAt(0), s.slice(0, 1) o s.substring(0, 1), y también las dos primeras letras. */
+const CORTE = String.raw`(?:\[0\]|\.(?:at|charAt)\(0\)|\.(?:slice|substring)\(0, [12]\))`;
 /** Lo que puede seguirle sin cambiar lo que se ve: `!`, un paréntesis o un respaldo como `?? "?"`. */
 const RESPALDO = String.raw`(?:!|\)| (?:\?\?|\|\|) "[^"]*")*`;
 /** Comparar, o volver a unir con `+ s.slice(1)`, no parte nada y no cuenta. */
@@ -83,6 +83,9 @@ test("la guardia distingue la inicial cortada de lo que no parte nada", () => {
     "const inicial = publicProfileName(perfil)[0];",
     "<Circulo letra={displayName.trim().slice(0, 1)} />",
     'apodo.split(" ").map((palabra) => palabra[0]).join("")',
+    "const iniciales = nombre.slice(0, 2);",
+    "<b>{apodo.slice(0, 2)}</b>",
+    "apodo.trim().substring(0, 2).toUpperCase()",
   ]) assert.ok(cortaLaInicial(linea), linea);
 
   for (const linea of [
@@ -98,6 +101,8 @@ test("la guardia distingue la inicial cortada de lo que no parte nada", () => {
     "`Falta ${partes[0]}.`",
     "const portada = fotos.at(0);",
     "{fotos.slice(0, 1).map(pintar)}",
+    "{etiquetas.slice(0, 2).map(pintar)}",
+    "Number(hora.slice(0, 2)) * 60",
     'filas.map((fila) => fila[0]).join(", ")',
     "// nombre[0] parte un emoji",
   ]) assert.ok(!cortaLaInicial(linea), linea);

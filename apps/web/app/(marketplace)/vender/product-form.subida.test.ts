@@ -20,7 +20,7 @@ const CAMPOS = {
 const VALORES = {
   id: "p1", titulo: "Pan de prueba", descripcion: "", precio: 25, tipo: "producto", tipo_entrega: "punto_encuentro",
   categories: [{ slug: "comida", is_primary: true }], ubicacion: "Zona de prueba", ubicacion_lat: 19.04, ubicacion_lng: -98.21,
-  galeria_imagenes: [],
+  galeria_imagenes: [], version: "la-que-abrio",
 };
 
 /** Las props de los elementos que traen esa prop: el recortador y el mapa no se exportan. */
@@ -41,6 +41,8 @@ interface Opciones {
   subidaLenta?: boolean;
   /** Lo que nunca contesta: la subida número n (desde 1), el primer guardado o la limpieza. */
   seCuelga?: { subida?: number; guardar?: boolean; limpieza?: boolean };
+  /** El guardado sale y no trae respuesta: se cortó, o el servidor contestó otra cosa. */
+  sinRespuesta?: boolean;
   /** La limpieza contesta con un error. */
   fallaLaLimpieza?: boolean;
   /** Qué subida contesta que ese archivo ya está, contando desde 1. */
@@ -53,11 +55,11 @@ interface Opciones {
 
 const NUNCA = new Promise<never>(() => {});
 
-async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta = false, seCuelga = {}, fallaLaLimpieza = false, yaEstaba, noSePuedeComparar = false, sesionCerrada = async () => false }: Opciones = {}) {
+async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta = false, seCuelga = {}, sinRespuesta = false, fallaLaLimpieza = false, yaEstaba, noSePuedeComparar = false, sesionCerrada = async () => false }: Opciones = {}) {
   const pintor = pintorDeCliente();
   const escrito: Record<string, string> = { ...CAMPOS, ...campos };
   const recibidos: FormData[] = [];
-  const respuestas: Array<{ error: string; guardada?: true } | undefined> = [];
+  const respuestas: Array<{ error: string; guardada?: true; cambio?: true } | undefined> = [];
   const subidas: string[] = [];
   const quitadas: string[] = [];
   const envios: unknown[] = [];
@@ -65,14 +67,17 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
   const plazosDeLectura: unknown[] = [];
   let selecciones = 0;
   let entradas = 0;
+  let recargas = 0;
   let falla = fallaLaSubida;
   let soltarSubida = () => {};
+  let cortarGuardado = () => {};
   const subidaSuelta = subidaLenta ? new Promise<void>((soltar) => { soltarSubida = soltar; }) : Promise.resolve();
 
   const accion = async (formData: FormData) => {
     recibidos.push(formData);
     progresos.push(progreso());
-    if (seCuelga.guardar && recibidos.length === 1) await NUNCA;
+    if (seCuelga.guardar && recibidos.length === 1) await new Promise((_, cortar) => { cortarGuardado = () => cortar(new TypeError("Failed to fetch")); });
+    if (sinRespuesta) throw new Error("An unexpected response was received from the server.");
     return respuestas.shift();
   };
   const almacen = {
@@ -127,7 +132,7 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
           return datos;
         }
       },
-      window: { location: { reload: () => {} } },
+      window: { location: { reload: () => { recargas += 1; } } },
       requestAnimationFrame: (hacer: () => void) => hacer(),
     },
   });
@@ -170,9 +175,13 @@ async function montar({ mode = "create", campos = {}, fallaLaSubida, subidaLenta
     selecciones: () => selecciones,
     /** Cuántas veces se fue a entrar. */
     entradas: () => entradas,
+    recargas: () => recargas,
+    botones: () => pintado.botones(),
     tocar: pintado.tocar,
     yaNoFalla: () => { falla = undefined; },
     soltarSubida: () => soltarSubida(),
+    /** El guardado que no contestaba se cae al fin. */
+    cortarGuardado: () => cortarGuardado(),
     enviarSinEsperar: enviar,
     /** Toca Publicar y vuelve sin esperar a que termine. */
     empezarAEnviar: async () => {
@@ -266,6 +275,24 @@ for (const [mode, dice] of [
     assert.ok(formulario.listo());
     await formulario.tocar("Entrar");
     assert.equal(formulario.entradas(), 1);
+  });
+}
+
+for (const mode of ["create", "edit"] as const) {
+  test(`con las fotos ya subidas y la sesión cerrada, no pide repetir: deja entrar (${mode})`, async () => {
+    const formulario = await montar({ mode, sinRespuesta: true, sesionCerrada: async () => true });
+    formulario.agregarFoto("uno");
+    await formulario.enviar();
+    assert.equal(formulario.recibidos.length, 1, "la foto subió y lo que falló fue guardar");
+    assert.match(formulario.aviso(), /^Tu sesión se cerró\. Entra otra vez/);
+    assert.deepEqual(formulario.quitadas, [], "pudo quedar guardada: la foto no se quita");
+    await formulario.tocar("Entrar");
+    assert.equal(formulario.entradas(), 1);
+
+    const conSesion = await montar({ mode, sinRespuesta: true });
+    conSesion.agregarFoto("uno");
+    await conSesion.enviar();
+    assert.match(conSesion.aviso(), /^No pudimos confirmar si se/);
   });
 }
 
@@ -517,7 +544,11 @@ for (const mode of ["create", "edit"] as const) {
 
     // Aunque el reintento se rechace, la primera pudo quedar con esa foto.
     formulario.respuestas.push({ error: "Aviso sintético de la acción" });
-    await formulario.enviar();
+    await formulario.empezarAEnviar();
+    // Las acciones salen de una en una: el reintento espera a que se caiga la primera.
+    assert.equal(formulario.recibidos.length, 1);
+    formulario.cortarGuardado();
+    await formulario.terminarDeEnviar();
     assert.deepEqual([formulario.quitadas, formulario.subidas.length], [[], 1]);
     assert.deepEqual(formulario.galeria(1), formulario.galeria(0));
     assert.equal(formulario.recibidos[1]?.get("publicacion_id"), formulario.recibidos[0]?.get("publicacion_id"));
@@ -622,4 +653,39 @@ test("con una foto o un video, o al editar, no se pregunta", async () => {
     await formulario.enviar();
     assert.deepEqual([formulario.pregunta(), formulario.recibidos.length], [false, 1]);
   }
+});
+
+test("al guardar dice cómo estaba la publicación al abrirla, hasta que la persona ya sabe que cambió o el cambio puede ser suyo", async () => {
+  const versiones = (formulario: { recibidos: FormData[] }) => formulario.recibidos.map((envio) => envio.get("version"));
+  const abierta = VALORES.version;
+
+  // Le avisan y vuelve a tocar «Guardar»: se queda con lo que ve.
+  const avisada = await montar({ mode: "edit" });
+  avisada.respuestas.push({ error: "Revisa el título" }, { error: "Cambió", cambio: true });
+  for (let toque = 0; toque < 3; toque++) await avisada.enviar();
+  assert.deepEqual([versiones(avisada), avisada.aviso()], [[abierta, abierta, null], ""]);
+
+  // O prefiere ver cómo quedó: en la app no hay otra forma de recargar.
+  const recarga = await montar({ mode: "edit" });
+  recarga.respuestas.push({ error: "Revisa el título" }, { error: "Cambió", cambio: true });
+  await recarga.enviar();
+  assert.ok(!recarga.botones().includes("Actualizar"), "con otro aviso, actualizar borraría lo escrito");
+  await recarga.enviar();
+  await recarga.tocar("Actualizar");
+  assert.equal(recarga.recargas(), 1);
+
+  // Su propio guardado la cambió, o pudo cambiarla.
+  const aMedias = await montar({ mode: "edit" });
+  aMedias.respuestas.push({ error: "Faltó algo", guardada: true });
+  for (let toque = 0; toque < 2; toque++) await aMedias.enviar();
+  assert.deepEqual(versiones(aMedias), [abierta, null]);
+  const conDuda = await montar({ mode: "edit", sinRespuesta: true });
+  for (let toque = 0; toque < 2; toque++) await conDuda.enviar();
+  assert.deepEqual(versiones(conDuda), [abierta, null]);
+
+  // Una nueva no tiene con qué compararse.
+  const nueva = await montar({ mode: "create" });
+  nueva.agregarFoto("uno");
+  await nueva.enviar();
+  assert.deepEqual(versiones(nueva), [null]);
 });

@@ -44,7 +44,7 @@ export const TEXTOS_DE_ALERTA: Readonly<Record<string, TextoDeAlerta>> = {
     titulo: "Un reembolso no salió",
     paso: "El procesador rechazó la devolución. El comprador todavía no tiene su dinero.",
     hacer:
-      "Mira en el procesador por qué se rechazó. Después resuelve la orden otra vez en «Reclamos abiertos» o en «Disputas sin reclamo». Si no está en ninguna de las dos, pide ayuda a quien lleva el sistema. No devuelvas el dinero directo en el procesador: contaría como un movimiento por fuera.",
+      "Mira en el procesador por qué se rechazó. Después resuelve la orden otra vez en «Reclamos abiertos» o en «Disputas sin reclamo». Si se vuelve a rechazar, quien vende tiene que devolver el dinero de otra forma: cuando quien compró confirme que lo recibió, ciérrala con «Sin efecto». Si no está en ninguna de las dos, pide ayuda a quien lleva el sistema. No devuelvas el dinero directo en el procesador: contaría como un movimiento por fuera.",
   },
   autorizacion_vencida: {
     titulo: "El apartado venció antes de cobrar",
@@ -115,6 +115,22 @@ const SIN_ATRASOS: TextoDeAlerta = {
   hacer: "Márcala como atendida, para que pueda salir otra si vuelve a pasar.",
 };
 
+/** Y otro: el procesador ya no deja leer los pagos de un vendedor. `cuenta_id` dice de quién, o `orden_id` si ya no tiene cuenta;
+ * `ordenes`, cuántas compras. */
+const CUENTA_SIN_ACCESO: TextoDeAlerta = {
+  titulo: "La cuenta de un vendedor ya no da acceso",
+  paso: "El procesador ya no deja ver sus pagos: pudo cerrar su cuenta o desconectarla de VICINO. Sus compras quedan sin comparar; si la cuenta vuelve, se comparan solas.",
+  hacer:
+    "Si esta alerta trae una cuenta, búscala en «Vendedores del piloto» y pregúntale al vendedor qué pasó. Si solo trae una orden, el vendedor ya no tiene cuenta en VICINO: esa orden es una de sus compras. Una devolución hecha por fuera o una disputa de esas compras no se vería aquí. Después márcala como atendida: solo sale otra si quedan más compras sin comparar, o si la cuenta vuelve a dar acceso y lo pierde de nuevo.",
+};
+
+/** La misma, cuando la cuenta ya contesta: la base le baja el número a cero mientras siga abierta. */
+const CUENTA_CON_ACCESO: TextoDeAlerta = {
+  titulo: "La cuenta de un vendedor ya volvió a dar acceso",
+  paso: "Esta alerta salió porque el procesador no dejaba ver sus pagos. Ya los deja ver, y las compras que faltaban se comparan solas.",
+  hacer: "Márcala como atendida.",
+};
+
 function comoObjeto(detalle: unknown): Record<string, unknown> {
   return detalle && typeof detalle === "object" && !Array.isArray(detalle) ? (detalle as Record<string, unknown>) : {};
 }
@@ -123,6 +139,7 @@ export function textoDeAlerta(tipo: string, detalle?: unknown): TextoDeAlerta {
   const { motivo, ordenes } = comoObjeto(detalle);
   if (tipo === "inconsistencia" && motivo === "vencimiento_fallido") return VENCIMIENTO_FALLIDO;
   if (tipo === "inconsistencia" && motivo === "sin_comparar") return ordenes === "0" ? SIN_ATRASOS : SIN_COMPARAR;
+  if (tipo === "inconsistencia" && motivo === "cuenta_sin_acceso") return ordenes === "0" ? CUENTA_CON_ACCESO : CUENTA_SIN_ACCESO;
   if (Object.hasOwn(TEXTOS_DE_ALERTA, tipo)) return TEXTOS_DE_ALERTA[tipo]!;
   return {
     titulo: `Alerta de pagos sin explicación: ${tipo}`,
@@ -164,6 +181,7 @@ const DATOS: ReadonlyArray<{ clave: string; nombre: string; valores?: Record<str
       pago_anulado: "por un aviso de anulación",
       pago_sincronizado: "al revisar el pago en el procesador",
       reembolso_creado: "por un aviso de reembolso",
+      reembolso_fallido: "el banco rechazó la devolución después de pedirla",
       reembolso_fuera_de_banda: "por un reembolso que VICINO no pidió",
       operacion_reservar: "al apartar el monto",
       operacion_capturar: "al cobrar",
@@ -195,6 +213,7 @@ const DATOS: ReadonlyArray<{ clave: string; nombre: string; valores?: Record<str
       codigos_fallidos: "demasiados códigos de entrega incorrectos",
       vencimiento_fallido: "no se pudo cancelar al vencer",
       sin_comparar: "más de dos días sin compararse",
+      cuenta_sin_acceso: "la cuenta ya no da acceso",
       otro_cobrado: "el monto cobrado es distinto",
       otro_devuelto: "el monto devuelto es distinto",
       sigue_apartado: "el monto sigue apartado aunque la orden ya se cerró",

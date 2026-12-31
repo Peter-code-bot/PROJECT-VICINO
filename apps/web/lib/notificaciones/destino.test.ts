@@ -69,6 +69,15 @@ test("un pago que cambió abre el chat de esa venta; una alerta de pagos, donde 
   assert.equal(getNotificationHref("alerta_de_pago", {}), "/admin/pagos");
 });
 
+test("el aviso de que se revisó un reporte no lleva a ningún lado, diga lo que diga", () => {
+  assert.equal(getNotificationHref("reporte_revisado", {}), null);
+  assert.equal(getNotificationHref("reporte_revisado", { report_id: P, target_id: C, chat_id: C }), null);
+});
+
+test("lo urgente de moderación abre la cola crítica", () => {
+  assert.equal(getNotificationHref("moderacion_urgente", {}), "/admin/moderation/critical");
+});
+
 test("en el teléfono, lo que abre un aviso de pagos viaja en su id; los demás avisos siguen con su enlace", () => {
   assert.equal(rutaDeAvisoDePago(`pago-chat:${C}:0a1b2c3d4e5f`), `/chat/${C}`);
   for (const roto of ["pago-chat::0a1b2c3d4e5f", "pago-chat:../../admin:0a1b2c3d4e5f", "pago-chat"]) {

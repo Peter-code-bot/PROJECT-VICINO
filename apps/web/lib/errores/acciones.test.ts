@@ -335,18 +335,32 @@ test("la resena: si ya estaba publicada (dos pestañas, o una respuesta perdida)
 const abrirFoto = async () => ({ width: 10, height: 10, close: () => undefined });
 
 /** Las fotos del chat, con un Storage que las rechaza, o con el que se diga. */
-async function fotosDelChat(createImageBitmap: () => Promise<unknown> = abrirFoto, otroStorage?: unknown) {
+async function fotosDelChat(createImageBitmap: () => Promise<unknown> = abrirFoto, otroStorage?: unknown, cuantas = 1) {
   const { supabase, sentry, stubs } = preparar({ name: "StorageApiError", message: "The object exceeded the maximum allowed size", statusCode: "413" });
   const lienzo = { getContext: () => ({ drawImage: () => undefined }), toBlob: (listo: (b: Blob) => void) => listo(new Blob(["x"], { type: "image/webp" })) };
-  const { subirAdjuntos } = await cargarReal<{ subirAdjuntos: Accion }>("lib/chat/attachments.ts", {
+  const { subirAdjuntos, TOPE_POR_FOTO_MS: tope } = await cargarReal<{ subirAdjuntos: Accion; TOPE_POR_FOTO_MS: number }>("lib/chat/attachments.ts", {
     stubs,
     globales: {
       createImageBitmap,
       document: { createElement: () => ({ ...lienzo }) },
     },
   });
-  return { sentry, subir: () => subirAdjuntos(otroStorage ?? supabase, OTRO, UID, [new File(["x"], "foto.png", { type: "image/png" })]) };
+  const fotos = Array.from({ length: cuantas }, () => new File(["x"], "foto.png", { type: "image/png" }));
+  return { sentry, tope, subir: () => subirAdjuntos(otroStorage ?? supabase, OTRO, UID, fotos) };
 }
+
+/** Un almacen que hace con cada foto lo que se le diga, y apunta las que le piden borrar. */
+function almacenAMano(alSubir: (vez: number) => Promise<unknown>, alBorrar: () => Promise<unknown> = async () => ({ error: null })) {
+  const subidas: string[] = [];
+  const borradas: string[][] = [];
+  const bucket = {
+    upload: (ruta: string) => alSubir(subidas.push(ruta)),
+    remove: (rutas: string[]) => { borradas.push(rutas); return alBorrar(); },
+  };
+  return { subidas, borradas, cliente: { storage: { from: () => bucket } } };
+}
+/** Deja correr las promesas pendientes sin mover el reloj de la prueba. */
+const vuelta = () => new Promise<void>((listo) => setImmediate(listo));
 
 test("las fotos del chat: si Storage falla, no se lanza su texto", async () => {
   const { sentry, subir } = await fotosDelChat();
@@ -371,6 +385,43 @@ test("las fotos del chat: una que el navegador no puede abrir se dice en españo
   const { sentry, subir } = await fotosDelChat(async () => { throw new DOMException("The source image could not be decoded.", "InvalidStateError"); });
   await assert.rejects(subir(), { message: "una de ellas no se pudo abrir. Elige otra." });
   assert.equal(sentry.captureException.llamadas.length, 0, "un archivo dañado no es un fallo nuestro");
+});
+
+test("las fotos del chat: una que nunca termina de subir no deja esperando para siempre", async (t) => {
+  const enCamino: Array<(respuesta: { error: null }) => void> = [];
+  const { subidas, borradas, cliente } = almacenAMano(() => new Promise((listo) => { enCamino.push(listo); }));
+  const { sentry, tope, subir } = await fotosDelChat(abrirFoto, cliente);
+  assert.ok(tope >= 60_000, "con mala señal una foto tarda, pero avanza");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const fallos: Error[] = [];
+  void subir().catch((error: Error) => { fallos.push(error); });
+  await vuelta();
+  t.mock.timers.tick(tope - 1);
+  await vuelta();
+  assert.equal(fallos.length, 0, "todavía espera");
+
+  t.mock.timers.tick(1);
+  await vuelta();
+  assert.deepEqual(fallos.map((fallo) => fallo.message), ["una de ellas tardó demasiado en subir. Intenta de nuevo."]);
+  assert.ok(fallos[0]?.cause, "sin causa, el reclamo de un pago le echa la culpa a la foto");
+  assert.equal(sentry.captureException.llamadas.length, 0, "una red lenta no es un fallo nuestro");
+
+  // No se puede cancelar: si al final llega, ya no es de ningún mensaje.
+  assert.deepEqual(borradas, []);
+  enCamino[0]?.({ error: null });
+  await vuelta();
+  assert.deepEqual(borradas, [subidas]);
+});
+
+test("las fotos del chat: si una falla, quitar las que sí subieron no detiene el aviso", async () => {
+  const { subidas, borradas, cliente } = almacenAMano(
+    async (vez) => ({ error: vez === 1 ? null : { name: "StorageApiError", message: "The object exceeded the maximum allowed size", statusCode: "413" } }),
+    () => new Promise(() => {}),
+  );
+  const { subir } = await fotosDelChat(abrirFoto, cliente, 2);
+  const aviso = await Promise.race([subir().catch((error: Error) => error.message), vuelta().then(vuelta).then(vuelta).then(() => "sigue esperando")]);
+  assert.equal(aviso, "no se pudo subir una de ellas. Intenta de nuevo.");
+  assert.deepEqual(borradas, [[subidas[0]]]);
 });
 
 test("las fotos del muro: si Storage las rechaza, texto nuestro en el cuadro y el detalle en Sentry", async () => {

@@ -153,8 +153,36 @@ async function main() {
       const order = await page.locator("#fundar-categoria,#fundar-descripcion").evaluateAll((elements: Element[]) => elements.map(element => element.id));
       assert.deepEqual(order, ["fundar-categoria", "fundar-descripcion"]); pass(`${width}px_required_category_before_optional_description`);
       await page.getByRole("switch").click();
+      const elegirFoto = () => page.locator("input[type=file]").setInputFiles({ name: "grupo.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aM8sAAAAASUVORK5CYII=", "base64") });
+      const recortador = page.getByRole("dialog", { name: "Ajustar foto o video" });
+      const cajon = page.getByRole("dialog", { name: "Fundar comunidad" });
+      // Con el recortador encima, Escape y el Atras de Android son para el: lo escrito en el cajon se queda.
+      const soloSeFueElRecortador = async () => {
+        await expect(recortador).toHaveCount(0);
+        await expect(cajon).toBeVisible();
+        await expect(page.getByLabel("Nombre", { exact: true })).toHaveValue("Grupo nuevo");
+      };
+      await elegirFoto();
+      await expect(recortador).toBeVisible();
+      await page.keyboard.press("Escape");
+      await soloSeFueElRecortador();
+      // El Atras, en el instante en que la ventana entra a la pagina: si ya se ve, ya escucha.
+      await page.evaluate(() => {
+        const fixture = (window as any).fixture;
+        fixture.atras = false;
+        new MutationObserver((_, mira) => {
+          if (!document.querySelector('[role="dialog"][aria-label="Ajustar foto o video"]')) return;
+          mira.disconnect();
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          fixture.atras = true;
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      await elegirFoto();
+      await page.waitForFunction(() => (window as any).fixture.atras);
+      await soloSeFueElRecortador();
+      pass(`${width}px_escape_and_back_cancel_only_the_cropper`);
       // Select and crop a real PNG with the existing cropper, then fail only storage.
-      await page.locator("input[type=file]").setInputFiles({ name: "grupo.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aM8sAAAAASUVORK5CYII=", "base64") });
+      await elegirFoto();
       await page.getByRole("button", { name: "Recortar y usar" }).click();
       await submit.click();
       await expect(page.getByRole("dialog", { name: "Fundar comunidad" })).toHaveCount(0);

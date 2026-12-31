@@ -4,6 +4,7 @@ import { UserAvatar } from "@/components/ui/user-avatar";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { ProductCard } from "@/components/product/product-card";
 import { SearchFilters } from "./search-filters";
 import { SinResultados } from "@/components/buscar/sin-resultados";
@@ -12,6 +13,7 @@ import type { TrustLevel } from "@vicino/shared";
 import { ChevronLeft, ChevronRight, Star } from "lucide-react";
 import { parseRadiusCookie } from "@/lib/geo/radius";
 import { parseCoordinates } from "@/lib/geo/location-storage";
+import { direccionConPuntoRedondeado, ponerPunto, puntoDeDireccion } from "@/lib/geo/punto-en-direccion";
 import { ordenDeBusqueda } from "@/lib/geo/orden-por-cercania";
 import { buscarPublicaciones } from "@/lib/catalogo/buscar-publicaciones";
 import { catalogFailure, type CatalogFailure } from "@/lib/catalogo/estado-consulta";
@@ -32,16 +34,11 @@ const VENDEDORES_A_LA_VISTA = 4;
  */
 const VENDEDORES_QUE_COINCIDEN = 100;
 
-/**
- * lat/lng de la URL (boton «Cerca»), validados y a 4 decimales (~11 m), igual
- * que la tarjeta de activar ubicacion. Misma regla que rankings/page.tsx.
- */
+/** lat/lng de la URL (boton «Cerca»), validados y con los decimales de una direccion. */
 function latLngDeUrl(a?: string, b?: string): { lat: number; lng: number } | null {
   if (!a || !b) return null;
   const point = parseCoordinates(`${a},${b}`);
-  if (!point) return null;
-  const { lat, lng } = point;
-  return { lat: Math.round(lat * 1e4) / 1e4, lng: Math.round(lng * 1e4) / 1e4 };
+  return point && puntoDeDireccion(point);
 }
 
 interface Props {
@@ -68,6 +65,8 @@ export const metadata = {
 
 export default async function SearchPage({ searchParams }: Props) {
   const params = await searchParams;
+  const redondeada = direccionConPuntoRedondeado("/buscar", params);
+  if (redondeada) redirect(redondeada);
   const supabase = await createClient();
   const universityOnly = params.category === UNIVERSITY_CATEGORY;
   // En modo universidad, ?subcategory= estrecha a una categoria: es el
@@ -245,8 +244,7 @@ export default async function SearchPage({ searchParams }: Props) {
     if (params.price_max) p.set("price_max", params.price_max);
     if (params.sort) p.set("sort", params.sort);
     if (ubicacionDeUrl) {
-      p.set("lat", ubicacionDeUrl.lat.toFixed(4));
-      p.set("lng", ubicacionDeUrl.lng.toFixed(4));
+      ponerPunto(p, ubicacionDeUrl);
       if (params.radio) p.set("radio", String(validRadius));
     }
     if (page > 1) p.set("page", String(page));
@@ -399,21 +397,21 @@ export default async function SearchPage({ searchParams }: Props) {
         />
       )}
 
-      {/* Pagination */}
+      {/* En el teléfono, los lados son solo la flecha: con la palabra, cinco páginas no caben. */}
       {conPaginas && (
         <div className="flex items-center justify-center gap-2 pt-4">
           {currentPage > 1 ? (
             <Link
               href={pageUrl(currentPage - 1)}
-              className="inline-flex items-center gap-1 rounded-xl bg-[color:var(--card-2)] px-4 py-2 text-sm font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-all hover:shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl bg-[color:var(--card-2)] text-sm sm:min-h-9 sm:px-4 font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-all hover:shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]"
             >
               <ChevronLeft className="w-4 h-4" />
-              Anterior
+              <span className="sr-only sm:not-sr-only">Anterior</span>
             </Link>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded-xl px-4 py-2 text-sm font-medium text-[color:var(--fg-dim)] shadow-[inset_0_0_0_1px_var(--border)]">
+            <span className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl text-sm sm:min-h-9 sm:px-4 font-medium text-[color:var(--fg-dim)] shadow-[inset_0_0_0_1px_var(--border)]">
               <ChevronLeft className="w-4 h-4" />
-              Anterior
+              <span className="sr-only sm:not-sr-only">Anterior</span>
             </span>
           )}
 
@@ -449,14 +447,14 @@ export default async function SearchPage({ searchParams }: Props) {
           {currentPage < totalPages ? (
             <Link
               href={pageUrl(currentPage + 1)}
-              className="inline-flex items-center gap-1 rounded-xl bg-[color:var(--card-2)] px-4 py-2 text-sm font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-all hover:shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl bg-[color:var(--card-2)] text-sm sm:min-h-9 sm:px-4 font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-all hover:shadow-[inset_0_0_0_1px_var(--brand-tint-strong)]"
             >
-              Siguiente
+              <span className="sr-only sm:not-sr-only">Siguiente</span>
               <ChevronRight className="w-4 h-4" />
             </Link>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded-xl px-4 py-2 text-sm font-medium text-[color:var(--fg-dim)] shadow-[inset_0_0_0_1px_var(--border)]">
-              Siguiente
+            <span className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl text-sm sm:min-h-9 sm:px-4 font-medium text-[color:var(--fg-dim)] shadow-[inset_0_0_0_1px_var(--border)]">
+              <span className="sr-only sm:not-sr-only">Siguiente</span>
               <ChevronRight className="w-4 h-4" />
             </span>
           )}

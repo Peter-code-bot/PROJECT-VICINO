@@ -122,13 +122,15 @@ Anclado en `supabase/migrations/20261227000700_whatsapp_sin_numero.sql` y
 
 WHEN llega `message_echoes[]` (campo `smb_message_echoes`), the system SHALL guardar cada
 mensaje como `saliente` y `enviado`, con `enviado_por` nulo, en la conversacion de ese cliente,
-sin cambiar `ultimo_entrante_at` ni `no_leidos`. WHEN ese `wamid` ya esta guardado, the system
-SHALL no repetirlo; WHEN es el de un envio de VICINO que sigue `pendiente`, SHALL quedar una
-sola fila, con quien lo mando. El limite de respuestas por minuto SHALL contar solo las de
-VICINO. Un celular de Mexico SHALL ser la misma persona con `521` o con `52`.
+sin cambiar `ultimo_entrante_at`. WHEN es de mas de 15 segundos despues de lo ultimo que escribio el
+cliente, SHALL dejar `no_leidos` en 0; antes puede ser una respuesta automatica, y SHALL no contar. WHEN ese `wamid` ya esta guardado, the system SHALL no repetirlo; WHEN es
+el de un envio de VICINO que sigue `pendiente`, SHALL quedar una sola fila, con quien lo mando. El
+limite de respuestas por minuto SHALL contar solo las de VICINO. Un celular de Mexico SHALL ser la
+misma persona con `521` o con `52`.
 
 Anclado en `supabase/migrations/20261227000800_whatsapp_telefono_y_ediciones.sql`
-(`whatsapp_ingerir_mensaje`, `whatsapp_juntar_envio`).
+(`whatsapp_ingerir_mensaje`, `whatsapp_juntar_envio`) y, los no leidos, en
+`20261231001100_borrar_en_las_redes.sql` y `20261231004500_redes_respuestas_automaticas.sql`.
 
 #### Scenario: El aviso del telefono llega antes que el cierre
 - GIVEN un envio de VICINO `pendiente`

@@ -26,8 +26,8 @@ interface ChatItemCardProps {
   /**
    * De donde viene la conversacion. Las de WhatsApp, Instagram y Messenger salen
    * en la misma lista que los chats de VICINO, con una etiqueta que lo dice,
-   * abren su propio hilo y no tienen menu de eliminar: no hay una accion para
-   * ocultarlas.
+   * abren su propio hilo y no tienen menu de eliminar aqui: se borran desde el
+   * hilo, con la conversacion a la vista.
    */
   origen?: "vicino" | CanalExterno;
   chat: {
@@ -41,6 +41,8 @@ interface ChatItemCardProps {
     vistaPrevia?: string | null;
     /** Solo VICINO: el ultimo mensaje, en su propio renglon debajo de la publicacion. */
     ultimoMensaje?: string | null;
+    /** Las que quien vende le puso a este cliente; solo las ve esa persona. */
+    etiquetas?: string[];
   };
   /** En la bandeja unificada, la cuenta que recibio el chat: su mini avatar y «Para <cuenta> · ». */
   cuenta?: { nombre: string; foto: string | null };
@@ -48,11 +50,10 @@ interface ChatItemCardProps {
   ocultar?: (chatId: string) => Promise<ResultadoAlOcultar>;
   /** Corre antes de navegar: la fila de una cuenta dormida guarda ahi su pista de cuenta. */
   alAbrir?: () => void;
-  /** Las que quien vende le puso a este cliente; solo las ve esa persona. */
-  etiquetas?: string[];
 }
 
-export function ChatItemCard({ chat, onHidden, origen = "vicino", cuenta, ocultar = hideChat, alAbrir, etiquetas = [] }: ChatItemCardProps) {
+export function ChatItemCard({ chat, onHidden, origen = "vicino", cuenta, ocultar = hideChat, alAbrir }: ChatItemCardProps) {
+  const { etiquetas = [] } = chat;
   const canal = origen === "vicino" ? null : CANALES_EXTERNOS[origen];
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);

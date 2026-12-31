@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { readLocation, writeLocation, updateLocationLabel, isValidRadius, nombreDePunto, COOKIE_LOCATION, COOKIE_RADIUS, RECENT_LOCATIONS_KEY, STORAGE_KEY } from "./location-storage";
+import { clearLocation, readLocation, writeLocation, updateLocationLabel, isValidRadius, nombreDePunto, COOKIE_LOCATION, COOKIE_RADIUS, RECENT_LOCATIONS_KEY, STORAGE_KEY } from "./location-storage";
 
 const prior = { lat: 19.04, lng: -98.2, radius: 10000, name: "Anterior" };
 const next = { lat: 19.07238, lng: -98.22414, radius: 25000, name: "Centro", fullName: "Centro, Puebla, México" };
 let cookies: Map<string, string>;
+let escritas: string[];
 let storage: Map<string, string>;
 let events: CustomEvent[];
 let rejectRadius: boolean;
@@ -16,6 +17,7 @@ beforeEach(() => {
   cookies = new Map([[COOKIE_LOCATION, "19.040,-98.200"], [COOKIE_RADIUS, "10000"]]);
   storage = new Map([[STORAGE_KEY, JSON.stringify(prior)]]);
   events = [];
+  escritas = [];
   rejectRadius = blockCookieAccess = rejectMirror = false;
   descriptors = Object.fromEntries(["document", "window", "localStorage"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   Object.defineProperty(globalThis, "document", { configurable: true, value: {
@@ -25,6 +27,7 @@ beforeEach(() => {
     },
     set cookie(value: string) {
       if (blockCookieAccess) throw new Error("blocked");
+      escritas.push(value);
       const [pair] = value.split(";");
       const [key, data] = pair!.split("=");
       if (rejectRadius && key === COOKIE_RADIUS && data === "25000") return;
@@ -36,6 +39,7 @@ beforeEach(() => {
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => { if (rejectMirror) throw new Error("quota"); storage.set(key, value); },
+    removeItem: (key: string) => { storage.delete(key); },
   } });
 });
 
@@ -116,6 +120,7 @@ const quedaElExacto = () => /07238|22414/.test(JSON.stringify([...storage, ...co
 test("the phone never keeps the exact point: neither when choosing it nor when naming it", () => {
   assert.equal(writeLocation(next), true);
   assert.equal(quedaElExacto(), false);
+  assert.doesNotMatch(storage.get(STORAGE_KEY)!, /accuracy/);
   assert.equal(updateLocationLabel(next, { name: "Dirección GPS", fullName: "Dirección GPS" }), true);
   assert.equal(quedaElExacto(), false);
   assert.equal(JSON.stringify(events.map(event => event.detail)).includes("07238"), false);
@@ -132,14 +137,15 @@ test("an exact point saved by an earlier version is rounded on read, keeping its
   cookies.set(COOKIE_RADIUS, "25000");
   storage.set(STORAGE_KEY, JSON.stringify(exacto));
   storage.set(RECENT_LOCATIONS_KEY, JSON.stringify([{ ...exacto, timestamp: 9 }, delMapa, "basura", null]));
-  assert.deepEqual(readLocation(), { ...exacto, lat: 19.072, lng: -98.224 });
+  assert.deepEqual(readLocation(), { ...next, lat: 19.072, lng: -98.224 });
   assert.equal(quedaElExacto(), false);
   assert.deepEqual(JSON.parse(storage.get(RECENT_LOCATIONS_KEY)!), [
-    { ...exacto, lat: 19.072, lng: -98.224, timestamp: 9 },
+    { ...next, lat: 19.072, lng: -98.224, timestamp: 9 },
     { lat: 19.072, lng: -98.224, name: nombreDePunto(19.072, -98.224), fullName: nombreDePunto(19.072, -98.224), timestamp: 7 },
     "basura", null,
   ]);
   assert.doesNotMatch(storage.get(RECENT_LOCATIONS_KEY)!, /0724|2241/);
+  assert.doesNotMatch([...storage.values()].join(), /accuracy/);
   // Ya redondeado no se vuelve a escribir: cada escritura avisa a las otras pestañas.
   let escrituras = 0;
   const { localStorage } = globalThis;
@@ -166,6 +172,36 @@ test("a neighbour chosen in another tab keeps its own name", () => {
   assert.equal(updateLocationLabel(next, { name: "Antigua", fullName: "Antigua" }), false);
   assert.equal(readLocation()?.name, "Vecino");
 });
+
+test("removing the location leaves neither cookies nor mirror, tells the screen once, and says whether it worked", () => {
+  assert.equal(writeLocation(next), true);
+  events.length = 0;
+  assert.equal(clearLocation(), true);
+  assert.equal(cookies.size, 0);
+  assert.equal(storage.has(STORAGE_KEY), false);
+  assert.equal(readLocation(), null);
+  assert.deepEqual(events.map(event => [event.type, event.detail]), [["vicino_location_updated", null]]);
+  // Una dirección que llega tarde ya no nombra nada.
+  assert.equal(updateLocationLabel(next, { name: "Tarde", fullName: "Tarde" }), false);
+  blockCookieAccess = true;
+  assert.equal(clearLocation(), false);
+  assert.equal(events.length, 1);
+});
+
+for (const [protocol, segura] of [["https:", true], ["http:", false]] as const) {
+  test(`over ${protocol} the zone cookies ${segura ? "always" : "never"} carry Secure: writing, restoring and removing`, () => {
+    Object.defineProperty(globalThis, "location", { configurable: true, value: { protocol } });
+    try {
+      assert.equal(writeLocation(next), true);
+      rejectRadius = true;
+      assert.equal(writeLocation({ ...next, radius: 5000 }), true);
+      assert.equal(writeLocation(next), false);
+      assert.equal(clearLocation(), true);
+      assert.equal(escritas.length, 10);
+      assert.deepEqual(escritas.map((cookie) => /; Secure$/.test(cookie)), escritas.map(() => segura));
+    } finally { Reflect.deleteProperty(globalThis, "location"); }
+  });
+}
 
 test("late labels cannot replace another point, including a newer point in the same grid", () => {
   assert.equal(writeLocation(next), true);

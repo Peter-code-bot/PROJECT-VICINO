@@ -14,8 +14,12 @@ const VENDE = "00000000-0000-4000-8000-00000000000b";
 const CHAT = "00000000-0000-4000-8000-00000000000c";
 const VENTA = "00000000-0000-4000-8000-00000000000d";
 const SOLICITUD = "00000000-0000-4000-8000-00000000000e";
+const PRODUCTO = "00000000-0000-4000-8000-00000000000f";
+const ANTERIOR = "00000000-0000-4000-8000-000000000010";
 const FALLO: RespuestaFalsa = { status: 500, body: { code: "XX000", message: "fallo de prueba" } };
-const FILA = { id: VENTA, chat_id: CHAT, buyer_id: COMPRA, seller_id: VENDE, initiated_by: VENDE, terms_snapshot: { title: "Taza" } };
+/** Un conteo que no llego: la libreria lo da sin error y sin numero. */
+const SIN_CONTEO: RespuestaFalsa = { status: 404, body: null };
+const FILA = { id: VENTA, chat_id: CHAT, product_id: PRODUCTO, buyer_id: COMPRA, seller_id: VENDE, initiated_by: VENDE, terms_snapshot: { title: "Taza" } };
 const PERFILES: Record<string, Fila> = {
   [COMPRA]: { nombre: "Ana", es_vendedor: false, seller_type: null, nombre_negocio: null },
   [VENDE]: { nombre: "Luis", es_vendedor: true, seller_type: "business", nombre_negocio: "Barro Vivo" },
@@ -37,11 +41,25 @@ interface Base {
   bloqueo?: boolean;
   /** La cuenta de la otra persona está suspendida. */
   suspendida?: boolean;
-  fallan?: { campana?: boolean; mensaje?: boolean; perfil?: boolean; solicitud?: boolean; bloqueo?: boolean; cuenta?: boolean; venta?: boolean };
+  /** Hace un rato esa persona ya propuso y canceló la misma venta. */
+  repetida?: boolean;
+  /** El aviso de aquella cancelación sigue en la campana de la otra. */
+  avisoAnterior?: boolean;
+  fallan?: { campana?: boolean; mensaje?: boolean; perfil?: boolean; solicitud?: boolean; bloqueo?: boolean | "sin conteo"; cuenta?: boolean; venta?: boolean; anterior?: boolean };
+}
+
+/** Los filtros de una peticion, por operador: { eq: { columna: valor } }. */
+function filtros(url: string): Partial<Record<"eq" | "neq" | "gt", Record<string, string>>> {
+  const salida: Partial<Record<"eq" | "neq" | "gt", Record<string, string>>> = {};
+  for (const [columna, valor] of new URL(url).searchParams) {
+    const [, operador, resto] = /^(eq|neq|gt)\.(.*)$/.exec(valor) ?? [];
+    if (operador) (salida[operador as "eq"] ??= {})[columna] = resto!;
+  }
+  return salida;
 }
 
 /** Las acciones del chat como `quien`, y lo que se escribio con cada cliente. */
-async function abrir(quien: string, { cambia = [FILA], rechazo = { repeated: false }, chats = [{ id: CHAT }], bloqueo = false, suspendida = false, fallan = {} }: Base = {}) {
+async function abrir(quien: string, { cambia = [FILA], rechazo = { repeated: false }, chats = [{ id: CHAT }], bloqueo = false, suspendida = false, repetida = false, avisoAnterior = true, fallan = {} }: Base = {}) {
   const pendientes = [...cambia];
   const sesion = crearSupabaseFalso({
     usuario: { id: quien },
@@ -64,8 +82,16 @@ async function abrir(quien: string, { cambia = [FILA], rechazo = { repeated: fal
   });
   const servicio = crearSupabaseFalso({
     usuario: null,
-    tablas: { user_blocks: bloqueo ? [{ blocker_id: VENDE }] : [], profiles: [{ is_hidden: suspendida }] },
-    errores: { ...(fallan.campana && { notifications: FALLO }), ...(fallan.bloqueo && { user_blocks: FALLO }), ...(fallan.cuenta && { profiles: FALLO }) },
+    tablas: {
+      user_blocks: bloqueo ? [{ blocker_id: VENDE }] : [],
+      profiles: [{ is_hidden: suspendida }],
+      sale_confirmations: repetida ? [{ id: ANTERIOR }] : [],
+      notifications: avisoAnterior ? [{ id: "n1" }] : [],
+    },
+    errores: {
+      ...(fallan.campana && { notifications: FALLO }), ...(fallan.bloqueo && { user_blocks: fallan.bloqueo === true ? FALLO : SIN_CONTEO }),
+      ...(fallan.cuenta && { profiles: FALLO }), ...(fallan.anterior && { sale_confirmations: FALLO }),
+    },
   });
   const sentry = sentryEspia();
   const acciones = await cargarReal<Acciones>("app/(marketplace)/chat/actions.ts", {
@@ -86,6 +112,8 @@ async function abrir(quien: string, { cambia = [FILA], rechazo = { repeated: fal
     acciones, sentry, sesion, servicio,
     confirmo: () => sesion.peticiones.some(({ recurso }) => recurso === "rpc/confirmar_venta"),
     campana: () => escrito(servicio.peticiones, "notifications"),
+    /** El aviso que ya estaba y se puso al día. */
+    juntado: () => servicio.peticiones.filter(({ metodo, recurso }) => metodo === "PATCH" && recurso === "notifications"),
     mensajes: () => escrito(sesion.peticiones, "messages"),
   };
 }
@@ -133,7 +161,7 @@ test("con la otra cuenta suspendida se cancela igual, y no le llega nada", async
 });
 
 test("si no se puede saber si el chat está cerrado, la venta se cancela sin escribirle a nadie, y queda anotado", async () => {
-  for (const fallan of [{ bloqueo: true }, { cuenta: true }]) {
+  for (const fallan of [{ bloqueo: true }, { bloqueo: "sin conteo" }, { cuenta: true }] as const) {
     const { acciones, campana, mensajes, sentry } = await abrir(VENDE, { fallan });
     assert.deepEqual(await acciones.cancelSale(VENTA), { success: true });
     assert.deepEqual([campana(), mensajes(), sentry.captureException.llamadas.length], [[], [], 1]);
@@ -147,6 +175,7 @@ test("con un bloqueo la venta ya no se confirma, aunque el botón siga a la vist
   for (const [caso, base, error] of [
     ["bloqueadas", { bloqueo: true }, "El chat o el producto ya no está disponible."],
     ["sin saber si lo están", { fallan: { bloqueo: true } }, "No se pudo comprobar el resultado. Reintenta el mismo envío."],
+    ["sin conteo", { fallan: { bloqueo: "sin conteo" } }, "No se pudo comprobar el resultado. Reintenta el mismo envío."],
     ["sin saber de quiénes es la venta", { fallan: { venta: true } }, "No se pudo comprobar el resultado. Reintenta el mismo envío."],
   ] as const) {
     const { acciones, confirmo } = await abrir(COMPRA, base);
@@ -158,6 +187,7 @@ test("con un bloqueo la venta ya no se confirma, aunque el botón siga a la vist
 test("si al confirmar no se puede saber si hay un bloqueo, queda anotado; un bloqueo que sí se leyó no es una falla", async () => {
   for (const [base, avisos] of [
     [{ fallan: { bloqueo: true } }, [{ tags: { action: "confirmSale" } }]],
+    [{ fallan: { bloqueo: "sin conteo" } }, [{ tags: { action: "confirmSale" } }]],
     [{ bloqueo: true }, []],
   ] as const) {
     const { acciones, sentry } = await abrir(COMPRA, base);
@@ -208,10 +238,54 @@ test("un aviso que falla no reabre la venta ni se lleva al otro aviso", async ()
   assert.equal(sinSolicitud.sentry.captureException.llamadas.length, 1);
 });
 
+test("proponer y cancelar la misma venta en un rato corto no suma avisos: el que ya estaba se pone al día", async () => {
+  const antes = Date.now();
+  const { acciones, campana, mensajes, juntado, servicio, sentry } = await abrir(VENDE, { repetida: true });
+  assert.deepEqual(await acciones.cancelSale(VENTA), { success: true });
+  assert.deepEqual([campana(), mensajes(), sentry.captureException.llamadas], [[], [], []]);
+
+  // Es repetida la que propuso y canceló la misma persona, a la misma, de la misma publicación y hace diez minutos o menos.
+  const { gt, neq, ...igual } = filtros(servicio.peticiones.find(({ recurso }) => recurso === "sale_confirmations")!.url);
+  assert.deepEqual(igual.eq, { buyer_id: COMPRA, seller_id: VENDE, product_id: PRODUCTO, initiated_by: VENDE, cancelled_by: VENDE });
+  assert.deepEqual(neq, { id: VENTA });
+  const desde = Date.parse(gt!.created_at!);
+  assert.ok(desde >= antes - 10 * 60_000 && desde <= Date.now() - 10 * 60_000, gt!.created_at);
+
+  // Se pone al día el de la cancelación anterior, y vuelve a quedar sin leer y arriba.
+  assert.equal(juntado().length, 1);
+  const { url, cuerpo } = juntado()[0]!;
+  assert.deepEqual(filtros(url).eq, { user_id: COMPRA, tipo: "venta_cancelada", "data->>sale_id": ANTERIOR });
+  const { created_at, ...resto } = cuerpo as Fila;
+  assert.deepEqual(resto, {
+    titulo: "Venta cancelada", mensaje: 'Barro Vivo canceló la venta de "Taza".', data: { sale_id: VENTA, chat_id: CHAT }, leida: false,
+  });
+  assert.ok(Date.parse(String(created_at)) >= antes);
+});
+
+test("si aquella cancelación no dejó aviso, o no se puede saber, esta sí avisa", async () => {
+  for (const [caso, base, errores] of [
+    ["sin una anterior", {}, 0],
+    ["la anterior ya no tiene aviso", { repetida: true, avisoAnterior: false }, 0],
+    ["no se pudo leer", { repetida: true, fallan: { anterior: true } }, 1],
+  ] as const) {
+    const { acciones, campana, mensajes, sentry } = await abrir(VENDE, base);
+    assert.deepEqual(await acciones.cancelSale(VENTA), { success: true }, caso);
+    assert.deepEqual([campana().length, mensajes().length, sentry.captureException.llamadas.length], [1, 1, errores], caso);
+  }
+});
+
+test("un rechazo siempre avisa: lo hace la otra persona, no quien propone", async () => {
+  const { acciones, campana, mensajes, juntado } = await abrir(COMPRA, { repetida: true });
+  assert.deepEqual(await acciones.cancelSale(VENTA), { success: true });
+  assert.deepEqual([campana().length, mensajes().length, juntado().length], [1, 1, 0]);
+});
+
 test("una venta de antes, sin su chat ni su título, también avisa", async () => {
   const { acciones, campana, mensajes, sesion } = await abrir(VENDE, { cambia: [{ ...FILA, chat_id: null, terms_snapshot: null }] });
   assert.deepEqual(await acciones.cancelSale(VENTA), { success: true });
   assert.equal(campana()[0]?.mensaje, "Barro Vivo canceló la venta.");
+  // La campana abre el chat de los dos, no la lista.
+  assert.equal(getNotificationHref("venta_cancelada", campana()[0]?.data as Fila), `/chat/${CHAT}`);
   assert.deepEqual(mensajes().map(({ chat_id, texto }) => [chat_id, texto]), [[CHAT, "Cancelé la venta."]]);
   // El chat de la pareja pudo abrirlo cualquiera de las dos.
   const filtro = decodeURIComponent(sesion.peticiones.find(({ recurso }) => recurso === "chats")?.url ?? "");

@@ -204,7 +204,7 @@ node --import tsx --test lib/perfil/enlaces-negocio.test.ts lib/perfil/abrir-enl
   `@capacitor/app-launcher`, para que ningun host dependa de la excepcion de Android.
 - `inert` en el bloque colapsado del formulario de vendedor (los campos siguen en el DOM y
   son enfocables con Tab cuando el modo vendedor esta apagado; patron previo del bloque).
-- Ofrecer el enlace de resena de Google tambien al cerrar la resena interna de una compra.
+- Hecho el 28-dic-2026: el enlace de resena de Google se ofrece tambien al publicar la resena interna de una compra.
 - Decidir si los enlaces aparecen tambien en la ficha de producto.
 - Lo que no entra aqui: leer o responder mensajes y resenas (bandeja). Es otra decision,
   con sus requisitos de Meta y Google; ver la propuesta OpenSpec.

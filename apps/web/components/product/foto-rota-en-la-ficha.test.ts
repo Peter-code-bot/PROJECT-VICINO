@@ -91,6 +91,11 @@ for (const [donde, abrir] of [["telefono", carrusel], ["computadora", galeria]] 
   }
 }
 
+test("carrusel: el lector de pantalla dice de que es la galeria, con su acento", async () => {
+  const [galeriaDe] = elementos((await carrusel([FOTO, OTRA])).arbol()).filter(({ props }) => props["aria-roledescription"] === "carrusel");
+  assert.equal(galeriaDe?.props["aria-label"], "Galería de Pozol");
+});
+
 test("carrusel: solo cambia la foto que no carga; las demas siguen, y se cuentan y se deslizan igual", async () => {
   const pantalla = await carrusel([FOTO, OTRA, VIDEO]);
   const diapositivas = () => elementos(pantalla.arbol()).filter(({ props }) => props["aria-roledescription"] === "diapositiva");

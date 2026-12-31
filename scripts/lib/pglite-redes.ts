@@ -14,7 +14,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { cargarReal } from "../../apps/web/lib/pruebas/cargar-real";
 import { funcionesQueEscribe, sinCargar } from "./migraciones.mjs";
-import { extraerFuncion } from "./pglite-comunidades";
+import { extraerFuncionTalCual } from "./pglite-comunidades";
 import { estado, leerDelRepo } from "./pglite-moderacion";
 
 export const MIGRACION = "supabase/migrations/20261228000000_redes_del_vendedor.sql";
@@ -34,6 +34,23 @@ export const REVERSION_DE_A_TODOS = "docs/rollback/20261231000700_redes_abrir_a_
 /** Y la que deja esa lista en manos del servidor, que antes pide la clave del panel. */
 export const CON_CLAVE = "supabase/migrations/20261231001300_lista_de_tiendas_con_clave.sql";
 export const REVERSION_DE_CON_CLAVE = "docs/rollback/20261231001300_lista_de_tiendas_con_clave_rollback.sql";
+/** Y la de borrar: un mensaje, una conversacion, o una cuenta con todo lo suyo. */
+export const BORRAR = "supabase/migrations/20261231001100_borrar_en_las_redes.sql";
+export const REVERSION_DE_BORRAR = "docs/rollback/20261231001100_borrar_en_las_redes_rollback.sql";
+/** Y la de marcar leida una de WhatsApp con la cuenta suspendida. */
+export const LEIDA = "supabase/migrations/20261231004400_whatsapp_leida_con_la_cuenta_suspendida.sql";
+/** Y la de las respuestas automaticas: no dejan leida la conversacion. */
+export const AUTOMATICAS = "supabase/migrations/20261231004500_redes_respuestas_automaticas.sql";
+export const REVERSION_DE_AUTOMATICAS = "docs/rollback/20261231004500_redes_respuestas_automaticas_rollback.sql";
+/** Y la de atender desde el panel a quien pide que se borre lo suyo. */
+export const EN_EL_PANEL = "supabase/migrations/20261231006100_solicitudes_de_borrado_en_el_panel.sql";
+export const REVERSION_DE_EN_EL_PANEL = "docs/rollback/20261231006100_solicitudes_de_borrado_en_el_panel_rollback.sql";
+/** Y la que avisa a la otra persona de cada cita al cerrar una cuenta: vuelve a escribir la baja. */
+export const CITAS = "supabase/migrations/20261231005400_cierre_de_cuenta_avisa_de_sus_citas.sql";
+export const REVERSION_DE_CITAS = "docs/rollback/20261231005400_cierre_de_cuenta_avisa_de_sus_citas_rollback.sql";
+/** Y la que anota cuando el equipo desconecta una cuenta de Instagram o Messenger. */
+export const DESCONECTAR = "supabase/migrations/20261231006000_bitacora_al_desconectar_una_cuenta.sql";
+export const REVERSION_DE_DESCONECTAR = "docs/rollback/20261231006000_bitacora_al_desconectar_una_cuenta_rollback.sql";
 
 export const PAPELES = ["anon", "authenticated", "service_role"] as const;
 export type Papel = (typeof PAPELES)[number];
@@ -123,11 +140,15 @@ const FUNCIONES_SUELTAS: ReadonlyArray<[archivo: string, nombres: string[]]> = [
 ];
 const CANALES_DEL_EQUIPO = "20261223160000_bitacora_comunidades_y_whatsapp.sql";
 const FUNCIONES_DE_CANALES = ["conectar_canal_whatsapp", "cambiar_estado_canal_whatsapp", "eliminar_canal_whatsapp"].map((nombre) => `public.${nombre}`);
+/** La que da de baja una cuenta. Lo que borra no esta en esta base: quien la corre pone antes LO_QUE_BORRA_LA_BAJA. */
+const BAJA_DE_CUENTA = "20261223233000_baja_conserva_disputas.sql";
+const LA_BAJA = "public.delete_user_data";
 
+/** Con sus comentarios: hay migraciones que no se aplican si la funcion que cambian no es, letra por letra, la que revisaron. */
 async function funcionesDe(archivo: string, nombres: readonly string[]): Promise<string> {
   const sql = await leerDelRepo(`supabase/migrations/${archivo}`);
   return nombres.map((nombre) => {
-    const definicion = extraerFuncion(sql, nombre);
+    const definicion = extraerFuncionTalCual(sql, nombre);
     assert.ok(definicion, `${archivo} ya no define ${nombre}`);
     return definicion;
   }).join("\n");
@@ -143,8 +164,42 @@ export async function pasosDeLaBase(): Promise<string[]> {
     ...(await Promise.all(FUNCIONES_SUELTAS.map(([archivo, nombres]) => funcionesDe(archivo, nombres)))),
     ...(await Promise.all(BANDEJAS.map(leerMigracion))),
     await funcionesDe(CANALES_DEL_EQUIPO, FUNCIONES_DE_CANALES),
+    await funcionesDe(BAJA_DE_CUENTA, [LA_BAJA]),
+    "revoke all on function public.delete_user_data(uuid) from public, anon, authenticated;",
   ];
 }
+
+/** Lo demas que borra la baja de una cuenta, con las columnas que mira. Vacio: aqui importa lo que hace con las redes. */
+export const LO_QUE_BORRA_LA_BAJA = `
+create table public.products_services (id uuid, creador_id uuid);
+create table public.product_variants (producto_id uuid);
+create table public.service_availability (servicio_id uuid);
+create table public.media_assets (owner_type text, owner_id uuid);
+create table public.messages (autor_id uuid);
+create table public.chats (comprador_id uuid, vendedor_id uuid);
+create table public.favorites (usuario_id uuid);
+create table public.reviews (reviewer_id uuid, reviewed_id uuid, product_id uuid, anonymized_at timestamptz);
+create table public.sale_confirmations (id uuid, buyer_id uuid, seller_id uuid);
+create table public.disputes (sale_confirmation_id uuid, reporter_id uuid, reported_id uuid, evidencia text[]);
+create table public.coupons (vendedor_id uuid);
+create table public.bookings (comprador_id uuid, vendedor_id uuid);
+create table public.notifications (user_id uuid, tipo text, titulo text, mensaje text, data jsonb);
+create table public.appointments (buyer_id uuid, seller_id uuid, status text, appointment_date date, appointment_start time);
+create table public.seller_verification (user_id uuid);
+create table public.trust_level_verification (user_id uuid);
+create table public.communities (id uuid, owner_id uuid, foto_path text);
+create table public.community_members (community_id uuid, user_id uuid, role text, left_at timestamptz);
+create table public.community_invites (id uuid, creada_por uuid);
+create table public.community_join_requests (user_id uuid, resolved_by uuid);
+create table public.community_posts (id uuid, author_id uuid, parent_post_id uuid);
+create table public.community_post_likes (post_id uuid, user_id uuid);
+create table public.community_post_quota (user_id uuid);
+create table public.community_events (id uuid, creado_por uuid, foto_path text, post_id uuid);
+create table public.community_event_rsvps (event_id uuid, user_id uuid);
+create table public.account_deletion_log (deleted_user_id uuid, deleted_at timestamptz, summary jsonb);
+create function public.pagos_bloquea_baja(uuid) returns boolean language sql as 'select false';
+create function public.pagos_anonimizar_usuario(uuid) returns integer language sql as 'select 0';
+create function public.comunidad_traspasa_mando(uuid, uuid) returns void language sql as '';`;
 
 export async function crearBaseDeRedes(): Promise<PGlite> {
   const db = await PGlite.create({ extensions: { pgcrypto } });
@@ -152,8 +207,11 @@ export async function crearBaseDeRedes(): Promise<PGlite> {
   return db;
 }
 
-/** Las de «Mis redes», en su orden: con la ultima quedan las funciones de hoy. */
-const HASTA_HOY: readonly string[] = [MIGRACION, SOLTAR, AVISOS, AL_DIA, A_TODOS, CON_CLAVE];
+/**
+ * Las de «Mis redes», en el orden en que se ponen en la base de verdad: con la ultima quedan las funciones de hoy. BORRAR lleva un
+ * numero menor que CON_CLAVE, pero se pone despues. No escriben las mismas funciones.
+ */
+const HASTA_HOY: readonly string[] = [MIGRACION, SOLTAR, AVISOS, AL_DIA, A_TODOS, CON_CLAVE, BORRAR, LEIDA, AUTOMATICAS, EN_EL_PANEL, CITAS, DESCONECTAR];
 
 /**
  * Las que le faltan a una base para tener las funciones de hoy: todas, o las que van despues de esa. Se detiene si otra migracion
@@ -163,7 +221,12 @@ export function lasQueSiguen(desde?: string): readonly string[] {
   const nombre = (ruta: string) => basename(ruta, ".sql");
   const cargadas = [...BANDEJAS, ...HASTA_HOY].map(nombre);
   const suyas = new Set(cargadas.flatMap((migracion) => funcionesQueEscribe(migracion)));
-  assert.deepEqual(sinCargar([...cargadas, nombre(CANALES_DEL_EQUIPO)], (funcion) => suyas.has(funcion)), [], "va en HASTA_HOY, de scripts/lib/pglite-redes.ts");
+  const faltan = [
+    ...sinCargar([...cargadas, nombre(CANALES_DEL_EQUIPO)], (funcion) => funcion !== LA_BAJA && suyas.has(funcion)),
+    // La baja se carga entera de BAJA_DE_CUENTA: de las que la escriben, solo cuentan las que vinieron despues.
+    ...sinCargar(cargadas, (funcion) => funcion === LA_BAJA).filter((migracion) => migracion > nombre(BAJA_DE_CUENTA)),
+  ];
+  assert.deepEqual(faltan, [], "va en HASTA_HOY, de scripts/lib/pglite-redes.ts");
   return desde === undefined ? HASTA_HOY : HASTA_HOY.slice(HASTA_HOY.indexOf(desde) + 1);
 }
 

@@ -4,7 +4,7 @@ import { CONECTAR_REDES_ACTIVO } from "@/lib/redes/bandera-conectar";
 import { conectoAlguna, puedeConectar } from "@/lib/redes/conexiones";
 import { createClient } from "@/lib/supabase/server";
 
-/** Quien puede conectar, y quien ya conectó alguna: con lo suyo entra siempre, a verlo, a comprobarlo y a soltarlo. */
+/** Quien puede conectar, y quien ya conectó alguna: con lo suyo entra siempre, a verlo, a comprobarlo, a soltarlo y a quitarlo. */
 async function puedePasar(): Promise<boolean> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();

@@ -13,6 +13,7 @@ import { usePublicationCoverage } from "@/hooks/use-publication-coverage";
 import { useCoverageListings } from "@/hooks/use-coverage-listings";
 import { intersectMapBounds, queryFromMapParams, vistaDelMapa } from "@/lib/geo/publication-map";
 import { cellUnits, centroDeCapa, clusterMapLayer, publicZoneBounds } from "@/lib/geo/map-coverage";
+import { ponerPunto } from "@/lib/geo/punto-en-direccion";
 
 type Center = { lat: number; lng: number };
 interface SelectedGroup { feature: MapFeature; query: MapQuery; center: Center | null; revision: string }
@@ -26,7 +27,7 @@ function searchHref(query: MapQuery) {
   if (query.tipo) params.set("tipo", query.tipo);
   if (query.price_min !== null) params.set("price_min", String(query.price_min));
   if (query.price_max !== null) params.set("price_max", String(query.price_max));
-  if (query.mode === "nearby" && query.center) { params.set("lat", String(query.center.lat)); params.set("lng", String(query.center.lng)); params.set("radio", String(query.radius_meters)); }
+  if (query.mode === "nearby" && query.center) { ponerPunto(params, query.center); params.set("radio", String(query.radius_meters)); }
   return "/buscar" + (params.size ? "?" + params : "");
 }
 
@@ -66,7 +67,7 @@ export function MapExplorer({ initialQuery, initialCenter, initialSavedCenter = 
     if (query.tipo) params.set("tipo", query.tipo);
     if (query.price_min !== null) params.set("price_min", String(query.price_min));
     if (query.price_max !== null) params.set("price_max", String(query.price_max));
-    if (query.mode === "nearby" && query.center) { params.set("lat", String(query.center.lat)); params.set("lng", String(query.center.lng)); params.set("radio", String(query.radius_meters)); }
+    if (query.mode === "nearby" && query.center) { ponerPunto(params, query.center); params.set("radio", String(query.radius_meters)); }
     window.history.replaceState(window.history.state, "", window.location.pathname + (params.size ? "?" + params : ""));
   }
   function updateQuery(patch: Partial<MapQuery>) {
@@ -129,7 +130,7 @@ export function MapExplorer({ initialQuery, initialCenter, initialSavedCenter = 
     <label className="flex min-h-12 items-center gap-3 rounded-2xl bg-[color:var(--sidebar-bg)] px-4 text-[color:var(--fg)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[color:var(--fg)]"><Search className="h-5 w-5 shrink-0" /><span className="sr-only">Buscar publicaciones o vendedores</span><input ref={input} type="search" maxLength={120} value={ui.query.q} onChange={event => updateQuery({ q: event.target.value })} placeholder="Busca comida, clases, regalos…" className="min-w-0 flex-1 bg-transparent py-3 text-sm outline-none placeholder:text-[color:var(--fg)]/70" />{ui.query.q && <button data-interaccion-control="limpiar_busqueda" aria-label="Limpiar búsqueda" type="button" onClick={() => updateQuery({ q: "" })} className="min-h-11 min-w-11 rounded-xl focus-visible:outline-2"><X className="mx-auto h-4 w-4" /></button>}</label>
     <DiscoveryFilters value={filterValues} onApply={applyFilters} multipleCategories showDistance={ui.locationCenter !== null} />
     <div className="flex min-h-11 items-center justify-between gap-2"><ZoneCard hayUbicacionEnServidor={ui.hasSavedLocation} resolveName={false} positionOverride={ui.locationCenter} selected={ui.locationCenter !== null} /><Link data-interaccion-control="ver_busqueda" href={searchHref(ui.query)} className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-[color:var(--fg)]">Ver búsqueda<ArrowRight className="h-4 w-4" /></Link></div>
-    <div className="relative h-[calc(100dvh-260px-var(--bottom-nav-h))] min-h-[340px] md:h-[calc(100dvh-260px)] md:min-h-[440px]">
+    <div className="relative h-[calc(100dvh-260px-var(--bottom-nav-h))] min-h-[340px] menu-lateral:h-[calc(100dvh-260px)] md:min-h-[440px]">
       <PublicationMap initialBounds={ui.viewport} focus={focus} features={features} selected={ui.selected?.feature.id ?? null} onBounds={onBounds} onSelect={select} onAvailabilityChange={available => setMapFailed(!available)} />
       <div role="status" className="pointer-events-none absolute left-3 top-3 max-w-[calc(100%-24px)] rounded-2xl bg-[color:var(--sidebar-bg)] px-3 py-2 text-xs text-[color:var(--fg)] shadow-sm">{!area ? "Elige una zona de México" : data ? data.total + " publicaciones · " + data.seller_total + " vendedores" + (pending ? " · Actualizando…" : "") : pending ? "Cargando publicaciones…" : "Explora una zona en el mapa"}</div>
       {data && !data.complete && ui.center && <span className="absolute bottom-8 left-3 rounded-xl bg-[color:var(--sidebar-bg)] px-3 py-2 text-xs" role="status">Vista general de la zona</span>}

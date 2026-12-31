@@ -57,7 +57,7 @@ export function SellerBadge({
       )}
     >
       <Icon className={cn(iconSize, "shrink-0", config.relleno && "fill-current")} />
-      {showLabel && TRUST_LEVELS[level].label}
+      {showLabel ? TRUST_LEVELS[level].label : <span className="sr-only">{`Nivel: ${TRUST_LEVELS[level].label}`}</span>}
     </span>
   );
 }

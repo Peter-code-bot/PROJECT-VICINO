@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buscarElementos, cargarReal, espia } from "../../../lib/pruebas/cargar-real";
+import { buscarElementos, buscarPorProp, cargarReal, espia } from "../../../lib/pruebas/cargar-real";
 import { pintorDeCliente, textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 const ANA = { nombre: "Ana", nombre_negocio: "Panaderia Ana", username: "ana", es_vendedor: true, seller_type: "negocio" };
@@ -59,6 +59,7 @@ test("el que conectó el equipo lo dice, y se pausa y se desconecta desde aquí;
     }
     assert.deepEqual([botones.canalId, botones.activo, botones.etiqueta], ["n1", activo, "+52 222 555 0101"]);
     assert.deepEqual([botones.yaDesconectado, botones.eliminar], [false, eliminarCanalWhatsApp]);
+    assert.doesNotMatch(texto, /sigue en pausa/);
   }
 });
 
@@ -74,10 +75,12 @@ test("el que conectó su tienda lo dice, con las palabras de «Mis redes», y so
   }
 });
 
-test("el que su tienda ya desconectó no sale como activo, y se puede quitar", async () => {
+test("el que su tienda ya desconectó no sale como activo, y se puede quitar; si estaba en pausa dice que sigue, y que así se pierde", async () => {
   for (const estado of ["activo", "pausado"]) {
     const { texto, botones, eliminarCanalWhatsApp } = await conUno({ origen: "vendedor", conexion: "desconectada", estado, numero_mostrado: null });
     assert.match(texto, /Desconectado.*lo conectó su tienda/);
+    assert.match(texto, /quiere conectar otro, lo quita ella con «Quitar y borrar», en «Mis redes»\. Si no le sale ese botón, como cuando está en pausa, quítalo de aquí cuando te lo pida: también se borran sus conversaciones\./);
+    assert.equal(/sigue en pausa: si lo quitas de aquí, la pausa se pierde/.test(texto), estado === "pausado");
     assert.deepEqual([botones.yaDesconectado, botones.eliminar, botones.etiqueta], [true, eliminarCanalWhatsApp, "el número 400000000000004"]);
   }
 });
@@ -93,12 +96,9 @@ test("se lee con «*»: las columnas nuevas pueden no estar; y un fallo no se co
 
 test("al quitar uno ya desconectado se avisa que se borran sus conversaciones, y no se ofrece pausarlo", async () => {
   const pintor = pintorDeCliente();
-  const preguntas: string[] = [];
-  let acepta = false;
   const eliminar = espia<[string]>();
   const { AccionesCanal } = await cargarReal<{ AccionesCanal: (props: object) => unknown }>("app/admin/whatsapp/conectar-form.tsx", {
     aislarEntrada: { reales: ["@/lib/sin-lanzar"] },
-    globales: { window: { confirm: (pregunta: string) => (preguntas.push(pregunta), acepta) } },
     stubs: { react: pintor.react, "@/components/ui/button": { Button: "button" }, sonner: { toast: { success: () => {} } } },
   });
   const botones = pintor.montar(AccionesCanal, {
@@ -107,10 +107,13 @@ test("al quitar uno ya desconectado se avisa que se borran sus conversaciones, y
   });
   const quitar = "Quitar +52 222 555 0101";
   assert.deepEqual(botones.botones(), [quitar]);
+  const hoja = () => buscarPorProp(botones.arbol(), "open", true)[0] as { titulo: string; cuerpo: string; onOpenChange: (abierta: boolean) => void; onConfirmar: () => void } | undefined;
   await botones.tocar(quitar);
-  assert.deepEqual(eliminar.llamadas, [], "dijo que no");
-  acepta = true;
+  assert.equal(hoja()?.titulo, "¿Quitar +52 222 555 0101?");
+  assert.equal(hoja()?.cuerpo, "Se borran el número, sus conversaciones y sus mensajes, que su tienda todavía ve. Hazlo solo si ella lo pidió. No se puede deshacer.");
+  hoja()?.onOpenChange(false);
+  assert.deepEqual([hoja(), eliminar.llamadas], [undefined, []], "dijo que no");
   await botones.tocar(quitar);
+  hoja()?.onConfirmar();
   assert.deepEqual(eliminar.llamadas, [["n1"]]);
-  assert.match(preguntas[0] ?? "", /^Quitar \+52 222 555 0101: se borran el número, sus conversaciones y sus mensajes, que su tienda todavía ve\. Hazlo solo si ella lo pidió\. No se puede deshacer\./);
 });

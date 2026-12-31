@@ -6,6 +6,7 @@ import { CHAT_BUCKET } from "../chat/attachments";
 import { cargarReal } from "../pruebas/cargar-real";
 import { REDACTADO, sanearConsultaPostgrest } from "./saneo-coordenadas";
 import { sanearFiltrosSupabase } from "./saneo-filtros";
+import { sanearEventoDeGrabacion } from "./saneo-replay";
 import { sanitizeBodySupabase } from "./saneo-supabase";
 import { sanearUrl } from "./saneo-url";
 import { sanearBreadcrumb, sanearEvento, sanearSpanEnviado } from "./saneo-ubicacion";
@@ -424,4 +425,30 @@ test("con la bandeja encendida, un span suelto y una miga de la integracion tamb
     assert.deepEqual(sanearSpanEnviado(span).data["db.query"], span.data["db.query"]);
     assert.deepEqual(sanearBreadcrumb(miga)?.data.query, miga.data.query);
   });
+});
+
+test("con la bandeja encendida, la grabacion tampoco lleva el id de un mensaje en sus atributos", async () => {
+  const mutacion = { type: 3, data: { attributes: [{ id: 7, attributes: { "data-message-id": ID_CHAT, class: "flex" } }] } };
+  await conInterruptor("1", () => {
+    assert.deepEqual(sanearEventoDeGrabacion(mutacion), {
+      type: 3, data: { attributes: [{ id: 7, attributes: { "data-message-id": REDACTADO, class: "flex" } }] },
+    });
+  });
+  await conInterruptor(undefined, () => assert.equal(sanearEventoDeGrabacion(mutacion), mutacion));
+});
+
+test("en la grabacion, el id sale de cualquier data-*, y una direccion en un atributo con id se sanea igual", async () => {
+  const con = (attributes: Record<string, string>) => ({ type: 3, data: { attributes: [{ id: 7, attributes }] } });
+  const atributos = { "data-navigation-ready": `chats:${ID_CUENTA_B}:9`, "data-interaccion-tienda": ID_CUENTA_B, "data-state": "open" };
+  await conInterruptor("1", () => {
+    assert.deepEqual(sanearEventoDeGrabacion(con(atributos)), con({
+      "data-navigation-ready": `chats:${REDACTADO}:9`, "data-interaccion-tienda": REDACTADO, "data-state": "open",
+    }));
+  });
+  await conInterruptor(undefined, () => assert.deepEqual(sanearEventoDeGrabacion(con(atributos)), con(atributos)));
+  for (const valor of ["1", undefined]) {
+    await conInterruptor(valor, () => {
+      assert.deepEqual(sanearEventoDeGrabacion(con({ "data-ruta-id": "/buscar?lat=19.04&q=pan" })), con({ "data-ruta-id": "/buscar?q=pan" }));
+    });
+  }
 });

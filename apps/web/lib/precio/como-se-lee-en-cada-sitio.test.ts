@@ -48,8 +48,8 @@ const SITIOS: Record<string, Sitio> = {
   },
   "las filas del inicio": {
     archivo: "components/home/product-carousel.tsx", exporta: "ProductCarousel", dice: "$6,000/mes",
-    props: (unidad) => ({ products: [fila(unidad)] }),
-    reales: ["@/components/product/product-card"],
+    props: (unidad) => ({ fila: "recientes", products: [fila(unidad)] }),
+    reales: ["@/components/product/product-card", "@/components/shared/fila-recordada"],
     stubs: { ...DE_LA_TARJETA, "embla-carousel-react": { default: () => [nada] } },
   },
   "«Más productos»": {

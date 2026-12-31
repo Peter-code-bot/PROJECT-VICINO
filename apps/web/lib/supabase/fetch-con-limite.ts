@@ -50,6 +50,10 @@ const LIMITE_PROPIO_MS = new Map([
 ]);
 const RPC_LECTURA = new Set([RPC_CONFIRMACION, RPC_UNIDADES, RPC_GUARDADOS, RPC_ZONA, RPC_AVISOS_LEGALES, "/rest/v1/rpc/buscar_publicaciones", "/rest/v1/rpc/contar_ofertas", "/rest/v1/rpc/contar_seguidores", "/rest/v1/rpc/search_nearby_products_v4", "/rest/v1/rpc/search_map_publications_v1", "/rest/v1/rpc/search_map_publications_v2", "/rest/v1/rpc/registration_email_exists", "/rest/v1/rpc/home_guest_requests_preview", "/rest/v1/rpc/home_guest_communities_preview", "/rest/v1/rpc/home_guest_posts_preview", "/rest/v1/rpc/mi_perfil", "/rest/v1/rpc/mis_chats", "/rest/v1/rpc/mis_chats_sin_leer", "/rest/v1/rpc/ver_solicitud_de_borrado"]);
 
+/** Por que se corto una señal. Chrome trae `reason` desde el 98; antes, el error de siempre al cancelar. */
+const motivoDe = (senal: AbortSignal | null | undefined): unknown =>
+  senal?.reason ?? new DOMException("The operation was aborted.", "AbortError");
+
 /** Adaptador PostgREST: bufferiza JSON, no sirve para Storage ni streaming.
  * El presupuesto incluye cuerpo y cabeceras, pero no la obtencion previa del
  * token por Supabase. Abort no implica rollback; no limita escrituras.
@@ -72,23 +76,29 @@ export function fetchConLimite(original: typeof fetch, supabaseUrl: string): typ
     if (!selected) return original(input, init);
 
     const caller = init?.signal !== undefined ? init.signal : request?.signal;
-    if (caller?.aborted) throw caller.reason;
+    if (caller?.aborted) throw motivoDe(caller);
     const controller = new AbortController();
-    const cancel = () => controller.abort(caller?.reason);
+    // Aparte de la señal: un WebView viejo la corta sin guardar por que (VICINO-WEB-2B).
+    let motivo: unknown;
+    const cortar = (porque: unknown) => {
+      motivo ??= porque;
+      controller.abort(porque);
+    };
+    const cancel = () => cortar(motivoDe(caller));
     caller?.addEventListener("abort", cancel, { once: true });
     const vigia = vigilarSuspension();
     const timer = setTimeout(() => {
-      controller.abort(new DOMException(vigia.huboSuspension() ? LECTURA_SUSPENDIDA : "VICINO_READ_TIMEOUT", "TimeoutError"));
+      cortar(new DOMException(vigia.huboSuspension() ? LECTURA_SUSPENDIDA : "VICINO_READ_TIMEOUT", "TimeoutError"));
     }, LIMITE_PROPIO_MS.get(url.pathname) ?? LIMITE_LECTURA_MS);
     try {
       const response = await original(input, { ...init, signal: controller.signal });
       const bytes = await response.arrayBuffer();
-      controller.signal.throwIfAborted();
+      if (controller.signal.aborted) throw motivo;
       return new Response(method === "HEAD" || [204, 205, 304].includes(response.status) ? null : bytes, {
         status: response.status, statusText: response.statusText, headers: response.headers,
       });
     } catch (error) {
-      if (controller.signal.aborted) throw controller.signal.reason;
+      if (controller.signal.aborted) throw motivo;
       throw error;
     } finally {
       clearTimeout(timer);

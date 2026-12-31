@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
-import type { PostgrestError } from "@supabase/supabase-js";
 import {
   CANALES_ENLACE_NEGOCIO,
   ETIQUETAS_CANAL_ENLACE_NEGOCIO,
@@ -9,39 +8,26 @@ import {
   type CanalEnlaceNegocio,
 } from "@vicino/shared";
 import { createClient } from "@/lib/supabase/server";
-import dynamic from "next/dynamic";
-import { SkeletonPanel } from "@/components/shared/loading-skeletons";
 import { loadBehaviorReport } from "@/lib/metricas/read-report.server";
 import { metricsPeriod, reporteTraeVentas } from "@/lib/metricas/read-report";
 import { diaEnCdmx } from "@/lib/actividad/marcar-visto";
 import { BehaviorPanel } from "@/components/metricas/behavior-panel";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
-
-/**
- * recharts pesa 379.377 B sin comprimir (112.827 B gzip) y es el 43 % de los
- * bytes de esta ruta. Con el import estatico viajaba en el chunk de la pagina,
- * asi que el vendedor no veia NADA —ni los numeros, que ya vienen resueltos del
- * servidor— hasta que terminaba de bajarse la libreria de graficas.
- *
- * Cargandolo asi, las cifras y las tablas se pintan de inmediato y la grafica
- * aterriza despues, sobre su esqueleto. Es el unico sitio del repo que importa
- * recharts, comprobado con grep, asi que el chunk sale limpio.
- */
-const AnalyticsCharts = dynamic(
-  () => import("./analytics-charts").then((m) => m.AnalyticsCharts),
-  { loading: () => <SkeletonPanel etiqueta="Cargando las graficas" /> },
-);
+import { GraficasDiferidas } from "./graficas-diferidas";
+import { clicsDesde, ventasDesde, visitasPorCanalDesde } from "./lecturas";
+import { MejorasDeMisPublicaciones } from "./mejoras";
+import { VisitasPorCanalDeMisEnlaces } from "./visitas-por-canal";
 
 export const metadata = { title: "Estadísticas" };
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 
 /** Un fallo no se pinta como cero: cero es un dato y esto no lo es. La pantalla lo dice y aqui queda el aviso. */
-function reportar(error: PostgrestError | null, query: string): void {
+function reportar(error: Error | null, query: string): void {
   if (!error) return;
   Sentry.captureException(error, {
     tags: { surface: "seller-analytics", query },
-    contexts: { supabase: { code: error.code } },
+    contexts: { supabase: { code: "code" in error ? error.code : undefined } },
   });
 }
 
@@ -59,15 +45,10 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
   // Hoy y los 29 dias anteriores, completos y en dias de Puebla (UTC-6 todo el año).
   const ahora = new Date();
-  const desde = `${diaEnCdmx(new Date(ahora.getTime() - 29 * DIA_MS))}T00:00:00-06:00`;
+  const primerDia = diaEnCdmx(new Date(ahora.getTime() - 29 * DIA_MS));
+  const desde = `${primerDia}T00:00:00-06:00`;
 
-  const { data: recentSales, error: errorVentas } = !conGraficas ? { data: null, error: null } : await supabase
-    .from("sale_confirmations")
-    .select("completed_at, product_id, products_services(titulo)")
-    .eq("seller_id", user.id)
-    .eq("status", "completed")
-    .gte("completed_at", desde)
-    .order("completed_at", { ascending: true });
+  const { data: recentSales, error: errorVentas } = !conGraficas ? { data: null, error: null } : await ventasDesde(supabase, user.id, desde);
   reportar(errorVentas, "sale_confirmations");
 
   // Aggregate by day
@@ -104,13 +85,16 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     .sort((a, b) => b.ventas - a.ventas)
     .slice(0, 5);
 
-  // Clics a los enlaces externos del negocio, por canal, en UNA consulta
-  // (clics_enlaces_negocio_por_canal, 20261108230000: count agrupado, sin el
-  // tope de 1000 filas de PostgREST). RLS deja ver solo los propios. Un clic es
-  // una apertura del enlace y nada mas: no sabemos si hubo mensaje ni venta, y
-  // la pantalla lo dice en voz alta.
-  const [{ data: conteos, error: errorClics }, { data: enlacesPropios, error: errorEnlaces }] = await Promise.all([
-    supabase.rpc("clics_enlaces_negocio_por_canal", { p_dias: 30 }),
+  // Clics a los enlaces externos del negocio, por canal y de los mismos 30 dias
+  // que las ventas. Un clic es una apertura del enlace y nada mas: no sabemos si
+  // hubo mensaje ni venta, y la pantalla lo dice en voz alta.
+  const [
+    { data: clicsPorCanal, error: errorClics },
+    { data: enlacesPropios, error: errorEnlaces },
+    { data: visitas, error: errorVisitas },
+    { data: publicaciones, error: errorPublicaciones },
+  ] = await Promise.all([
+    clicsDesde(supabase, user.id, desde),
     supabase
       .from("profiles")
       .select(
@@ -118,10 +102,18 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       )
       .eq("id", user.id)
       .maybeSingle(),
+    visitasPorCanalDesde(supabase, primerDia),
+    supabase
+      .from("products_services")
+      .select("id, titulo, tipo, descripcion, precio, imagen_principal, galeria_imagenes, updated_at")
+      .eq("creador_id", user.id)
+      .eq("estatus", "disponible")
+      .order("created_at", { ascending: false }),
   ]);
-  reportar(errorClics, "clics_enlaces_negocio_por_canal");
+  reportar(errorClics, "clics_enlaces_negocio");
   reportar(errorEnlaces, "profiles");
-  const clicsPorCanal = new Map<string, number>((conteos ?? []).map((fila) => [fila.canal, Number(fila.clics)]));
+  reportar(errorVisitas, "mis_visitas_por_canal");
+  reportar(errorPublicaciones, "products_services");
   // Con trece canales, solo los que importan: los que el negocio tiene puestos
   // hoy y los que recibieron clics en estos 30 dias (aunque ya los haya quitado).
   const configurados = new Set<CanalEnlaceNegocio>(
@@ -135,14 +127,16 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     <div className="space-y-6 min-w-0">
       <h1 className="text-xl font-bold truncate">Estadísticas</h1>
       <BehaviorPanel result={behavior} scope="vendedor" days={days} />
+      <MejorasDeMisPublicaciones publicaciones={publicaciones} ahora={ahora} recarga={RECARGA} />
       {errorVentas ? (
         <p className="text-xs text-destructive" role="status">
           No pudimos cargar tus ventas ahora. {RECARGA}.
         </p>
       ) : null}
       {conGraficas && !errorVentas ? <div className="w-full min-w-0">
-        <AnalyticsCharts dailyData={dailyData} topProducts={topProducts} />
+        <GraficasDiferidas dailyData={dailyData} topProducts={topProducts} />
       </div> : null}
+      <VisitasPorCanalDeMisEnlaces visitas={visitas} recarga={RECARGA} />
       <section className="space-y-3">
         <h2 className="text-sm font-medium">Clics a tus enlaces (últimos 30 días)</h2>
         {canalesAMostrar.length === 0 && !errorEnlaces ? (
@@ -176,8 +170,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           <Link href="/perfil/editar" className="underline underline-offset-4">Editar perfil</Link>.
         </p>
       </section>
-      {/* Uno solo, aunque fallen las tres lecturas: recargar las pide todas. */}
-      {errorVentas || errorEnlaces || errorClics ? <BotonActualizar mensaje={RECARGA} /> : null}
+      {/* Uno solo, aunque fallen varias lecturas: recargar las pide todas. */}
+      {errorVentas || errorEnlaces || errorClics || errorVisitas || errorPublicaciones ? <BotonActualizar mensaje={RECARGA} /> : null}
     </div>
   );
 }

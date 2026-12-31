@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { MoreVertical, Flag, UserX, Loader2, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { REPORT_TARGET_LABELS, type ReportTargetType } from "@vicino/shared";
@@ -69,7 +70,8 @@ export function ReportMenuButton({
   ocultarModeracion = false,
 }: ReportMenuButtonProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [reportModalOpen, setReportModalOpen] = useState(false);
+  /** Con la ventana abierta, dónde se pinta. */
+  const [ventanaEn, setVentanaEn] = useState<Element | null>(null);
   const [confirmingBlock, setConfirmingBlock] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -101,8 +103,14 @@ export function ReportMenuButton({
   const canBlock = !ocultarModeracion && targetType === "user" && Boolean(blockableUserId);
 
   function openReportModal() {
+    // La opción se va con el menú, y la ventana regresa el foco a donde estaba al abrirse: que sea este botón. En iPhone
+    // un toque no da el foco; ahí no se mueve, para no pintarle un recuadro a quien usa el dedo.
+    if (wrapperRef.current?.matches(":focus-within")) triggerRef.current?.focus();
     setMenuOpen(false);
-    setReportModalOpen(true);
+    // En body: la tienda entra con una animación que deja `transform`, y la barra de una solicitud lleva
+    // `backdrop-filter`. Dentro de ellas `fixed` se mide contra la página o contra la barra, no contra la pantalla, y
+    // la ventana quedaba fuera de la vista. Desde un diálogo se queda en él, que no deja tocar nada de afuera.
+    setVentanaEn(wrapperRef.current?.closest('[role="dialog"]') ?? document.body);
   }
 
   function askToBlock() {
@@ -204,14 +212,15 @@ export function ReportMenuButton({
         )}
       </div>
 
-      {!ocultarModeracion && (
+      {!ocultarModeracion && ventanaEn && createPortal(
         <ReportModal
-          open={reportModalOpen}
-          onClose={() => setReportModalOpen(false)}
+          open
+          onClose={() => setVentanaEn(null)}
           targetType={targetType}
           targetId={targetId}
           targetLabel={targetLabel}
-        />
+        />,
+        ventanaEn,
       )}
 
       {canBlock && (

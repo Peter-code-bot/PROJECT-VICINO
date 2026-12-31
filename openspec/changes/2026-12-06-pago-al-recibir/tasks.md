@@ -39,7 +39,8 @@ Cada una ya esta resuelta aqui y, cuando cambia el design, tambien en `design.md
 - **B1. Premisa de sec. 2.** El design decia que Vercel no tiene la llave de servicio. No es cierto:
   master llama `createAdminClient()` en `apps/web/app/admin/users/actions.ts`,
   `apps/web/app/(auth)/actions.ts` y `apps/web/app/api/cron/*`, y el change
-  `2026-07-09-eradicate-vercel-service-role-key` tiene casillas abiertas. Resuelve: las Edge
+  `2026-07-09-eradicate-vercel-service-role-key` se archivo sin completar
+  (`openspec/changes/archive/`). Resuelve: las Edge
   Functions se quedan por minimo privilegio (las llaves de Stripe y el codigo que llama al
   proveedor solo existen en Supabase); `/admin/pagos` usa `createAdminClient()` solo para RPC de
   admin, como el panel de roles. `proposal.md:40-41` repite la premisa: se corrige en T-33.
@@ -321,7 +322,7 @@ RLS activo en todas; sin INSERT, UPDATE ni DELETE para `anon` ni `authenticated`
 |---|---|---|
 | `pagos_categorias` | `slug` PK, `permitida`, `clase_plazo` (`general`, `comida`), `actualizada_at` | nada |
 | `pagos_cuentas_vendedor` | `id`, `user_id` (unico, FK `profiles` `ON DELETE SET NULL`), `proveedor` (`stripe`, `falso`), `cuenta_externa_id` (nula), `estado` (`pendiente`, `activa`, `restringida`, `suspendida`, `desconectada`), `puede_cobrar`, `habilitado_piloto`, `ventas_protegidas_ok`, `vinculaciones`, `suspendida_motivo`, `codigos_contados_desde` (21-dic), `creada_at`, `actualizada_at`; `UNIQUE (proveedor, cuenta_externa_id)` | su fila: `id`, `user_id`, `estado`, `puede_cobrar`, `habilitado_piloto`, `ventas_protegidas_ok`, `creada_at`, `actualizada_at` |
-| `ordenes_pago` | `id`, `sale_confirmation_id` (unica, nula, FK `ON DELETE SET NULL`), `buyer_id`, `seller_id`, `chat_id` (sin FK), `proveedor`, `cuenta_externa_id` NOT NULL, `pago_externo_id`, `estado`, `clase_plazo`, `tipo_entrega` (`pickup`), `monto_producto` (>0), `monto_envio` (0), `comision_vicino` (0), `monto_autorizado` (= producto + envio), `monto_capturado` (0..autorizado), `monto_reembolsado` (0..capturado), `pagar_antes_de`, `autorizada_at`, `entregar_antes_de`, `vence_autorizacion_at`, `capture_before`, `cobrada_at`, `cerrada_at`, `reclamo_hasta`, `intentos_pago_fallidos`, `terminos_version` (`'piloto-2026-12'`), `creada_at`, `actualizada_at`, `comparada_at` y `comparacion_tomada_at` (desde `20261231000900`); `UNIQUE (proveedor, pago_externo_id)` | si `auth.uid()` es comprador o vendedor: todas menos `proveedor`, `cuenta_externa_id`, `pago_externo_id`, `capture_before`, `comparada_at`, `comparacion_tomada_at` |
+| `ordenes_pago` | `id`, `sale_confirmation_id` (unica, nula, FK `ON DELETE SET NULL`), `buyer_id`, `seller_id`, `chat_id` (sin FK), `proveedor`, `cuenta_externa_id` NOT NULL, `pago_externo_id`, `estado`, `clase_plazo`, `tipo_entrega` (`pickup`), `monto_producto` (>0), `monto_envio` (0), `comision_vicino` (0), `monto_autorizado` (= producto + envio), `monto_capturado` (0..autorizado), `monto_reembolsado` (0..capturado), `pagar_antes_de`, `autorizada_at`, `entregar_antes_de`, `vence_autorizacion_at`, `capture_before`, `cobrada_at`, `cerrada_at`, `reclamo_hasta`, `intentos_pago_fallidos`, `terminos_version` (`'piloto-2026-12'`), `creada_at`, `actualizada_at`, `comparada_at` y `comparacion_tomada_at` (desde `20261231000900`), `sin_acceso_at`, `sin_acceso_confirmado_at` y `acceso_volvio_at` (desde `20261231007500`); `UNIQUE (proveedor, pago_externo_id)` | si `auth.uid()` es comprador o vendedor: todas menos `proveedor`, `cuenta_externa_id`, `pago_externo_id`, `capture_before`, `comparada_at`, `comparacion_tomada_at`, `sin_acceso_at`, `sin_acceso_confirmado_at`, `acceso_volvio_at` |
 | `ordenes_codigo_entrega` | `orden_id` PK, `codigo_hmac`, `vence_at`, `intentos_fallidos`, `bloqueado_hasta`, `congelado`, `revelaciones` (0..10), `verificado_at` | nada |
 | `ordenes_historial` | `id` identity, `orden_id`, `de`, `a`, `evento`, `actor_id` (sin FK), `datos` jsonb, `creado_at` | partes: `id`, `orden_id`, `de`, `a`, `evento`, `creado_at` |
 | `pagos_operaciones` | `id` (= clave de idempotencia), `orden_id`, `tipo` (`reservar`, `capturar`, `anular`, `reembolsar`), `monto`, `estado` (`pendiente`, `ok`, `fallo`), `intentos`, `siguiente_intento_at`, `ultimo_intento_at`, `respuesta` jsonb (solo hint y estado del pago), `actor_id`, `creada_at`, `resuelta_at`; unicos parciales: `(orden_id, tipo) WHERE estado='pendiente'`, `(orden_id) WHERE tipo='capturar' AND estado='ok'`, `(orden_id) WHERE tipo='reservar' AND estado='ok'` | nada |
@@ -454,10 +455,11 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
 - `pagos_tomar_operaciones(p_limite integer DEFAULT 20) RETURNS jsonb` -> arreglo de
   `{operacion_id, tipo}` pendientes y vencidas, sin `reservar`; arriendo de 2 min.
 - `pagos_por_vencer(p_limite integer DEFAULT 20) RETURNS jsonb` (anadida el 22-dic,
-  `20261223235600`; `STABLE`) -> arreglo de `{orden_id, proveedor, cuenta_externa_id,
-  pago_externo_id}`: las `pendiente_pago` con pago externo y `pagar_antes_de < now() + 2 min`, la de
-  plazo mas nuevo primero; da 100 a lo mas. El trabajador pide las 100 y, hasta donde alcanzan sus
-  20 s, relee cada pago desde la de plazo mas viejo y lo aplica como `pago.sincronizado` antes de
+  `20261223235600`) -> arreglo de `{orden_id, proveedor, cuenta_externa_id,
+  pago_externo_id}`: las `pendiente_pago` con pago externo y `pagar_antes_de < now() + 2 min`; da 100 a
+  lo mas. Desde `20261231003100` se quedan las de plazo mas viejo y, si caben, las que ya fallaron al
+  vencer; salen en el orden contrario al que se preguntan. El trabajador pide las 100 y, hasta donde alcanzan sus
+  20 s, relee cada pago desde el final de la lista y lo aplica como `pago.sincronizado` antes de
   llamar a `vencer_ordenes`.
 - `vencer_ordenes() RETURNS jsonb` -> `{expiradas, canceladas, alertas}`, con `alertas` =
   `[{alerta, orden_id}]`, las que abrio (desde `20261222120000`; antes era un conteo):
@@ -471,7 +473,8 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   'vencimiento_fallido'`) sin detener a las demas. Las que ya fallaron (tuvieron una
   `inconsistencia`) van al final y al azar. Cada alerta se abre una vez por episodio: si desde el
   ultimo cambio de la orden ya hubo una igual, abierta o atendida, no se repite; la de
-  `vencimiento_fallido` se repite a las 24 horas de atendida.
+  `vencimiento_fallido` se repite a las 24 horas de atendida. Desde `20261231003100` deja de vencer a los 5 s
+  y de abrir alertas a los 6: lo demas sigue en la vuelta siguiente.
 - `pagos_registrar_latido(p_detalle jsonb DEFAULT '{}') RETURNS void`.
 - `pagos_purgar_eventos() RETURNS integer`: borra procesados de mas de 90 dias.
 - `pagos_tomar_comparaciones(p_limite integer DEFAULT 20) RETURNS jsonb` (anadida el 26-dic,
@@ -488,6 +491,13 @@ minutes'`, para que el trabajador no compita con la peticion que las ejecuta.
   `sigue_apartado`, `otra_disputa`. No juzga la orden que se movio en los ultimos 10 min, ni la que
   tiene una operacion pendiente o resuelta en ese rato.
   `PT422 evento_invalido`, `PT404 orden_no_disponible`.
+- `pagos_anotar_sin_acceso(p_orden_id uuid, p_llave_sirve boolean DEFAULT false) RETURNS void` (anadida el
+  29-dic, `20261231007500`): el proveedor no dejo leer el pago porque la cuenta no da acceso. Pone
+  `sin_acceso_at` (la ultima negativa), y `sin_acceso_confirmado_at` si `p_llave_sirve` (otra cuenta contesto en
+  esa pasada) o si otra cuenta se comparo en la ultima media hora y despues de la negativa anterior. Si la cuenta
+  contesta por otra orden, `pagos_revisar_latido` quita las dos y pone `acceso_volvio_at`.
+  `pagos_anotar_comparacion` quita las tres.
+  `PT404 orden_no_disponible`.
 
 ### RPC de admin (T-05; `GRANT EXECUTE ... TO service_role`)
 
@@ -592,12 +602,16 @@ Todas: `canal_de_servidor`; `p_actor_id` con fila admin en `user_roles` (`42501 
   `20261231000900` la primera abre tambien una sola `inconsistencia` sin orden (`detalle`: `motivo =
   'sin_comparar'` y `ordenes`) si alguna lleva mas de 2 dias sin compararse, con o sin vendedores en el
   piloto; atendida, otra a las 24 horas. Los 2 dias cuentan desde lo mas reciente entre `desde`,
-  `actualizada_at` y su ultimo contracargo. Mientras siga abierta, pone al dia `ordenes`, tambien a 0.
+  `actualizada_at` y su ultimo contracargo. Mientras siga abierta, pone al dia `ordenes`, tambien a 0. Desde
+  `20261231007500` las ordenes con la cuenta sin acceso confirmada van aparte: una `inconsistencia` por vendedor
+  (`cuenta_id`, o `orden_id` si ya no hay cuenta ni vendedor, y `motivo = 'cuenta_sin_acceso'`). Atendida, solo se
+  repite si son mas ordenes que las que decia o si la cuenta contesto despues de atenderla.
 - `pagos_por_comparar() RETURNS TABLE (orden_id uuid, desde timestamptz)` (anadida el 26-dic,
   `20261231000900`; `STABLE`): las ordenes a las que ya les toca compararse, y desde cuando. Es el
   unico lugar con los plazos: 1 dia entre una comparacion y otra, 120 dias desde el cobro, 80 desde el
   cierre si algo se devolvio, 7 desde la cancelacion o el vencimiento, y sin tope en revision o con un
-  contracargo `abierto`.
+  contracargo `abierto`. Desde `20261231007500`, tampoco tienen tope con la cuenta sin acceso confirmada, y tienen 7
+  dias desde que la cuenta volvio.
 - Disparadores: `pagos_historial_inmutable` (T-01), `pagos_guardia_venta_protegida` (T-02),
   `pagos_guardia_borrado_venta` y `zz_pagos_codigo_en_chat` (T-06).
 
@@ -722,8 +736,8 @@ export type EstadoOrden = 'pendiente_pago' | 'autorizada' | 'captura_pendiente' 
 export type EstadoCuenta = 'pendiente' | 'activa' | 'restringida' | 'suspendida' | 'desconectada';
 export type TipoOperacion = 'reservar' | 'capturar' | 'anular' | 'reembolsar';
 export type TipoEvento = 'reserva.autorizada' | 'reserva.fallida' | 'pago.capturado' | 'pago.anulado'
-  | 'reembolso.creado' | 'pago.sincronizado' | 'contracargo.abierto' | 'contracargo.cerrado'
-  | 'cuenta.actualizada';
+  | 'reembolso.creado' | 'reembolso.fallido' | 'pago.sincronizado' | 'contracargo.abierto'
+  | 'contracargo.cerrado' | 'cuenta.actualizada';
 export interface PagoNormalizado { estado: 'requiere_pago' | 'requiere_captura' | 'capturado' | 'anulado';
   capturable: number; capturado: number; reembolsado: number; tresDS: string | null;
   captureBefore: string | null; porVencimiento: boolean }
@@ -1422,13 +1436,14 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   Mapeos: `payment_intent.amount_capturable_updated` -> `reserva.autorizada`;
   `payment_intent.payment_failed` -> `reserva.fallida`; `payment_intent.succeeded` ->
   `pago.capturado`; `payment_intent.canceled` -> `pago.anulado`; `charge.refunded` ->
-  `reembolso.creado` (objeto = `payment_intent` del cargo); `charge.dispute.created` y
+  `reembolso.creado` (objeto = `payment_intent` del cargo); `refund.failed` -> `reembolso.fallido`
+  (objeto = `payment_intent` del reembolso; desde `20261231003000`); `charge.dispute.created` y
   `charge.dispute.closed` -> `contracargo.*` (objeto = `payment_intent`, contracargo = id);
   `account.updated` -> `cuenta.actualizada`; otro tipo o sin `event.account` -> `null`. Estado del
   pago: `requires_payment_method`, `requires_confirmation`, `requires_action`, `processing` ->
   `requiere_pago`; `requires_capture` -> `requiere_captura`; `succeeded` -> `capturado`; `canceled`
   -> `anulado`; `capturable = amount_capturable`, `capturado = amount_received`, `reembolsado =
-  latest_charge.amount_refunded`, `tresDS = latest_charge.payment_method_details.card.three_d_secure
+  latest_charge.amount_refunded` (sin los que fallaron, si viene la lista `latest_charge.refunds`), `tresDS = latest_charge.payment_method_details.card.three_d_secure
   .result`, `captureBefore` de `card.capture_before` (segundos -> ISO), `porVencimiento =
   cancellation_reason === 'automatic'`. Contracargo: `warning_needs_response`,
   `warning_under_review`, `needs_response`, `under_review` -> `abierto`; `won`, `warning_closed` ->
@@ -1639,7 +1654,8 @@ supabase/functions/pagos-*/handler.test.ts supabase/functions/_shared/pagos/*.te
   {ahora: () => number; presupuestoMs: number; presupuestoCompararMs: number})` (presupuesto 20000 ms,
   y 8000 ms aparte para la comparacion de cada dia). Desde el 26-dic, `compararPagos` de
   `_shared/pagos/comparar-pagos.ts`, despues del latido: usa `pagos_tomar_comparaciones` y
-  `pagos_anotar_comparacion`. Prueba en la base: `scripts/test-pagos-comparacion-diaria-sql.ts`.
+  `pagos_anotar_comparacion`, y desde el 29-dic `pagos_anotar_sin_acceso`. Pruebas en la base:
+  `scripts/test-pagos-comparacion-diaria-sql.ts` y `scripts/test-pagos-cuenta-sin-acceso-sql.ts`.
   1. Pruebas:
      ```ts
      Deno.test("webhook: firma mala -> 400 firma_invalida y nada registrado", async () => { });
@@ -1928,6 +1944,9 @@ staging con el Stripe de prueba y en computadora.
       T-11; su `whsec_` como `STRIPE_WEBHOOK_SECRET`.
       Hecho en staging (23-dic): el destino esta activo con sus 8 eventos, y los avisos llegaron
       firmados y se procesaron sin error. El de produccion es otro y va en T-47.
+      Desde el 28-dic son **9**: falta agregar `refund.failed` al destino de staging, despues de aplicar
+      `20261231003000` y de desplegar `pagos-webhook`, `pagos-trabajador` y `pagos-reserva`. La lista completa es
+      `EVENTOS_STRIPE`, en `supabase/functions/_shared/pagos/eventos.ts`.
 - [x] T-42 **Pedro**: secretos de las funciones en staging (`PAGOS_HABILITADO=false`,
       `PAGOS_PROVEEDOR=stripe`, `PAGOS_MODO=prueba`, `PAGOS_SITIO_URL`, las tres de Stripe,
       `PAGOS_TRABAJADOR_SECRET` de 32 bytes o mas, `SENTRY_DSN`) y en Vault
@@ -1953,14 +1972,14 @@ staging con el Stripe de prueba y en computadora.
       (`20261231000900` y `pagos-trabajador`): apagar un rato el destino del webhook, devolver una parte
       desde el panel del vendedor y ver que al dia siguiente la orden queda en revision. Y devolver una
       compra hecha con la tarjeta de prueba cuya devolucion falla despues (docs.stripe.com/testing,
-      seccion de reembolsos): al dia siguiente tiene que salir `otro_devuelto`. Stripe no documenta que
-      `amount_refunded` baje cuando falla, y de eso depende.
+      seccion de reembolsos): al llegar `refund.failed`, la orden tiene que volver a revision con la alerta
+      `reembolso_fallido`. Con el destino apagado, al dia siguiente tiene que salir `otro_devuelto`.
 - [ ] T-45 **Pedro**: Terminos, aviso de privacidad y asesoria legal y fiscal; visto bueno de
       Alejandro al flujo y a los textos.
 - [x] T-46 **Pedro**: `confirm_sale` y `cancel_sale` retiradas en produccion (PR
       `fix/retirar-confirm-sale-20261206`) antes de encender.
 - [ ] T-47 **Pedro**: produccion: lo mismo que T-42..T-44 con llaves `rk_live_`/`pk_live_` y
-      `PAGOS_MODO=produccion`; `NEXT_PUBLIC_PAGOS_HABILITADO=true` en Vercel; `PAGOS_HABILITADO=true`;
+      `PAGOS_MODO=produccion`; el destino del webhook con los 9 eventos de `EVENTOS_STRIPE`; `NEXT_PUBLIC_PAGOS_HABILITADO=true` en Vercel; `PAGOS_HABILITADO=true`;
       habilitar 3 a 5 vendedores desde `/admin/pagos`; regla de alerta en Sentry para
       `pagos.alerta`.
 - [ ] T-48 **Pedro**: revisar `/admin/pagos` cada dia del piloto (alertas, reclamos, capturas

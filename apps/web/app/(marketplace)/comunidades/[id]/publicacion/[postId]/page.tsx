@@ -2,13 +2,14 @@ import { publicProfileName } from "@vicino/shared";
 import { redirect } from "next/navigation";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
+import { HiloConservado } from "@/components/comunidades/hilo-conservado";
 import { HiloPublicacion } from "@/components/comunidades/hilo-publicacion";
 import { ComunidadNoDisponible } from "@/components/comunidades/no-disponible";
 import { conAutoresVerificados } from "@/lib/comunidades/autores-verificados";
 import { leerEventoDePublicacion } from "@/lib/comunidades/eventos/leer-eventos";
 import { leerComentarios } from "@/lib/comunidades/leer-comentarios";
 import { esMando } from "@/lib/comunidades/tipos";
-import { esErrorNoDisponible } from "@/lib/comunidades/errores";
+import { esErrorNoDisponible, esFalloDeLectura } from "@/lib/comunidades/errores";
 
 interface Props {
   params: Promise<{ id: string; postId: string }>;
@@ -55,10 +56,13 @@ export default async function PublicacionPage({ params }: Props) {
   ]);
 
   if (filaR.error) Sentry.captureException(filaR.error, { tags: { action: "community_posts@hilo" } });
+  if (esFalloDeLectura(detalleR.error)) Sentry.captureException(detalleR.error, { tags: { action: "detalle_comunidad@hilo" } });
   const fila = filaR.data;
   const detalle = detalleR.data?.[0];
   // Un comentario no tiene hilo propio: se manda a la madre.
   if (fila?.parent_post_id) redirect(`/comunidades/${id}/publicacion/${fila.parent_post_id}`);
+  const noSeLeyo = [filaR.error, detalleR.error].find(esFalloDeLectura);
+  if (noSeLeyo) return <ComunidadNoDisponible error={noSeLeyo} />;
   if (!fila || !detalle) return <ComunidadNoDisponible titulo="Esta publicación no está disponible" />;
 
   const [postR, { error: errorComentarios, ...hilo }, evento] = await Promise.all([
@@ -82,17 +86,21 @@ export default async function PublicacionPage({ params }: Props) {
     Sentry.captureException(errorComentarios, { tags: { action: "comentarios_de_publicacion" } });
   }
 
+  if (esFalloDeLectura(postR.error)) return <ComunidadNoDisponible error={postR.error} />;
   const [post] = await conAutoresVerificados(supabase, postR.data ?? []);
   if (!post || post.id !== postId) return <ComunidadNoDisponible titulo="Esta publicación no está disponible" />;
 
   return (
-    <HiloPublicacion
-      post={post}
-      {...hilo}
-      evento={evento}
-      currentUser={{ id: user.id, nombre: publicProfileName(perfilR.data, "Tú"), foto: perfilR.data?.foto ?? null }}
-      puedoComentar={detalle.soy_miembro && detalle.disponible}
-      puedoModerar={esMando(detalle.mi_rol)}
-    />
+    <HiloConservado fallo={errorComentarios !== null}>
+      <HiloPublicacion
+        post={post}
+        {...hilo}
+        falloComentarios={errorComentarios !== null}
+        evento={evento}
+        currentUser={{ id: user.id, nombre: publicProfileName(perfilR.data, "Tú"), foto: perfilR.data?.foto ?? null }}
+        puedoComentar={detalle.soy_miembro && detalle.disponible}
+        puedoModerar={esMando(detalle.mi_rol)}
+      />
+    </HiloConservado>
   );
 }

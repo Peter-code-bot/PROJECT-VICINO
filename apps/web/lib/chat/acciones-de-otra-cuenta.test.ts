@@ -160,10 +160,10 @@ test("el token va solo en Authorization: la URL es exactamente /api/chat/como y 
   const casos: Array<{ nombre: NombreAccion; llamar: (a: AccionesDeOtraCuenta) => Promise<unknown>; respuesta: Response; resultado: unknown; cuerpo: unknown; senal?: AbortSignal }> = [
     {
       nombre: "enviar",
-      llamar: (a) => a.enviar(CHAT, "hola", [foto], PRODUCTO, RESPONDIDO),
+      llamar: (a) => a.enviar(CHAT, "hola", [foto], PRODUCTO, RESPONDIDO, MENSAJE),
       respuesta: enviado(),
       resultado: { success: true, data: { id: MENSAJE } },
-      cuerpo: { accion: "enviar", chatId: CHAT, texto: "hola", adjuntos: [foto], inquiryProductId: PRODUCTO, replyToMessageId: RESPONDIDO },
+      cuerpo: { accion: "enviar", chatId: CHAT, texto: "hola", adjuntos: [foto], inquiryProductId: PRODUCTO, replyToMessageId: RESPONDIDO, clave: MENSAJE },
     },
     { nombre: "leer", llamar: (a) => a.leer(CHAT, senal), respuesta: hecho(), resultado: true, cuerpo: { accion: "leer", chatId: CHAT }, senal },
     { nombre: "ocultar", llamar: (a) => a.ocultar(CHAT), respuesta: hecho(), resultado: { success: true }, cuerpo: { accion: "ocultar", chatId: CHAT } },

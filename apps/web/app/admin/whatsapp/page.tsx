@@ -31,8 +31,9 @@ export default async function AdminWhatsAppPage() {
         Qué número de WhatsApp Business (Cloud API) está conectado a qué negocio. Los mensajes solo los
         ve el negocio dueño del número; aquí no se leen. Pausar impide responder (lo que llegue se sigue
         guardando); desconectar borra el número con sus conversaciones. El que conectó su tienda solo lo
-        desconecta ella. Si ya lo desconectó y quiere conectar otro, primero quítalo de aquí: también se
-        borran sus conversaciones.
+        desconecta ella. Si ya lo desconectó y quiere conectar otro, lo quita ella con «Quitar y borrar», en
+        «Mis redes». Si no le sale ese botón, como cuando está en pausa, quítalo de aquí cuando te lo pida:
+        también se borran sus conversaciones.
       </p>
 
       <ConectarCanalForm />
@@ -58,6 +59,7 @@ export default async function AdminWhatsAppPage() {
                 <p className="text-xs text-[color:var(--fg-muted)]">
                   {c.numero_mostrado ? `${c.numero_mostrado} · ` : ""}Phone number ID {c.phone_number_id} · WABA {c.waba_id} · lo conectó{" "}
                   {delEquipo ? "el equipo" : "su tienda"} · en VICINO desde el {formatDate(c.created_at)}
+                  {yaDesconectado && c.estado === "pausado" ? " · sigue en pausa: si lo quitas de aquí, la pausa se pierde" : ""}
                 </p>
               </div>
               <AccionesCanal

@@ -18,6 +18,7 @@ export interface TarjetaLealtadProps {
   color: string;
   plantilla: string;
   titular?: string | null;
+  /** La cartera que imita. Sin ella no nombra ninguna: es la tarjeta dentro de VICINO. */
   estilo?: "apple" | "google";
   className?: string;
 }
@@ -31,7 +32,7 @@ export function TarjetaLealtad({
   color,
   plantilla,
   titular,
-  estilo = "apple",
+  estilo,
   className,
 }: TarjetaLealtadProps) {
   const meta = Math.max(1, metaSellos);
@@ -51,7 +52,7 @@ export function TarjetaLealtad({
     >
       <div className="flex items-center justify-between gap-3 px-5 pt-4 text-[11px] font-semibold uppercase tracking-[0.12em] opacity-90">
         <span className="truncate">{negocio}</span>
-        <span className="shrink-0">{estilo === "google" ? "Google Wallet" : "Apple Wallet"}</span>
+        {estilo ? <span className="shrink-0">{estilo === "google" ? "Google Wallet" : "Apple Wallet"}</span> : null}
       </div>
 
       <div className="px-5 pb-1 pt-3">

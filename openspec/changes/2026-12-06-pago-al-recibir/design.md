@@ -28,8 +28,9 @@ El codigo que mueve dinero vive en Supabase Edge Functions, como `delete-account
 privilegio: las llaves de Stripe y las llamadas al proveedor solo existen ahi. No es porque
 Vercel no tenga la llave de servicio: `master` aun llama `createAdminClient()` en
 `apps/web/app/admin/users/actions.ts`, `apps/web/app/(auth)/actions.ts` y
-`apps/web/app/api/cron/*`, y el change `2026-07-09-eradicate-vercel-service-role-key` sigue
-abierto. `/admin/pagos` usa ese cliente solo para las RPC de admin, como el panel de roles (seccion 6).
+`apps/web/app/api/cron/*`, y el change que buscaba sacarla de Vercel se archivo sin completar
+(`openspec/changes/archive/2026-07-09-eradicate-vercel-service-role-key/`). `/admin/pagos`
+usa ese cliente solo para las RPC de admin, como el panel de roles (seccion 6).
 
 ```
 Next.js (Vercel)                 Supabase Edge Functions (Deno)          Proveedor (Stripe)
@@ -124,8 +125,9 @@ pg_cron + pg_net ─secreto─────▶  pagos-trabajador     ──▶ re
 | `captura_pendiente` | codigo valido | `cobrada`, `captura_fallida` |
 | `captura_fallida` | el proveedor rechaza la captura de forma definitiva | `captura_pendiente` (reintento admin), `cancelada` (admin), `en_disputa` (reclamo del comprador; decidido por recomendacion) |
 | `cobrada` | el proveedor confirma la captura | `en_disputa`, `reembolsada` |
-| `en_disputa` | reclamo, contracargo o evento fuera de banda | `cobrada`, `captura_pendiente`, `cancelada`, `reembolsada` |
-| `cancelada`, `expirada`, `reembolsada` | terminales | — |
+| `en_disputa` | reclamo, contracargo, evento fuera de banda o una devolucion que el banco rechazo despues | `cobrada`, `captura_pendiente`, `cancelada`, `reembolsada` |
+| `reembolsada` | se devolvio todo | `en_disputa`, solo si el banco rechaza la devolucion |
+| `cancelada`, `expirada` | terminales | — |
 
 Plazos (columnas de la orden, calculadas en SQL):
 
@@ -265,7 +267,7 @@ con firmas y hints, esta en el contrato de `tasks.md`.
 
 `aplicar_evento_pago` es el unico camino de los hechos del proveedor a la orden. Recibe un
 evento **normalizado** (`reserva.autorizada`, `reserva.fallida`, `pago.capturado`,
-`pago.anulado`, `reembolso.creado`, `contracargo.abierto`, `contracargo.cerrado`,
+`pago.anulado`, `reembolso.creado`, `reembolso.fallido`, `contracargo.abierto`, `contracargo.cerrado`,
 `cuenta.actualizada`) y la orden se busca por `pago_externo_id` **y** cuenta. Un capturado,
 anulado o reembolso que no nace de una operacion de VICINO es **fuera de banda** (C1.3):
 orden a `en_disputa`, vendedor `suspendida`, alerta y, si no habia codigo verificado, operacion
@@ -284,6 +286,17 @@ la orden queda `en_disputa`; perdido, su monto se anota con la captura.
 `monto_reembolsado` incluye lo perdido en contracargos y la cifra del proveedor no: antes de
 compararlas, se le suma. Un reembolso pendiente pide al proveedor a lo mas lo que falta por devolver, y
 con eso queda hecho: el vendedor o el banco pudieron devolver una parte despues de pedirlo.
+`pagos_operaciones.monto` termina con lo que de verdad salio, y `respuesta.monto_pedido` guarda lo que se
+habia pedido si fue mas. Cuando una disputa ya regreso todo, la devolucion que esperaba se cierra en 0, sin
+pedirla (`20261231003000`).
+
+El banco puede rechazar una devolucion dias despues de aceptarla (`refund.failed` -> `reembolso.fallido`,
+`20261231003000`, decidido por recomendacion, 28-dic). Entonces baja `monto_reembolsado`, la orden vuelve a
+`en_disputa` y se abre `reembolso_fallido`, una vez: un admin la devuelve otra vez o la cierra con «Sin
+efecto» cuando el dinero regreso de otra forma. Ningun otro aviso ni relectura baja lo devuelto: pueden ser de
+antes. Si el aviso se pierde, la comparacion de cada dia abre `otro_devuelto`. Lo devuelto se lee sumando los
+reembolsos del cargo que no fallaron ni se cancelaron; con mas de los que Stripe da en una lectura, vale
+`amount_refunded`. Si una disputa ya regreso todo, el rechazo no cambia la orden ni avisa.
 
 ## 7. Proveedor
 
@@ -367,15 +380,14 @@ refleja un `ok`. La clave de idempotencia es el `id` de la fila de
   lectura, y `anular` suelta el monto, si en esos intentos falla la lista, el proveedor o aplicar lo
   leido, si la pasada agota antes sus 20 s o si hay mas de 100 a la vez (decidido por recomendacion,
   22-dic).
-- Limite conocido de la relectura: la lista no distingue a las que ya fallaron al vencer. Son las de
-  plazo mas viejo, asi que se pregunta primero por ellas. Unas 50 juntas (a 0.4 s por pregunta) gastan
-  los 20 s: las demas vencen sin lectura y las operaciones esperan hasta que alguien las arregle; cada
-  una tiene su alerta. Se quita con una migracion: que `pagos_por_vencer` las ponga al final, como ya
-  hace `vencer_ordenes()`.
+- Las que ya fallaron al vencer se preguntan al final y por turno al azar, como en `vencer_ordenes()`
+  (`20261231003100`): asi no gastan los 20 s antes que las demas.
 - `vencer_ordenes()` mueve hasta 20 ordenes en una transaccion, asi que no espera los candados
   de nadie: la orden en uso queda para la siguiente pasada y la que falla no detiene a las demas.
   Mira 60 por pasada: las que ya fallaron van al final y por turno al azar, para que no les quiten
   el lugar. Atender la alerta de una que sigue fallando no la calla: vuelve a las 24 horas.
+  La base corta la llamada a los 8 s: a los 5 deja de vencer y a los 6 de abrir alertas, guarda lo hecho
+  y lo demas sigue en la siguiente vuelta (`20261231003100`, 28-dic).
   Si la llamada entera falla, las operaciones y la purga siguen y esa pasada no deja latido
   (decidido por recomendacion, 21-dic).
 - Alertas (decidido por recomendacion): filas en `pagos_alertas`, visibles en `/admin/pagos`,
@@ -416,6 +428,19 @@ refleja un `ok`. La clave de idempotencia es el `id` de la fila de
     cada 5 minutos dice cuantas faltan en ese momento, tambien si son mas o ya ninguna, pero al telefono
     solo suena al salir. Cuales son se ve en la base: `SELECT * FROM public.pagos_por_comparar() ORDER BY
     desde`. Por que fallo cada una, en el registro.
+  - **Si la cuenta de quien vende ya no da acceso** (`20261231007500`, 29-dic). Stripe contesta 403
+    `account_invalid`. Esas ordenes no cuentan en `sin_comparar`: sale una sola `inconsistencia` por vendedor
+    (`cuenta_sin_acceso`, con su `cuenta_id` y cuantas son; si ya no queda ni cuenta ni vendedor, con una de sus
+    ordenes). Atendida, solo sale otra si quedan mas compras sin acceso que las que decia, o si la cuenta volvio y
+    dejo de contestar otra vez. Siguen en la lista, aunque pase su plazo, y se intentan cada 6 horas; si la cuenta
+    vuelve, se comparan. La que ya paso su plazo y sigue sin leerse por otra cosa cuenta en `sin_comparar` hasta 7
+    dias despues de que volvio la cuenta. Una llave de otra plataforma contesta lo mismo por todas, asi que solo se
+    cree si otra cuenta si contesto en la misma pasada, o en la ultima media hora y despues de la ultima negativa
+    de esta. Eso tambien pasa si la negativa de esa orden es vieja (de hace dias) y la llave falla una vez justo
+    despues de que otra tienda contesto: sale `cuenta_sin_acceso` aunque la tienda no haya cerrado su cuenta, y se
+    corrige sola cuando la cuenta vuelve a contestar. Si ninguna otra cuenta contesta no hay como saberlo: porque
+    hay una sola tienda por comparar, o porque las demas tambien cerraron la suya. Entonces sale `sin_comparar`,
+    como con cualquier otro error (red, 401, 429, 5xx u otro 403), aunque la tienda si haya cerrado su cuenta.
   - **Que no busca.** Pagos que esten en Stripe y VICINO no conozca. No puede haber uno con dinero: la
     pantalla recibe con que pagar (`clientSecret`) solo despues de que el pago quedo anotado en la
     orden. Buscarlos seria una consulta mas por vendedor y dia, y listar los pagos de la cuenta traeria

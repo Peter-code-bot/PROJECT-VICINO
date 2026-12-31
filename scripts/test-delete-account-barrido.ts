@@ -14,7 +14,9 @@ import test from "node:test";
 import {
   archivosDelDueno,
   barrerCarpeta,
-  barrerVideosRezagados,
+  borrarRutas,
+  anotarTodo,
+  barrerRezagados,
   borrarArchivosDeLaCuenta,
   recolectar,
   supervivientes,
@@ -52,6 +54,8 @@ class StorageFalso implements Almacen {
   borrados: { bucket: string; rutas: string[] }[] = [];
   fallaList = new Set<string>(); // "bucket/carpeta"
   fallaRemove = new Set<string>(); // bucket
+  /** "bucket/ruta" -> cuantas veces remove() contesta sin error pero lo deja donde estaba. */
+  resiste = new Map<string, number>();
   private n = 0;
 
   poner(bucket: string, name: string, owner: string | null = null) {
@@ -83,7 +87,11 @@ class StorageFalso implements Almacen {
   async remove(bucket: string, rutas: string[]) {
     this.borrados.push({ bucket, rutas: [...rutas] });
     if (this.fallaRemove.has(bucket)) return { data: null, error: { message: "remove roto" } };
-    const quitar = new Set(rutas);
+    const quitar = new Set(rutas.filter((ruta) => {
+      const veces = this.resiste.get(`${bucket}/${ruta}`) ?? 0;
+      if (veces > 0) this.resiste.set(`${bucket}/${ruta}`, veces - 1);
+      return veces === 0;
+    }));
     const antes = this.objetos.length;
     this.objetos = this.objetos.filter((o) => !(o.bucket === bucket && quitar.has(o.name)));
     return { data: Array.from({ length: antes - this.objetos.length }, () => ({})), error: null };
@@ -107,6 +115,8 @@ class BaseFalsa implements Consultas {
   llamadas: string[] = [];
   maxRows = 1000;
   sinFuncionDeArchivos = false;
+  /** Cuantas veces seguidas falla anotar(). */
+  anotarFalla = 0;
   falla = new Set<string>();
   constructor(public mundo: Mundo, public storage: StorageFalso) {}
 
@@ -166,6 +176,11 @@ class BaseFalsa implements Consultas {
     return { data: filas, error: null };
   }
   async anotar(_u: string, filas: FilaPendiente[]) {
+    this.llamadas.push(`anotar:${filas.length}`);
+    if (this.anotarFalla > 0) {
+      this.anotarFalla--;
+      return { data: null, error: { message: "anotar rota" } };
+    }
     this.pendientes.push(...filas);
     return { data: null, error: null };
   }
@@ -253,6 +268,56 @@ test("barrerCarpeta: si remove falla, anota cada archivo que quedo", async () =>
   assert.equal(borrados, 0);
   assert.deepEqual(pendientes.map((p) => p.path).sort(), [`${U}/a.jpg`, `${U}/b.jpg`]);
   assert.match(pendientes[0].motivo, /remove/);
+});
+
+test("borrarRutas: lo que remove dejó donde estaba se intenta otra vez, y si sigue ahí se anota", async () => {
+  const s = new StorageFalso();
+  for (const n of ["a", "b", "c"]) s.poner("product-media", `${U}/processed/${n}.mp4`);
+  s.resiste.set(`product-media/${U}/processed/b.mp4`, 1);
+  s.resiste.set(`product-media/${U}/processed/c.mp4`, 99);
+  const { borrados, pendientes } = await barrerCarpeta(s, "product-media", U);
+  assert.deepEqual(s.objetos.map((o) => o.name), [`${U}/processed/c.mp4`]);
+  assert.equal(borrados, 2);
+  assert.deepEqual(pendientes.map((p) => [p.bucket, p.path]), [["product-media", `${U}/processed/c.mp4`]]);
+  assert.match(pendientes[0].motivo, /remove/);
+});
+
+test("borrarRutas: una ruta que ya no existía no es un pendiente", async () => {
+  const s = new StorageFalso();
+  s.poner("community-media", `${COMUNIDAD}/${OTRA}/esta.webp`);
+  const r = await borrarRutas(s, "community-media", [`${COMUNIDAD}/${OTRA}/esta.webp`, `${COMUNIDAD}/${OTRA}/ya-no.webp`]);
+  assert.deepEqual([r.borrados, r.pendientes], [1, []]);
+  assert.equal(s.objetos.length, 0);
+});
+
+test("borrarRutas: si no se puede comprobar qué quedó, se anota todo lo de esa carpeta", async () => {
+  const s = new StorageFalso();
+  s.poner("community-media", `${COMUNIDAD}/${OTRA}/uno.webp`);
+  s.poner("community-media", `${COMUNIDAD}/${OTRA}/dos.webp`);
+  s.resiste.set(`community-media/${COMUNIDAD}/${OTRA}/dos.webp`, 99);
+  s.fallaList.add(`community-media/${COMUNIDAD}/${OTRA}`);
+  const r = await borrarRutas(s, "community-media", [`${COMUNIDAD}/${OTRA}/uno.webp`, `${COMUNIDAD}/${OTRA}/dos.webp`]);
+  assert.deepEqual(r.pendientes.map((p) => p.path).sort(), [`${COMUNIDAD}/${OTRA}/dos.webp`, `${COMUNIDAD}/${OTRA}/uno.webp`]);
+});
+
+// ---------------------------------------------------------------------------
+// anotarTodo
+// ---------------------------------------------------------------------------
+
+const fila = (n: number): FilaPendiente => ({ bucket: "avatars", path: `${U}/${n}.jpg`, motivo: "remove: roto" });
+
+test("anotarTodo: si anotar falla, lo intenta otra vez y no pierde ninguna fila", async () => {
+  const db = new BaseFalsa(mundoVacio(), new StorageFalso());
+  db.anotarFalla = 2;
+  assert.deepEqual(await anotarTodo(db, U, [fila(1), fila(2)], async () => {}), []);
+  assert.deepEqual(db.pendientes.map((p) => p.path), [`${U}/1.jpg`, `${U}/2.jpg`]);
+});
+
+test("anotarTodo: devuelve lo que no pudo escribir, sin insistir para siempre", async () => {
+  const db = new BaseFalsa(mundoVacio(), new StorageFalso());
+  db.anotarFalla = 99;
+  assert.deepEqual((await anotarTodo(db, U, [fila(1)], async () => {})).map((f) => f.path), [`${U}/1.jpg`]);
+  assert.equal(db.llamadas.filter((l) => l.startsWith("anotar:")).length, 3);
 });
 
 // ---------------------------------------------------------------------------
@@ -456,6 +521,52 @@ test("de punta a punta: lo que sigue en storage despues del barrido queda anotad
   assert.equal(delAvatar[0].bucket, "avatars");
 });
 
+test("de punta a punta: si se acaba el tiempo, para, anota cada carpeta que faltó y lo del dueño", async () => {
+  const { s, db } = mundoCompleto();
+  const previos = await recolectar(db, U);
+  db.borrarDatosDe(U);
+  // Alcanza para lo que se encuentra por dueño, y nada mas.
+  const hayTiempo = () => s.borrados.length < 8;
+  const resumen = await borrarArchivosDeLaCuenta({ almacen: s, consultas: db, usuario: U, previos, hayTiempo });
+
+  const anotadas = db.pendientes.map((p) => `${p.bucket}/${p.path}`);
+  // Lo que quedo, sea de quien sea, cuelga de una ruta anotada: nada se queda sin que alguien lo sepa.
+  const quedaron = s.objetos.map((o) => `${o.bucket}/${o.name}`).filter((ruta) => !INTOCABLES.includes(ruta));
+  assert.ok(quedaron.length > 0, "la prueba tiene que cortar a la mitad");
+  for (const ruta of quedaron) assert.ok(anotadas.some((a) => ruta === a || (a.endsWith("/") && ruta.startsWith(a))), `sin anotar: ${ruta}`);
+  assert.ok(anotadas.includes(`*/owner:${U}`), "sin tiempo para comprobar el final, queda dicho");
+  assert.equal(resumen.sinComprobar, true);
+  assert.deepEqual(INTOCABLES.filter((ruta) => !s.objetos.some((o) => `${o.bucket}/${o.name}` === ruta)), []);
+});
+
+test("de punta a punta: sin nada de tiempo no borra ni lista nada, y lo deja todo anotado", async () => {
+  const { s, db } = mundoCompleto();
+  const antes = s.objetos.length;
+  const previos = await recolectar(db, U);
+  db.borrarDatosDe(U);
+  await borrarArchivosDeLaCuenta({ almacen: s, consultas: db, usuario: U, previos, hayTiempo: () => false });
+  assert.deepEqual([s.objetos.length, s.borrados.length, s.listados.length], [antes, 0, 0]);
+  const anotadas = db.pendientes.map((p) => `${p.bucket}/${p.path}`);
+  for (const esperada of [`*/owner:${U}`, `product-media/${U}/`, `chat-media/${CHAT_IDO}/`, `review-media/${OTRA}/${VENTA_IDA}/`, `community-media/${COMUNIDAD}/${OTRA}/comentario.webp`]) {
+    assert.ok(anotadas.includes(esperada), esperada);
+  }
+});
+
+test("de punta a punta: lo que no se pudo anotar sale en el resumen, para intentarlo al final", async () => {
+  const { s, db } = mundoCompleto();
+  s.fallaRemove.add("avatars");
+  db.anotarFalla = 99;
+  const previos = await recolectar(db, U);
+  db.borrarDatosDe(U);
+  const resumen = await borrarArchivosDeLaCuenta({ almacen: s, consultas: db, usuario: U, previos, esperar: async () => {} });
+  assert.deepEqual(resumen.sinAnotar.map((f) => f.path), [`${U}/avatar-1.jpg`]);
+  assert.deepEqual(db.pendientes, []);
+
+  db.anotarFalla = 0;
+  await barrerRezagados({ almacen: s, consultas: db, usuario: U, anteriores: resumen });
+  assert.deepEqual(db.pendientes.map((p) => p.path), [`${U}/avatar-1.jpg`], "una sola vez, aunque la segunda pasada tampoco lo pudo borrar");
+});
+
 // Lo sube el proceso de video (workers/product-media) con la service role: sin dueno.
 const VIDEO_TARDIO = [
   ["product-media", `${U}/processed/${uuid(1)}.mp4`],
@@ -471,9 +582,29 @@ test("un video que se termino de convertir despues del barrido tambien se va, y 
   s.poner("product-media", `${OTRA}/processed/${uuid(2)}.mp4`);
   s.poner("media-processing", `${OTRA}/${uuid(2)}/source`);
 
-  assert.deepEqual(await barrerVideosRezagados({ almacen: s, consultas: db, usuario: U }), { borrados: 3, pendientes: 0, anotacionFallida: false });
+  assert.deepEqual(await barrerRezagados({ almacen: s, consultas: db, usuario: U }), { borrados: 3, pendientes: 0, sinAnotar: 0 });
   assert.deepEqual(s.objetos.map((o) => o.name).sort(), [`${OTRA}/processed/${uuid(2)}.mp4`, `${OTRA}/${uuid(2)}/source`].sort());
   assert.deepEqual(db.pendientes, []);
+});
+
+test("lo que se subio desde otra pestana mientras se borraba la cuenta tambien se va, este donde este", async () => {
+  const s = new StorageFalso();
+  const db = new BaseFalsa(mundoVacio(), s);
+  s.poner("avatars", `${U}/avatar-tarde.jpg`, U);
+  s.poner("chat-media", `${CHAT_AJENO}/${U}/tarde.webp`, U);
+  s.poner("avatars", `${OTRA}/avatar.jpg`, OTRA);
+  assert.deepEqual(await barrerRezagados({ almacen: s, consultas: db, usuario: U }), { borrados: 2, pendientes: 0, sinAnotar: 0 });
+  assert.deepEqual(s.objetos.map((o) => o.name), [`${OTRA}/avatar.jpg`]);
+});
+
+test("la segunda pasada no repite lo que la primera ya anoto", async () => {
+  const { s, db } = mundoCompleto();
+  s.fallaRemove.add("avatars");
+  const previos = await recolectar(db, U);
+  db.borrarDatosDe(U);
+  const anteriores = await borrarArchivosDeLaCuenta({ almacen: s, consultas: db, usuario: U, previos });
+  await barrerRezagados({ almacen: s, consultas: db, usuario: U, anteriores });
+  assert.deepEqual(db.pendientes.map((p) => `${p.bucket}/${p.path}`), [`avatars/${U}/avatar-1.jpg`]);
 });
 
 test("un video tardio que no se pudo quitar queda anotado", async () => {
@@ -482,7 +613,7 @@ test("un video tardio que no se pudo quitar queda anotado", async () => {
   for (const [bucket, ruta] of VIDEO_TARDIO) s.poner(bucket, ruta);
   s.fallaRemove.add("product-media");
   s.fallaList.add(`media-processing/${U}`);
-  const { pendientes } = await barrerVideosRezagados({ almacen: s, consultas: db, usuario: U });
+  const { pendientes } = await barrerRezagados({ almacen: s, consultas: db, usuario: U });
   assert.equal(pendientes, 3);
   assert.deepEqual(db.pendientes.map((p) => `${p.bucket}/${p.path}`).sort(), [
     `media-processing/${U}/`, `product-media/${VIDEO_TARDIO[0][1]}`, `product-media/${VIDEO_TARDIO[1][1]}`,
@@ -491,7 +622,7 @@ test("un video tardio que no se pudo quitar queda anotado", async () => {
 
 test("la funcion da esa segunda pasada con la cuenta de Auth ya borrada", () => {
   const fuente = readFileSync(new URL("../supabase/functions/delete-account/index.ts", import.meta.url), "utf8");
-  const lugares = ["borrarArchivosDeLaCuenta({", "auth.admin.deleteUser(", 'code: "auth_delete_failed"', "barrerVideosRezagados({",
+  const lugares = ["borrarArchivosDeLaCuenta({", "auth.admin.deleteUser(", 'code: "auth_delete_failed"', "barrerRezagados({",
     "EdgeRuntime.waitUntil(segundaPasada)", "else await segundaPasada", "success: true"]
     .map((texto) => fuente.indexOf(texto));
   assert.ok(lugares.every((lugar) => lugar > 0), `falta un paso: ${lugares}`);
@@ -505,7 +636,7 @@ test("de punta a punta: un usuario que no es uuid no toca storage", async () => 
     borrarArchivosDeLaCuenta({ almacen: s, consultas: db, usuario: "", previos: { datos: { chats: [], ventas: [], comunidades: [], comentarios: [] }, fallos: [] } }),
     /usuario/,
   );
-  await assert.rejects(barrerVideosRezagados({ almacen: s, consultas: db, usuario: "" }), /usuario/);
+  await assert.rejects(barrerRezagados({ almacen: s, consultas: db, usuario: "" }), /usuario/);
   assert.equal(s.objetos.length, antes);
   assert.equal(s.listados.length, 0);
 });

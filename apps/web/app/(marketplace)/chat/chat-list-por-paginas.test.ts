@@ -96,6 +96,7 @@ async function entrar(base: ReturnType<typeof baseCon>, { redes, etiquetas }: Op
   const efectos = conEfectos(pintor.react);
   const Fila = () => null;
   const VerMas = () => null;
+  const BotonActualizar = () => null;
   const sentry = sentryEspia();
   const { ChatList } = await cargarReal<{ ChatList: (props: object) => unknown }>("app/(marketplace)/chat/chat-list.tsx", {
     stubs: {
@@ -119,6 +120,7 @@ async function entrar(base: ReturnType<typeof baseCon>, { redes, etiquetas }: Op
       "./chat-item-card": { ChatItemCard: Fila },
       "@/app/(marketplace)/chat/chat-item-card": { ChatItemCard: Fila },
       "@/components/chat/ver-mas-chats": { VerMasChats: VerMas },
+      "@/components/shared/boton-actualizar": { BotonActualizar },
       "./whatsapp/whatsapp-en-vivo": { WhatsAppEnVivo: () => null },
     },
   });
@@ -131,6 +133,8 @@ async function entrar(base: ReturnType<typeof baseCon>, { redes, etiquetas }: Op
   await calma();
   return {
     releidas, sentry, alPedir, calma, alFinal,
+    /** Lo que se le pasa al botón «Actualizar». */
+    actualizar: () => buscarElementos(pintar(), BotonActualizar).map(({ props }) => props?.mensaje),
     pedidas: () => navegador.peticiones.filter(({ recurso }) => recurso === "rpc/mis_chats").map(({ cuerpo }) => cuerpo as Pedido),
     fichasPedidas: () => navegador.peticiones.some(({ recurso }) => recurso === "fichas_de_cliente"),
     /** Lo que se ve: el número de cada chat, o el id de la conversación de otra red. */
@@ -205,6 +209,16 @@ test("si una página falla se dice, lo cargado se queda, y al reintentar llega",
 
   await pantalla.verMas();
   assert.deepEqual([pantalla.chats(), pantalla.alFinal()!.error], [del(1, 60), null]);
+});
+
+test("si en este navegador ya entró otra cuenta lo dice con «Actualizar»: pedir la página otra vez no serviría", async () => {
+  const OTRA_CUENTA = "Tu sesión cambió a otra cuenta. Recarga la página para ver con cuál estás.";
+  const pantalla = await entrar(baseCon(70));
+  pantalla.alPedir.push(() => ({ status: 200, body: { de: cliente(1), chats: [], siguiente: null } }));
+  await pantalla.verMas();
+  assert.deepEqual([pantalla.alFinal(), pantalla.actualizar()], [undefined, [OTRA_CUENTA]]);
+  assert.ok(pantalla.texto().includes(OTRA_CUENTA));
+  assert.deepEqual(pantalla.chats(), del(1, 30), "lo cargado se queda");
 });
 
 test("mientras viene una página lo dice, y otro toque no la pide dos veces", async () => {

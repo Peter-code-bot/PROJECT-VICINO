@@ -11,6 +11,14 @@ test("esRuidoConocido reconoce el ruido del navegador y no revienta con una exce
   assert.ok(!esRuidoConocido({ originalException: Object.create(null) }));
 });
 
+test("esRuidoConocido reconoce un recurso que no bajo por la red, y solo con ese texto exacto", () => {
+  // Lo rechaza el navegador, sin pila nuestra: VICINO-WEB-26.
+  assert.ok(esRuidoConocido({ originalException: new DOMException("A network error occurred.", "NetworkError") }));
+  assert.ok(esRuidoConocido({ originalException: "NetworkError: A network error occurred." }));
+  // Un error de la app que lo menciona, o una peticion que fallo, se mandan.
+  assert.ok(!esRuidoConocido({ originalException: new Error("No se pudo guardar: A network error occurred.") }));
+  assert.ok(!esRuidoConocido({ originalException: new TypeError("Failed to fetch") }));
+});
 /** Lo que lanza redirect() en Next 16.4.6 (next/dist/client/components/redirect-error.js). */
 function avisoDeRedireccion(): Error {
   return Object.assign(new Error("NEXT_REDIRECT"), {

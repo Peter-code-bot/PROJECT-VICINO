@@ -44,7 +44,9 @@ const SIN_SOLICITUD = {
 /** Lo mismo que se lee arriba, en corto: esta dirección le llega a gente de cualquier país. */
 function comoVaEnIngles({ encontrada, terminada }: SolicitudDeBorrado): string {
   const recibida = terminada ? "Your request is complete." : "We received your request.";
-  if (!encontrada) return `${recibida} We found no account that you had connected to VICINO, so nothing was removed or deleted.`;
+  if (!encontrada) {
+    return `${recibida} We found no account of yours connected to VICINO. If you removed one before, what we had saved from it was already deleted.`;
+  }
   return terminada
     ? `${recibida} We deleted what VICINO had saved from the accounts you had connected: their conversations and their names.`
     : `${recibida} We removed the access you gave VICINO, disconnected your accounts and stopped saving their messages. ` +
@@ -66,9 +68,9 @@ function EnIngles({ comoVa, codigo }: { comoVa: string; codigo?: string }): Reac
         <Link href="/eliminar-cuenta" prefetch={false} className={A_ELIMINAR_CUENTA}>Delete your account</Link>.
       </p>
       <p>
-        If you only messaged a store on Instagram, Messenger or WhatsApp, email{" "}
-        <a href={correo(codigo)} className={ENLACE_EN_TEXTO}>{CORREO_DE_SOPORTE}</a>. Tell us which store, on which network, and your
-        username or phone number. We may ask you to confirm that the account is yours. Then we will delete that conversation from VICINO.
+        If you only messaged a store on Instagram, Messenger or WhatsApp, ask it to delete your conversation from VICINO, or ask us
+        at <a href={correo(codigo)} className={ENLACE_EN_TEXTO}>{CORREO_DE_SOPORTE}</a>. Tell us which store, which network, and
+        your username or phone number. We may ask you to confirm that the account is yours. Then our team will delete it.
       </p>
     </section>
   );
@@ -103,10 +105,11 @@ function Marco({ titulo, texto, enIngles, codigo, children }: MarcoProps): React
   );
 }
 
-/** No promete un plazo: los que VICINO publica son de otras solicitudes, y esta la termina una persona. */
+/** No promete un plazo: los que VICINO publica son de otras solicitudes, y una muy grande tarda más de una noche. */
 function QueSeHizo({ encontrada, terminada }: SolicitudDeBorrado): ReactElement {
+  // De la que ya quitó no queda ni su llave: aquí se ve igual que si nunca hubiera conectado ninguna.
   if (!encontrada) {
-    return <p className={TARJETA}>No encontramos ninguna cuenta que hayas conectado a VICINO, así que no quitamos ni borramos nada.</p>;
+    return <p className={TARJETA}>No encontramos ninguna cuenta tuya conectada a VICINO. Si antes quitaste alguna, lo que guardamos de ella ya se borró.</p>;
   }
   if (terminada) {
     return <p className={TARJETA}>Borramos lo que VICINO guardó de las cuentas que tenías conectadas: sus conversaciones y sus nombres.</p>;
@@ -121,15 +124,18 @@ function QueSeHizo({ encontrada, terminada }: SolicitudDeBorrado): ReactElement 
   );
 }
 
-/** Quien nunca conectó nada: lo suyo lo guardó la tienda a la que le escribió, y esta solicitud no lo busca. */
+/**
+ * Quien nunca conectó nada: lo suyo lo guardó la tienda a la que le escribió, y esta solicitud no lo busca. La borra
+ * ella desde la app, o el equipo si nos escriben. Lo mismo dice /eliminar-cuenta (mensajes-de-otras-redes.tsx).
+ */
 function SiSoloEscribiste(): ReactElement {
   return (
     <section aria-labelledby="solo-escribiste" className="space-y-1">
       <h2 id="solo-escribiste" className="font-semibold">¿Solo le escribiste a una tienda?</h2>
       <p>
-        Lo que le mandaste por Instagram, Messenger o WhatsApp no se borra con esta solicitud. Escríbenos y dinos a qué
-        tienda, por cuál red y con qué usuario o número. Quizá te pidamos confirmar que esa cuenta es tuya. Después borramos
-        esa conversación de VICINO.
+        Lo que le mandaste por Instagram, Messenger o WhatsApp no se borra con esta solicitud. Pídele que borre tu
+        conversación de VICINO, o escríbenos y dinos a qué tienda, por cuál red y con qué usuario o número. Quizá te pidamos
+        confirmar que esa cuenta es tuya. Después la borra nuestro equipo.
       </p>
     </section>
   );

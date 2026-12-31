@@ -13,10 +13,10 @@ import { compile } from "tailwindcss";
 import { cargarReal } from "../../lib/pruebas/cargar-real";
 
 /** Las propiedades de CSS que las clases `max-[…]` de la fila cambian en ese ancho. */
-async function seAprietaA(ancho: number): Promise<string[]> {
+async function seAprietaA(ancho: number, publicacion: object = {}): Promise<string[]> {
   const { SpecRow } = await cargarReal<{ SpecRow: ComponentType<Record<string, unknown>> }>("components/product/spec-row.tsx");
   const html = renderToStaticMarkup(createElement(SpecRow, {
-    estado: "como_nuevo", color: "Blanco", deliveryLabel: "Envío por paquetería", createdAt: new Date().toISOString(), tipo: "producto",
+    estado: "como_nuevo", color: "Blanco", deliveryLabel: "Envío por paquetería", createdAt: new Date().toISOString(), tipo: "producto", ...publicacion,
   }));
   const clases = [...html.matchAll(/class="([^"]*)"/g)].flatMap(([, lista = ""]) => lista.split(" ")).filter((clase) => clase.startsWith("max-["));
   const css = (await compile("@theme { --text-xs: .75rem; --spacing: .25rem; } @tailwind utilities;")).build(clases);
@@ -40,6 +40,17 @@ function propiedadesPorLimite(css: string): Array<{ limite: number; propiedad: s
 test("a 360 y a 375 px se aprietan la separación y el margen, y la letra se queda igual", async () => {
   assert.deepEqual(await seAprietaA(360), ["column-gap", "padding-inline"]);
   assert.deepEqual(await seAprietaA(375), ["column-gap", "padding-inline"]);
+});
+
+test("con cuatro datos y una palabra larga de color, en un teléfono van de dos en dos y no se parte", async () => {
+  for (const color of ["Anaranjado", "Verde transparente", " Multicolor "]) {
+    for (const ancho of [320, 360, 390, 430]) assert.ok((await seAprietaA(ancho, { color })).includes("grid-template-columns"), `${color} a ${ancho}`);
+    assert.deepEqual(await seAprietaA(768, { color }), [], color);
+  }
+  // Los colores cortos caben en cuatro, y con tres datos hay lugar de sobra.
+  for (const publicacion of [{ color: "Azul turquesa" }, { color: "Anaranjado", estado: null }, { color: "Anaranjado", deliveryLabel: "" }]) {
+    assert.deepEqual(await seAprietaA(360, publicacion), ["column-gap", "padding-inline"], JSON.stringify(publicacion));
+  }
 });
 
 test("a 390 px la fila va como siempre", async () => {

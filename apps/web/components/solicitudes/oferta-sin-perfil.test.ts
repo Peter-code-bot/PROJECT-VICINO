@@ -11,6 +11,7 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { cargarReal } from "../../lib/pruebas/cargar-real";
 import { crearSupabaseFalso, type Fila } from "../../lib/pruebas/supabase-falso";
+import { visitaQueCabe } from "../../lib/pruebas/visita-que-cabe";
 
 const perfil = (nombre: string): Fila => ({
   nombre, avatar_url: null, average_rating: null, reviews_count: null, es_vendedor: false, seller_type: null, nombre_negocio: null,
@@ -34,6 +35,7 @@ async function abrir(usuario: string, ofertas: Fila[], total = 1): Promise<strin
   });
   const { default: Pagina } = await cargarReal<{ default: (props: object) => Promise<ReactElement> }>("app/(marketplace)/solicitudes/[id]/page.tsx", {
     stubs: {
+      ...visitaQueCabe,
       "@/lib/supabase/server": { createClient: async () => cliente },
       "@/lib/supabase/client": { createClient: () => cliente },
       "@/components/ui/boton-regresar": { BotonRegresar: () => null },

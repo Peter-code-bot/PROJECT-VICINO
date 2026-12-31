@@ -335,6 +335,7 @@ export type Database = {
       }
       canales_whatsapp: {
         Row: {
+          conectada_at: string | null
           conectado_por: string | null
           conexion: string
           conexion_at: string | null
@@ -353,6 +354,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          conectada_at?: string | null
           conectado_por?: string | null
           conexion?: string
           conexion_at?: string | null
@@ -370,6 +372,7 @@ export type Database = {
           waba_id: string
         }
         Update: {
+          conectada_at?: string | null
           conectado_por?: string | null
           conexion?: string
           conexion_at?: string | null
@@ -1276,6 +1279,7 @@ export type Database = {
       }
       conversaciones_meta: {
         Row: {
+          borrada_hasta: string | null
           canal_id: string
           contacto_id: string
           created_at: string
@@ -1295,6 +1299,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          borrada_hasta?: string | null
           canal_id: string
           contacto_id: string
           created_at?: string
@@ -1313,6 +1318,7 @@ export type Database = {
           usuario_perfil?: string | null
         }
         Update: {
+          borrada_hasta?: string | null
           canal_id?: string
           contacto_id?: string
           created_at?: string
@@ -1349,6 +1355,7 @@ export type Database = {
       }
       conversaciones_whatsapp: {
         Row: {
+          borrada_hasta: string | null
           bsuid: string | null
           canal_id: string
           created_at: string
@@ -1366,6 +1373,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          borrada_hasta?: string | null
           bsuid?: string | null
           canal_id: string
           created_at?: string
@@ -1382,6 +1390,7 @@ export type Database = {
           wa_id?: string | null
         }
         Update: {
+          borrada_hasta?: string | null
           bsuid?: string | null
           canal_id?: string
           created_at?: string
@@ -2765,6 +2774,7 @@ export type Database = {
       }
       ordenes_pago: {
         Row: {
+          acceso_volvio_at: string | null
           actualizada_at: string
           autorizada_at: string | null
           buyer_id: string | null
@@ -2793,12 +2803,15 @@ export type Database = {
           reclamo_hasta: string | null
           sale_confirmation_id: string | null
           seller_id: string | null
+          sin_acceso_at: string | null
+          sin_acceso_confirmado_at: string | null
           terminos_version: string
           tipo_entrega: string
           vence_autorizacion_at: string | null
         }
         ComputedFields: never
         Insert: {
+          acceso_volvio_at?: string | null
           actualizada_at?: string
           autorizada_at?: string | null
           buyer_id?: string | null
@@ -2827,11 +2840,14 @@ export type Database = {
           reclamo_hasta?: string | null
           sale_confirmation_id?: string | null
           seller_id?: string | null
+          sin_acceso_at?: string | null
+          sin_acceso_confirmado_at?: string | null
           terminos_version?: string
           tipo_entrega?: string
           vence_autorizacion_at?: string | null
         }
         Update: {
+          acceso_volvio_at?: string | null
           actualizada_at?: string
           autorizada_at?: string | null
           buyer_id?: string | null
@@ -2860,6 +2876,8 @@ export type Database = {
           reclamo_hasta?: string | null
           sale_confirmation_id?: string | null
           seller_id?: string | null
+          sin_acceso_at?: string | null
+          sin_acceso_confirmado_at?: string | null
           terminos_version?: string
           tipo_entrega?: string
           vence_autorizacion_at?: string | null
@@ -3384,6 +3402,7 @@ export type Database = {
           tipo: Database["public"]["Enums"]["listing_type"]
           tipo_entrega: string | null
           titulo: string
+          titulo_al_salir: string | null
           titulo_en: string | null
           ubicacion: string | null
           ubicacion_exacta: unknown
@@ -3430,6 +3449,7 @@ export type Database = {
           tipo?: Database["public"]["Enums"]["listing_type"]
           tipo_entrega?: string | null
           titulo: string
+          titulo_al_salir?: string | null
           titulo_en?: string | null
           ubicacion?: string | null
           ubicacion_exacta?: never
@@ -3475,6 +3495,7 @@ export type Database = {
           tipo?: Database["public"]["Enums"]["listing_type"]
           tipo_entrega?: string | null
           titulo?: string
+          titulo_al_salir?: string | null
           titulo_en?: string | null
           ubicacion?: string | null
           ubicacion_exacta?: never
@@ -4656,6 +4677,28 @@ export type Database = {
         }
         Relationships: []
       }
+      visitas_por_canal: {
+        Row: {
+          canal: string
+          dia: string
+          publicacion_id: string
+          visitas: number
+        }
+        ComputedFields: never
+        Insert: {
+          canal: string
+          dia: string
+          publicacion_id: string
+          visitas?: number
+        }
+        Update: {
+          canal?: string
+          dia?: string
+          publicacion_id?: string
+          visitas?: number
+        }
+        Relationships: []
+      }
       wallet_passes: {
         Row: {
           authentication_token: string | null
@@ -5235,6 +5278,14 @@ export type Database = {
           vigente_desde: string
         }[]
       }
+      borrar_conversacion_de_red: {
+        Args: { p_conversacion_id: string; p_hasta: string; p_red: string }
+        Returns: boolean
+      }
+      borrar_mensaje_de_red: {
+        Args: { p_mensaje_id: string; p_red: string }
+        Returns: boolean
+      }
       buscar_comunidades: {
         Args: {
           p_lat?: number
@@ -5273,6 +5324,10 @@ export type Database = {
           verificada: boolean
           verificada_at: string
         }[]
+      }
+      buscar_conversacion_para_vaciar: {
+        Args: { p_actor_id: string; p_palabra: string }
+        Returns: Json
       }
       buscar_publicaciones: {
         Args: {
@@ -5350,6 +5405,10 @@ export type Database = {
           p_wamid?: string
         }
         Returns: boolean
+      }
+      cerrar_solicitud_de_borrado: {
+        Args: { p_actor_id: string; p_codigo: string }
+        Returns: undefined
       }
       chat_attachments_validos: {
         Args: { p_attachments: Json; p_autor_id: string; p_chat_id: string }
@@ -5507,6 +5566,14 @@ export type Database = {
           siguiendo: number
         }[]
       }
+      contar_visita: {
+        Args: { p_canal?: string; p_publicacion: string; p_visitante?: string }
+        Returns: boolean
+      }
+      copiar_galeria_de_publicacion: {
+        Args: { p_publicacion: string }
+        Returns: undefined
+      }
       count_nearby_vendors: {
         Args: { radius_meters?: number; user_lat: number; user_lng: number }
         Returns: number
@@ -5576,6 +5643,25 @@ export type Database = {
       }
       descubrir_comunidades: {
         Args: { p_lat: number; p_lng: number; result_limit?: number }
+        Returns: {
+          categoria_id: string
+          descripcion: string
+          distancia_m: number
+          es_privada: boolean
+          foto_path: string
+          id: string
+          mi_rol: string
+          miembros_count: number
+          nombre: string
+          publicaciones_count: number
+          puedo_entrar: boolean
+          solicitud_pendiente: boolean
+          soy_miembro: boolean
+          ultima_publicacion_at: string
+        }[]
+      }
+      descubrir_mas_comunidades: {
+        Args: { p_desde: number; p_lat: number; p_lng: number }
         Returns: {
           categoria_id: string
           descripcion: string
@@ -5762,6 +5848,14 @@ export type Database = {
       es_moderador_de_comunidad: {
         Args: { p_community_id: string }
         Returns: boolean
+      }
+      establecer_like_publicacion: {
+        Args: { p_like: boolean; p_post_id: string }
+        Returns: Json
+      }
+      establecer_membresia_comunidad: {
+        Args: { p_community_id: string; p_miembro: boolean }
+        Returns: Json
       }
       establecer_publicacion_guardada: {
         Args: { p_guardada: boolean; p_post_id: string }
@@ -6719,6 +6813,7 @@ export type Database = {
           status: string
         }[]
       }
+      mis_visitas_por_canal: { Args: { p_desde: string }; Returns: Json }
       moderate_dismiss_reports_for_target_atomic: {
         Args: {
           p_target_id: string
@@ -6888,6 +6983,10 @@ export type Database = {
         Args: { p_contracargos?: Json; p_orden_id: string; p_pago: Json }
         Returns: string
       }
+      pagos_anotar_sin_acceso: {
+        Args: { p_llave_sirve?: boolean; p_orden_id: string }
+        Returns: undefined
+      }
       pagos_atender_alerta: {
         Args: { p_actor_id: string; p_alerta_id: string; p_nota: string }
         Returns: undefined
@@ -6895,6 +6994,7 @@ export type Database = {
       pagos_autorizar: {
         Args: { p_capture_before: string; p_evento: string; p_orden_id: string }
         Returns: {
+          acceso_volvio_at: string | null
           actualizada_at: string
           autorizada_at: string | null
           buyer_id: string | null
@@ -6923,6 +7023,8 @@ export type Database = {
           reclamo_hasta: string | null
           sale_confirmation_id: string | null
           seller_id: string | null
+          sin_acceso_at: string | null
+          sin_acceso_confirmado_at: string | null
           terminos_version: string
           tipo_entrega: string
           vence_autorizacion_at: string | null
@@ -6953,6 +7055,7 @@ export type Database = {
       pagos_bloquear_orden: {
         Args: { p_orden_id: string }
         Returns: {
+          acceso_volvio_at: string | null
           actualizada_at: string
           autorizada_at: string | null
           buyer_id: string | null
@@ -6981,6 +7084,8 @@ export type Database = {
           reclamo_hasta: string | null
           sale_confirmation_id: string | null
           seller_id: string | null
+          sin_acceso_at: string | null
+          sin_acceso_confirmado_at: string | null
           terminos_version: string
           tipo_entrega: string
           vence_autorizacion_at: string | null
@@ -7002,6 +7107,7 @@ export type Database = {
           p_orden_id: string
         }
         Returns: {
+          acceso_volvio_at: string | null
           actualizada_at: string
           autorizada_at: string | null
           buyer_id: string | null
@@ -7030,6 +7136,8 @@ export type Database = {
           reclamo_hasta: string | null
           sale_confirmation_id: string | null
           seller_id: string | null
+          sin_acceso_at: string | null
+          sin_acceso_confirmado_at: string | null
           terminos_version: string
           tipo_entrega: string
           vence_autorizacion_at: string | null
@@ -7404,6 +7512,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      quitar_mi_red: {
+        Args: { p_canal_id: string; p_red: string }
+        Returns: boolean
+      }
       quitar_moderador_comunidad: {
         Args: { p_community_id: string; p_user_id: string }
         Returns: Json
@@ -7637,6 +7749,10 @@ export type Database = {
       solicitud_aceptada_vigente: {
         Args: { p_community_id: string; p_user: string }
         Returns: boolean
+      }
+      solicitudes_de_borrado_abiertas: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
       }
       solicitudes_de_comunidad: {
         Args: {
@@ -8248,7 +8364,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: string[]
       }
-      tiene_confirmacion_visibilidad_vendedor: { Args: never; Returns: boolean }
+      tiene_confirmacion_visibilidad_vendedor: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       tiene_consentimiento_biometrico: {
         Args: { p_user_id: string }
         Returns: boolean
@@ -8333,6 +8452,10 @@ export type Database = {
       username_validation_status: {
         Args: { p_username: string }
         Returns: string
+      }
+      vaciar_conversacion_de_red: {
+        Args: { p_actor_id: string; p_conversacion_id: string; p_red: string }
+        Returns: undefined
       }
       validar_codigo_entrega: {
         Args: { p_codigo: string; p_orden_id: string }
@@ -8514,6 +8637,8 @@ export type Database = {
         | "review"
         | "community_post"
         | "community_event"
+        | "community"
+        | "purchase_request"
       request_status: "open" | "closed" | "expired"
       review_type: "buyer_to_seller" | "seller_to_buyer"
       sale_status:
@@ -8698,6 +8823,8 @@ export const Constants = {
         "review",
         "community_post",
         "community_event",
+        "community",
+        "purchase_request",
       ],
       request_status: ["open", "closed", "expired"],
       review_type: ["buyer_to_seller", "seller_to_buyer"],

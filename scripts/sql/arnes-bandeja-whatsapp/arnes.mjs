@@ -15,9 +15,11 @@ import { funcionDe, sinCargar } from "../../lib/migraciones.mjs";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const MIGRACION = path.resolve(process.argv[2] ?? path.join(AQUI, "..", "..", "..", "supabase", "migrations", "20261217100000_bandeja_whatsapp.sql"));
-const MIGRACIONES = path.join(AQUI, "..", "..", "..", "supabase", "migrations");
+const RAIZ = path.join(AQUI, "..", "..", "..");
+const MIGRACIONES = path.join(RAIZ, "supabase", "migrations");
 // De esta, solo las tres funciones de los numeros: lo demas es de las comunidades.
 const BITACORA = "20261223160000_bitacora_comunidades_y_whatsapp";
+const POR_COLUMNAS = "20261231005200_mensajes_whatsapp_lectura_por_columnas";
 const DE_LOS_NUMEROS = ["conectar_canal_whatsapp", "cambiar_estado_canal_whatsapp", "eliminar_canal_whatsapp"];
 // Lo que vino despues de la bandeja, en orden. Va encima, como en la base real: con la ultima quedan las funciones de hoy.
 const POSTERIORES = [
@@ -25,10 +27,17 @@ const POSTERIORES = [
   "20261222235500_bandeja_meta",
   BITACORA,
   "20261223235500_whatsapp_estado_por_id_propio",
+  "20261223235800_redes_edicion_y_visto",
   "20261227000700_whatsapp_sin_numero",
   "20261227000800_whatsapp_telefono_y_ediciones",
   "20261228000000_redes_del_vendedor",
+  "20261228001000_redes_soltar_una_cuenta",
+  "20261229000300_avisos_de_meta",
   "20261231000600_redes_whatsapp_al_dia",
+  "20261231001100_borrar_en_las_redes",
+  "20261231004400_whatsapp_leida_con_la_cuenta_suspendida",
+  "20261231004500_redes_respuestas_automaticas",
+  POR_COLUMNAS,
 ].map((n) => path.join(MIGRACIONES, `${n}.sql`));
 for (const archivo of [MIGRACION, ...POSTERIORES]) {
   if (!fs.existsSync(archivo)) {
@@ -36,10 +45,13 @@ for (const archivo of [MIGRACION, ...POSTERIORES]) {
     process.exit(2);
   }
 }
-// La regla de cuenta que comparte el chat y el nombre con que se ve una tienda, tal cual estan en sus migraciones.
+// La regla de cuenta que comparte el chat, el nombre con que se ve una tienda y la baja de una cuenta, tal cual estan en sus migraciones.
 const DE_OTRAS = [
   funcionDe("20260912120000_suspension_impide_escribir", "vicino_guard.cuenta_suspendida"),
   funcionDe("20261003213000_identidad_publica_modo_tienda", "public.profile_public_name"),
+  funcionDe("20261223233000_baja_conserva_disputas", "public.delete_user_data"),
+  "REVOKE ALL ON FUNCTION public.delete_user_data(uuid) FROM PUBLIC, anon, authenticated;",
+  "GRANT EXECUTE ON FUNCTION public.delete_user_data(uuid) TO service_role;",
 ].join("\n");
 
 const A = "00000000-0000-4000-8000-00000000000a"; // negocio con numero
@@ -195,8 +207,34 @@ async function principal() {
   ok(JSON.stringify(priv) === JSON.stringify([
     { grantee: "authenticated", table_name: "canales_whatsapp", p: "SELECT" },
     { grantee: "authenticated", table_name: "conversaciones_whatsapp", p: "SELECT" },
-    { grantee: "authenticated", table_name: "mensajes_whatsapp", p: "SELECT" },
-  ]), "solo authenticated SELECT en tres tablas; anon nada; eventos y huerfanos nada", priv);
+  ]), "authenticated lee dos tablas enteras; anon nada; eventos y huerfanos nada", priv);
+  const sinLeer = async (rol) =>
+    (await q(`SELECT c.column_name c FROM information_schema.columns c WHERE c.table_schema = 'public' AND c.table_name = 'mensajes_whatsapp'
+       AND NOT has_column_privilege($1, 'public.mensajes_whatsapp', c.column_name, 'SELECT') ORDER BY 1`, [rol])).rows.map((f) => f.c);
+  const porColumnas = async (msg, esperado = ["error_detalle"]) => {
+    const [suyas, deAnon] = [await sinLeer("authenticated"), (await sinLeer("anon")).length];
+    ok(JSON.stringify(suyas) === JSON.stringify(esperado) && deAnon === 16, msg, { suyas, deAnon });
+  };
+  await porColumnas("de los mensajes, todo menos el detalle tecnico; anon, ninguna columna");
+  await esperaError("authenticated", A, "SELECT * FROM public.mensajes_whatsapp", [], "42501", "pedirlos con * se niega");
+  // Las que pide el hilo de la web, tal como estan en su pagina.
+  const pagina = fs.readFileSync(path.join(RAIZ, "apps", "web", "app", "(marketplace)", "chat", "whatsapp", "[id]", "page.tsx"), "utf8");
+  const pide = /\.from\("mensajes_whatsapp"\)\s*\.select\("([^"*]+)"\)/.exec(pagina)?.[1];
+  ok(pide !== undefined, "el hilo de la web nombra sus columnas");
+  await como("authenticated", A, (q) => q(`SELECT ${pide} FROM public.mensajes_whatsapp WHERE conversacion_id = '${A}' ORDER BY marca_tiempo DESC, created_at DESC`))
+    .then(() => ok(true, "y su lectura pasa"), (e) => ok(false, "y su lectura pasa", e.message));
+  const conElPermisoDeQuienLlama = (await q(`SELECT p.proname FROM pg_proc p WHERE p.prosrc LIKE '%mensajes_whatsapp%' AND NOT p.prosecdef
+     AND (has_function_privilege('authenticated', p.oid, 'EXECUTE') OR has_function_privilege('anon', p.oid, 'EXECUTE'))`)).rows;
+  ok(conElPermisoDeQuienLlama.length === 0, "ninguna funcion que llame la app los lee con el permiso de quien la llama", conElPermisoDeQuienLlama);
+  await db.exec("CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations (version text primary key)");
+  for (const vez of ["una vez", "y otra"]) {
+    await db.exec(fs.readFileSync(path.join(RAIZ, "docs", "rollback", `${POR_COLUMNAS}_rollback.sql`), "utf8"));
+    await porColumnas(`el regreso devuelve la tabla entera, ${vez}`, []);
+  }
+  for (const vez of ["vuelve a entrar", "se puede repetir"]) {
+    await db.exec(`BEGIN;\n${fs.readFileSync(path.join(MIGRACIONES, `${POR_COLUMNAS}.sql`), "utf8")}\nCOMMIT;`);
+    await porColumnas(`la lectura por columnas ${vez}`);
+  }
   const fn = async (rol, f) => (await q(`SELECT has_function_privilege($1, $2, 'EXECUTE') v`, [rol, f])).rows[0].v;
   ok(await fn("anon", "public.ingerir_webhook_whatsapp(text,text)") === true, "anon ejecuta ingerir");
   ok(await fn("anon", "public.preparar_envio_whatsapp(uuid,text)") === false, "anon NO ejecuta preparar_envio");
@@ -497,6 +535,10 @@ async function principal() {
   ok(leidaA === "wamid.IMAGEN00000000000000000000", "Ana obtiene el wamid del ultimo entrante real", leidaA);
   const noLeidosDespues = (await q(`SELECT no_leidos FROM public.conversaciones_whatsapp WHERE id = $1`, [convId])).rows[0].no_leidos;
   ok(noLeidosDespues === 0, "no_leidos en 0", noLeidosDespues);
+  await q(`UPDATE public.profiles SET is_hidden = true WHERE id = $1`, [A]);
+  const leidaSuspendida = (await como("authenticated", A, (q) => q(`SELECT public.marcar_leida_conversacion_whatsapp($1) r`, [convId]))).rows[0].r;
+  ok(leidaSuspendida === null, "con la cuenta suspendida no se confirma la lectura, como en Instagram y Messenger", leidaSuspendida);
+  await q(`UPDATE public.profiles SET is_hidden = false WHERE id = $1`, [A]);
 
   console.log("== pausar (solo admin; sigue recibiendo, no responde)");
   await esperaError("authenticated", A, `SELECT public.cambiar_estado_canal_whatsapp($1,false)`, [canalId], "42501", "el dueno NO puede pausar ni reactivar su canal");
@@ -573,14 +615,15 @@ async function principal() {
   const delCliente = (msg) => cambioDeEva("messages", { messages: [{ from: "5212229998877", from_user_id: "MX.555", timestamp: String(BASE_TS + 810), type: "text", ...msg }] });
   const cuantos = async () => (await comoEva(`SELECT count(*)::int n FROM public.mensajes_whatsapp WHERE conversacion_id = $1`, [junta.id]))[0].n;
   const elDe = async (nombre) => (await comoEva(`SELECT direccion, texto, estado, enviado_por, editado_at IS NOT NULL editado, eliminado_at IS NOT NULL eliminado FROM public.mensajes_whatsapp WHERE wamid = $1`, [wamidDe(nombre)]))[0];
-  const ventanaYPendientes = async () => JSON.stringify((await q(`SELECT ultimo_entrante_at, no_leidos FROM public.conversaciones_whatsapp WHERE id = $1`, [junta.id])).rows[0]);
+  const ventanaYPendientes = async () => (await q(`SELECT ultimo_entrante_at::text ventana, no_leidos FROM public.conversaciones_whatsapp WHERE id = $1`, [junta.id])).rows[0];
 
   const antesDelTelefono = await ventanaYPendientes();
   const habia = await cuantos();
   r = await avisoDeEva(desdeSuTelefono({ id: wamidDe("TELEFONO"), text: { body: "te lo aparto" } }));
   const desdeElTelefono = await elDe("TELEFONO");
   ok(r.ecos === 1 && (await cuantos()) === habia + 1 && desdeElTelefono.direccion === "saliente" && desdeElTelefono.estado === "enviado" && desdeElTelefono.enviado_por === null, "lo que contesta desde su telefono sale como propio", { r, desdeElTelefono });
-  ok((await ventanaYPendientes()) === antesDelTelefono, "sin abrir la ventana ni dejar nada sin leer");
+  const trasElTelefono = await ventanaYPendientes();
+  ok(trasElTelefono.ventana === antesDelTelefono.ventana && antesDelTelefono.no_leidos === 3 && trasElTelefono.no_leidos === 0, "sin abrir la ventana ni dejar nada sin leer", { antesDelTelefono, trasElTelefono });
   r = await avisoDeEva({ field: "un_campo_nuevo", value: { lo: "que sea" } }, desdeSuTelefono({ id: wamidDe("TELEFONO"), text: { body: "te lo aparto" } }), delCliente({ id: wamidDe("GRACIAS"), text: { body: "gracias, a las 5" } }));
   ok(r.ignorados === 1 && r.ecos === 0 && r.nuevos === 1 && (await cuantos()) === habia + 2, "repetido no se duplica, y un campo que no conocemos no detiene a los demas", r);
 
@@ -616,7 +659,8 @@ async function principal() {
   console.log("== borrar la cuenta del negocio limpia su bandeja");
   // delete_user_data (master) borra la fila de profiles al final; todo lo de
   // la bandeja cuelga de profiles con ON DELETE CASCADE. Aqui se borra el
-  // perfil directo, que es lo que esa funcion hace con la bandeja.
+  // perfil directo, que es lo que esa funcion hace con la bandeja. Los avisos
+  // guardados los vacia antes: scripts/test-borrar-avisos-de-whatsapp-sql.ts.
   await q(`INSERT INTO public.estados_huerfanos_whatsapp (wamid, negocio_id, estado) VALUES ('wamid.HUERFANOBORRADO000000000', $1, 'entregado') ON CONFLICT DO NOTHING`, [A]);
   const antes = (await q(`SELECT (SELECT count(*)::int FROM public.canales_whatsapp WHERE negocio_id = $1) k, (SELECT count(*)::int FROM public.conversaciones_whatsapp WHERE negocio_id = $1) c, (SELECT count(*)::int FROM public.mensajes_whatsapp WHERE negocio_id = $1) m, (SELECT count(*)::int FROM public.estados_huerfanos_whatsapp WHERE negocio_id = $1) h`, [A])).rows[0];
   ok(antes.k === 1 && antes.c > 0 && antes.m > 0 && antes.h > 0, "antes del borrado Ana tiene canal, conversaciones, mensajes y un estado huerfano", antes);

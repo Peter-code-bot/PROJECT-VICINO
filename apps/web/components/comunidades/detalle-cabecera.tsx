@@ -5,9 +5,11 @@ import { CommunityBackButton } from "./community-back-button";
 import Link from "next/link";
 import { Settings, Users, MessageSquare, BadgeCheck } from "lucide-react";
 import { formatRelativeTime, communityCategoryName } from "@vicino/shared";
+import { ReportMenuButton } from "@/components/moderation/report-menu-button";
 import { CommunityPhoto } from "./community-photo";
 import type { DetalleComunidad, IdentidadOrganizador } from "@/lib/comunidades/tipos";
 import { esMando } from "@/lib/comunidades/tipos";
+import { useMuroAlDia } from "@/lib/comunidades/muro-al-dia";
 import { BadgeVisibilidad, ChipRol } from "./comunidad-card";
 import { JoinButton, type EstadoRelacion } from "./join-button";
 import { ComunidadMiembrosDrawer, type SolicitudesIniciales } from "./comunidad-miembros-drawer";
@@ -66,6 +68,7 @@ export function DetalleCabecera({
     puedo_entrar: detalle.puedo_entrar,
   });
   const [miembrosAbierto, setMiembrosAbierto] = useState(false);
+  const muro = useMuroAlDia(detalle);
 
   const mando = esMando(relacion.mi_rol);
   const cola = mando ? solicitudes : null;
@@ -118,6 +121,17 @@ export function DetalleCabecera({
               onEstado={setRelacion}
             />
           )}
+
+          {/* Su nombre, su foto o su propósito. Quien la dirige los cambia. */}
+          {!mando && detalle.disponible && (
+            <ReportMenuButton
+              targetType="community"
+              targetId={detalle.id}
+              targetLabel={detalle.nombre}
+              ariaLabel="Reportar comunidad"
+              className="flex min-h-11 min-w-11 items-center justify-center"
+            />
+          )}
         </div>
       </div>
 
@@ -157,9 +171,9 @@ export function DetalleCabecera({
         </span>
         <span className="inline-flex items-center gap-1">
           <MessageSquare className="h-4 w-4" aria-hidden="true" />
-          {detalle.publicaciones_count} {detalle.publicaciones_count === 1 ? "publicación" : "publicaciones"}
+          {muro.publicaciones_count} {muro.publicaciones_count === 1 ? "publicación" : "publicaciones"}
         </span>
-        {detalle.ultima_publicacion_at && <span suppressHydrationWarning>Activa {formatRelativeTime(detalle.ultima_publicacion_at)}</span>}
+        {muro.ultima_publicacion_at && <span suppressHydrationWarning>Activa {formatRelativeTime(muro.ultima_publicacion_at)}</span>}
       </div>
 
       {!relacion.soy_miembro && detalle.disponible && (

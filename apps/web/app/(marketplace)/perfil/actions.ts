@@ -4,6 +4,7 @@ import { revalidatePath } from "@/lib/revalidate-session";
 import * as Sentry from "@sentry/nextjs";
 import { createClient } from "@/lib/supabase/server";
 import { cookies } from "next/headers";
+import { z } from "zod";
 import { COOKIE_DESTINO_ONBOARDING } from "@/lib/auth/acceso-invitado";
 import { destinoAutenticadoSeguro } from "@/lib/auth/destino-seguro";
 import { enforce, profileEditWriteRateLimit, writeRateLimit } from "@/lib/rate-limit";
@@ -212,6 +213,9 @@ export async function setUsername(formData: FormData) {
   return { success: true, username: data as string };
 }
 
+/** Cada renglon es una consulta: sin tope, un solo turno mandaba las que quisiera. La tienda mas grande tiene 14 (29-dic-2026). */
+const ordenSchema = z.array(z.object({ id: z.guid(), sort_order: z.number().int().min(0).max(10_000) })).max(500);
+
 export async function updateProductsOrder(updates: { id: string; sort_order: number }[]) {
   const supabase = await createClient();
   const {
@@ -222,10 +226,13 @@ export async function updateProductsOrder(updates: { id: string; sort_order: num
   const rate = await enforce(writeRateLimit, `write:${user.id}`);
   if (!rate.ok) return { error: rate.error };
 
+  const orden = ordenSchema.safeParse(updates);
+  if (!orden.success) return { error: "No se pudo guardar el nuevo orden. Intenta de nuevo." };
+
   // Ejecutamos las actualizaciones en paralelo asegurándonos de que 
   // solo el creador pueda modificar sus productos.
   const results = await Promise.all(
-    updates.map((update) =>
+    orden.data.map((update) =>
       supabase
         .from("products_services")
         .update({ sort_order: update.sort_order })
@@ -242,7 +249,7 @@ export async function updateProductsOrder(updates: { id: string; sort_order: num
     Sentry.captureException(error, {
       tags: { action: "updateProductsOrder" },
       contexts: {
-        order: { items: updates.length },
+        order: { items: orden.data.length },
         supabase: { code: error.code },
       },
     });

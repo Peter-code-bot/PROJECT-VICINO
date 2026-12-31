@@ -37,16 +37,18 @@ function DeExplorarALaFicha({ vio, cell }: { vio: string; cell: MetricCell }) {
   return <div className="superficie-estadisticas rounded-2xl bg-card p-4 shadow-sm"><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-2"><p className="font-semibold">{fraseDeAperturas(vio, cell.numerador, cell.denominador)}</p><p className="mt-1 text-sm text-muted-foreground"><Cell cell={cell} /></p></dd></div>;
 }
 
-function Funnel({ report }: { report: BehaviorReport }) {
+function Funnel({ report, scope }: { report: BehaviorReport; scope: "vendedor" | "admin" }) {
   return <section aria-label="Recorrido desde Explorar" className="space-y-3">
     <h3 className="font-semibold">Recorrido desde Explorar</h3>
-    <p className="text-sm text-muted-foreground">Parejas de cuenta y publicación con pasos enlazados durante 168 horas. Una venta sin recorrido comprobable queda fuera de este embudo. {STATES[report.embudo.estado]}.</p>
-    <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+    <p className="text-sm text-muted-foreground">Parejas de cuenta y publicación con pasos enlazados durante 168 horas.{scope === "vendedor" ? " Una venta sin recorrido comprobable queda fuera de este embudo." : null} {STATES[report.embudo.estado]}.</p>
+    <dl className={`grid gap-3 sm:grid-cols-2 ${scope === "vendedor" ? "lg:grid-cols-5" : "lg:grid-cols-3"}`}>
       <Metric label="Vieron una tarjeta" cell={report.embudo.etapas.impresiones} />
       <Metric label="Abrieron la ficha" cell={report.embudo.etapas.aperturas} />
       <Metric label="Iniciaron contacto" cell={report.embudo.etapas.contactos} />
-      <Metric label="Recibieron respuesta" cell={report.embudo.etapas.respuestas} />
-      <Metric label="Confirmaron compra" cell={report.embudo.etapas.ventas} />
+      {scope === "vendedor" ? <>
+        <Metric label="Recibieron respuesta" cell={report.embudo.etapas.respuestas} />
+        <Metric label="Confirmaron compra" cell={report.embudo.etapas.ventas} />
+      </> : null}
     </dl>
   </section>;
 }
@@ -70,22 +72,24 @@ function Report({ report, scope }: { report: BehaviorReport; scope: "vendedor" |
       <Metric label="Aperturas de ficha" cell={report.resumen.aperturas} />
       <Metric label="Visitantes identificados" cell={report.resumen.visitantes} />
       <Metric label="Contactos en VICINO" cell={report.resumen.contactos} />
-      <Metric label="Contactos con respuesta" cell={report.resumen.respuestas} />
-      <Metric label="Ventas confirmadas (operaciones)" cell={report.resumen.ventas} />
-      <Metric label="Unidades vendidas" cell={report.resumen.unidades} />
+      {/* El equipo ya tiene «Respuesta a consultas en 24 h» y las ventas del resumen: otra cuenta con otras reglas confunde. */}
+      {scope === "vendedor" ? <>
+        <Metric label="Contactos con respuesta" cell={report.resumen.respuestas} />
+        <Metric label="Ventas confirmadas (operaciones)" cell={report.resumen.ventas} />
+        <Metric label="Unidades vendidas" cell={report.resumen.unidades} />
+      </> : null}
       <Metric label="Nuevos guardados" cell={report.resumen.favoritos_nuevos} />
       <Metric label="Impresiones en Explorar" cell={report.resumen.impresiones} />
     </dl>
     <dl className="grid gap-3 sm:grid-cols-2"><DeExplorarALaFicha vio={scope === "vendedor" ? "una de tus publicaciones" : "una publicación"} cell={report.resumen.ctr_explorar} /><Metric label="De ficha a contacto, todos los orígenes" cell={report.resumen.conversion_ficha_contacto} /></dl>
     <p className="text-xs text-muted-foreground">De Explorar a la ficha cuenta vistas, no personas: quien la ve en dos visitas cuenta dos veces. De ficha a contacto: parejas con contacto vinculado / parejas que abrieron ficha, dentro de 168 horas; incluye enlaces directos. Cada tasa muestra su numerador y denominador.</p>
-    {report.periodo_operativo ? (
+    {scope === "vendedor" && report.periodo_operativo ? (
       <p className="text-xs text-muted-foreground">
         Ventas y unidades: {date.format(new Date(report.periodo_operativo.inicio))} al {date.format(new Date(Date.parse(report.periodo_operativo.fin) - 1))}.
-        {scope === "vendedor" ? " El selector cambia el periodo de ventas y unidades." : null}
-        {" El comportamiento usa una semana cerrada y madura."}
+        {" El selector cambia el periodo de ventas y unidades. El comportamiento usa una semana cerrada y madura."}
       </p>
     ) : null}
-    <Funnel report={report} />
+    <Funnel report={report} scope={scope} />
     {scope === "vendedor" ? <section className="space-y-3"><h3 className="font-semibold">Por publicación</h3><p className="text-xs text-muted-foreground">Los visitantes de distintas publicaciones pueden coincidir: no se suman para obtener los únicos de tu tienda.</p>{report.publicaciones.length === 0 ? <p>Sin publicaciones medibles para esta semana.</p> : report.publicaciones.map(publication => <details key={publication.id} className="rounded-2xl bg-card p-4"><summary className="min-h-11 cursor-pointer font-medium">{publication.titulo} · {publication.tipo === "servicio" ? "Servicio" : "Producto"}</summary><dl className="mt-3 grid gap-3 sm:grid-cols-2"><Metric label="Aperturas" cell={publication.aperturas} /><Metric label="Visitantes identificados" cell={publication.visitantes} /><Metric label="Contactos" cell={publication.contactos} /><Metric label="Respuestas" cell={publication.respuestas} /><Metric label="Ventas confirmadas" cell={publication.ventas} /><Metric label="Unidades" cell={publication.unidades} /><Metric label="Nuevos guardados" cell={publication.favoritos_nuevos} /><Metric label="Impresiones" cell={publication.impresiones} /><DeExplorarALaFicha vio="esta publicación" cell={publication.ctr_explorar} /><Metric label="De ficha a contacto, todos los orígenes" cell={publication.conversion_ficha_contacto} /></dl></details>)}</section> : <>
       <dl className="grid gap-3 sm:grid-cols-3"><Metric label="Activos por acciones" cell={report.activos_por_accion} /><Metric label="Con visita autenticada" cell={report.visitas_autenticadas} /><Metric label="Con rol vendedor" cell={report.vendedores_con_rol} /></dl>
       <section className="space-y-3"><h3 className="font-semibold">Retención exacta D7</h3><p className="text-xs text-muted-foreground">Altas elegibles que volvieron exactamente siete días después. Las cohortes inmaduras o sin cobertura completa aún no son medibles.</p>{report.retencion_d7?.cohortes.length ? <ul className="space-y-2">{report.retencion_d7.cohortes.map(cohort => <li key={cohort.dia}>{cohort.dia}: <Cell cell={cohort} /></li>)}</ul> : <p>Aún no medible.</p>}</section>

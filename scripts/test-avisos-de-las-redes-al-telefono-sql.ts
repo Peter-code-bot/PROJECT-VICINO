@@ -16,11 +16,8 @@ import {
 } from "./lib/pglite-whatsapp";
 
 const VERSION = "20261228000800_avisos_de_las_redes_al_telefono";
-/** Con las que siguieron, en su orden y una vez cada una: lo de aqui tiene que seguir valiendo con las funciones de hoy. */
-const TODAS = [...new Set([
-  ...BASE, "20261223235800_redes_edicion_y_visto", "20261227000700_whatsapp_sin_numero", "20261227000800_whatsapp_telefono_y_ediciones",
-  VERSION, "20261228001000_redes_soltar_una_cuenta", ...HASTA_HOY,
-])].sort();
+/** Con las que siguieron, en su orden: lo de aqui tiene que seguir valiendo con las funciones de hoy. */
+const TODAS = [...BASE, "20261227000700_whatsapp_sin_numero", "20261227000800_whatsapp_telefono_y_ediciones", VERSION, ...HASTA_HOY].sort();
 /** Lo que mueve una conversacion de las tres redes, y lo que lo avisa. */
 const LAS_QUE_SUENAN =
   /^public\.(?:(?:ingerir_webhook|preparar_envio|cerrar_envio|marcar_leida_conversacion)_(?:whatsapp|meta)|(?:whatsapp|meta)_\w+|call_send_push_on_unread_conversation)$/;

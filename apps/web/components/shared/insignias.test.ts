@@ -71,6 +71,14 @@ test("la insignia de «Activo» se lee, y se distingue del fondo en los dos tema
   }
 });
 
+test("sin el nombre a la vista, el nivel se dice igual a quien usa un lector de pantalla", () => {
+  for (const level of NIVELES) {
+    const { label } = TRUST_LEVELS[level];
+    assert.match(nivel(level, false), new RegExp(`<span class="sr-only">Nivel: ${label}</span>`), level);
+    assert.doesNotMatch(nivel(level), /sr-only/, `${level}: a la vista ya se lee, y no se dice dos veces`);
+  }
+});
+
 test("«Nuevo» no lleva fondo: su letra es un gris que se lee sobre las tarjetas en los dos temas", () => {
   // Que ese gris se lee sobre cada fondo lo mide app/verde-de-texto.test.ts.
   assert.match(nivel("nuevo"), /class="[^"]*\btext-fg-muted\b/);

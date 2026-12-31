@@ -282,8 +282,8 @@ ORDER BY created DESC LIMIT 20;
 La puerta compara el bearer contra `PUSH_WEBHOOK_SECRET` o `SB_SECRET_KEY`, y
 los triggers mandan `'Bearer ' || vault.decrypted_secrets.service_role_key`.
 **Si la `service_role` se rota sin actualizar el secreto del Vault (o al
-contrario), todos los push pasan a 401 y nadie se entera.** Y es relevante hoy:
-el expediente de la `service_role` filtrada en el repo público sigue abierto.
+contrario), todos los push pasan a 401 y nadie se entera.** El cambio de claves del
+22-nov-2026 ya está cerrado; vale para el siguiente.
 Se ve como `status_code = 401` en la consulta de 5.5.
 
 ### 5.7 FCM rechazó el mensaje

@@ -142,12 +142,12 @@ for (const [engine, browserType] of motores({ chromium, webkit })) {
       });
       await run("agotar se nota en el perfil y en el menu; mostrar la devuelve", async page => {
         await setup(page); await detail(page); await menu(page);
-        await opciones(page).getByRole("button", { name: "Marcar como agotada", exact: true }).click();
+        await opciones(page).getByRole("button", { name: "Marcar agotada", exact: true }).click();
         await expect.poll(async () => (await state(page)).record.estatus).toBe("agotado");
         await page.getByRole("button", { name: "Ir al perfil", exact: true }).click();
         await expect(page.getByLabel("Publicación agotada", { exact: true })).toBeVisible();
         await detail(page); await menu(page);
-        await expect(opciones(page).getByRole("button", { name: "Marcar como agotada", exact: true })).toHaveCount(0);
+        await expect(opciones(page).getByRole("button", { name: "Marcar agotada", exact: true })).toHaveCount(0);
         await opciones(page).getByRole("button", { name: "Mostrar publicación", exact: true }).click();
         await expect.poll(async () => (await state(page)).record.estatus).toBe("disponible");
       });

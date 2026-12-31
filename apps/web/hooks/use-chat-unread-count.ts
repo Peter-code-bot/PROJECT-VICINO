@@ -68,6 +68,9 @@ export function useChatUnreadCount(userId: string, initialCount: number) {
       }, 300);
     };
     retryRef.current = debounce;
+    // «Cambio todo», sin decir que: al quitar una red con sus conversaciones no llega ningun aviso en vivo.
+    const cambioTodo = (event: Event) => { if (!(event as CustomEvent<string | null>).detail) debounce(); };
+    window.addEventListener("vicino:data-invalidated", cambioTodo);
     const unregister = [
       controller.registrar(`chat-unread-buyer:${userId}`, ({ vigente }) => {
         scopes.set(`chat-unread-buyer:${userId}`, vigente);
@@ -108,6 +111,7 @@ export function useChatUnreadCount(userId: string, initialCount: number) {
       refresh.cancelar();
       reintento.parar();
       retryRef.current = () => {};
+      window.removeEventListener("vicino:data-invalidated", cambioTodo);
       unregister.forEach((remove) => remove());
     };
   }, [userId, initialCount]);

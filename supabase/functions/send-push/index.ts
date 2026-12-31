@@ -1,10 +1,13 @@
 import { serve } from "https://deno.land/std@0.192.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.6";
+import { conAviso } from "../_shared/avisar-a-sentry.ts";
 import {
   AVISOS_DE_LA_CAMPANA,
+  abrirVenta,
   avisarTelefonos,
   construirAps,
   contarNoLeidos,
+  esVentaRepetida,
   interruptorDelMensaje,
   leerTelefonos,
   yaSuenaPorOtroLado,
@@ -89,7 +92,7 @@ function grupoDe({ table, record }: WebhookPayload): string | undefined {
 const TOPE_DE_ENVIO_MS = 10_000;
 const RESERVA_PARA_FCM_MS = 3_000;
 
-serve(async (req) => {
+serve(conAviso("send-push", async (req, anotar) => {
   // Manejar solicitudes CORS (preflight)
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -129,6 +132,7 @@ serve(async (req) => {
 
   if (esperados.length === 0) {
     console.error("send-push: ni PUSH_WEBHOOK_SECRET ni SB_SECRET_KEY configurados");
+    anotar("sin_configurar");
     return new Response(JSON.stringify({ error: "not configured" }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
       status: 500,
@@ -143,6 +147,9 @@ serve(async (req) => {
     });
   }
 
+  // Lo que se le dice a Sentry si algo de aqui abajo lanza.
+  let paso: string | null = "peticion";
+  const fallosDeFcm: unknown[] = [];
   try {
     const payload: WebhookPayload = await req.json();
 
@@ -175,13 +182,16 @@ serve(async (req) => {
                 headers: { ...corsHeaders, "Content-Type": "application/json" },
             });
         }
-        const { data: chat } = await supabase
+        paso = "chat";
+        const { data: chat, error: errorDelChat } = await supabase
           .from("chats")
           .select("comprador_id, vendedor_id")
           .eq("id", message.chat_id)
           .single();
 
-        if (!chat) throw new Error("Chat not found");
+        // No hay fila: borraron el chat mientras salia el aviso. No es una falla.
+        if (errorDelChat?.code === "PGRST116") paso = null;
+        if (!chat) throw Object.assign(new Error("Chat not found"), { code: errorDelChat?.code });
 
         receiverId = message.autor_id === chat.comprador_id ? chat.vendedor_id : chat.comprador_id;
         pushUrl = `/chat/${message.chat_id}`;
@@ -195,13 +205,14 @@ serve(async (req) => {
 
     } else if (payload.table === "sale_confirmations") {
         const sale = payload.record;
+        if (await esVentaRepetida(supabase, sale)) {
+            return new Response(JSON.stringify({ ignored: true, reason: "Same sale proposed moments ago" }), {
+                headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+        }
         // Notificamos al que NO inició la confirmación
         receiverId = sale.initiated_by === sale.buyer_id ? sale.seller_id : sale.buyer_id;
-        if (sale.chat_id) {
-            pushUrl = `/chat/${sale.chat_id}`;
-        } else {
-            pushUrl = `/historial`;
-        }
+        pushUrl = await abrirVenta(supabase, sale);
 
     } else if (payload.table === "notifications") {
         // La fila de la campana ya trae para quien es.
@@ -276,6 +287,7 @@ serve(async (req) => {
             details: errorPreferencia.details ?? null,
           }),
         );
+        anotar("preferencia", errorPreferencia);
       } else if (quiere === false) {
         // === false y no !quiere: clave ausente y perfil ausente devuelven
         // true, y un null por cualquier rareza NO es un "no quiere".
@@ -289,6 +301,7 @@ serve(async (req) => {
       }
     }
 
+    paso = "telefonos";
     const telefonos = await leerTelefonos(supabase, receiverId);
     if (telefonos.length === 0) {
         return new Response(JSON.stringify({ ignored: true, reason: "User has no FCM token" }), {
@@ -298,6 +311,7 @@ serve(async (req) => {
     }
 
     // 3. Enviar Push Notification vía Firebase Cloud Messaging (FCM HTTP v1 API)
+    paso = "credencial";
     const serviceAccountRaw = Deno.env.get("FIREBASE_SERVICE_ACCOUNT");
     if (!serviceAccountRaw) throw new Error("Missing FIREBASE_SERVICE_ACCOUNT environment variable");
 
@@ -306,6 +320,7 @@ serve(async (req) => {
     // Google; si el conteo falla, null y el globo no se toca (avisos.ts). El
     // nombre y el producto se leen aqui, cuando ya se sabe que el aviso sale.
     const limite = performance.now() + TOPE_DE_ENVIO_MS;
+    paso = "google";
     const [token, badge, texto] = await Promise.all([
       getGoogleAccessToken(serviceAccount, limite - RESERVA_PARA_FCM_MS),
       contarNoLeidos(supabase, receiverId),
@@ -348,6 +363,7 @@ serve(async (req) => {
       }
     });
 
+    paso = "fcm";
     // Cada telefono reintenta por su cuenta: al que ya le entro no se le repite.
     const envios = await avisarTelefonos(supabase, receiverId, telefonos, (telefono) =>
       conReintentos((signal) => fetch(fcmUrl, {
@@ -358,7 +374,7 @@ serve(async (req) => {
         },
         body: JSON.stringify(fcmPayload(telefono)),
         signal,
-      }), limite));
+      }), limite), (motivo) => fallosDeFcm.push(motivo));
 
     // Un 500 no repite el aviso (pg_net llama una sola vez): deja el fallo a la vista.
     if (envios.includes("fallo")) throw new Error("FCM request failed");
@@ -375,12 +391,14 @@ serve(async (req) => {
     });
   } catch (error) {
     console.error(error);
+    // De varios telefonos sale el primer motivo: una credencial mala los rechaza a todos igual.
+    anotar(paso, fallosDeFcm[0] ?? error, fallosDeFcm.length || undefined);
     return new Response(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
       status: 500,
     });
   }
-});
+}));
 
 // Helper para generar el Access Token OAuth2 para Firebase en Deno
 async function getGoogleAccessToken(serviceAccount: any, limite: number) {
@@ -449,6 +467,8 @@ async function getGoogleAccessToken(serviceAccount: any, limite: number) {
     }), limite);
     
     const data = await res.json();
-    if (!data.access_token) throw new Error(data.error_description || data.error || `Google token: ${res.status}`);
+    if (!data.access_token) {
+        throw Object.assign(new Error(data.error_description || data.error || `Google token: ${res.status}`), { status: res.status });
+    }
     return data.access_token;
 }

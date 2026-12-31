@@ -23,6 +23,7 @@ import { PostCard, ImagenesPublicacion } from "./post-card";
 import { PostComposer, type EnvioDeMuro } from "./post-composer";
 import { leerImagenes } from "@/lib/comunidades/media";
 import { ConfirmarDialog } from "./confirmar-dialog";
+import { FalloDePagina } from "./fallo-de-pagina";
 import { markCommunityNavigationReplace } from "@/lib/navigation/retorno-comunidad";
 
 const PAGINA = 30;
@@ -40,6 +41,8 @@ interface HiloPublicacionProps {
   cursor: CursorComunidad | null;
   /** Los ultimos de un hilo largo: van al final, despues de lo que falta por cargar. */
   recientes?: ComentarioComunidad[];
+  /** No se pudieron leer: que no haya ninguno no quiere decir que nadie comento. */
+  falloComentarios?: boolean;
   /** Si la publicacion es de un evento, su tarjeta en lugar del titulo. */
   evento?: EventoConFoto;
   currentUser: { id: string; nombre: string; foto: string | null };
@@ -69,6 +72,7 @@ export function HiloPublicacion({
   comentarios: iniciales,
   cursor,
   recientes,
+  falloComentarios = false,
   evento,
   currentUser,
   puedoComentar,
@@ -200,7 +204,7 @@ export function HiloPublicacion({
   return (
     // El padding inferior reserva el hueco del composer fijo + la barra
     // inferior en movil; en escritorio solo el del composer.
-    <div className="mx-auto flex w-full max-w-lg flex-col pb-[calc(env(safe-area-inset-bottom)+10rem)] md:pb-24">
+    <div className="mx-auto flex w-full max-w-lg flex-col pb-[calc(env(safe-area-inset-bottom)+10rem)] menu-lateral:pb-24">
       {encabezado ?? (
         <>
           <div className="flex items-center gap-3 px-4 pt-3 pb-2">
@@ -235,7 +239,8 @@ export function HiloPublicacion({
       )}
 
       <section className="mt-4 px-4" aria-label="Comentarios">
-        {comentarios.length + ultimos.length === 0 && !isLoading && (
+        {falloComentarios && comentarios.length === 0 && <FalloDePagina error="No pudimos cargar los comentarios." />}
+        {!falloComentarios && comentarios.length + ultimos.length === 0 && !isLoading && (
           <p className="py-8 text-center text-sm text-[color:var(--fg-muted)]">
             {puedoComentar ? "Nadie ha comentado todavía. Sé la primera persona." : "Nadie ha comentado todavía."}
           </p>
@@ -291,7 +296,7 @@ export function HiloPublicacion({
         // En movil el composer va justo encima de la barra inferior (misma
         // altura que el FAB de solicitudes); en escritorio la barra no existe
         // y el sidebar ocupa 16 rem a la izquierda.
-        <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5.25rem)] z-30 px-4 py-2 md:bottom-0 md:left-64 md:border-t md:border-[color:var(--border)]/15 md:bg-[color:var(--bg)]/95 md:py-3 md:backdrop-blur">
+        <div data-sobre-la-barra className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5.25rem)] z-30 px-4 py-2 menu-lateral:bottom-0 menu-lateral:left-64 menu-lateral:border-t menu-lateral:border-[color:var(--border)]/15 menu-lateral:bg-[color:var(--bg)]/95 menu-lateral:py-3 menu-lateral:backdrop-blur">
           <div className="mx-auto max-w-lg">
             <PostComposer
               placeholder="Escribe un comentario"

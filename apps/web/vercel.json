@@ -5,6 +5,14 @@
   "installCommand": "cd ../.. && pnpm install",
   "framework": "nextjs",
   "regions": ["pdx1"],
+  "git": {
+    "deploymentEnabled": {
+      "noche*": false,
+      "claude/**": false,
+      "laptop/**": false,
+      "dependabot/**": false
+    }
+  },
   "headers": [
     {
       "source": "/.well-known/apple-app-site-association",

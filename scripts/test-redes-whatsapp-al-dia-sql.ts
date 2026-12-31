@@ -97,9 +97,10 @@ const edita = (original_message_id: string, body: string): Cambio => ({
     id: nuevoWamid(), timestamp: haceMinutos(0), type: "edit", edit: { original_message_id, message: { type: "text", ...texto(body) } },
   }),
 });
+/** Un minuto despues de lo que le escribieron: con la misma hora no se sabe quien fue el ultimo. */
 const contesta = (body: string, id?: string): Cambio => ({
   field: "smb_message_echoes",
-  value: { message_echoes: [{ from: "5212220000000", to: CLARA.numero, to_user_id: CLARA.bsuid, type: "text", ...dice(body, id) }] },
+  value: { message_echoes: [{ from: "5212220000000", to: CLARA.numero, to_user_id: CLARA.bsuid, type: "text", ...dice(body, id), timestamp: haceMinutos(-1) }] },
 });
 const estado = (id: string, status: string): Cambio =>
   ({ value: { statuses: [{ id, status, timestamp: haceMinutos(0), recipient_id: CLARA.numero }] } });
@@ -109,10 +110,10 @@ const recibir = async (aviso: Aviso, base = db): Promise<Fila> =>
   Object.fromEntries(Object.entries(await pasosEn(base, cofre).avisar(aviso)).filter(([, cuantos]) => cuantos));
 const llega = (numero: string, cambio: Cambio) => recibir(avisoDeWhatsApp(SECRETO, [{ numero, ...cambio }]));
 
-/** Lo que la tienda tiene guardado, sin los identificadores ni las horas que pone la base. */
+/** Lo que la tienda tiene guardado, sin los identificadores, las horas que pone la base ni la columna que agrego 20261231001100. */
 async function guardado(tienda: string, base = db) {
   const de = async (tabla: string, orden: string) => (await filas<{ fila: Fila }>(`
-    select to_jsonb(t) - array['id', 'canal_id', 'conversacion_id', 'negocio_id', 'created_at', 'updated_at'] as fila
+    select to_jsonb(t) - array['id', 'canal_id', 'conversacion_id', 'negocio_id', 'created_at', 'updated_at', 'borrada_hasta'] as fila
       from public.${tabla} t where negocio_id = $1 order by ${orden}`, [tienda], base)).map(({ fila }) => fila);
   return {
     conversaciones: await de("conversaciones_whatsapp", "wa_id"), mensajes: await de("mensajes_whatsapp", "wamid"),
@@ -205,6 +206,14 @@ test("vuelto a conectar guarda otra vez, en la conversacion de siempre", async (
 
 test("los numeros del equipo, y los que estan conectados, reciben igual que antes de esta migracion", async () => {
   const [delEquipoSuyo, deUnaTienda] = [telefono(), telefono()];
+  const conectarlos = async (base: PGlite) => {
+    const tienda = await nuevaTienda(base, { piloto: false });
+    const pausado = await delEquipo(base, tienda, delEquipoSuyo);
+    await llamar(base, "authenticated", ADMIN, "cambiar_estado_canal_whatsapp", { p_canal_id: pausado, p_activo: false });
+    return { base, tienda, conectada: (await conSuNumero(deUnaTienda, base)).tienda };
+  };
+  // Primero se conectan: lo que le escribieron antes a una tienda no entra desde 20261231001100.
+  const [enLaDeHoy, enLaDeAntes] = [await conectarlos(db), await conectarlos(deAntes)];
   const avisos = [delEquipoSuyo, deUnaTienda].flatMap(({ cuenta_id: numero }) => {
     const [hola, dime, direccion] = [nuevoWamid(), nuevoWamid(), nuevoWamid()];
     const cambios: Cambio[] = [
@@ -213,11 +222,7 @@ test("los numeros del equipo, y los que estan conectados, reciben igual que ante
     ];
     return cambios.map((cambio) => avisoDeWhatsApp(SECRETO, [{ numero, ...cambio }]));
   });
-  const enLaBase = async (base: PGlite) => {
-    const tienda = await nuevaTienda(base, { piloto: false });
-    const pausado = await delEquipo(base, tienda, delEquipoSuyo);
-    await llamar(base, "authenticated", ADMIN, "cambiar_estado_canal_whatsapp", { p_canal_id: pausado, p_activo: false });
-    const { tienda: conectada } = await conSuNumero(deUnaTienda, base);
+  const recibirlos = async ({ base, tienda, conectada }: typeof enLaDeHoy) => {
     const contados: Fila[] = [];
     for (const aviso of avisos) contados.push(await recibir(aviso, base));
     return {
@@ -226,9 +231,14 @@ test("los numeros del equipo, y los que estan conectados, reciben igual que ante
         [avisos.map(({ cuerpo }) => cofre.huellaDePase(cuerpo))], base),
     };
   };
-  const [ahora, antes] = [await enLaBase(db), await enLaBase(deAntes)];
+  const [ahora, antes] = [await recibirlos(enLaDeHoy), await recibirlos(enLaDeAntes)];
   assert.equal(ahora.crudos.length, avisos.length);
-  assert.deepEqual(ahora, antes);
+  /** Lo unico que cambio despues, y a proposito (20261231001100): contestar desde el telefono deja leida la conversacion. */
+  const yaLeida = ({ conversaciones: [clara, ...lasDemas], ...resto }: typeof antes.delEquipo) => {
+    assert.equal(clara!.no_leidos, 3);
+    return { ...resto, conversaciones: [{ ...clara, no_leidos: 0 }, ...lasDemas] };
+  };
+  assert.deepEqual(ahora, { ...antes, delEquipo: yaLeida(antes.delEquipo), deLaTienda: yaLeida(antes.deLaTienda) });
   assert.deepEqual([...new Set(ahora.contados.flatMap(Object.keys))].sort(),
     ["ecos", "editados", "eliminados", "estados", "estados_sin_mensaje", "ignorados", "nuevos"], "paso de todo");
 });

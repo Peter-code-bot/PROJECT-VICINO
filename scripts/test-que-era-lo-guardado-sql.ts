@@ -1,6 +1,7 @@
 /**
  * Lo guardado que se pausó, se agotó o se eliminó dice qué era (20261229001600), solo a quien lo guardó, y nada de lo
- * que la app esconde por otro motivo. Y solo se guarda lo que en ese momento se puede leer.
+ * que la app esconde por otro motivo. Y solo se guarda lo que en ese momento se puede leer. Desde 20261231006500, el
+ * título es el que tenía cuando dejó de estar disponible.
  *
  * PostgreSQL en WASM (PGlite): sin red, cuentas ni claves reales. La tabla de guardados, las reglas que esconden una
  * publicación y la de los bloqueos salen de las migraciones que las crearon, y cada llamada entra con el rol del cliente.
@@ -16,6 +17,8 @@ import { aplicar, crearMarcador, estado, leerDelRepo, revertir } from "./lib/pgl
 const MIGRACION = "supabase/migrations/20261229001600_que_era_lo_guardado.sql";
 const REVERSION = "docs/rollback/20261229001600_que_era_lo_guardado_rollback.sql";
 const FUNCION = "public.titulos_de_mis_guardados()";
+const AL_SALIR = "supabase/migrations/20261231006500_titulo_con_el_que_salio_lo_guardado.sql";
+const SIN_AL_SALIR = "docs/rollback/20261231006500_titulo_con_el_que_salio_lo_guardado_rollback.sql";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [VENDE, ANA, BETO, CARO] = [id(1), id(2), id(3), id(4)] as const;
@@ -259,6 +262,100 @@ async function main() {
     await revertir(db, REVERSION);
     assert.deepEqual(await estado(db), antes);
     await aplicar(db, MIGRACION);
+  });
+
+  // 20261231006500. Los permisos de lectura y de cambio de la tabla, como en producción: columna por columna.
+  const cambiar = (que: string, titulo: string, estatus: string) =>
+    db.query("update public.products_services set titulo = $2, estatus = $3::public.listing_status where id = $1", [que, titulo, estatus]);
+  const suTitulo = async () => (await preguntar(db, ANA)).map(({ titulo }) => titulo);
+  const apuntado = async () => (await db.query<{ t: string | null }>("select titulo_al_salir as t from public.products_services where id = $1", [SILLA])).rows[0]?.t;
+
+  await check("si un cliente pudiera leer la columna, o la función no es la revisada, no se aplica nada", async () => {
+    const sinNada = await estado(db);
+    await esperaError(aplicar(db, AL_SALIR), /titulo_al_salir: un cliente puede leerla o cambiarla/, "P0001");
+    await db.exec(`revoke all on public.products_services from anon, authenticated;
+      grant select (id, creador_id, titulo, precio, estatus, is_hidden) on public.products_services to anon, authenticated;
+      grant insert on public.products_services to authenticated;
+      grant update (titulo, precio, estatus) on public.products_services to authenticated;
+      alter table public.products_services add column updated_at timestamptz;
+      create policy vende on public.products_services to authenticated using (creador_id = auth.uid()) with check (creador_id = auth.uid());`);
+    const otra = "create or replace function public.titulos_de_mis_guardados() returns table(id uuid, titulo text, motivo text) language sql as 'select null::uuid, null::text, null::text'";
+    const { rows: [viva] } = await db.query<{ d: string }>(`select pg_get_functiondef('${FUNCION}'::regprocedure) as d`);
+    await db.exec(otra);
+    await esperaError(aplicar(db, AL_SALIR), /FRENO: titulos_de_mis_guardados no es la revisada/, "P0001");
+    await db.exec(viva?.d ?? "");
+    assert.deepEqual((await estado(db)).funciones, sinNada.funciones);
+  });
+
+  await check("lo que ya había salido se queda con su título de ahora, y aplicarla no mueve ninguna fila", async () => {
+    const filas = async () => (await db.query("select id, titulo, estatus, updated_at, xmin::text from public.products_services order by id")).rows;
+    await cambiar(SILLA, "Silla de madera", "pausado");
+    const previas = await filas();
+    await aplicar(db, AL_SALIR);
+    const una = await estado(db);
+    await aplicar(db, AL_SALIR);
+    assert.deepEqual(await estado(db), una, "otra vez no cambia nada");
+    assert.deepEqual(await filas(), previas);
+    assert.equal(await apuntado(), null);
+    await cambiar(SILLA, "Silla de roble", "pausado");
+    assert.deepEqual(await suTitulo(), ["Silla de roble"]);
+  });
+
+  await check("al salir se queda el título que se veía, aunque después lo cambien o pase de pausa a eliminada", async () => {
+    for (const salida of ["pausado", "agotado", "eliminado", "borrador"]) {
+      await cambiar(SILLA, "Silla de madera", "disponible");
+      assert.equal(await apuntado(), null, "de vuelta a la venta se limpia");
+      await cambiar(SILLA, "Otro título", salida);
+      assert.equal(await apuntado(), "Silla de madera", `${salida}: el de antes de ese mismo cambio`);
+      await cambiar(SILLA, "Y otro más", "eliminado");
+      assert.deepEqual(await preguntar(db, ANA), [silla("eliminado")]);
+    }
+    await cambiar(SILLA, "Silla nueva", "disponible");
+    assert.deepEqual(await preguntar(db, ANA), []);
+    await poner(db, SILLA, "pausado");
+    assert.deepEqual(await suTitulo(), ["Silla nueva"], "volvió a estar disponible: vale el de esa vez");
+  });
+
+  await check("nadie lee la columna ni la escribe; quien vende sigue publicando y pausando", async () => {
+    for (const rol of ["authenticated", "anon"] as const) {
+      await esperaError(comoUsuario(db, ANA, () => db.query("select titulo_al_salir from public.products_services"), rol), /permission denied/, "42501");
+    }
+    await esperaError(comoUsuario(db, VENDE, () => db.query("update public.products_services set titulo_al_salir = 'x'")), /permission denied/, "42501");
+    const NUEVA = id(13);
+    await comoUsuario(db, VENDE, () => db.query(
+      "insert into public.products_services (id, creador_id, titulo, estatus, titulo_al_salir) values ($1, $2, 'Banco', 'pausado', 'Inventado')", [NUEVA, VENDE]));
+    assert.deepEqual((await db.query("select titulo_al_salir as t from public.products_services where id = $1", [NUEVA])).rows, [{ t: null }]);
+    await comoUsuario(db, VENDE, () => db.query("update public.products_services set estatus = 'disponible' where id = $1", [NUEVA]));
+    await comoUsuario(db, VENDE, () => db.query("update public.products_services set titulo = 'Banca', estatus = 'pausado' where id = $1", [NUEVA]));
+    assert.deepEqual((await db.query("select titulo_al_salir as t from public.products_services where id = $1", [NUEVA])).rows, [{ t: "Banco" }]);
+    await esperaError(comoUsuario(db, VENDE, () => db.query("select public.apuntar_titulo_al_salir()")), /permission denied/, "42501");
+    await db.query("delete from public.products_services where id = $1", [NUEVA]);
+  });
+
+  await check("cada quien sigue leyendo solo lo que guardó, y nada de lo que la app esconde", async () => {
+    assert.deepEqual(await preguntar(db, CARO), []);
+    assert.deepEqual(await preguntar(db, null), []);
+    await esperaError(preguntar(db, null, "anon"), /permission denied/, "42501");
+    for (const [caso, esconder, regresar] of escondida(db, ANA)) {
+      await esconder();
+      assert.deepEqual(await preguntar(db, ANA), [], caso);
+      await regresar();
+    }
+    await poner(db, SILLA, "borrador");
+    assert.deepEqual(await preguntar(db, ANA), []);
+    await cambiar(SILLA, "Silla de madera", "disponible");
+    await poner(db, SILLA, "pausado");
+  });
+
+  await check("su reversión deja la función de antes y ni rastro de la columna; se puede volver a aplicar", async () => {
+    await cambiar(SILLA, "Silla cambiada", "pausado");
+    await revertir(db, SIN_AL_SALIR);
+    await revertir(db, SIN_AL_SALIR);
+    assert.deepEqual(await suTitulo(), ["Silla cambiada"]);
+    assert.equal((await db.query("select 1 from information_schema.columns where column_name = 'titulo_al_salir'")).rows.length, 0);
+    await aplicar(db, MIGRACION);
+    await aplicar(db, AL_SALIR);
+    await cambiar(SILLA, "Silla de madera", "pausado");
   });
 
   await check("al cerrar la cuenta de quien vende se va lo guardado: no queda ni el título", async () => {

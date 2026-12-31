@@ -1,5 +1,6 @@
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
+import { frenoEnMemoria } from "./freno-en-memoria";
 import { sinOrdenesDeUpstash } from "./observability/saneo-upstash";
 
 /**
@@ -29,7 +30,9 @@ const hasUpstash = Boolean(
   process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN,
 );
 
-const redis = hasUpstash ? Redis.fromEnv() : null;
+/** Lo mas que una peticion espera a Redis, y un solo reintento: con los cinco del SDK se iban mas de cuatro segundos. */
+const ESPERA_MS = 2_000;
+const redis = hasUpstash ? Redis.fromEnv({ retry: { retries: 1, backoff: () => 100 } }) : null;
 
 // Que la ausencia se oiga.
 //
@@ -78,6 +81,11 @@ function avisarSiNoHayFreno(): void {
   console.error(mensaje);
 }
 
+/** Con que cuenta cada freno mientras Redis no contesta: su mismo tope y su misma ventana, por instancia. */
+const respaldos = new WeakMap<Ratelimit, (identifier: string) => boolean>();
+const MS = { s: 1_000, m: 60_000, h: 3_600_000 } as const;
+type Ventana = `${number} ${keyof typeof MS}`;
+
 // `analytics` va apagado para todos. El freno no lo necesita: encendido,
 // @upstash/ratelimit escribe ademas, por cada limit(), el identificador de la
 // cubeta (IP o id de usuario) con hora y resultado en claves
@@ -85,20 +93,24 @@ function avisarSiNoHayFreno(): void {
 // ignora @upstash/core-analytics 0.0.10). Las claves del contador si caducan.
 // Lo vigila lib/rate-limit.test.ts en cada freno de este archivo.
 function makeLimiter(
-  window: Parameters<typeof Ratelimit.slidingWindow>[1],
+  window: Ventana,
   count: number,
   prefix: string,
   analytics = false,
+  desdeLaPrimera = false,
 ) {
   if (!redis) return null;
-  return new Ratelimit({
+  const limit = new Ratelimit({
     redis,
-    limiter: Ratelimit.slidingWindow(count, window),
+    limiter: desdeLaPrimera ? Ratelimit.tokenBucket(count, window, count) : Ratelimit.slidingWindow(count, window),
     prefix,
     analytics,
-    // Preserve the SDK's 5 s budget explicitly; strict callers reject timeout.
-    timeout: 5_000,
+    timeout: ESPERA_MS,
   });
+  const [cuantos, unidad] = window.split(" ") as [string, keyof typeof MS];
+  const memoria = frenoEnMemoria({ tope: count, ventanaMs: Number(cuantos) * MS[unidad] });
+  respaldos.set(limit, (identifier) => memoria.permitir(`${prefix}:${identifier}`));
+  return limit;
 }
 
 // Entrar, registrarse y la contraseña que pide la baja. Cinco en quince minutos:
@@ -189,6 +201,16 @@ export const productMapRateLimit = makeLimiter("1 m", 20, "rl:product-map");
 // ademas un freno por negocio, porque es ejecutable con la llave anon sin
 // pasar por aqui.
 export const clicEnlaceRateLimit = makeLimiter("1 m", 20, "rl:clic-enlace", false);
+
+// Visitas a una publicacion (/api/publicaciones/visita). Las tres cubetas son resumenes con el dia de Puebla
+// (lib/cubeta-ip.ts): ni la red, ni el navegador, ni la cuenta quedan a la vista.
+//
+// Por red, 300 por minuto por lo mismo que navegar. Por persona y publicacion, una al dia: la cubeta cuenta desde
+// la primera visita, porque una ventana de 24 horas empieza a las seis de la tarde de Puebla y partiria el dia en
+// dos. Por red y publicacion, sesenta por hora: las personas distintas de una misma Wi-Fi.
+export const visitaRedRateLimit = makeLimiter("1 m", 300, "rl:visita-red", false);
+export const visitaDelDiaRateLimit = makeLimiter("24 h", 1, "rl:visita-dia", false, true);
+export const visitaPublicacionRateLimit = makeLimiter("1 h", 60, "rl:visita-publicacion", false);
 
 // Bandeja de WhatsApp (fase 2 de INT-CRM-20261104).
 //
@@ -336,6 +358,64 @@ function motivoDe(err: unknown): string {
   return `${sinOrdenesDeUpstash(String(err))}${causa ? ` (${String(causa)})` : ""}`;
 }
 
+// Mientras Redis no contesta. Tras un fallo se cuenta en memoria sin preguntarle, y cada
+// PAUSA_MS le pregunta una sola peticion, para saber si ya volvio.
+const PAUSA_MS = 30_000;
+const ENTRE_AVISOS_MS = 60 * 60_000;
+let fallosSeguidos = 0;
+let sinPreguntarHasta = 0;
+let ultimoAviso = Number.NEGATIVE_INFINITY;
+
+/** `antes`: cuantos fallos iban cuando se pregunto. Las que fallan a la vez son el mismo. */
+function anotarFallo(motivo: string, antes: number): void {
+  if (fallosSeguidos !== antes) return;
+  fallosSeguidos += 1;
+  sinPreguntarHasta = Date.now() + PAUSA_MS;
+  console.warn("[rate-limit] Redis no contesta, se cuenta en memoria:", motivo);
+  // Al segundo seguido: uno suelto se arregla solo. Una vez por caida y por instancia, y no
+  // mas de una por hora; Sentry junta las de todas en un solo problema.
+  if (fallosSeguidos !== 2 || Date.now() - ultimoAviso < ENTRE_AVISOS_MS) return;
+  ultimoAviso = Date.now();
+  void import("@sentry/nextjs")
+    .then((Sentry) =>
+      Sentry.captureMessage("[rate-limit] Redis no contesta: los topes se cuentan en memoria, por instancia", {
+        level: "error",
+        fingerprint: ["freno-en-memoria"],
+        tags: { pieza: "freno" },
+        extra: { motivo },
+      }),
+    )
+    .catch((err) => console.error("[rate-limit] no se pudo avisar:", String(err)));
+}
+
+/** Lo que dice Redis o, si no contesta, la cuenta en memoria. */
+async function contar(limit: Ratelimit, identifier: string): Promise<{ success: boolean; reset?: number }> {
+  const enMemoria = respaldos.get(limit);
+  const sinRedis = () => ({ success: enMemoria ? enMemoria(identifier) : true });
+  if (enMemoria && Date.now() < sinPreguntarHasta) return sinRedis();
+  const antes = fallosSeguidos;
+  // Las que lleguen mientras esta pregunta no esperan con ella.
+  if (antes > 0) sinPreguntarHasta = Date.now() + PAUSA_MS;
+  try {
+    const respuesta = await limit.limit(identifier);
+    // Ya estaba al tope: lo recuerda el SDK sin preguntarle a Redis, asi que no dice si volvio.
+    // La pregunta le toca a la siguiente.
+    if (respuesta.reason === "cacheBlock") {
+      if (antes > 0) sinPreguntarHasta = 0;
+      return respuesta;
+    }
+    if (respuesta.reason !== "timeout") {
+      fallosSeguidos = 0;
+      sinPreguntarHasta = 0;
+      return respuesta;
+    }
+    anotarFallo(`sin respuesta en ${ESPERA_MS} ms`, antes);
+  } catch (err) {
+    anotarFallo(motivoDe(err), antes);
+  }
+  return sinRedis();
+}
+
 /**
  * Call as the first post-auth line of a sensitive server action.
  *   const { data: { user } } = await supabase.auth.getUser();
@@ -343,8 +423,8 @@ function motivoDe(err: unknown): string {
  *   const rate = await enforce(writeRateLimit, `write:${user.id}`);
  *   if (!rate.ok) return { error: rate.error };
  *
- * Fails open on Upstash network errors — a transient blip should not lock
- * users out of the app. Genuine throttling returns ok: false.
+ * If Upstash is down it counts in memory instead (contar): nobody is locked
+ * out and the limit still holds. Genuine throttling returns ok: false.
  */
 export async function enforce(
   limit: Ratelimit | null,
@@ -363,26 +443,22 @@ export async function enforce(
     }
     return { ok: true };
   }
-  try {
-    const { success, reason, reset } = await limit.limit(identifier);
-    if (estrictoAdmin && reason === "timeout") {
-      return {
-        ok: false,
-        error: "No pudimos validar el límite de seguridad del panel. Intenta de nuevo más tarde.",
-      };
-    }
-    return success ? { ok: true } : alTope(reset);
-  } catch (err) {
-    if (estrictoAdmin) {
+  if (estrictoAdmin) {
+    const cerrado = {
+      ok: false,
+      error: "No pudimos validar el límite de seguridad del panel. Intenta de nuevo más tarde.",
+    } as const;
+    try {
+      const { success, reason, reset } = await limit.limit(identifier);
+      if (reason === "timeout") return cerrado;
+      return success ? { ok: true } : alTope(reset);
+    } catch (err) {
       console.error("[rate-limit] fail-closed admin-seguridad:", motivoDe(err));
-      return {
-        ok: false,
-        error: "No pudimos validar el límite de seguridad del panel. Intenta de nuevo más tarde.",
-      };
+      return cerrado;
     }
-    console.warn("[rate-limit] fail-open after error:", motivoDe(err));
-    return { ok: true };
   }
+  const { success, reset } = await contar(limit, identifier);
+  return success ? { ok: true } : alTope(reset);
 }
 
 /** Duplicate-email lookup must never run without a working throttle. */
@@ -410,12 +486,7 @@ export async function check(
     avisarSiNoHayFreno();
     return { success: true };
   }
-  try {
-    return await limit.limit(identifier);
-  } catch (err) {
-    console.warn("[rate-limit] fail-open after error:", motivoDe(err));
-    return { success: true };
-  }
+  return contar(limit, identifier);
 }
 
 /**

@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import { esFaltaDeSesion } from "@/lib/auth/falta-de-sesion";
 import { irAEntrar, seCerroLaSesion } from "@/lib/auth/sesion-cerrada";
 import { createClient } from "@/lib/supabase/client";
@@ -353,6 +354,9 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
         yaNoAtiende(elegido);
       } else if ("message" in error && error.message.includes(REGLA_DE_HORARIO)) {
         await yaNoAtiendeAEsaHora();
+      } else if (error.code === "PT429" && "message" in error) {
+        // Son muchas: la base dice cual de los dos topes es (20261231007600).
+        noSeAgendo(error.message);
       } else if (error.code && error.code !== "23505") {
         noSeAgendo("No se pudo agendar la cita. Intenta de nuevo.");
       } else {
@@ -419,6 +423,8 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
   // esta abierto. Va antes del return temprano: es un hook.
   useBodyScrollLock(open);
   useCerrarConEscape(open, cerrar);
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(open, ventanaRef);
 
   if (!open) return null;
 
@@ -426,6 +432,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end justify-center" onClick={cerrar} data-modal-open="true">
       {/* Marca de modal: sin ella el cromo nativo de iOS (CromoNativo.swift) queda encima (P0 26-sep). */}
       <div
+        ref={ventanaRef}
         role="dialog"
         aria-modal="true"
         aria-label="Agendar cita"
@@ -611,6 +618,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
                 <textarea
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
+                  maxLength={1000}
                   placeholder="Notas para el prestador del servicio..."
                   rows={3}
                   className="w-full bg-muted rounded-2xl p-4 text-sm text-foreground placeholder:text-muted-foreground/60 border-0 outline-none focus:ring-2 focus:ring-primary/30 resize-none"
@@ -619,7 +627,7 @@ export function AppointmentScheduler({ product, open, onClose }: AppointmentSche
             )}
 
             {/* Confirm button — sticky */}
-            <div className="sticky bottom-0 bg-card pt-2 pb-5 px-5 border-t border-border/40">
+            <div className="sticky bottom-0 bg-card pt-2 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] px-5 border-t border-border/40">
               {errorMsg && (
                 <p role="alert" className="mb-3 text-sm text-destructive">
                   {errorMsg}

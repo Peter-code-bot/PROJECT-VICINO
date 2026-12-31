@@ -109,7 +109,10 @@ caracteres en Messenger) y que no pasa de 30 mensajes por minuto.
 ### Requirement: Lo contestado desde el teléfono también aparece
 
 WHEN llega un eco, the system SHALL reconocer el de un envío de VICINO y guardar los demás como
-mensajes del negocio, sin tocar los no leídos ni la ventana.
+mensajes del negocio, sin tocar la ventana.
+
+#### Scenario: El negocio contesta desde su teléfono
+- THEN la conversación queda leída, si fue después de lo último que le escribieron
 
 #### Scenario: El eco llega antes de que termine el envío
 - THEN queda un solo mensaje, marcado como enviado

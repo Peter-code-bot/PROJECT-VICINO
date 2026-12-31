@@ -27,6 +27,7 @@ import {
   type PagoNormalizado,
 } from "../supabase/functions/_shared/pagos/tipos.ts";
 import {
+  EVENTOS_STRIPE,
   normalizarContracargosStripe,
   normalizarContracargoStripe,
   normalizarCuentaStripe,
@@ -60,7 +61,7 @@ const BASE_PRUEBA = {
 
 async function main() {
   // ---------------------------------------------------------------- T-10
-  await test("transiciones: 17 validas", () => {
+  await test("transiciones: 18 validas", () => {
     const esperadas: Array<[EstadoOrden, EstadoOrden]> = [
       ["pendiente_pago", "autorizada"], ["pendiente_pago", "expirada"], ["pendiente_pago", "cancelada"],
       ["autorizada", "captura_pendiente"], ["autorizada", "cancelada"], ["autorizada", "en_disputa"],
@@ -69,6 +70,8 @@ async function main() {
       ["cobrada", "en_disputa"], ["cobrada", "reembolsada"],
       ["en_disputa", "cobrada"], ["en_disputa", "captura_pendiente"], ["en_disputa", "cancelada"],
       ["en_disputa", "reembolsada"],
+      // El banco rechazo despues la devolucion: vuelve a revision.
+      ["reembolsada", "en_disputa"],
     ];
     assert.equal(ESTADOS_ORDEN.length, 9);
     let validas = 0;
@@ -79,8 +82,8 @@ async function main() {
         if (esperada) validas++;
       }
     }
-    assert.equal(validas, 17);
-    for (const terminal of ["cancelada", "expirada", "reembolsada"] as const) {
+    assert.equal(validas, 18);
+    for (const terminal of ["cancelada", "expirada"] as const) {
       assert.equal(TRANSICIONES[terminal].length, 0);
     }
     assert.deepEqual([...ESTADOS_VIVOS].sort(),
@@ -229,6 +232,8 @@ async function main() {
     receipt_email: "comprador@correo.test" };
   const cargo = { id: "ch_1Falso", object: "charge", payment_intent: "pi_1Falso", amount_refunded: 5000,
     billing_details: { email: "comprador@correo.test", name: "Nombre" } };
+  const reembolso = { id: "re_1Falso", object: "refund", payment_intent: "pi_1Falso", charge: "ch_1Falso", amount: 5000,
+    status: "failed", failure_reason: "expired_or_canceled_card", metadata: { nota: "comprador@correo.test" } };
   const disputa = { id: "dp_1Falso", object: "dispute", payment_intent: "pi_1Falso", charge: "ch_1Falso",
     amount: 15000, status: "needs_response", reason: "product_not_received" };
 
@@ -239,6 +244,7 @@ async function main() {
       ["payment_intent.succeeded", pi, "pago.capturado", "pi_1Falso", null],
       ["payment_intent.canceled", pi, "pago.anulado", "pi_1Falso", null],
       ["charge.refunded", cargo, "reembolso.creado", "pi_1Falso", null],
+      ["refund.failed", reembolso, "reembolso.fallido", "pi_1Falso", null],
       ["charge.dispute.created", disputa, "contracargo.abierto", "pi_1Falso", "dp_1Falso"],
       ["charge.dispute.closed", { ...disputa, status: "won" }, "contracargo.cerrado", "pi_1Falso", "dp_1Falso"],
       ["account.updated", { id: "acct_1Falso", object: "account", charges_enabled: true }, "cuenta.actualizada", "acct_1Falso", null],
@@ -250,6 +256,10 @@ async function main() {
       // Solo campos minimos: nada del objeto (correo, nombre) en el resumen.
       assert.equal(JSON.stringify(r).includes("correo"), false);
     }
+    // La lista es la de la guia de encendido: uno mas aqui es uno mas que activar en Stripe.
+    assert.deepEqual([...EVENTOS_STRIPE].sort(), casos.map(([tipoStripe]) => tipoStripe).sort());
+    assert.equal(EVENTOS_STRIPE.length, 9);
+    assert.equal(resumirEventoStripe(evento("refund.failed", { ...reembolso, payment_intent: null })), null);
     // Un cargo con el PaymentIntent expandido tambien da su id.
     assert.equal(resumirEventoStripe(evento("charge.refunded", { ...cargo, payment_intent: pi }))?.objetoId, "pi_1Falso");
     assert.equal(resumirEventoStripe(evento("customer.created", { id: "cus_1Falso" })), null);
@@ -282,6 +292,25 @@ async function main() {
       latest_charge: { id: "ch_1Falso", amount_refunded: 5000, payment_method_details: { card: {} } } });
     assert.deepEqual(reembolsoParcial, { estado: "capturado", capturable: 0, capturado: 15000, reembolsado: 5000,
       tresDS: null, captureBefore: null, porVencimiento: false });
+
+    // Con la lista de devoluciones a la mano, las que el banco rechazo o se cancelaron no cuentan como devueltas.
+    const conDevoluciones = (refunds: unknown, amount_refunded = 15000) => normalizarPagoStripe({ ...pi, status: "succeeded",
+      amount_capturable: 0, amount_received: 15000, cancellation_reason: null,
+      latest_charge: { id: "ch_1Falso", amount_refunded, refunds, payment_method_details: { card: {} } } }).reembolsado;
+    const listaDe = (...data: unknown[]) => ({ object: "list", has_more: false, data });
+    assert.equal(conDevoluciones(listaDe({ ...reembolso, amount: 15000 })), 0);
+    assert.equal(conDevoluciones(listaDe({ ...reembolso, amount: 10000 }, { ...reembolso, status: "succeeded" })), 5000);
+    for (const [status, cuenta] of [["succeeded", 5000], ["pending", 5000], ["requires_action", 5000], [null, 5000], ["canceled", 0]] as const) {
+      assert.equal(conDevoluciones(listaDe({ ...reembolso, status })), cuenta, `${status}`);
+    }
+    assert.equal(conDevoluciones(listaDe(), 0), 0);
+    // Sin la lista, o si viene cortada, vale el total del cargo: no se adivina con una parte.
+    for (const refunds of [undefined, null, { ...listaDe(reembolso), has_more: true }, { object: "list", has_more: false }]) {
+      assert.equal(conDevoluciones(refunds, 7000), 7000);
+    }
+    for (const mala of [null, {}, { ...reembolso, amount: -1 }, { ...reembolso, amount: "5000" }]) {
+      assert.throws(() => conDevoluciones(listaDe(mala)), conCodigo("proveedor_no_disponible"), JSON.stringify(mala));
+    }
 
     for (const status of ["requires_payment_method", "requires_confirmation", "requires_action", "processing"]) {
       assert.equal(normalizarPagoStripe({ ...pi, status, amount_capturable: 0, amount_received: 0, latest_charge: null }).estado,

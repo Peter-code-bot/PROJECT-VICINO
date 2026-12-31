@@ -272,7 +272,9 @@ export function ProductCard({
             desenfocado contaba como capa (tope de 3 por pantalla). El negro
             va al 55 % para que el corazon blanco tenga 3:1 aun sobre una
             foto blanca (components/vidrio/vidrio.test.tsx). Encima de la
-            etiqueta de la categoría, que con un nombre largo llega hasta aquí. */}
+            etiqueta de la categoría, que con un nombre largo llega hasta aquí.
+            Se ve de 32 px y se toca en 44: crece hacia la esquina de la foto,
+            y a la tarjeta, que abre la publicación, solo le quita 4 px. */}
         <button
           type="button"
           data-interaccion={metricSurface === "inicio" ? "inicio_guardar" : undefined}
@@ -290,6 +292,7 @@ export function ProductCard({
           className={cn(
             "absolute bottom-2 right-2 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full transition-all duration-200",
             "hover:scale-110 active:scale-95",
+            "after:absolute after:-top-1 after:-left-1 after:-right-2 after:-bottom-2 after:content-['']",
             isFavorite
               ? "bg-danger text-white shadow-[0_4px_12px_rgba(255,59,48,0.35)]"
               : "bg-black/55 text-white hover:bg-black/70"

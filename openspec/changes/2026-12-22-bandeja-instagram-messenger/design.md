@@ -50,8 +50,11 @@ sistema, que vive en Vercel. Es una llamada más por mensaje a cambio de no tene
 
 **D5. Los ecos se guardan.** Un negocio que contesta unas veces desde su teléfono y otras desde VICINO
 necesita ver la plática entera. El eco de lo enviado desde VICINO se reconoce por su id y, si llega
-antes de cerrar el envío, por su texto en los minutos de alrededor. Los demás no bajan los no leídos:
-un eco no dice si contestó una persona o una respuesta automática.
+antes de cerrar el envío, por su texto en los minutos de alrededor. Los demás dejan leída la
+conversación, si son de después de lo último que escribió la persona: así el siguiente mensaje vuelve
+a sonar en el teléfono (`20261231001100_borrar_en_las_redes.sql`; al principio no tocaban los no
+leídos). Un eco no dice si contestó una persona o una respuesta automática: antes de abrirla a
+negocios de verdad hay que ver qué pasa con esas.
 
 **D6. Los nombres se piden aparte.** Los avisos no los traen. Se piden al abrir la lista, después de
 entregarla, hasta diez a la vez; mientras tanto se lee «Cliente de Instagram». Si faltaba alguno, la

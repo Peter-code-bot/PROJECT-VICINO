@@ -49,7 +49,7 @@ test("la columna de los botones va encima de las reseñas y debajo del visor de 
 test("con una hoja abierta, la columna sube también sobre la franja de estado y el encabezado", async () => {
   const clases = await clasesDeLaFicha();
   const conHoja = capaDe(clases, "lg:sticky", "lg:has-[[data-modal-open=true]]:z-");
-  assert.ok(conHoja > capaDe(clases, "top-0", "z-"), "la franja («Ver como visitante», «Pausada») tapaba el título de la hoja");
+  assert.ok(conHoja > capaDe(clases, "top-(--cabecera-alto)", "z-"), "la franja («Ver como visitante», «Pausada») tapaba el título de la hoja");
   assert.ok(conHoja > 40, "en una tableta vertical sigue el encabezado del teléfono, con z-40");
   assert.ok(conHoja < VISOR, "sigue debajo del visor de fotos");
 });

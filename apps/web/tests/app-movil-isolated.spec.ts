@@ -1,5 +1,5 @@
 /**
- * La web en el telefono, sin servidor: el boton Atras de Android y el zoom.
+ * La web en el telefono, sin servidor: el boton Atras de Android, el zoom y las barras del sistema.
  *
  * Se monta el CapacitorInit REAL con el puente nativo sustituido. El doble de
  * @capacitor/app guarda el oyente de "backButton", y `atras()` lo llama igual
@@ -9,6 +9,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { abrirPaginaAislada, prepararPaginaAislada, type PaginaAislada } from "./helpers/pagina-aislada";
 
 test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
 
@@ -304,14 +305,15 @@ async function ampliar(page: Page, escala: number): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.visualViewport!.scale)).toBe(escala);
 }
 
-/** Arrastra un dedo de un punto a otro de la pantalla. */
-async function arrastrar(page: Page, [x1, y1]: [number, number], [x2, y2]: [number, number]): Promise<void> {
+/** Arrastra un dedo de un punto a otro de la pantalla; `sinSoltar` mira lo que se ve antes de levantarlo. */
+async function arrastrar(page: Page, [x1, y1]: [number, number], [x2, y2]: [number, number], sinSoltar?: () => Promise<void>): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x1, y: y1 }] });
   for (let i = 1; i <= 8; i++) {
     const punto = { x: x1 + ((x2 - x1) * i) / 8, y: y1 + ((y2 - y1) * i) / 8 };
     await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [punto] });
   }
+  await sinSoltar?.();
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await cdp.detach();
 }
@@ -362,5 +364,281 @@ test.describe("con raton", () => {
   test("los campos conservan su tamano", async ({ page }) => {
     await abrirApp(page, "campos");
     expect(await letras(page)).toEqual(["12px", "14px", "14px", "14px", "14px", "24px"]);
+  });
+});
+
+/**
+ * Android dibuja la app de orilla a orilla: la hora queda encima de lo de arriba y la barra de gestos encima de lo de
+ * abajo, y ahi un boton no se puede tocar. La pagina lo sabe por env(safe-area-inset-*), que Chrome simula.
+ */
+const BARRAS = { arriba: 48, abajo: 24 };
+
+const EN_LA_ORILLA = `
+  import {useEffect,useState} from 'react';import {createRoot} from 'react-dom/client';
+  import SellerLayout from './app/seller/layout';
+  import {VerificationUpload} from './app/seller/verificacion/verification-upload';
+  import {EliminarComunidad} from './components/comunidades/admin/eliminar-comunidad';
+  import {MiembrosSeccion} from './components/comunidades/admin/miembros-seccion';
+  import {usePadron} from './components/comunidades/admin/use-padron';
+  import {ComunidadMiembrosDrawer} from './components/comunidades/comunidad-miembros-drawer';
+  import {ConfirmarDialog} from './components/comunidades/confirmar-dialog';
+  import {FundarDrawer} from './components/comunidades/fundar-drawer';
+  import {JoinButton} from './components/comunidades/join-button';
+  import {AdminShell} from './components/layout/admin-shell';
+  import {PullToRefreshWrapper} from './components/layout/pull-to-refresh-wrapper';
+  import {SellerMobileDrawer} from './components/layout/seller-mobile-drawer';
+  import {Sidebar} from './components/layout/sidebar';
+  import {AppointmentScheduler} from './components/product/appointment-scheduler';
+  import {GalleryTopBar} from './components/product/gallery-top-bar';
+  import {ProductMediaCropper} from './components/product/product-media-cropper';
+  import {ProductReviewsDrawer} from './components/product/product-reviews-drawer';
+  import {AvatarCropperModal} from './components/profile/avatar-cropper-modal';
+  import {PaymentMethodsModal} from './components/profile/payment-methods-modal';
+  import {TrustLevelsModal} from './components/profile/trust-levels-modal';
+  import {CreateRequestDrawer} from './components/solicitudes/create-request-drawer';
+  const nada=()=>{};
+  const FOTO='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200"/>';
+  const ANA={user_id:'ana',nombre:'Ana',foto:null,rol:'member',joined_at:'2026-10-22',trust_level:null};
+  const Miembros=({nombre='Ana'})=><MiembrosSeccion communityId="c1" miRol="owner" miUserId="yo" padron={usePadron('c1',{items:[{...ANA,nombre}],cursor:null})}/>;
+  const PanelDeTienda=()=>{const [arbol,setArbol]=useState(null);useEffect(()=>{SellerLayout({children:null}).then(setArbol)},[]);return arbol};
+  const CORTE={id:'corte',titulo:'Corte',creador_id:'eva',appointment_start_time:'09:00:00',appointment_end_time:'13:00:00',appointment_duration_minutes:60};
+  const PANTALLAS={
+    integrantes:<ComunidadMiembrosDrawer communityId="c1" nombre="Vecinas" miembrosCount={1} solicitudes={null} onClose={nada}/>,
+    fundar:<FundarDrawer userId="ana" onClose={nada} lat={19} lng={-98} cuotaInicial={{puede_fundar:true,fundadas_vivas:0,tope_vivas:3}}/>,
+    solicitud:<CreateRequestDrawer onClose={nada} onCreated={nada}/>,
+    resenas:<ProductReviewsDrawer open onClose={nada} reviews={[]} averageRating={4} reviewsCount={9} sellerName="Tienda verde"/>,
+    cita:<AppointmentScheduler open onClose={nada} product={CORTE}/>,
+    tienda:<SellerMobileDrawer storeName="Tienda verde" vendedorId="ana"/>,
+    niveles:<TrustLevelsModal open onOpenChange={nada} confianza={{verificada:true,nivel:'confiable'}} trustPoints={120}/>,
+    eliminar:<EliminarComunidad communityId="c1" nombre="Vecinas"/>,
+    salir:<ConfirmarDialog open onOpenChange={nada} titulo="Salir y archivar Vecinas" confirmar="Salir y archivar" peligroso onConfirmar={nada}
+      cuerpo="Eres la única persona en esta comunidad. Si sales, se archiva: dejará de verse, nadie podrá leerla ni unirse."/>,
+    sacar:<Miembros/>,
+    sacarLargo:<Miembros nombre={'abcdefghij'.repeat(10)}/>,
+    pagos:<PaymentMethodsModal open onOpenChange={nada} metodosPagoAceptados="Efectivo, Tarjeta de crédito, Transferencia bancaria, OXXO Pay" displayName="Tienda verde"/>,
+    verificacion:<VerificationUpload userId="ana" avisoVersion="1.0" yaConsintio verification={null}
+      sellerVerification={{id:'v1',status:'pending',ine_front_url:'a',ine_back_url:'b',selfie_url:'c',document_type:'INE'}}/>,
+    recortar:<ProductMediaCropper open mediaSrc={FOTO} mediaType="image" onCancel={nada} onCropComplete={nada}/>,
+    recortarVideo:<ProductMediaCropper open mediaSrc={FOTO} mediaType="video" onCancel={nada} onCropComplete={nada}/>,
+    recortarPerfil:<AvatarCropperModal open imageSrc={FOTO} onCancel={nada} onSave={nada}/>,
+    unirse:<JoinButton communityId="c1" nombre="Vecinas" esPrivada estado={{soy_miembro:false,mi_rol:null,solicitud_pendiente:false,miembros_count:9}}/>,
+    lateral:<Sidebar user={{id:'ana'}} profile={{nombre:'Ana',foto:null,es_vendedor:true}} isAdmin/>,
+    panel:<AdminShell esAdmin>{null}</AdminShell>,
+    vendedor:<PanelDeTienda/>,
+    ficha:<div className="relative"><GalleryTopBar productId="p1" productTitle="Playera" isFavorite={false} isOwner={false} estatus="disponible" tipo="producto"/></div>,
+    recargar:<PullToRefreshWrapper><div style={{height:2000}}>Inicio</div></PullToRefreshWrapper>};
+  window.montar=(cual)=>createRoot(document.getElementById('root')).render(PANTALLAS[cual]);`;
+
+/** Las ventanas solo se abren: vale cualquier accion del servidor, y ningun mapa. */
+const ACCION = STUBS["./actions"]!;
+const MAPA = "export default ()=>null;";
+const SIN_SERVIDOR: Record<string, string> = {
+  "@/lib/observability/reportar": "export const reportarError=()=>{};",
+  "@/lib/supabase/client": "export const createClient=()=>({auth:{getUser:async()=>({data:{user:{id:'ana'}}})}});",
+  "@/lib/supabase/server": `const perfil=new Proxy({},{get:(_,que)=>que==='single'?async()=>({data:{nombre:'Ana',es_vendedor:true}}):()=>perfil});
+    export const createClient=async()=>({auth:{getUser:async()=>({data:{user:{id:'ana'}}})},from:()=>perfil,rpc:async()=>({data:[]})});`,
+  "@/lib/comunidades/leer-padron": "export const leerPaginaPadron=async()=>({data:{items:[],cursor:null}});",
+  "@/lib/comunidades/group-photo": ACCION,
+  "@/app/(marketplace)/comunidades/actions": ACCION,
+  "@/app/(marketplace)/reviews/actions": ACCION,
+  "@/app/(marketplace)/chat/actions": ACCION,
+  "@/app/actions/purchase-request": ACCION,
+  "@/app/actions/consentimiento": ACCION,
+  "@/app/actions/verify-document": ACCION,
+  "@/app/(marketplace)/comunidades/acciones-miembros": ACCION,
+  "@/app/(marketplace)/favoritos/actions": ACCION,
+  "@/app/(marketplace)/vender/actions": ACCION,
+  "@/components/cuentas/hoja-cuentas": "export const HojaCuentas=()=>null;",
+  "@/components/legal/cambio-legal-en-pantalla": "export const CambioLegalEnPantalla=()=>null;",
+  "@/components/shared/publication-options-sheet": "export const PublicationOptionsSheet=({trigger})=>trigger;",
+  "@/components/map/location-picker": MAPA,
+  "@/components/map/delivery-map": MAPA,
+};
+
+/** Los controles que reciben un toque en alguna de las dos franjas: arriba al abrir, y abajo con todo recorrido. */
+const debajoDeLasBarras = (page: Page) =>
+  page.evaluate(({ arriba, abajo }) => {
+    const debajo = new Set<string>();
+    const mirar = (desde: number, hasta: number) => {
+      for (let y = desde; y < hasta; y++)
+        for (let x = 4; x < innerWidth; x += 4) {
+          const control = document.elementFromPoint(x, y)?.closest("a, button, input, select, textarea");
+          if (control) debajo.add(control.getAttribute("aria-label") ?? control.textContent ?? "");
+        }
+    };
+    mirar(0, arriba);
+    for (const caja of document.querySelectorAll("*")) caja.scrollTop = caja.scrollHeight;
+    mirar(innerHeight - abajo, innerHeight);
+    return [...debajo];
+  }, BARRAS);
+
+test.describe("ventanas que llegan a la orilla", () => {
+  let pagina: PaginaAislada;
+  // De pantalla baja: en uno mas alto, el menu de la tienda no llega a la orilla de abajo.
+  test.use({ viewport: { width: 375, height: 667 } });
+
+  test.beforeAll(async () => {
+    test.setTimeout(120_000);
+    pagina = await prepararPaginaAislada(EN_LA_ORILLA, SIN_SERVIDOR);
+  });
+
+  async function abrirConBarras(page: Page, pantalla: string): Promise<void> {
+    const { arriba, abajo } = BARRAS;
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: arriba, topMax: arriba, bottom: abajo, bottomMax: abajo } });
+    await abrirPaginaAislada(page, pagina);
+    // Con viewport-fit=cover, como app/layout.tsx, y sin animaciones: la ventana sale ya en su sitio.
+    await page.locator("meta[name=viewport]").evaluate((meta) => meta.setAttribute("content", "width=device-width, initial-scale=1, viewport-fit=cover"));
+    await page.addStyleTag({ content: "* { animation: none !important; transition: none !important }" });
+    await page.evaluate((cual) => (window as unknown as Ventana).montar(cual), pantalla);
+  }
+
+  for (const { pantalla, abrir, control = "Cerrar", alto } of [
+    { pantalla: "integrantes" },
+    { pantalla: "fundar" },
+    { pantalla: "solicitud" },
+    { pantalla: "resenas", control: "Cerrar reseñas" },
+    { pantalla: "cita", control: "Confirmar y Agendar" },
+    { pantalla: "tienda", abrir: "Abrir menú de tienda", control: "Cerrar menú" },
+    { pantalla: "niveles" },
+    { pantalla: "eliminar", abrir: "Eliminar comunidad", alto: 512 }, // lo que deja el teclado
+    { pantalla: "recortar", control: "Recortar y usar" },
+    { pantalla: "recortarVideo", control: "Recortar y usar" },
+    { pantalla: "recortarPerfil", control: "Guardar foto" },
+  ]) {
+    test(`las barras de Android no tapan ningun control (${pantalla})`, async ({ page }) => {
+      if (alto) await page.setViewportSize({ width: 375, height: alto });
+      await abrirConBarras(page, pantalla);
+      if (abrir) await page.getByRole("button", { name: abrir }).click();
+      await expect(page.getByRole("button", { name: control, exact: true })).toBeInViewport({ ratio: 1 });
+      expect(await debajoDeLasBarras(page)).toEqual([]);
+    });
+  }
+
+  test("a la foto de una solicitud se llega con Tab: dice para que es y pinta su contorno", async ({ page }) => {
+    await abrirConBarras(page, "solicitud");
+    await page.getByRole("button", { name: "1 semana" }).focus();
+    await page.keyboard.press("Tab");
+    const foto = page.getByLabel("Agregar foto de referencia");
+    await expect(foto).toBeFocused();
+    await expect(foto.locator("..")).toHaveCSS("outline-style", "solid");
+  });
+
+  test("con teclado, el foco sigue a la foto de una solicitud: a quitarla al elegirla, y al campo al quitarla", async ({ page }) => {
+    await abrirConBarras(page, "solicitud");
+    const campo = page.getByLabel("Agregar foto de referencia");
+    // Se espera el selector desde antes de enfocar: pedido junto con la tecla, en una maquina lenta la tecla llega primero.
+    const abierto = page.waitForEvent("filechooser");
+    await campo.focus();
+    await page.keyboard.press("Enter");
+    const selector = await abierto;
+    await selector.setFiles({ name: "silla.png", mimeType: "image/png", buffer: Buffer.from("foto") });
+    await expect(page.getByRole("button", { name: "Quitar foto" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(campo).toBeFocused();
+  });
+
+  test("a la galeria y la camara de la verificacion se llega con Tab, y un toque abre el selector una sola vez", async ({ page }) => {
+    await abrirConBarras(page, "verificacion");
+    await page.getByRole("button", { name: "Eliminar" }).first().focus();
+    for (const nombre of ["Galería: Selfie", "Cámara: Selfie"]) {
+      await page.keyboard.press("Tab");
+      const campo = page.getByLabel(nombre);
+      await expect(campo).toBeFocused();
+      await expect(campo.locator("..")).toHaveCSS("outline-style", "solid");
+    }
+
+    // Cada clic que le llega al campo es un selector; Chrome avisa una sola vez aunque sean dos.
+    const galeria = page.getByLabel("Galería: Selfie");
+    const clics = await galeria.evaluateHandle((campo) => {
+      const recibidos: Event[] = [];
+      campo.addEventListener("click", (clic) => recibidos.push(clic));
+      return recibidos;
+    });
+    await Promise.all([page.waitForEvent("filechooser"), galeria.locator("..").tap()]);
+    expect(await clics.evaluate((recibidos) => recibidos.length)).toBe(1);
+    await expect(galeria.locator("..")).toHaveCSS("outline-style", "none");
+  });
+
+  // El telefono deja agrandar la letra, y con ella crece la ventana: lo que no cabe se alcanza desplazandola.
+  for (const { pantalla, abrir, botones } of [
+    { pantalla: "salir", botones: ["Cerrar", "Salir y archivar", "Cancelar"] },
+    { pantalla: "sacar", abrir: "Sacar", botones: ["Cerrar", "Sacar", "Cancelar"] },
+    { pantalla: "verificacion", abrir: "Credencial Universitaria", botones: ["Sí, eliminar y cambiar", "Cancelar"] },
+    { pantalla: "pagos", botones: ["Cerrar"] },
+    { pantalla: "recortar", botones: ["Restablecer", "Cancelar", "Recortar y usar"] },
+    { pantalla: "recortarPerfil", botones: ["Restablecer", "Cancelar", "Guardar foto"] },
+  ]) {
+    test(`con la letra al doble se llega a todos los botones (${pantalla})`, async ({ page }) => {
+      await abrirConBarras(page, pantalla);
+      if (abrir) await page.getByRole("button", { name: abrir }).click();
+      const ventana = page.getByRole("dialog");
+      await expect(ventana).toBeVisible();
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "200%";
+      });
+      // scrollIntoViewIfNeeded mueve tambien una ventana que el dedo no puede mover. En los recortadores es la tarjeta del dialogo.
+      const tarjeta = pantalla.startsWith("recortar") ? ventana.locator(":scope > div") : ventana;
+      await expect(tarjeta, "la ventana se deja desplazar").toHaveCSS("overflow-y", "auto");
+      for (const nombre of botones) {
+        const boton = ventana.getByRole("button", { name: nombre, exact: true });
+        await boton.scrollIntoViewIfNeeded();
+        const caja = (await boton.boundingBox())!;
+        expect(caja.y, `${nombre}, debajo de la hora`).toBeGreaterThanOrEqual(BARRAS.arriba);
+        expect(caja.y + caja.height, `${nombre}, encima de la barra de gestos`).toBeLessThanOrEqual(667 - BARRAS.abajo);
+      }
+    });
+  }
+
+  test("con la letra al doble, al cambiar de documento se ve primero la pregunta", async ({ page }) => {
+    await abrirConBarras(page, "verificacion");
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await page.getByRole("button", { name: "Credencial Universitaria" }).click();
+    await expect(page.getByRole("dialog").getByRole("heading")).toBeInViewport({ ratio: 1 });
+  });
+
+  // La ventana recorta lo que se sale de ella, y el nombre admite 100 letras.
+  test("en una computadora, un nombre largo y sin espacios no deja «Sacar» fuera de su ventana", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await abrirConBarras(page, "sacarLargo");
+    await page.getByRole("button", { name: "Sacar" }).click();
+    const ventana = page.getByRole("dialog");
+    await expect(ventana.getByRole("button", { name: "Sacar", exact: true })).toBeInViewport({ ratio: 1 });
+    expect(await ventana.evaluate((caja) => caja.scrollWidth - caja.clientWidth), "el nombre tampoco se sale").toBe(0);
+  });
+
+  test("el titulo de «Solicitar unirse» termina antes de la X, por largo que sea el nombre", async ({ page }) => {
+    await abrirConBarras(page, "unirse");
+    await page.getByRole("button", { name: "Solicitar unirse" }).click();
+    const ventana = page.getByRole("dialog");
+    const termina = await ventana.getByRole("heading").evaluate((titulo) => titulo.getBoundingClientRect().right - parseFloat(getComputedStyle(titulo).paddingRight));
+    expect(termina).toBeLessThanOrEqual((await ventana.getByRole("button", { name: "Cerrar" }).boundingBox())!.x);
+  });
+
+  // Desde 768 px de ancho no esta la cabecera del telefono, que es la que deja el lugar de la hora.
+  for (const pantalla of ["lateral", "panel", "vendedor"]) {
+    test(`en una tableta las barras no tapan ningun control (${pantalla})`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await abrirConBarras(page, pantalla);
+      await expect(page.getByRole("link").first()).toBeVisible();
+      expect(await debajoDeLasBarras(page)).toEqual([]);
+    });
+  }
+
+  test("los botones sobre la foto de la ficha no suman la hora: su franja ya cuelga de la cabecera", async ({ page }) => {
+    await abrirConBarras(page, "ficha");
+    expect((await page.getByRole("button", { name: "Volver" }).boundingBox())!.y).toBe(12);
+  });
+
+  test("la rueda de actualizar sale debajo de la hora", async ({ page }) => {
+    await abrirConBarras(page, "recargar");
+    const rueda = page.locator("div[aria-hidden=true]");
+    // Lo justo para que al soltar se actualice.
+    await arrastrar(page, [180, 300], [180, 500], async () => {
+      await expect(rueda).toHaveCSS("opacity", "1");
+      expect((await rueda.boundingBox())!.y).toBeGreaterThanOrEqual(BARRAS.arriba);
+    });
   });
 });

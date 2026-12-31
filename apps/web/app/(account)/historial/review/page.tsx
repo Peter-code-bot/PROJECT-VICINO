@@ -1,5 +1,6 @@
-import { publicProfileName } from "@vicino/shared";
+import { normalizarUrlResenasGoogle, publicProfileName } from "@vicino/shared";
 import { redirect } from "next/navigation";
+import * as Sentry from "@sentry/nextjs";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { RatingStars } from "@/components/shared/rating-stars";
@@ -75,18 +76,28 @@ export default async function ReviewPage({ searchParams }: Props) {
 
   if (reviewError) throw new Error("No se pudo comprobar tu reseña. Intenta de nuevo.");
 
-  const { data: reviewedProfile } = await supabase
+  const { data: reviewedProfile, error: profileError } = await supabase
     .from("profiles")
-    .select("nombre, es_vendedor, seller_type, nombre_negocio")
+    .select("nombre, es_vendedor, seller_type, nombre_negocio, google_resenas_url")
     .eq("id", reviewedId)
     .single();
+  // Sin el nombre la resena se escribe igual. PGRST116: su perfil ya no se puede ver.
+  if (profileError && profileError.code !== "PGRST116") {
+    Sentry.captureException(profileError, { tags: { action: "resena_nombre" } });
+  }
+
+  // Solo a quien compró, con la misma regla con que el negocio lo guarda. Como en su ficha, sin modo vendedor no hay enlaces.
+  const resenaGoogle =
+    reviewType === "buyer_to_seller" && reviewedProfile?.es_vendedor && reviewedProfile.google_resenas_url
+      ? normalizarUrlResenasGoogle(reviewedProfile.google_resenas_url)
+      : null;
 
   const product = Array.isArray(sale.products_services)
     ? sale.products_services[0]
     : sale.products_services;
 
   return (
-    <div className="w-full min-w-0 max-w-lg mx-auto px-4 py-6 [overflow-wrap:anywhere]">
+    <div className="w-full min-w-0 max-w-lg mx-auto px-4 pt-[calc(env(safe-area-inset-top)+1.5rem)] pb-[calc(env(safe-area-inset-bottom)+1.5rem)] [overflow-wrap:anywhere]">
       <Link
         href={returnHref}
         className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground min-h-11 mb-2 transition-colors"
@@ -102,7 +113,7 @@ export default async function ReviewPage({ searchParams }: Props) {
       {existingReview ? (
         <div className="space-y-3 rounded-xl border border-border/50 bg-card p-4">
           {!existingReview.visible && (
-            <p className="text-sm text-muted-foreground">Está oculta por moderación.</p>
+            <p className="text-sm text-muted-foreground">Está oculta: solo tú la ves.</p>
           )}
           <div role="img" aria-label={`${existingReview.rating} de 5 estrellas`}>
             <RatingStars rating={existingReview.rating} size="lg" />
@@ -126,6 +137,7 @@ export default async function ReviewPage({ searchParams }: Props) {
           reviewedId={reviewedId}
           reviewType={reviewType}
           returnHref={returnHref}
+          resenaGoogle={resenaGoogle}
         />
       )}
     </div>

@@ -27,7 +27,7 @@
       "browserslist": "^4.28.7",
       "@babel/plugin-transform-modules-systemjs": "^7.29.4",
       "@babel/core": "^7.29.6",
-      "tar": "^8.0.2",
+      "tar": "^8.1.4",
       "cross-spawn": "^7.1.1",
       "minimatch": "^3.1.4",
       "brace-expansion": "^1.1.20",
@@ -44,7 +44,7 @@
       "uuid": "^11.1.1",
       "@humanfs/node": "^0.16.8",
       "joi": "17.13.9",
-      "node-forge": "^1.4.4",
+      "node-forge": "^1.5.0",
       "es-toolkit": "^1.53.1",
       "terser": "^5.51.3",
       "semver@>=7.0.0 <7.8.6": "^7.8.6",
@@ -70,7 +70,8 @@
       "@next/eslint-plugin-next@16.3.6": "patches/@next__eslint-plugin-next@16.3.6.patch",
       "@capacitor/android@8.4.3": "patches/@capacitor__android@8.4.3.patch",
       "motion-dom@12.43.0": "patches/motion-dom@12.43.0.patch",
-      "glisse@0.5.0": "patches/glisse@0.5.0.patch"
+      "glisse@0.5.0": "patches/glisse@0.5.0.patch",
+      "next@16.4.6": "patches/next@16.4.6.patch"
     }
   }
 }

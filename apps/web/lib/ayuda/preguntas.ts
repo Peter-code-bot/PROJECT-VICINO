@@ -250,7 +250,7 @@ const TEMAS: readonly TemaSegunElPago[] = [
           "En «Radio de búsqueda general», elige de 1 a 50 km.",
           "Toca la palomita para guardar.",
         ],
-        texto: "Si no quieres dar permiso de ubicación, basta con escribir tu colonia.",
+        texto: "Si no quieres dar permiso de ubicación, basta con escribir tu colonia. Para quitar la que guardaste, toca «Quitar mi ubicación» ahí mismo.",
         enlace: { href: "/", texto: "Ir al inicio" },
       },
       {
@@ -333,7 +333,7 @@ const TEMAS: readonly TemaSegunElPago[] = [
       {
         id: "editar-mi-perfil",
         pregunta: "¿Cómo cambio mi foto, mi nombre o los enlaces de mi negocio?",
-        texto: "En Configuración, entra a «Editar perfil», haz tus cambios y toca «Listo». El WhatsApp, Google Maps y las redes de tu negocio aparecen con el «Modo Vendedor» encendido. El correo de la cuenta no se puede cambiar.",
+        texto: "En Configuración, entra a «Editar perfil», elige el dato, cámbialo y toca «Listo». La foto, el «Modo Vendedor» y los métodos de pago se guardan con «Guardar cambios». El WhatsApp, Google Maps y las redes de tu negocio aparecen con el «Modo Vendedor» encendido. El correo de la cuenta no se puede cambiar.",
         enlace: { href: "/perfil/editar", texto: "Editar mi perfil" },
       },
       {

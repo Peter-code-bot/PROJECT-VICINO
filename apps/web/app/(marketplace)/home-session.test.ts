@@ -1,8 +1,8 @@
 /**
  * A dónde llevan los enlaces del inicio, y qué código baja cada pestaña.
  *
- * «Explorar mapa», el botón que sale cuando no hay vendedores cerca, abría el
- * buscador, que usa la misma ubicación y tampoco tenía resultados.
+ * Con la zona vacía, la salida es cambiar de zona o de distancia: el mapa y el
+ * buscador usan la misma ubicación, y ahí tampoco hay nada.
  *
  * Y «Para ti» bajaba el código de las otras tres pestañas, que casi nadie abre en
  * esa visita. Que siga aparte en la app compilada lo mira tests/primera-visita.spec.ts.
@@ -27,7 +27,8 @@ const SIN_PESTANAS = {
   "@/components/solicitudes/solicitudes-feed": {}, "@/components/comunidades/comunidades-feed": {},
 };
 
-test("sin vendedores cerca, «Explorar mapa» lleva al mapa", async () => {
+test("sin vendedores cerca, el aviso deja cambiar la zona o la distancia ahí mismo", async () => {
+  let validRadius = 10_000;
   const { HomeSession } = await cargarReal<{ HomeSession: ComponentType<{ ranking: ReactNode }> }>("app/(marketplace)/home-session.tsx", {
     stubs: {
       ...SIN_PESTANAS,
@@ -36,15 +37,50 @@ test("sin vendedores cerca, «Explorar mapa» lleva al mapa", async () => {
         SessionScroll: () => null,
         DataRetry: () => null,
         useLocationScope: () => null,
-        useSessionData: () => ({ data: datos, error: null, retry: () => undefined, updatedAt: 0 }),
+        useSessionData: () => ({ data: { ...datos, validRadius, fueraDeTuZona: { products: ["una"] } }, error: null, retry: () => undefined, updatedAt: 0 }),
       },
       "@/components/auth/auth-link": { default: (props: object) => createElement("a", props) },
+      "@/components/home/fuera-de-tu-zona": { FueraDeTuZona: ({ resultado }: { resultado: { products: string[] } }) => createElement("ul", null, resultado.products) },
+      "@/components/home/hoja-de-zona": { ElegirZona: ({ children }: { children: ReactNode }) => createElement("button", null, children) },
       "@/components/home/home-category-order": { HomeCategoryOrder: ({ empty }: { empty: ReactNode }) => empty },
     },
-    aislarEntrada: { reales: ["react", "@vicino/shared", "@/lib/utils", "@/lib/session-scope", "@/lib/university", "@/lib/catalogo/estado-consulta"] },
+    aislarEntrada: { reales: ["react", "@/lib/geo/radius", "@vicino/shared", "@/lib/utils", "@/lib/session-scope", "@/lib/university", "@/lib/catalogo/estado-consulta"] },
   });
-  const [, atributos = ""] = /<a ([^>]*)>Explorar mapa/.exec(renderToStaticMarkup(createElement(HomeSession, { ranking: null }))) ?? [];
-  assert.match(atributos, /href="\/mapa"/);
+  const pintar = () => renderToStaticMarkup(createElement(HomeSession, { ranking: null }));
+  const html = pintar();
+  assert.match(html, /Elige otra zona o amplía la distancia/);
+  assert.match(html, /<button>Cambiar zona o distancia<\/button>.*<ul>una<\/ul>/, "y debajo, lo más cercano fuera de ella");
+  assert.doesNotMatch(html, /<a /, "ninguna otra salida lleva a la misma zona vacía");
+  validRadius = 50_000;
+  assert.match(pintar(), /Elige otra zona para ver más publicaciones/, "al máximo ya no se puede ampliar");
+});
+
+test("sin cuenta, lo primero bajo las pestañas dice qué es VICINO en un renglón; con cuenta no sale", async () => {
+  const pintar = async (feed: string, userId: string, llego = true) => {
+    const { HomeSession } = await cargarReal<{ HomeSession: ComponentType<{ ranking: ReactNode }> }>("app/(marketplace)/home-session.tsx", {
+      stubs: {
+        ...SIN_PESTANAS,
+        "next/navigation": { useSearchParams: () => new URLSearchParams({ feed }) },
+        "@/components/layout/session-data-provider": {
+          SessionScroll: () => null,
+          DataRetry: () => null,
+          useLocationScope: () => null,
+          useSessionData: () => ({ data: llego ? { ...datos, feed, user: userId ? { id: userId } : null } : null, error: null, retry: () => undefined, updatedAt: 0, userId }),
+        },
+        "@/components/home/home-tabs": { HomeTabs: () => createElement("nav") },
+        "@/components/map/location-map-preview": { LocationMapPreview: () => createElement("img") },
+      },
+      aislarEntrada: { reales: ["react", "@vicino/shared", "@/lib/utils", "@/lib/session-scope", "@/lib/university", "@/lib/catalogo/estado-consulta"] },
+    });
+    return renderToStaticMarkup(createElement(HomeSession, { ranking: null }));
+  };
+  // El margen le devuelve a lo de abajo lo que ocupa el relleno: el primer producto baja un renglón (leading-5), no más.
+  const renglon = /<nav><\/nav><p class="px-4 pt-2 -mb-2 [^"]*leading-5[^"]*">VICINO: compra, vende y conoce gente de tu zona<\/p>/;
+  for (const feed of ["parati", "solicitudes", "comunidades"]) {
+    assert.match(await pintar(feed, ""), renglon, feed);
+    assert.doesNotMatch(await pintar(feed, "u1"), /conoce gente/, feed);
+  }
+  assert.match(await pintar("parati", "", false), renglon, "y no brinca al llegar los datos");
 });
 
 test("«Ver más» de «Recientes» abre el buscador en el mismo orden, por fecha", async () => {
@@ -93,6 +129,26 @@ test("el mapa se pide con la página cuando el servidor ya trae la zona, no desd
     { initialPosition: null, conLaPagina: false },
     { initialPosition: { lat: 19.043, lng: -98.198 }, conLaPagina: true },
   ]);
+});
+
+test("Comunidades sabe si Inicio se está volviendo a pedir", async () => {
+  for (const pending of [false, true]) {
+    const { HomeSession } = await cargarReal<{ HomeSession: ComponentType<{ ranking: ReactNode }> }>("app/(marketplace)/home-session.tsx", {
+      stubs: {
+        ...SIN_PESTANAS,
+        "next/dynamic": { default: () => (props: { pidiendo?: boolean }) => createElement("i", null, String(props.pidiendo)) },
+        "next/navigation": { useSearchParams: () => new URLSearchParams({ feed: "comunidades" }) },
+        "@/components/layout/session-data-provider": {
+          SessionScroll: () => null,
+          DataRetry: () => null,
+          useLocationScope: () => null,
+          useSessionData: () => ({ data: { ...datos, feed: "comunidades" }, error: null, retry: () => undefined, updatedAt: 0, userId: "u1", pending }),
+        },
+      },
+      aislarEntrada: { reales: ["react", "@vicino/shared", "@/lib/utils", "@/lib/session-scope", "@/lib/university", "@/lib/catalogo/estado-consulta"] },
+    });
+    assert.match(renderToStaticMarkup(createElement(HomeSession, { ranking: null })), new RegExp(`<i>${pending}</i>`));
+  }
 });
 
 /** Las pestañas que bajan aparte, de mentira: se avisa de cada archivo que se pide. */

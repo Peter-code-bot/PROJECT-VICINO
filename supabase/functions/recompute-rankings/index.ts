@@ -7,6 +7,7 @@
 // Set secret with: supabase secrets set CRON_SECRET=<random 32+ chars>
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { conAviso } from "../_shared/avisar-a-sentry.ts";
 
 async function igualEnTiempoConstante(a: string, b: string): Promise<boolean> {
   const enc = new TextEncoder();
@@ -34,9 +35,10 @@ function currentPeriodInMexicoCity(): string {
   return `${year}-${month}`;
 }
 
-Deno.serve(async (req: Request) => {
+Deno.serve(conAviso("recompute-rankings", async (req, anotar) => {
   const expected = Deno.env.get("CRON_SECRET");
   if (!expected) {
+    anotar("sin_configurar");
     return new Response(
       JSON.stringify({ ok: false, error: "CRON_SECRET not configured" }),
       { status: 500, headers: { "Content-Type": "application/json" } },
@@ -63,6 +65,7 @@ Deno.serve(async (req: Request) => {
 
   if (error) {
     console.error("recompute-rankings RPC error:", error);
+    anotar("recalcular", error);
     return new Response(
       JSON.stringify({ ok: false, period, error: "rpc_failed" }),
       { status: 500, headers: { "Content-Type": "application/json" } },
@@ -78,4 +81,4 @@ Deno.serve(async (req: Request) => {
     }),
     { status: 200, headers: { "Content-Type": "application/json" } },
   );
-});
+}));

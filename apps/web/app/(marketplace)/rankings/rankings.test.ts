@@ -5,13 +5,12 @@
  * lng, siguen valiendo.
  *
  * Quien no ha dado su zona llega desde la tira del inicio con las coordenadas
- * por defecto en el enlace y ve el podio del centro de Puebla bajo un «cerca de
- * ti»: la pagina dice de que zona es ese podio.
+ * por defecto en el enlace y ve el podio del centro de Puebla: la cabecera no
+ * dice «cerca de ti», dice de que zona es ese podio.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buscarElementos, cargarReal, sentryEspia } from "../../../lib/pruebas/cargar-real";
-import { textoDe } from "../../../lib/pruebas/pintar-cliente";
 
 type Pagina = typeof import("./page");
 interface Consulta { category_id: string; user_lat: number; user_lng: number }
@@ -23,6 +22,7 @@ const VENDEDORES = [1, 2, 3, 4].map((rank) => ({ rank, seller_id: `v${rank}`, di
 const Tarjeta = () => null;
 const Podio = () => null;
 const Aviso = () => null;
+const Cabecera = () => null;
 
 interface Opciones { fallan?: string[]; sinVentas?: string[] }
 
@@ -48,8 +48,9 @@ async function pintar(galletas: Record<string, string>, url: Record<string, stri
       "@/components/shared/catalog-query-state": { CatalogQueryState: Aviso },
       "@/components/rankings/activate-location-card": { ActivateLocationCard: Tarjeta },
       "@/components/rankings/podio-ranking": { PodioRanking: Podio },
+      "@/components/rankings/ranking-header": { RankingHeader: Cabecera },
     },
-    aislarEntrada: { reales: ["react", "@/lib/geo/radius", "@/lib/catalogo/estado-consulta"] },
+    aislarEntrada: { reales: ["react", "@/lib/geo/location-storage", "@/lib/geo/radius", "@/lib/catalogo/estado-consulta"] },
   });
   // La pagina devuelve su contenido dentro de un Suspense, sin pintarlo.
   const contenido = (await RankingsPage({ searchParams: Promise.resolve(url) })).props.children as Elemento;
@@ -62,14 +63,14 @@ async function abrir(galletas: Record<string, string>, url: Record<string, strin
   return {
     ensena: buscarElementos(arbol, Aviso).length ? "que no cargaron" : buscarElementos(arbol, Podio).length ? "el podio" : buscarElementos(arbol, Tarjeta).length ? "activar ubicacion" : "otra cosa",
     desde: consulta && [consulta.user_lat, consulta.user_lng],
-    /** Lo que la pagina dice bajo el nombre de la categoria. */
-    zona: buscarElementos(arbol, "p").map(textoDe),
+    /** De donde dice la cabecera que son. */
+    zona: buscarElementos(arbol, Cabecera).map(({ props }) => (props?.cercaDeTi ? "cerca de ti" : props?.zona ?? "sin zona")).join(),
     reportes,
   };
 }
 
 test("con la zona en la cookie y sin coordenadas en la URL, /rankings ensena el podio de esa zona", async () => {
-  assert.deepEqual(await abrir({ vicino_location: "19.072,-98.224" }, { category: "c1" }), { ensena: "el podio", desde: [19.072, -98.224], zona: [], reportes: 0 });
+  assert.deepEqual(await abrir({ vicino_location: "19.072,-98.224" }, { category: "c1" }), { ensena: "el podio", desde: [19.072, -98.224], zona: "cerca de ti", reportes: 0 });
 });
 
 test("sin zona y sin coordenadas en la URL, /rankings pide activar la ubicacion", async () => {
@@ -85,19 +86,22 @@ test("la tarjeta de activar la ubicacion va separada de los bordes, haya o no ve
 });
 
 test("un enlace viejo con lat y lng sigue ensenando el podio de ese punto", async () => {
-  assert.deepEqual(await abrir({}, { category: "c1", lat: "19.0500", lng: "-98.2100" }), { ensena: "el podio", desde: [19.05, -98.21], zona: [], reportes: 0 });
+  assert.deepEqual(await abrir({}, { category: "c1", lat: "19.0500", lng: "-98.2100" }), { ensena: "el podio", desde: [19.05, -98.21], zona: "cerca de ti", reportes: 0 });
 });
 
 test("con las coordenadas por defecto en la URL (el enlace de la tira del inicio sin zona), /rankings dice que el podio es de Puebla centro", async () => {
-  assert.deepEqual(await abrir({}, { category: "c1", lat: "19.0414", lng: "-98.2063" }), { ensena: "el podio", desde: [19.0414, -98.2063], zona: ["Zona: Puebla centro"], reportes: 0 });
+  assert.deepEqual(await abrir({}, { category: "c1", lat: "19.0414", lng: "-98.2063" }), { ensena: "el podio", desde: [19.0414, -98.2063], zona: "Puebla centro", reportes: 0 });
 });
 
-test("una cookie de zona que no se puede leer deja el podio del punto por defecto, y tambien se dice de donde es", async () => {
-  assert.deepEqual(await abrir({ vicino_location: "abc" }, { category: "c1" }), { ensena: "el podio", desde: [19.0414, -98.2063], zona: ["Zona: Puebla centro"], reportes: 0 });
+test("una cookie de zona que no se puede leer es como no tener zona: pide activarla en vez de usar otra sin decirlo", async () => {
+  for (const danada of ["abc", "", "19.07", "19.07,", "x,-98.2", "95,-98.2", "19.07,-181"]) {
+    const { ensena, zona } = await abrir({ vicino_location: danada }, { category: "c1" });
+    assert.deepEqual([ensena, zona], ["activar ubicacion", "sin zona"], danada);
+  }
 });
 
 test("mientras pide activar la ubicacion, /rankings no nombra ninguna zona: no hay podio", async () => {
-  assert.deepEqual((await abrir({}, { category: "c1" })).zona, []);
+  assert.deepEqual((await abrir({}, { category: "c1" })).zona, "sin zona");
 });
 
 test("si el entorno cambia las coordenadas por defecto, su podio no se nombra: la pagina no sabe como se llama ese punto", async () => {
@@ -105,8 +109,7 @@ test("si el entorno cambia las coordenadas por defecto, su podio no se nombra: l
   const antes = Object.fromEntries(Object.keys(entorno).map((clave) => [clave, process.env[clave]]));
   Object.assign(process.env, entorno);
   try {
-    assert.deepEqual(await abrir({}, { category: "c1", lat: "20.5000", lng: "-99.2500" }), { ensena: "el podio", desde: [20.5, -99.25], zona: [], reportes: 0 });
-    assert.deepEqual(await abrir({ vicino_location: "abc" }, { category: "c1" }), { ensena: "el podio", desde: [20.5, -99.25], zona: [], reportes: 0 });
+    assert.deepEqual(await abrir({}, { category: "c1", lat: "20.5000", lng: "-99.2500" }), { ensena: "el podio", desde: [20.5, -99.25], zona: "sin zona", reportes: 0 });
   } finally {
     for (const [clave, valor] of Object.entries(antes)) {
       if (valor === undefined) delete process.env[clave];
@@ -129,6 +132,14 @@ test("si falla justo el que pidió la persona, no se le enseña otro como si fue
 test("si falla otro, el pedido se enseña y el fallo se reporta", async () => {
   const { ensena, reportes } = await abrir(EN_SU_ZONA, { category: "c1" }, { fallan: ["c2"] });
   assert.deepEqual([ensena, reportes], ["el podio", 1]);
+});
+
+test("la cabecera dice «cerca de ti» solo con zona propia, tambien sin ventas o si no cargo", async () => {
+  for (const opciones of [{ fallan: ["c1", "c2"] }, { sinVentas: ["c1", "c2"] }]) {
+    assert.equal((await abrir(EN_SU_ZONA, {}, opciones)).zona, "cerca de ti");
+    assert.equal((await abrir({}, { lat: "19.0414", lng: "-98.2063" }, opciones)).zona, "Puebla centro");
+    assert.equal((await abrir({}, {}, opciones)).zona, "sin zona");
+  }
 });
 
 test("sin ventas en la zona sigue siendo un ranking vacío, no un fallo", async () => {

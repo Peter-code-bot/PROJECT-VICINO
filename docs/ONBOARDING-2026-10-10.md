@@ -92,6 +92,8 @@ La revisión adversarial independiente no encontró P0/P1. Se corrigieron dos P2
 
 ## Aplicación pendiente al cerrar el corte local — histórico
 
+> Ya está aplicada en producción y la aplicación que la usa, publicada. Lo que sigue describe el 10-oct-2026.
+
 La migración `20261010120000_onboarding_por_dato_y_usuario.sql` está preparada y probada en PostgreSQL WASM, sin aplicar a remoto. Añade RPC v2, consulta de disponibilidad y política compartida; amplía los pasos permitidos; finaliza bandera y marcador juntos; el generador automático evita un código ya usado como username. Mantiene el RPC anterior y los perfiles existentes, incluida la reanudación de negocios legacy sin nombre.
 
 Para una entrega desplegada, aplicar primero esta migración y verificar permisos/RPC sobre la base de prueba; después desplegar la aplicación compatible. Quedan por verificar la concurrencia real entre sesiones, los recorridos autenticados con cuentas de prueba y teclado, mapa, subida de foto y permiso push en Android/iPhone físicos. En este corte no hay push de rama, PR, despliegue ni nueva versión nativa.

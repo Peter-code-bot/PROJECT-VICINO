@@ -13,6 +13,7 @@ import { BANDEJA_META_ACTIVA } from "./bandera";
 import { CONECTAR_REDES_ACTIVO } from "./bandera-conectar";
 import { SIN_CONEXIONES, type ConexionDeRed, type EstadoDeConexion, type PermisoDeRed, type RedConectable } from "./estados-de-conexion";
 import { redDe } from "./presentacion";
+import { fechaLarga } from "./paginas-del-viaje";
 
 type Tablas = Database["public"]["Tables"];
 
@@ -21,8 +22,12 @@ export type CanalDeMeta = Pick<
   Tablas["canales_meta"]["Row"],
   "id" | "plataforma" | "cuenta_id" | "pagina_id" | "nombre_mostrado" | "estado" | "origen" | "conexion"
 > &
+  Partial<Pick<Tablas["canales_meta"]["Row"], "conexion_at">> &
   /** Solo un WhatsApp las tiene, y no vienen en la base de antes de 20261231000600. */
-  Partial<Pick<Tablas["canales_whatsapp"]["Row"], "fuera_de_la_nube_desde" | "fuera_de_la_nube_hasta">>;
+  Partial<Pick<Tablas["canales_whatsapp"]["Row"], "fuera_de_la_nube_desde" | "fuera_de_la_nube_hasta">> & {
+    /** Si la base ya sabe borrarla. Lo pone leerLasSuyas. */
+    seBorra?: boolean;
+  };
 
 /**
  * Un número, con los nombres de las otras dos. En `pagina_id` va su cuenta de WhatsApp: por
@@ -37,6 +42,7 @@ export const comoLasOtras = (numero: Tablas["canales_whatsapp"]["Row"]): CanalDe
   estado: numero.estado,
   origen: numero.origen,
   conexion: numero.conexion,
+  conexion_at: numero.conexion_at,
   fuera_de_la_nube_desde: numero.fuera_de_la_nube_desde,
   fuera_de_la_nube_hasta: numero.fuera_de_la_nube_hasta,
 });
@@ -64,6 +70,30 @@ export function codigoDeLaBase(error: unknown): string | null {
 
 /** Lo que contesta PostgREST de una tabla que no existe. */
 export const SIN_TABLA = "PGRST205";
+/** Y Postgres, de una columna. */
+const SIN_COLUMNA = "42703";
+
+/** Si la base ya borra: se pregunta por una columna de 20261231001100, que entra completa o no entra. */
+async function laBaseBorra(conSuSesion: SupabaseClient<Database>): Promise<boolean> {
+  try {
+    await conSuSesion.from("conversaciones_meta").select("borrada_hasta").limit(1).throwOnError();
+    return true;
+  } catch (error) {
+    if (codigoDeLaBase(error) === SIN_COLUMNA) return false;
+    throw error;
+  }
+}
+
+/**
+ * Las de «Mis redes»: además de cómo están, si la base ya las sabe borrar. Con la de antes todo
+ * sigue igual: no se ofrece «Quitar y borrar», ni se dice que una desconectada se borra sola.
+ */
+export async function leerLasSuyas(conSuSesion: SupabaseClient<Database>, tienda: string): Promise<CanalDeMeta[]> {
+  const canales = await leerCanales(conSuSesion, tienda);
+  if (canales.every(esDelEquipo)) return canales;
+  const seBorra = await laBaseBorra(conSuSesion);
+  return canales.map((canal) => ({ ...canal, seBorra }));
+}
 
 /**
  * Si esta tienda conectó alguna por su cuenta, aunque ya la haya soltado: con eso sigue
@@ -125,7 +155,7 @@ const OTRO_DIA_MS = 20 * 60 * 60 * 1000;
 const yaNoEstaConMeta = ({ fuera_de_la_nube_desde: desde, fuera_de_la_nube_hasta: hasta }: CanalDeMeta): boolean =>
   typeof desde === "string" && typeof hasta === "string" && Date.parse(hasta) - Date.parse(desde) >= OTRO_DIA_MS;
 
-export function conexionDe(canal: CanalDeMeta): ConexionDeRed {
+function comoEsta(canal: CanalDeMeta): ConexionDeRed {
   const { plataforma, nombre_mostrado: cuenta, estado: delEquipo, conexion } = canal;
   // Antes de esa migración todas eran del equipo, y estaban bien.
   const guardada = conexion ?? "bien";
@@ -134,6 +164,28 @@ export function conexionDe(canal: CanalDeMeta): ConexionDeRed {
     : ESTADOS[guardada] ?? { estado: "conectando" as const, permisos: TODOS };
   const enPausa = delEquipo === "pausado" && estado !== "desconectado";
   return { red: redDelCanal(plataforma), estado: enPausa ? "en_pausa" : estado, cuenta, permisos };
+}
+
+/**
+ * Una cuenta desconectada se borra a los 30 días, en la limpieza de las 3 de la mañana
+ * (20261231001100). Con esas 4 horas de menos no se promete un día que ya no estaría.
+ */
+const SIGUEN_MS = (30 * 24 - 4) * 60 * 60 * 1000;
+/** Sin fecha, esa limpieza ya se llevó sus conversaciones: la cuenta sigue ahí porque está en pausa. */
+const siguenHasta = (desde: string | null | undefined): string | null =>
+  desde ? fechaLarga(new Date(Date.parse(desde) + SIGUEN_MS).toISOString()) : null;
+
+export function conexionDe(canal: CanalDeMeta): ConexionDeRed {
+  const conexion = comoEsta(canal);
+  // Las del equipo no las quita su tienda, ni se borran solas.
+  if (!canal.seBorra || esDelEquipo(canal)) return conexion;
+  return {
+    ...conexion,
+    seBorra: true,
+    // En pausa, la base le diría que no: quitarla y volver a conectarla le quitaría la pausa.
+    ...(canal.estado === "pausado" ? {} : { paraQuitar: canal.id }),
+    ...(conexion.estado === "desconectado" ? { siguenHasta: siguenHasta(canal.conexion_at) } : {}),
+  };
 }
 
 /** Las tres redes, en su orden: con su cuenta la que la tiene. */

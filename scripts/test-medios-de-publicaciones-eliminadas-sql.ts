@@ -5,6 +5,9 @@
 // renglon, que nada de esto quita un archivo ni cambia una publicacion, y que el guion de
 // ensayo de staging lleva el mismo cuerpo y corre entero.
 //
+// Y 20261231002850_motivos_de_pago_y_disputa_en_los_medios: los dos motivos nuevos, y que lo demas
+// de la lista sale igual que antes.
+//
 // Las tablas son las columnas que la funcion lee, y cada una se comprueba contra
 // apps/web/types/database.types.ts, que sale del esquema de produccion. El disparador de
 // updated_at es el de su migracion (20261214130000). pg_cron es de mentira.
@@ -20,6 +23,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const leer = async (archivo: string) => (await readFile(path.join(root, archivo), "utf8")).replace(/\r\n/g, "\n");
 
 const NOMBRE = "20261224000000_medios_de_publicaciones_eliminadas";
+const MOTIVOS = "20261231002850_motivos_de_pago_y_disputa_en_los_medios";
 const ENSAYO = "scripts/staging/ensayar-medios-de-publicaciones-eliminadas.sql";
 const TAREA = "vicino-contar-medios-de-eliminadas";
 const LISTA = "limpieza_privada.medios_de_publicaciones_eliminadas";
@@ -94,6 +98,9 @@ async function abrirBase() {
     CREATE TABLE public.sale_confirmations (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), product_id uuid NOT NULL REFERENCES public.products_services(id),
       buyer_id uuid, seller_id uuid, initiated_by uuid, precio_acordado numeric);
+    CREATE TABLE public.ordenes_pago (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(), sale_confirmation_id uuid UNIQUE REFERENCES public.sale_confirmations(id) ON DELETE SET NULL);
+    CREATE TABLE public.disputes (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), sale_confirmation_id uuid REFERENCES public.sale_confirmations(id));
     CREATE TABLE public.reports (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), reporter_id uuid, target_type public.report_target_type NOT NULL,
       target_id uuid NOT NULL, reason public.report_reason, status public.report_status NOT NULL DEFAULT 'pending');
@@ -164,6 +171,95 @@ async function check(nombre: string, fn: () => Promise<void>) {
   await fn();
   checks++;
   console.log(`PASS ${nombre}`);
+}
+
+async function motivosDePagoYDisputa(original: string, tipos: string) {
+  const migracion = await leer(`supabase/migrations/${MOTIVOS}.sql`);
+  const reversion = await leer(`docs/rollback/${MOTIVOS}_rollback.sql`);
+  const db = await abrirBase();
+  await db.exec(original);
+  const viva = async () => (await db.query(
+    `SELECT p.prosrc, p.prosecdef, p.provolatile, p.proconfig, p.proacl::text AS permisos, obj_description(p.oid) AS comentario
+       FROM pg_proc p WHERE p.oid = '${LISTA}(interval)'::regprocedure`)).rows[0] as Record<string, unknown>;
+  const antes = await viva();
+
+  /** Una publicacion vencida por motivo, dos de otra cuenta, una libre y una viva; y lo de otra que no debe retener. */
+  const poblar = async () => {
+    const casos: [number, string][] = [
+      [21, `INSERT INTO sale_confirmations (id, product_id) VALUES ('${id(121)}', '${id(21)}')`],
+      [22, `INSERT INTO sale_confirmations (id, product_id) VALUES ('${id(122)}', '${id(22)}'); INSERT INTO ordenes_pago (sale_confirmation_id) VALUES ('${id(122)}'), (NULL)`],
+      [23, `INSERT INTO sale_confirmations (id, product_id) VALUES ('${id(123)}', '${id(23)}'); INSERT INTO disputes (sale_confirmation_id) VALUES ('${id(123)}'), ('${id(123)}'), (NULL)`],
+      [24, `INSERT INTO reports (target_type, target_id) VALUES ('listing', '${id(24)}')`],
+      [25, `INSERT INTO appointments (product_id) VALUES ('${id(25)}'), (NULL)`],
+      [26, `INSERT INTO bookings (servicio_id) VALUES ('${id(26)}'), (NULL)`],
+      [27, `INSERT INTO reviews (product_id) VALUES ('${id(27)}'), (NULL)`],
+      [28, `INSERT INTO chats (ultimo_producto_id) VALUES ('${id(28)}'), (NULL)`],
+      [29, `INSERT INTO messages (publicacion_id) VALUES ('${id(29)}'), (NULL)`],
+      [30, `INSERT INTO request_responses (linked_product_id) VALUES ('${id(30)}'), (NULL)`],
+      [31, `INSERT INTO reports (target_type, target_id, status) VALUES ('review', '${id(31)}', 'pending'), ('user', '${VENDE}', 'resolved')`],
+      [32, `INSERT INTO reports (target_type, target_id, status) VALUES ('user', '${OTRA}', 'pending')`],
+      [33, `INSERT INTO profiles (id, is_hidden) VALUES ('${COMPRA}', true), ('${VENDE}', false)`],
+    ];
+    for (const [n, poner] of casos) {
+      const vende = n === 32 ? OTRA : n === 33 ? COMPRA : VENDE;
+      await publicar(db, { n, galeria: [`${vende}/p${n}.jpg`], vende });
+      await subir(db, `${vende}/p${n}.jpg`);
+      await db.exec(poner);
+    }
+    await publicar(db, { n: 34, galeria: [`${VENDE}/viva.jpg`], estatus: "disponible" });
+    await subir(db, `${VENDE}/viva.jpg`);
+  };
+  const deCada = async () => Object.fromEntries((await lista(db)).map((f) => [Number(/p(\d+)\.jpg$/.exec(f.ruta)?.[1]), f.retenido_por]));
+
+  await check("motivos: no lleva ninguna de las palabras que necesitan a su dueno en pantalla, y lee columnas que existen", async () => {
+    assert.doesNotMatch(migracion, /delete|drop|truncate/i);
+    for (const tabla of ["ordenes_pago", "disputes"]) {
+      assert.match(tipos, new RegExp(`^      ${tabla}: \\{\\n        Row: \\{\\n[^}]*sale_confirmation_id: `, "m"), tabla);
+    }
+  });
+
+  await check("motivos: un pago y una disputa salen con los suyos; lo demas, igual que antes", async () => {
+    await deshaciendo(db, async () => {
+      await poblar();
+      const previa = await deCada();
+      assert.deepEqual(previa, {
+        21: ["venta"], 22: ["venta"], 23: ["venta"], 24: ["reporte"], 25: ["cita"], 26: ["cita"], 27: ["resena"], 28: ["chat"],
+        29: ["chat"], 30: ["oferta"], 31: [], 32: ["reporte"], 33: ["reporte"],
+      });
+      await db.exec(migracion);
+      assert.deepEqual(await deCada(), { ...previa, 22: ["pago", "venta"], 23: ["disputa", "venta"] });
+      const { rows: [{ conteo }] } = await db.query<{ conteo: { candidatos: number; retenidos: object } }>(`SELECT ${CUENTA}() AS conteo`);
+      assert.deepEqual([conteo.candidatos, conteo.retenidos],
+        [1, { venta: 3, pago: 1, disputa: 1, reporte: 3, cita: 2, resena: 1, chat: 2, oferta: 1 }]);
+    });
+  });
+
+  await check("motivos: se aplica dos veces y conserva permisos, comentario y que solo lee; la reversion la deja como estaba", async () => {
+    await db.exec(migracion);
+    await db.exec(migracion);
+    const { prosrc, ...resto } = await viva();
+    const { prosrc: cuerpoDeAntes, ...restoDeAntes } = antes;
+    assert.notEqual(prosrc, cuerpoDeAntes);
+    assert.deepEqual(resto, restoDeAntes);
+    await assert.rejects(lista(db, "interval '29 days'"), con("22023"));
+    await db.exec("INSERT INTO supabase_migrations.schema_migrations VALUES ('20261231002850', 'motivos')");
+    await db.exec(reversion);
+    await db.exec(reversion);
+    assert.deepEqual(await viva(), antes);
+    assert.deepEqual((await db.query("SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '20261231002850'")).rows, []);
+  });
+
+  await check("motivos: si la funcion viva es otra, ni la migracion ni la reversion la tocan", async () => {
+    await db.exec(`CREATE OR REPLACE FUNCTION ${LISTA}(p_plazo interval DEFAULT interval '30 days')
+      RETURNS TABLE (ruta text, bytes bigint, vendedor_id uuid, publicaciones uuid[], eliminada_desde timestamptz, retenido_por text[])
+      LANGUAGE plpgsql STABLE SET search_path = '' AS $$ BEGIN RETURN; END $$`);
+    const otra = await viva();
+    await assert.rejects(db.exec(migracion), /no es el revisado/);
+    await assert.rejects(db.exec(reversion), /no es el revisado/);
+    await db.exec("ROLLBACK");
+    assert.deepEqual(await viva(), otra);
+  });
+  await db.close();
 }
 
 async function main() {
@@ -591,7 +687,8 @@ async function main() {
   });
 
   await db.close();
-  console.log(`\n${checks} comprobaciones de ${NOMBRE} en verde.`);
+  await motivosDePagoYDisputa(migracion, tipos);
+  console.log(`\n${checks} comprobaciones de ${NOMBRE} y ${MOTIVOS} en verde.`);
 }
 
 main().catch((error) => {

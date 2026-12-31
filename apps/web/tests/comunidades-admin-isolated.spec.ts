@@ -106,7 +106,6 @@ const SUSTITUTOS: Record<string, string> = {
       then: (listo) => listo({ count: window.moderadoresEnLaBase, error: null }) };
     const almacen = {
       upload: async (ruta) => { window.fotos.push(["sube", ruta]); return { error: null }; },
-      remove: async (rutas) => { for (const ruta of rutas) window.fotos.push(["borra", ruta]); return { error: null }; },
     };
     return {
       auth: { getUser: async () => ({ data: { user: { id: "yo" } } }) },
@@ -122,6 +121,8 @@ const SUSTITUTOS: Record<string, string> = {
     "revocarInvitacion",
   ),
   "@/app/(marketplace)/comunidades/acciones-eventos": moduloDeAcciones("crearEvento", "editarEvento"),
+  "@/app/(marketplace)/comunidades/acciones-fotos":
+    'export const descartarFotos = async (rutas) => { for (const ruta of rutas) window.fotos.push(["borra", ruta]); };',
   // cargarVetados y cargarAsistentes van por su ruta y contestan, o se rompen, igual que una accion.
   "@/lib/net/segundo-plano": "export const enSegundoPlano = (accion) => (...args) => window.llamar(accion, args);",
   "@sentry/nextjs": `

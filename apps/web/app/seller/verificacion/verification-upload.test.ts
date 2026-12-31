@@ -535,6 +535,18 @@ test("si la primera foto no se pudo guardar, no se queda suelta", async () => {
   assert.deepEqual([pantalla.rutas.length, pantalla.enElAlmacen()], [1, []]);
 });
 
+// La base guarda una sola solicitud por decidir para cada persona (20261231004300).
+test("si ya había una solicitud, de otro dispositivo o de un envío que no contestó, dice que ya la recibimos y la trae", async () => {
+  const pantalla = await montar("none", undefined, null);
+  await pantalla.marcar();
+  pantalla.base.guardar = async () => ({ data: null, error: { code: "23505" } });
+  await pantalla.elegir();
+  assert.match(pantalla.leer(), /Ya recibimos tu solicitud/);
+  assert.doesNotMatch(pantalla.leer(), NO_SE_GUARDO);
+  assert.equal(pantalla.refrescos.llamadas.length, 1, "trae la que ya había");
+  assert.deepEqual([pantalla.enElAlmacen(), pantalla.analisis.llamadas], [[], []], "ni foto suelta ni análisis");
+});
+
 test("si la solicitud desaparece mientras sube la foto, lo dice y no se queda ninguna suelta", async () => {
   const pantalla = await montar("pending", undefined, CON_SELFIE);
   pantalla.base.alSubir = () => { pantalla.base.id = null; };

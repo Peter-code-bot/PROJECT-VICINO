@@ -23,6 +23,7 @@ export type TipoEvento =
   | "pago.capturado"
   | "pago.anulado"
   | "reembolso.creado"
+  | "reembolso.fallido"
   | "pago.sincronizado"
   | "contracargo.abierto"
   | "contracargo.cerrado"
@@ -138,6 +139,18 @@ export class ErrorPagos extends Error {
   ) {
     super(codigo);
     this.name = "ErrorPagos";
+  }
+}
+
+/**
+ * El proveedor ya no deja leer la cuenta de quien vende: la cerro o quito el permiso. Hacia fuera es el mismo error de
+ * siempre; solo la comparacion de cada dia lo distingue. Tambien lo da una llave de otra plataforma, asi que por si solo
+ * no prueba nada: eso lo decide la base (pagos_anotar_sin_acceso).
+ */
+export class CuentaSinAcceso extends ErrorPagos {
+  constructor() {
+    super("proveedor_no_disponible", 502);
+    this.name = "CuentaSinAcceso";
   }
 }
 

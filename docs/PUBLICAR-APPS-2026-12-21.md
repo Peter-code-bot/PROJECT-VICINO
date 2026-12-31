@@ -80,10 +80,10 @@ direcciones de memoria.
    que decir `vicino-5r`. Si tu cuenta tiene más de una organización, cámbiala arriba a la izquierda; un
    token creado en otra no sirve y el error solo dice que no tiene permiso. Settings → Developer
    Settings → **Organization Tokens** → crear uno nuevo, con un nombre que lo explique, como «mapas de
-   las apps». Solo sirve para crear versiones y subir mapas.
+   las apps». Sus permisos vienen fijos: crear versiones y subir mapas. No lee errores ni datos de nadie.
+   Lo puede crear cualquier miembro de la organización, y a los dueños les llega un correo de aviso.
 2. **Guardarlo en el gestor de contraseñas, en ese momento.** Sentry lo enseña una sola vez. No va en un
-   chat, un correo, una nota ni un archivo del proyecto. Si se pierde no pasa nada: se crea otro y se
-   borra el anterior en esa misma página.
+   chat, un correo, una nota ni un archivo del proyecto.
 3. **En la PC donde se compila Android**, ponerlo como variable de usuario:
    - Win+R → `rundll32 sysdm.cpl,EditEnvironmentVariables` → Enter.
    - En la lista de arriba (variables de usuario), «Nueva». Nombre: `SENTRY_TOKEN_APPS`. Valor: el token,
@@ -92,13 +92,36 @@ direcciones de memoria.
      todas sus ventanas) y volver a abrirlo. Un programa que ya estaba abierto no ve la variable nueva, y
      abrir otra pestaña no basta.
 
-   No es el `VICINO_SENTRY_TOKEN` de los agentes, que solo lee.
+   Para saber si quedó, sin enseñarlo, en una ventana nueva de PowerShell:
+   `[bool]$env:SENTRY_TOKEN_APPS`. Tiene que decir `True`.
 4. **En la Mac no hace falta guardarlo:** el script lo pide. Se copia del gestor y se pega; al pegarlo no
    se ve nada, es normal.
 5. **Comprobar que el mapa llegó,** después de compilar una versión. En Sentry, proyecto `capacitor` →
    Project Settings → Processing: el de Android está en **ProGuard** y los del iPhone en **Debug Files**.
    Tiene que haber una fila con la fecha y la hora de ese build. Si no está, el final del build de
    Android dice por qué.
+
+**Hay tres tokens de Sentry y no se cambian entre sí:**
+
+| Nombre | Para qué | Dónde vive |
+|---|---|---|
+| `SENTRY_TOKEN_APPS` | Los mapas de las dos apps. Es el de esta sección | Gestor de contraseñas y la PC que compila Android |
+| `SENTRY_AUTH_TOKEN` | Los mapas de la web, en cada publicación | Variables de Vercel |
+| `VICINO_SENTRY_TOKEN` | Que los agentes lean los errores. No sube nada | La PC donde trabajan los agentes |
+
+El build de Android y el script de la Mac le pasan el primero a Sentry con el nombre del segundo. Es a
+propósito: no hay que crear `SENTRY_AUTH_TOKEN` en ninguna computadora.
+
+**Si se pierde, deja de servir o alguien más lo vio:**
+
+1. Crear otro (paso 1) y guardarlo (paso 2).
+2. Cambiar el valor de `SENTRY_TOKEN_APPS` en la PC, y cerrar y abrir el programa (paso 3).
+3. Quitar el anterior en Organization Tokens. Eso solo lo puede hacer un dueño (Owner) o un Manager de
+   la organización. Si alguien lo vio, este paso va primero.
+
+Los mapas que ya se subieron se quedan, y las apps publicadas no se enteran: el token no va dentro de
+ellas. El mapa de un build que salió sin token se puede subir después: el de Android, con el paso 3 de
+abajo, mientras no cambie el código; el de iPhone, con su `.xcarchive`.
 
 ## Android
 
@@ -168,7 +191,9 @@ versiones compiladas con el token puesto.
 
 En la Mac, con Xcode 26 y la cuenta de Apple. Sin Mac, GitHub la compila y la sube a TestFlight:
 [TESTFLIGHT-DESDE-GITHUB.md](TESTFLIGHT-DESDE-GITHUB.md). La etiqueta de privacidad y las pruebas de
-abajo valen igual.
+abajo valen igual. Esa vía **no** sube los nombres a Sentry, y a GitHub no se le da el token: hay que
+bajar `app-sin-firma` de la corrida antes de 90 días y, en una Mac con el proyecto, descomprimirlo y
+correr el script del paso 6 con la ruta del `VICINO.xcarchive` que trae.
 
 1. Traer los cambios y sincronizar:
 

@@ -938,3 +938,41 @@ test("una imagen incrustada se queda como esta, aunque sus letras parezcan un to
   assert.equal(sanearUrl(imagen), imagen);
   assert.equal(quitarQuery(imagen), imagen);
 });
+
+test("una direccion con su ? o su # codificados pierde lo mismo que escrita normal", () => {
+  const casos: Array<[string, string]> = [
+    [`/admin/users%3Fq=${CORREO}`, "/admin/users"],
+    [`/admin/users%3fq%3D${CORREO_CODIFICADO}`, "/admin/users"],
+    [`/admin/users%253Fq%253D${CORREO}`, "/admin/users"],
+    [`/admin/users%23${CORREO}`, "/admin/users"],
+    [`https://vicinomarket.com/buscar%3Fq=pan&lat=${LAT}&lng=${LNG}`, "https://vicinomarket.com/buscar?q=pan"],
+    [`GET /mapa%3Fmodo%3Dcerca%26lat%3D${LAT}%26lng%3D${LNG}`, "GET /mapa?modo=cerca"],
+    [`/buscar%3Flat=${LAT}?q=pan&lng=${LNG}`, "/buscar?q=pan"],
+    [`/login%3Fnext%3D%252Fadmin%252Fusers%253Fq%253D${CORREO}`, "/login?next=%2Fadmin%2Fusers"],
+    // Y dentro del valor de un parametro que no empieza con barra.
+    [`/ir?a=buscar%3Fq%3Dpan%26lat%3D${LAT}`, "/ir?a=buscar%3Fq%3Dpan"],
+  ];
+  for (const [entrada, esperada] of casos) {
+    assert.equal(sanearUrl(entrada), esperada, entrada);
+    assert.equal(sanearUrl(esperada), esperada, "una segunda pasada no cambia nada");
+    sinBusqueda(sanearUrl(entrada));
+  }
+  assert.equal(quitarQuery(`/buscar%3Fq=${CORREO}`), "/buscar");
+  // Un signo que es parte del nombre, y una pregunta de verdad, se quedan como estan.
+  for (const igual of ["/comida/a%2Fb%3Fc", "/comida/pan%231", "/buscar%3Fq=pan", "/buscar?q=%C2%BFd%C3%B3nde%3F", "/50%", "/%3", "/a%3F%"]) {
+    assert.equal(sanearUrl(igual), igual);
+  }
+});
+
+test("un codigo repetido muchas veces delante del ? tampoco deja pasar la query", () => {
+  const limpia = sanearUrl(`/buscar%${"25".repeat(50)}3Flat=${LAT}`);
+  sinBusqueda(limpia);
+});
+
+test("toda llave de larga o corta vida sale de la direccion, se llame como se llame", () => {
+  for (const clave of ["long_lived_token", "LONG_LIVED_TOKEN", "long_lived_access_token", "short_lived_token", "longLivedToken", "page_token", "app_secret", "token"]) {
+    assert.equal(sanearUrl(`/x?a=1&${clave}=LLAVE-SINTETICA&b=2`), "/x?a=1&b=2", clave);
+  }
+  // Lo que solo se parece se queda.
+  assert.equal(sanearUrl("/x?tokens_usados=3&secretaria=1"), "/x?tokens_usados=3&secretaria=1");
+});

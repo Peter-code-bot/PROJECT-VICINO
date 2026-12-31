@@ -124,10 +124,24 @@ test("si ya no falta ninguno por comparar, la alerta que sigue abierta no dice q
   assert.doesNotMatch([titulo, paso, hacer].join(" "), /[Ff]altan|lleva más/);
 });
 
+test("la cuenta que ya no da acceso se explica aparte de los pagos sin comparar, y dice si ya volvió", () => {
+  const sinAcceso = textoDeAlerta("inconsistencia", { motivo: "cuenta_sin_acceso", ordenes: "2" });
+  const yaVolvio = textoDeAlerta("inconsistencia", { motivo: "cuenta_sin_acceso", ordenes: "0" });
+  const otras = [{}, { motivo: "sin_comparar", ordenes: "2" }, { motivo: "sin_comparar", ordenes: "0" }].map((d) => textoDeAlerta("inconsistencia", d));
+  assert.equal(new Set([sinAcceso, yaVolvio, ...otras].map(({ titulo }) => titulo)).size, 5);
+  assert.match(sinAcceso.hacer, /«Vendedores del piloto»/);
+  // Sin cuenta que enseñar, la base la cuelga de una orden; y sale otra si quedan más compras.
+  assert.match(sinAcceso.hacer, /Si solo trae una orden, el vendedor ya no tiene cuenta en VICINO/);
+  assert.match(sinAcceso.hacer, /solo sale otra si quedan más compras sin comparar/);
+  assert.match(comparacion("pagos_revisar_latido"), /v_cuenta\.cuantas > v_ultima\.ordenes/);
+  assert.match(yaVolvio.titulo, /ya volvió a dar acceso/);
+  assert.deepEqual(datosDeAlerta({ motivo: "cuenta_sin_acceso", ordenes: "2" }), ["Motivo: la cuenta ya no da acceso", "Pagos sin comparar: 2"]);
+});
+
 test("cada diferencia que encuentra la comparación se lee en español", () => {
   const cuerpos = comparacion("pagos_anotar_comparacion") + comparacion("pagos_revisar_latido");
   const motivos = [...cuerpos.matchAll(/(?:\bTHEN|'motivo',)\s*'(\w+)'/g)].map(([, motivo]) => motivo!).sort();
-  assert.deepEqual(motivos, ["otra_disputa", "otro_cobrado", "otro_devuelto", "sigue_apartado", "sin_comparar"]);
+  assert.deepEqual(motivos, ["cuenta_sin_acceso", "otra_disputa", "otro_cobrado", "otro_devuelto", "sigue_apartado", "sin_comparar"]);
   const textos = motivos.map((motivo) => datosDeAlerta({ motivo }).join());
   for (const [i, texto] of textos.entries()) assert.doesNotMatch(texto, /_/, motivos[i]);
   assert.equal(new Set(textos).size, motivos.length, "dos motivos dicen lo mismo");
@@ -149,6 +163,7 @@ test("los datos del detalle se leen en español, y lo que no se conoce no sale",
     [{ evento: "pago_capturado" }, ["Cómo se supo: por un aviso de cobro"]],
     [{ operacion_id: NUMERO, codigo: "card_declined" }, ["Motivo del rechazo: card_declined", `Número del movimiento: ${NUMERO}`]],
     [{ evento: "reserva_autorizada" }, ["Cómo se supo: por un aviso de monto apartado"]],
+    [{ evento: "reembolso_fallido" }, ["Cómo se supo: el banco rechazó la devolución después de pedirla"]],
     [{ evento: "reserva_fallida" }, ["Cómo se supo: por un aviso de pago fallido"]],
     [{ codigo: "estado_no_permite" }, ["Motivo del rechazo: el pago ya no admitía ese movimiento"]],
     [{ codigo: "sin_pago_externo" }, ["Motivo del rechazo: la orden no tiene un pago en el procesador"]],
@@ -228,6 +243,16 @@ test("la alerta de los pagos sin comparar no es de una orden: la pagina la expli
     for (const texto of [titulo, paso, hacer, `Pagos sin comparar: ${ordenes}`]) assert.ok(alertas.includes(texto), texto);
     assert.doesNotMatch(alertas, /sin_comparar|inconsistencia|Orden /);
   }
+});
+
+test("la alerta de una cuenta sin acceso dice de que tienda es y cuantas compras son", async () => {
+  const detalle = { motivo: "cuenta_sin_acceso", ordenes: "2" };
+  const html = await pintar([alerta(1, { tipo: "inconsistencia", orden_id: null, cuenta_id: CUENTA, detalle })]);
+  const alertas = html.slice(html.indexOf("Alertas abiertas"), html.indexOf("Reclamos abiertos</h2>"));
+  const { titulo, paso, hacer } = textoDeAlerta("inconsistencia", detalle);
+  for (const texto of [titulo, paso, hacer, "Pagos sin comparar: 2", `Cuenta ${CUENTA}`]) assert.ok(alertas.includes(texto), texto);
+  assert.doesNotMatch(alertas, /cuenta_sin_acceso|inconsistencia/);
+  assert.match(html.slice(html.indexOf("Vendedores del piloto</h2>")), new RegExp(`Cuenta ${CUENTA}`));
 });
 
 /** Una orden en revision y, si hay, la disputa que abrio un banco. Sin pedir solo las abiertas, la base tambien da las cerradas. */

@@ -10,13 +10,15 @@ import { TRUST_LEVELS } from "@vicino/shared";
 
 /** Lo que revisa solicitudes de identidad trata con las dos cosas por oficio. */
 const COLA_DE_IDENTIDAD = "app/admin/verifications/";
+/** Datos inventados y ayudas de las pruebas: no son pantallas. */
+const DE_LAS_PRUEBAS = "lib/pruebas/";
 
 const sinComentarios = (codigo: string) => codigo.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
 const archivos = ["app", "components", "hooks", "lib"].flatMap((carpeta) =>
   readdirSync(carpeta, { recursive: true, encoding: "utf8" })
     .map((ruta) => `${carpeta}/${ruta.replaceAll("\\", "/")}`)
-    .filter((ruta) => /\.tsx?$/.test(ruta) && !/\.test\.tsx?$/.test(ruta) && !ruta.startsWith(COLA_DE_IDENTIDAD))
+    .filter((ruta) => /\.tsx?$/.test(ruta) && !/\.test\.tsx?$/.test(ruta) && !ruta.startsWith(COLA_DE_IDENTIDAD) && !ruta.startsWith(DE_LAS_PRUEBAS))
     .map((ruta) => ({ ruta, codigo: sinComentarios(readFileSync(ruta, "utf8")) })));
 
 const donde = (patron: RegExp) => archivos.filter(({ codigo }) => patron.test(codigo)).map(({ ruta }) => ruta).sort();

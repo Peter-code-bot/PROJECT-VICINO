@@ -1,6 +1,7 @@
 "use client";
 
 import { startTransition, useRef, useState } from "react";
+import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { conTope } from "@/lib/auth/con-tope";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { createCoupon } from "../actions";
@@ -45,10 +46,11 @@ export function CouponForm() {
       className="space-y-4"
     >
       {error && (
-        <div className="rounded-md bg-danger/10 p-3 text-sm text-danger">
+        <div role="alert" className="rounded-md bg-danger/10 p-3 text-sm text-danger">
           {error}
         </div>
       )}
+      <BotonActualizar mensaje={error} />
 
       <div className="space-y-2">
         <label htmlFor="codigo" className="text-sm font-medium">

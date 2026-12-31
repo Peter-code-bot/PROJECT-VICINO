@@ -19,6 +19,7 @@ async function main() {
     'next/navigation': `const router={refresh:()=>window.f.refreshes++,push:p=>window.f.pushes.push(p),prefetch:()=>{}};export const useRouter=()=>router;export const usePathname=()=>'/completar-perfil/ubicacion';export const useSearchParams=()=>new URLSearchParams('camino=comprar');`,
     '@/lib/geo/cobertura': `export const useReglaCobertura=()=>({modo:'pais'});`,
     '@/lib/haptics': `export async function hapticSelection(){}`,
+    '@/lib/observability/reportar': `export const reportarError=()=>{};`,
     '@/hooks/use-mapkit': `export const useMapKit=()=>({isReady:true,isAvailable:true,mapkit:window.f.sdk,retryWaitSeconds:0});`,
     '@/hooks/useGeolocation': `export const STORAGE_KEY='synthetic-location';const setManualPosition=p=>{const f=window.f;if(f.failWrites)return false;const old=f.geo.position;if(!old||old.lat.toFixed(3)!==p.lat.toFixed(3)||old.lng.toFixed(3)!==p.lng.toFixed(3)||old.radius!==p.radius)f.writes.push(p);f.geo={status:'success',position:p};return true;};export const useGeolocation=()=>({state:window.f.geo,setManualPosition,setRadius:()=>{throw new Error('radius must be atomic');}});`,
     '@/lib/geo/apple-geocoder': `export const reverseGeocodeWithApple=async()=>({name:'Puebla sintética',fullName:'Puebla sintética, México'});`,
@@ -204,7 +205,7 @@ async function main() {
       await expect.poll(() => page.evaluate(() => (window as any).f.map().marker.coordinate.latitude)).toBe(19.04);
       await page.getByRole('button', { name: /Usar mi ubicación actual/ }).click();
       await page.evaluate(() => (window as any).f.gps[0].fail({code:1}));
-      await expect(page.getByText('Permiso de ubicación denegado')).toBeVisible();
+      await expect(page.getByText('No tenemos permiso para usar tu ubicación')).toBeVisible();
       assert.deepEqual(await writes(), []); pass('invalid drag restores marker; denied GPS preserves location');
       await page.screenshot({ path: path.join(out, `sheet-${viewport.width}.png`) });
 

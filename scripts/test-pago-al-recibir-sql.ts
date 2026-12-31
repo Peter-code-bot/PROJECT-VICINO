@@ -40,7 +40,7 @@ const PRIMERAS: readonly string[] = [
   CRON_MIGRACION,
 ];
 
-// Las que se pueden repetir: su freno acepta tambien los cuerpos que ellas dejan. Las cuatro ultimas tienen su propia
+// Las que se pueden repetir: su freno acepta tambien los cuerpos que ellas dejan. Las siete ultimas tienen su propia
 // prueba (scripts/test-pagos-<tema>-sql.ts).
 const SE_REPITEN: readonly string[] = [
   RESPUESTA_MIGRACION,
@@ -48,6 +48,9 @@ const SE_REPITEN: readonly string[] = [
   "20261231000400_pagos_pausa_general.sql",
   "20261231000500_pagos_fotos_y_alertas.sql",
   "20261231000900_pagos_comparacion_diaria.sql",
+  "20261231003000_pagos_devoluciones.sql",
+  "20261231003100_pagos_vencimientos_con_tope.sql",
+  "20261231007500_pagos_cuenta_sin_acceso.sql",
 ];
 
 // Lo que las migraciones de pagos crean sin el prefijo pagos_: tras las reversas no queda.

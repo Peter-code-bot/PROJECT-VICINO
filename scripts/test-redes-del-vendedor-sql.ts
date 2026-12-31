@@ -76,7 +76,7 @@ const delAdmin = <T>(funcion: string, argumentos: Fila) => llamar<T>(db, "authen
 
 /** Las dos bandejas de una tienda, sin las columnas de esta migracion ni las de las que siguieron. */
 const canalesDe = (tienda: string, base = db) => filas(`
-  select to_jsonb(w) - array['origen', 'conexion', 'conexion_at', 'convive_con_telefono', 'fuera_de_la_nube_desde', 'fuera_de_la_nube_hasta'] as canal
+  select to_jsonb(w) - array['origen', 'conexion', 'conexion_at', 'conectada_at', 'convive_con_telefono', 'fuera_de_la_nube_desde', 'fuera_de_la_nube_hasta'] as canal
     from public.canales_whatsapp w where negocio_id = $1
   union all
   select to_jsonb(m) - array['origen', 'conexion', 'conexion_at', 'conectada_at'] from public.canales_meta m where negocio_id = $1`, [tienda], base);
@@ -131,9 +131,12 @@ test("lo que el equipo ya conecto sigue igual, y queda dicho que es del equipo",
   assert.equal((await contestar()).phone_number_id, phone);
 });
 
-test("el equipo puede quitar un canal como hoy; si lo conecto la tienda, su llave se va con el", async () => {
+test("el equipo puede quitar un canal como hoy; el que conecto la tienda, si ya lo solto, y su llave se va con el", async () => {
   const [equipo, tienda] = [await conectarPorElEquipo(db), await nuevaTienda(db)];
   const { llave: guardada, canal } = await r.conectar(tienda, "whatsapp", telefono());
+  // Mientras lo tiene ella no se lo quita nadie: desde 20261231001100 tambien lo dice la base.
+  await rechaza(delAdmin("eliminar_canal_whatsapp", { p_canal_id: canal }), "22023", /solo ella lo desconecta/);
+  assert.equal(await r.desconectar(tienda, "whatsapp", canal), true);
   for (const id of [equipo.canal, canal]) {
     await delAdmin("eliminar_canal_whatsapp", { p_canal_id: id });
     assert.deepEqual(await filas("select 1 from public.canales_whatsapp where id = $1", [id]), []);
@@ -698,7 +701,8 @@ test("la revision diaria trae las llaves en uso que llevan 20 horas sin revisar,
 });
 
 test("lo que nadie termina se vence cada 10 minutos, y el servidor tambien puede pedirlo", async () => {
-  assert.deepEqual((await foto(db)).tareas, [TAREA]);
+  assert.deepEqual(recienPuesta.tareas, [TAREA]);
+  assert.ok((await foto(db)).tareas.includes(TAREA), "y sigue, junto a las de las que siguieron");
   const [tienda, cuenta] = [await nuevaTienda(db), pagina()];
   const { viaje: vigente, llave: vigenteLlave } = await r.hastaConfirmar(tienda, "messenger", [cuenta]);
   const { viaje: tarde, llave: tardeLlave } = await r.hastaConfirmar(tienda, "messenger", [cuenta]);

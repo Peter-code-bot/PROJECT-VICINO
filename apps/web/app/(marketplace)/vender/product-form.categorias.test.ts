@@ -147,6 +147,15 @@ test("lo que no existe dice que no está y ofrece Otros Productos una sola vez",
   assert.deepEqual(pantalla.opciones(), []);
 });
 
+test("al editar, una categoría que ya no existe se suelta y la que queda es la principal", async () => {
+  const conOtra = await abrir({ ...VALORES, tipo: "producto", categories: [{ slug: "ya-no-existe", is_primary: true }, { slug: "joyeria", is_primary: false }] }, "edit");
+  assert.deepEqual(conOtra.elegidas(), [{ slug: "joyeria", is_primary: true }]);
+  // Sin ninguna, el campo pide elegir; antes contaba 1/3 con una que no se veía ni se podía quitar.
+  const sola = await abrir({ ...VALORES, tipo: "producto", categories: [{ slug: "ya-no-existe", is_primary: true }] }, "edit");
+  assert.deepEqual(sola.elegidas(), []);
+  assert.match(sola.texto(), /0\/3.*Selecciona una categoría/);
+});
+
 test("la que ya está elegida no se da por perdida", async () => {
   const pantalla = await abrir({ ...VALORES, tipo: "producto", categories: [{ slug: "joyeria", is_primary: true }] });
   await pantalla.buscar("joyeria");

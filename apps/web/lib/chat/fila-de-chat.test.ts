@@ -106,6 +106,16 @@ test("el ultimo mensaje va en su propio renglon, recortado, debajo de la publica
   }
 });
 
+test("las etiquetas del cliente salen en la fila, con cuenta y sin ella, y nunca en un atributo", () => {
+  const conEtiquetas = { ...chatCon({ titulo: "Orden de tacos" }), etiquetas: ["Mayoreo", "Vecina", "Apartado"] };
+  for (const cuenta of [undefined, CUENTA]) {
+    const html = pintar(conEtiquetas, cuenta);
+    assert.match(html, /Etiquetas: Mayoreo, Vecina, Apartado<\/span>/);
+    assert.match(html, /\+1<\/span>/);
+    assert.doesNotMatch(html, /<[^>]*Mayoreo[^>]*>/);
+  }
+});
+
 test("el mensaje sale una sola vez y nunca en un atributo, que si llega a los registros de clics", () => {
   const html = pintar(chatCon({ titulo: "Orden de tacos" }, "¿Siguen abiertos?"));
   assert.equal(html.split("¿Siguen abiertos?").length, 2);

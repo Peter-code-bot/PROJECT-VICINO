@@ -177,9 +177,19 @@ const OPERADORES: Record<string, (columna: string, n: number) => string> = {
 function consulta(tabla: string, url: string): { sql: string; valores: unknown[] } {
   const donde: string[] = [];
   const valores: unknown[] = [];
+  let columnas = "*";
   let orden = "";
+  let tope = "";
   for (const [columna, valor] of new URL(url).searchParams) {
-    if (columna === "select") continue;
+    if (columna === "select") {
+      // Una columna que la base no tiene tiene que fallar, como en la de verdad. Lo de otra tabla o con otro nombre va con todas.
+      if (/^[\w,]+$/.test(valor)) columnas = valor;
+      continue;
+    }
+    if (columna === "limit") {
+      tope = ` limit ${Number(valor)}`;
+      continue;
+    }
     if (columna === "order") {
       orden = ` order by ${valor.replace(".", " ")}`;
       continue;
@@ -189,7 +199,7 @@ function consulta(tabla: string, url: string): { sql: string; valores: unknown[]
     valores.push(operador === "in" ? contra.slice(1, -1).split(",") : contra);
     donde.push(comparar(columna, valores.length));
   }
-  return { sql: `select * from public.${tabla}${donde.length > 0 ? ` where ${donde.join(" and ")}` : ""}${orden}`, valores };
+  return { sql: `select ${columnas} from public.${tabla}${donde.length > 0 ? ` where ${donde.join(" and ")}` : ""}${orden}${tope}`, valores };
 }
 
 /** Una sesion de quien acaba de entrar: es lo que pide borrar la cuenta. */
@@ -205,10 +215,15 @@ export interface Acciones {
   confirmarConexion(comprobante: unknown, cuenta: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
   comprobarConexion(red: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
   desconectarConexion(red: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
+  quitarConexion(red: unknown, canal: unknown): Promise<{ conexion: ConexionDeRed } | { error: string }>;
 }
 type Conexiones = typeof import("../../apps/web/lib/redes/conexiones");
 type AccionesDelPanel = typeof import("../../apps/web/app/admin/redes/actions") & typeof import("../../apps/web/app/admin/whatsapp/actions");
 type Habilitadas = typeof import("../../apps/web/app/admin/redes/tiendas-habilitadas");
+type AccionesDeBorrado = typeof import("../../apps/web/app/admin/redes/acciones-de-borrado");
+type Solicitudes = typeof import("../../apps/web/app/admin/redes/solicitudes-de-borrado");
+/** Lo que el equipo puede tocar en el panel, y lo que lee. */
+type Panel = AccionesDelPanel & AccionesDeBorrado & Solicitudes & { habilitadas: () => ReturnType<Habilitadas["tiendasHabilitadas"]> };
 const RUTAS = {
   "/api/redes/boleto": ["app/api/redes/boleto/route.ts", {}],
   "/api/redes/vuelta": ["app/api/redes/vuelta/route.ts", {}],
@@ -401,13 +416,15 @@ export async function encender(
   }
 
   /** El panel del equipo, con las dos bandejas encendidas y la sesion de ese navegador. */
-  async function enElPanel<T>(navegador: Navegador, hacer: (panel: AccionesDelPanel & { habilitadas: () => ReturnType<Habilitadas["tiendasHabilitadas"]> }) => Promise<T>): Promise<T> {
-    const [acciones, deWhatsApp, { tiendasHabilitadas }] = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: "1", [BANDEJA_DE_WHATSAPP]: "1" }, () => Promise.all([
+  async function enElPanel<T>(navegador: Navegador, hacer: (panel: Panel) => Promise<T>): Promise<T> {
+    const [acciones, deWhatsApp, { tiendasHabilitadas }, deBorrado, solicitudes] = await conEntorno({ [BANDERA]: bandera, [BANDEJA]: "1", [BANDEJA_DE_WHATSAPP]: "1" }, () => Promise.all([
       cargarReal<AccionesDelPanel>("app/admin/redes/actions.ts", opciones),
       cargarReal<AccionesDelPanel>("app/admin/whatsapp/actions.ts", opciones),
       cargarReal<Habilitadas>("app/admin/redes/tiendas-habilitadas.ts", opciones),
+      cargarReal<AccionesDeBorrado>("app/admin/redes/acciones-de-borrado.ts", opciones),
+      cargarReal<Solicitudes>("app/admin/redes/solicitudes-de-borrado.ts", opciones),
     ]));
-    return enMisRedes(navegador, async () => hacer({ ...acciones, ...deWhatsApp, habilitadas: async () => tiendasHabilitadas((await createClient()) as never) }));
+    return enMisRedes(navegador, async () => hacer({ ...acciones, ...deWhatsApp, ...deBorrado, ...solicitudes, habilitadas: async () => tiendasHabilitadas((await createClient()) as never) }));
   }
 
   /** La revision de cada dia, como la pide el reloj de Vercel. `aLaVez`: cuantas corridas empiezan juntas. */
@@ -422,7 +439,7 @@ export async function encender(
 
   /** Las tres redes como las ensena la pagina a quien tiene esa sesion. */
   const verMisRedes = (navegador: Navegador): Promise<ConexionDeRed[]> => enMisRedes(navegador, async () =>
-    conexiones.conexionesDe(await conexiones.leerCanales((await createClient()) as never, sesion()!)));
+    conexiones.conexionesDe(await conexiones.leerLasSuyas((await createClient()) as never, sesion()!)));
 
   return { pedir, visitar, enMisRedes, enElPanel, verMisRedes, darDeBaja, revisar, sentry, pases, argumentos, peticiones, revalidadas };
 }

@@ -4,9 +4,12 @@ import * as Sentry from "@sentry/nextjs";
 import { publicProfileName } from "@vicino/shared";
 import { Pencil, Stamp } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { catalogFailure } from "@/lib/catalogo/estado-consulta";
 import { resumenNegocio } from "@/lib/lealtad/datos";
 import type { ResumenNegocio } from "@/lib/lealtad/esquemas";
+import { disponibilidadWallet } from "@/lib/wallet/config";
 import { TarjetaLealtad } from "@/components/lealtad/tarjeta-lealtad";
+import { CatalogQueryState } from "@/components/shared/catalog-query-state";
 import { EstadoPrograma } from "./estado-programa";
 import { ConfirmarCanjeForm } from "./confirmar-canje-form";
 import { ActividadLista } from "./actividad-lista";
@@ -29,11 +32,13 @@ export default async function LealtadPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login?next=/seller/lealtad");
 
-  const { data: perfil } = await supabase
+  const { data: perfil, error: falloPerfil } = await supabase
     .from("profiles")
     .select("nombre, nombre_negocio, es_vendedor, seller_type")
     .eq("id", user.id)
     .maybeSingle();
+  // Solo es el nombre de la tarjeta de muestra: sin el, la pantalla sigue sirviendo.
+  if (falloPerfil) Sentry.captureException(falloPerfil, { tags: { surface: "seller_lealtad", query: "profiles" } });
   const negocio = publicProfileName(perfil, "Mi negocio");
 
   let resumen: ResumenNegocio;
@@ -44,9 +49,7 @@ export default async function LealtadPage() {
     return (
       <div className="space-y-3">
         <h1 className="text-xl font-bold">Tarjeta de lealtad</h1>
-        <p className="text-sm text-[color:var(--fg-muted)]">
-          No pudimos cargar tu programa. Revisa tu conexión e inténtalo de nuevo.
-        </p>
+        <CatalogQueryState failure={catalogFailure(error)} section="tu programa" />
       </div>
     );
   }
@@ -156,6 +159,13 @@ export default async function LealtadPage() {
   );
 }
 
+/** Dónde queda la tarjeta de quien compra: solo se nombra la cartera que ya funciona. */
+function dondeSeGuarda(): string {
+  const { apple, google } = disponibilidadWallet();
+  const carteras = [apple && "Apple Wallet", google && "Google Wallet"].filter(Boolean);
+  return carteras.length > 0 ? `La tarjeta se guarda en ${carteras.join(" o ")}.` : "La tarjeta queda en su cuenta de VICINO.";
+}
+
 function SinPrograma() {
   return (
     <div className="space-y-6 animate-fade-in-up">
@@ -163,7 +173,7 @@ function SinPrograma() {
         <h1 className="text-xl font-bold">Tarjeta de lealtad</h1>
         <p className="text-sm text-[color:var(--fg-muted)]">
           Premia a quienes te compran seguido: cada compra confirmada en VICINO suma un sello y, al completar la meta,
-          el cliente canjea el premio contigo. La tarjeta se guarda en Apple Wallet o Google Wallet.
+          el cliente canjea el premio contigo. {dondeSeGuarda()}
         </p>
       </div>
       <div className="space-y-4 rounded-[var(--r-xl)] bg-[color:var(--sidebar-bg)] p-5">

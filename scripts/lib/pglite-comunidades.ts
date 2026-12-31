@@ -228,7 +228,7 @@ function finDeFuncion(texto: string, desde: number): number | null {
  * lanza); con `public.` tambien encuentra la definicion sin esquema. null si
  * no esta.
  */
-function extraerFuncionTalCual(sql: string, nombre: string): string | null {
+export function extraerFuncionTalCual(sql: string, nombre: string): string | null {
   const partes = /^([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)$/i.exec(nombre);
   if (!partes?.[1] || !partes[2]) {
     throw new Error(`extraerFuncion: "${nombre}" debe ir como esquema.funcion`);

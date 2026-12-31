@@ -79,7 +79,7 @@ export default async function ListingsPage() {
                 <div className="flex flex-1 flex-col min-w-0 space-y-1">
                   <Link
                     href={ruta}
-                    className="font-bold text-sm sm:text-base text-[color:var(--fg)] hover:underline truncate uppercase tracking-wide"
+                    className="font-bold text-sm sm:text-base text-[color:var(--fg)] hover:underline line-clamp-2 break-words uppercase tracking-wide"
                   >
                     {p.titulo}
                   </Link>

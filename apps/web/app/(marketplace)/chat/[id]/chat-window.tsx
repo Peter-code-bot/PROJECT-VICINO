@@ -28,6 +28,7 @@ import { sendMessage } from "../actions";
 import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { attributionCaptureEnabled } from "@/lib/atribucion/flags";
 import { hapticMedium } from "@/lib/haptics";
+import { nuevoUuid } from "@/lib/nuevo-uuid";
 import { sinLanzar } from "@/lib/sin-lanzar";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
 import { useInfiniteCursor } from "@/hooks/use-infinite-cursor";
@@ -46,6 +47,7 @@ import { ChatSalesHistoryDrawer } from "./chat-sales-history-drawer";
 import { SaleConfirmationForm, olvidarVentasEnDuda } from "./sale-confirmation-form";
 import { ChatProductSelector } from "./chat-product-selector";
 import { AvisoDeVenta, BotonVolverAPedir } from "./venta-vencida";
+import { FotoDelProducto } from "./foto-del-producto";
 import { UnidadEnElChat } from "./unidad-en-el-chat";
 import { productoElegible, reconciliarProducto, type ProductoActivoChat, type ProductoChat } from "@/lib/chat/producto-activo";
 import { elegirProducto } from "@/lib/chat/producto-del-chat";
@@ -118,6 +120,7 @@ interface Message {
   intent_status?: string | null;
   publicacion_id?: string | null;
   sale_confirmation_id?: string | null;
+  clave_idempotencia?: string | null;
   /** Solo en los globos que aun no son un mensaje guardado (id temp-). */
   envio?: Envio;
 }
@@ -504,7 +507,7 @@ export function ChatWindow({
   const [recovery, setRecovery] = useState<"recovering" | "pending" | "more" | "synced" | "denied">("synced");
   const [liveConnection, setLiveConnection] = useState<"connecting" | "connected" | "pending">("connecting");
   useLayoutEffect(() => {
-    // Un «No se envió» que se cambio por su mensaje si habia salido: que no vuelva a la caja.
+    // Un globo que fallo y se cambio por su mensaje porque si habia salido: que no vuelva a la caja.
     for (const { id, envio } of messages.length > 0 ? messagesRef.current : []) {
       if (envio?.fallo && !messages.some((m) => m.id === id)) terminarEnvio(currentUserId, chatId, id, true);
     }
@@ -534,12 +537,12 @@ export function ChatWindow({
   function mandar({ id: tempId, texto, attachments, envio }: Message) {
     mandadosRef.current++;
     const llamada = sinLanzar(
-      acciones.enviar(chatId, texto, leerAdjuntos(attachments), envio?.inquiryProduct ?? null, envio?.replyMessageId ?? null),
+      acciones.enviar(chatId, texto, leerAdjuntos(attachments), envio?.inquiryProduct ?? null, envio?.replyMessageId ?? null, envio?.clave ?? null),
       SIN_CONFIRMAR,
     ).then((resultado) => {
       const id = idGuardado(resultado);
       if (id) guardadosRef.current.set(id, tempId);
-      // Contesto despues del tope, con el globo ya en «No se envió».
+      // Contesto despues del tope, con el globo ya en «Reintentar».
       if (id && !inFlightSendsRef.current.has(tempId)) confirmar(tempId, id);
       return resultado;
     });
@@ -992,6 +995,8 @@ export function ChatWindow({
     // do not collide. Math.random suffix guards against same-millisecond
     // multiple sends from a fast user.
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    // Viaja con el globo: «Reintentar» manda la misma y el mensaje se guarda una sola vez.
+    const clave = nuevoUuid();
 
     const globoCon = (attachments: ChatAttachment[]): Message => ({
       id: tempId,
@@ -1006,7 +1011,7 @@ export function ChatWindow({
       created_at: new Date().toISOString(),
       leido_por_comprador: isBuyer,
       leido_por_vendedor: !isBuyer,
-      envio: { desde: recoveredCursorRef.current, inquiryProduct: inquiryProductId, replyMessageId, fallo: null },
+      envio: { desde: recoveredCursorRef.current, inquiryProduct: inquiryProductId, replyMessageId, clave, fallo: null },
     });
     const mandarCon = (attachments: ChatAttachment[]) => sendMutation.mutate({ otraVez: false, globo: globoCon(attachments) });
 
@@ -1260,11 +1265,9 @@ export function ChatWindow({
           )}
         >
           <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[color:var(--bg-elev-2)] shadow-[inset_0_0_0_1px_var(--border)]">
-            {product.imagen_principal ? (
-              <img src={posterUrl(product.imagen_principal)} alt="" className="h-full w-full object-cover" />
-            ) : (
+            <FotoDelProducto src={product.imagen_principal && posterUrl(product.imagen_principal)}>
               <span className="text-xs text-[color:var(--fg-muted)]">{inicialDeNombre(product.titulo, "")}</span>
-            )}
+            </FotoDelProducto>
           </div>
           <div className="min-w-0 flex-1">
             <p className="line-clamp-2 text-sm font-semibold text-[color:var(--fg)]">{product.titulo}</p>
@@ -1403,7 +1406,8 @@ export function ChatWindow({
                 {msg.envio?.fallo && (
                   <div role="alert" className="mt-1 flex flex-wrap items-center justify-end gap-x-3 text-xs">
                     {msg.envio.fallo.motivo && <p className="w-full">{msg.envio.fallo.motivo}</p>}
-                    <span className="font-semibold">No se envió</span>
+                    {/* Sin motivo se corto o no contesto: pudo salir. «Reintentar» lo busca antes de mandarlo otra vez. */}
+                    <span className="font-semibold">{msg.envio.fallo.motivo ? "No se envió" : "No pudimos confirmar si se envió"}</span>
                     <button type="button" className="min-h-11 min-w-11 font-semibold underline underline-offset-2"
                       onClick={(event) => {
                         if (inFlightSendsRef.current.has(msg.id)) return;
@@ -1448,11 +1452,8 @@ export function ChatWindow({
                   <MoreVertical size={14} aria-hidden="true" />
                 </button>
               ) : (
-                // Botón de reportar mensaje. Visible siempre con baja opacidad,
-                // se intensifica al hover. Patrón cross-platform (evita
-                // colisión con long-press nativo de Capacitor en Android).
-                // TODO(capacitor): si en device real este UX no encaja, migrar
-                // a long-press con bloqueo de selección nativa.
+                // Siempre a la vista, con baja opacidad. No va al dejar
+                // presionado: ahí el teléfono selecciona el texto.
                 <ReportMenuButton
                   targetType="message"
                   targetId={msg.id}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, startTransition } from "react";
+import { useEffect, useRef, useState, startTransition } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "framer-motion";
@@ -8,12 +8,19 @@ import { toast } from "sonner";
 import { X, Loader2, LocateFixed } from "lucide-react";
 import { BotonActualizar } from "@/components/shared/boton-actualizar";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import { editarCentro } from "@/app/(marketplace)/comunidades/actions";
 import { sinLanzar } from "@/lib/sin-lanzar";
+import { SIN_PERMISO_PARA_EL_CENTRO } from "@/lib/textos-de-error";
+import { bajarPestana } from "@/components/home/pestana-diferida";
 import { MENSAJE_GENERICO } from "@/lib/comunidades/errores";
 import type { CentroComunidad } from "@/lib/comunidades/tipos";
 
-const CentroMap = dynamic(() => import("./centro-map"), {
+const bajarMapa = bajarPestana(() => import("./centro-map").then((m) => m.default), {
+  aviso: "No pudimos cargar el mapa. Revisa tu conexión e intenta de nuevo, o usa tu ubicación actual.",
+  action: "comunidad_centro",
+});
+const CentroMap = dynamic(() => bajarMapa().then((Mapa) => ({ default: Mapa })), {
   ssr: false,
   loading: () => (
     <div className="flex h-[240px] items-center justify-center rounded-2xl bg-[color:var(--card-2)]">
@@ -76,6 +83,9 @@ export function MoverCentroSheet({ open, onClose, communityId, centro, onMovido 
     return () => document.removeEventListener("keydown", esc);
   }, [open, onClose, guardando]);
 
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(mounted && open, ventanaRef);
+
   // Un punto con coordenadas no finitas llegaria a la RPC como NaN y volveria
   // como un error de validacion sin nada que senalar en el mapa.
   const puntoValido = Number.isFinite(punto.lat) && Number.isFinite(punto.lng);
@@ -95,7 +105,7 @@ export function MoverCentroSheet({ open, onClose, communityId, centro, onMovido 
       },
       (err) => {
         setBuscandoGps(false);
-        setError(err.code === 1 ? "Permiso de ubicación denegado" : "No se pudo obtener tu ubicación");
+        setError(err.code === 1 ? SIN_PERMISO_PARA_EL_CENTRO : "No se pudo obtener tu ubicación");
       },
       { enableHighAccuracy: false, timeout: 8000, maximumAge: 300_000 },
     );
@@ -140,12 +150,13 @@ export function MoverCentroSheet({ open, onClose, communityId, centro, onMovido 
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
             onClick={guardando ? undefined : onClose}
-            className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm md:left-64"
+            className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm menu-lateral:left-64"
             aria-hidden
           />
-          <div className="pointer-events-none fixed inset-0 z-[100] flex items-end md:left-64" data-modal-open="true">
+          <div className="pointer-events-none fixed inset-0 z-[100] flex items-end menu-lateral:left-64" data-modal-open="true">
             <motion.div
               key="sheet"
+              ref={ventanaRef}
               role="dialog"
               aria-modal="true"
               aria-label="Mover el centro de la comunidad"
@@ -169,7 +180,7 @@ export function MoverCentroSheet({ open, onClose, communityId, centro, onMovido 
                   onClick={onClose}
                   disabled={guardando}
                   aria-label="Cerrar"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--card-2)] transition-colors hover:bg-[color:var(--border)]/20"
+                  className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[color:var(--card-2)] transition-colors hover:bg-[color:var(--border)]/20 after:absolute after:-inset-0.5 after:content-['']"
                 >
                   <X size={18} className="text-[color:var(--fg-muted)]" />
                 </button>

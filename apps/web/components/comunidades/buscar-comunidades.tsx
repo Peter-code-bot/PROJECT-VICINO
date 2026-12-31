@@ -156,14 +156,20 @@ function lineaDeEstado(texto: string, buscado: string | null, items: ComunidadCe
 }
 
 /** Una lista de Descubrir que no se pudo leer: por qué, y cómo pedirla otra vez. */
-export function Fallo({ error, onReintentar }: { error: string; onReintentar: () => void }) {
+export function Fallo({ error, reintentando = false, onReintentar }: { error: string; reintentando?: boolean; onReintentar: () => void }) {
   return (
     <div className="space-y-3 py-10 text-center">
       <p role="alert" className="text-sm text-[color:var(--fg-muted)]">{error}</p>
       <BotonActualizar mensaje={error} />
       {!pideActualizar(error) && (
-        <button type="button" onClick={onReintentar} className="min-h-12 px-4 text-sm font-semibold text-[color:var(--fg)] underline">
-          Reintentar
+        // Sin `disabled`: le quitaria el foco a quien usa teclado o lector de pantalla.
+        <button
+          type="button"
+          aria-disabled={reintentando}
+          onClick={() => { if (!reintentando) onReintentar(); }}
+          className="min-h-12 px-4 text-sm font-semibold text-[color:var(--fg)] underline"
+        >
+          {reintentando ? "Reintentando…" : "Reintentar"}
         </button>
       )}
     </div>

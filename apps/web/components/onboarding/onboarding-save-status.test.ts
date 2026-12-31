@@ -21,6 +21,15 @@ test("mientras guarda, lo dice sin ocupar sitio", async () => {
   assert.match(html, /^<div data-onboarding-save-status="true" class="relative h-0"><p role="status" class="[^"]*\babsolute\b[^"]*">Guardando tu avance…<\/p><\/div>$/);
 });
 
+test("con la letra del teléfono al 180 % sigue cabiendo en el hueco: no toca la descripción de arriba", async () => {
+  const clases = (await pintar({ pending: 1 })).match(/<p [^>]*class="([^"]*)"/)?.[1] ?? "";
+  // La letra crece con el teléfono; el hueco (mt-6, 24 px) y la separación de abajo (2 px), no.
+  assert.match(clases, /\bbottom-0\.5\b/);
+  assert.match(clases, /\btext-xs\b/);
+  assert.match(clases, /\bleading-none\b/);
+  assert.ok(2 + 12 * 1.8 < 24);
+});
+
 test("lo que pide hacer algo sí ocupa su sitio, arriba de la pregunta", async () => {
   const fallo = await pintar({ pending: 1, error: "No pudimos guardar." });
   assert.match(fallo, /Hay pasos pendientes de guardar\./);

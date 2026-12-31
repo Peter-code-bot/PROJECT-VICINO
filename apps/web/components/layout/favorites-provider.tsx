@@ -26,7 +26,8 @@ import {
  * `ready` distingue "no hay favoritos" de "no hay proveedor". Sin esa
  * distincion, montar una tarjeta fuera del layout dejaria el corazon
  * apagado para siempre sin que nada lo delate — justo el tipo de fallo
- * silencioso que estamos quitando del producto.
+ * silencioso que estamos quitando del producto. Tampoco esta listo si la
+ * lista no se pudo leer: cada corazon se queda con lo que sepa su pantalla.
  */
 interface FavoritesValue {
   has: (productId: string) => boolean;
@@ -50,7 +51,8 @@ export function FavoritesProvider({
   initialIds,
   children,
 }: {
-  initialIds: readonly string[];
+  /** null: no se pudieron leer. */
+  initialIds: readonly string[] | null;
   children: ReactNode;
 }) {
   const locks = useRef(new Set<string>());
@@ -65,15 +67,17 @@ export function FavoritesProvider({
     locks.current.delete(id);
     setPendingIds(new Set(locks.current));
   }, []);
-  const [ids, setIds] = useState<ReadonlySet<string>>(
-    () => new Set(initialIds),
+  const [ids, setIds] = useState<ReadonlySet<string> | null>(
+    () => initialIds && new Set(initialIds),
   );
+  // No se pudieron leer al abrir y llegaron en una pintada posterior del marco.
+  if (!ids && initialIds) setIds(new Set(initialIds));
 
   // Set nuevo en cada cambio, nunca mutacion del anterior: React compara por
   // identidad y un .add() sobre el mismo Set no volveria a renderizar.
   const setFavorite = useCallback((productId: string, value: boolean) => {
     setIds((prev) => {
-      if (prev.has(productId) === value) return prev;
+      if (!prev || prev.has(productId) === value) return prev;
       const next = new Set(prev);
       if (value) next.add(productId);
       else next.delete(productId);
@@ -83,9 +87,9 @@ export function FavoritesProvider({
 
   const value = useMemo<FavoritesValue>(
     () => ({
-      has: (productId: string) => ids.has(productId),
+      has: (productId: string) => ids?.has(productId) ?? false,
       setFavorite,
-      ready: true,
+      ready: ids !== null,
       pending: (id: string) => pendingIds.has(id),
       acquire,
       release,

@@ -32,10 +32,11 @@ const DATOS = {
 
 const FICHAS = new Map([["ana", { etiquetas: ["Mayoreo"], recordarEl: null, recordarQue: "" }]]);
 
-async function pintar(cambios: Partial<Record<"redes" | "whatsapp" | "visibleChats", object | null>> = {}) {
+async function pintar(cambios: Partial<Record<"redes" | "whatsapp" | "visibleChats", object | null>> = {}, { cuentas = [] as string[] } = {}) {
   const enVivo: unknown[] = [];
   const pideFichas: boolean[] = [];
   const lee: string[] = [];
+  const bandejas: Array<{ chatsDeActiva: Array<{ id: string; etiquetas?: string[] }> }> = [];
   const { ChatList } = await cargarReal<{ ChatList: (props: object) => ReturnType<typeof createElement> }>("app/(marketplace)/chat/chat-list.tsx", {
     stubs: {
       "next/navigation": { useRouter: () => ({}), useSearchParams: () => new URLSearchParams(), usePathname: () => "/chat" },
@@ -44,7 +45,15 @@ async function pintar(cambios: Partial<Record<"redes" | "whatsapp" | "visibleCha
         DataRetry: () => null,
         useSessionData: (clave: string) => (lee.push(clave), { data: { ...DATOS, ...cambios }, userId: "yo", updatedAt: 1 }),
       },
-      "@/lib/cuentas/use-cuentas": { useCuentas: () => [] },
+      "@/lib/cuentas/use-cuentas": {
+        useCuentas: () => cuentas.map((userId) => ({ userId, nombre: userId, email: null, username: null, foto: null, accessToken: "t", refreshToken: "r", ultimoUso: 1 })),
+      },
+      "@/lib/chat/bandeja-unificada": { bandejaUnificadaActiva: () => cuentas.length > 0 },
+      "@/components/chat/bandeja-unificada": {
+        AvisoDeCuenta: () => null,
+        BandejaUnificada: (props: (typeof bandejas)[number]) => (bandejas.push(props), null),
+        useVencidas: () => ({ vencidas: [], avisar: () => {} }),
+      },
       "@/hooks/use-fichas-de-clientes": { useFichasDeClientes: (_quien: string, vende: boolean) => (pideFichas.push(vende), vende ? FICHAS : new Map()) },
       "./actions": {},
       "@/app/(marketplace)/chat/actions": {},
@@ -52,7 +61,7 @@ async function pintar(cambios: Partial<Record<"redes" | "whatsapp" | "visibleCha
     },
   });
   const html = renderToStaticMarkup(createElement(ChatList, {}));
-  return { html, enVivo, pideFichas, lee, hilos: [...html.matchAll(/href="(\/chat\/[^"]+)"/g)].map((enlace) => enlace[1]) };
+  return { html, enVivo, pideFichas, lee, bandejas, hilos: [...html.matchAll(/href="(\/chat\/[^"]+)"/g)].map((enlace) => enlace[1]) };
 }
 
 test("las de cada red salen entre los chats, la mas reciente arriba, y cada una abre su hilo", async () => {
@@ -88,17 +97,28 @@ test("sin una cuenta conectada no se escucha nada de esas redes", async () => {
   assert.deepEqual((await pintar({ redes: null })).enVivo, [{ negocioId: "yo" }]);
 });
 
+/** Pone el interruptor de las etiquetas mientras dura la prueba. */
+function conEtiquetas(valor: string | undefined, contexto: { after(hacer: () => void): void }) {
+  const BANDERA = "NEXT_PUBLIC_VICINO_FICHAS_DE_CLIENTE";
+  const antes = process.env[BANDERA];
+  const poner = (v: string | undefined) => { if (v === undefined) delete process.env[BANDERA]; else process.env[BANDERA] = v; };
+  poner(valor);
+  contexto.after(() => poner(antes));
+}
+
 const VENDO = [{ ...DATOS.visibleChats[0], comprador: { id: "ana", nombre: "Ana", foto: null }, vendedor: { id: "yo", nombre: "Yo", foto: null } }];
 for (const [valor, encendidas] of [["1", true], [undefined, false]] as const) {
   test(`las etiquetas de los clientes, ${encendidas ? "encendidas: quien vende las ve y filtra por ellas" : "apagadas: ni se piden ni se ven"}`, async (contexto) => {
-    const BANDERA = "NEXT_PUBLIC_VICINO_FICHAS_DE_CLIENTE";
-    const antes = process.env[BANDERA];
-    const poner = (v: string | undefined) => { if (v === undefined) delete process.env[BANDERA]; else process.env[BANDERA] = v; };
-    poner(valor);
-    contexto.after(() => poner(antes));
+    conEtiquetas(valor, contexto);
     const { html, pideFichas } = await pintar({ visibleChats: VENDO });
     assert.deepEqual([...new Set(pideFichas)], [encendidas]);
     assert.equal(html.includes("Filtrar por etiqueta"), encendidas);
     assert.equal(html.includes("Mayoreo"), encendidas);
   });
 }
+
+test("con varias cuentas en el teléfono, la bandeja recibe los chats de la activa con sus etiquetas", async (contexto) => {
+  conEtiquetas("1", contexto);
+  const { bandejas } = await pintar({ visibleChats: [...VENDO, DATOS.visibleChats[0]!] }, { cuentas: ["yo", "otra-cuenta"] });
+  assert.deepEqual(bandejas.at(-1)!.chatsDeActiva.map(({ etiquetas }) => etiquetas), [["Mayoreo"], undefined]);
+});

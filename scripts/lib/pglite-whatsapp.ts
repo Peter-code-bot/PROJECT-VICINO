@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { sinCargar as sinCargarDe } from "./migraciones.mjs";
-import { extraerFuncion } from "./pglite-comunidades";
+import { extraerFuncion, extraerFuncionTalCual } from "./pglite-comunidades";
 
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 export const delRepo = async (ruta: string) => (await readFile(path.join(RAIZ, ruta), "utf8")).replaceAll("\r\n", "\n");
@@ -20,8 +20,14 @@ export const reversion = (nombre: string) => delRepo(`docs/rollback/${nombre}_ro
 
 /** Las de la bandeja que ya existian antes de atender a quien no ensena su numero. */
 export const BASE = ["20261217100000_bandeja_whatsapp", "20261222003000_whatsapp_envio_y_cierre", "20261223235500_whatsapp_estado_por_id_propio"];
-/** Las que siguen a la de lo que se contesta desde el telefono: la ultima vuelve a escribir el webhook, y necesita las otras dos. */
-export const HASTA_HOY = ["20261222235500_bandeja_meta", "20261228000000_redes_del_vendedor", "20261231000600_redes_whatsapp_al_dia"];
+const BORRAR = "20261231001100_borrar_en_las_redes";
+/** Las que siguen a la de lo que se contesta desde el telefono: dos vuelven a escribir el webhook, y necesitan las otras. */
+export const HASTA_HOY = [
+  "20261222235500_bandeja_meta", "20261223235800_redes_edicion_y_visto", "20261228000000_redes_del_vendedor",
+  "20261228001000_redes_soltar_una_cuenta", "20261229000300_avisos_de_meta", "20261231000600_redes_whatsapp_al_dia", BORRAR,
+  "20261231004400_whatsapp_leida_con_la_cuenta_suspendida",
+  "20261231004500_redes_respuestas_automaticas",
+];
 
 const LA_BANDEJA = /^public\.(?:(?:ingerir_webhook|preparar_envio|cerrar_envio)_whatsapp|whatsapp_\w+)$/;
 /** Las migraciones que escriben una de esas funciones y no se cargaron: con una que falte se prueba la de antes. */
@@ -60,6 +66,12 @@ const PRESTADAS = [
   ["20261003213000_identidad_publica_modo_tienda", "public.profile_public_name"],
 ] as const;
 
+/** Dos que tambien cambia la de borrar, de migraciones que aqui no se cargan. Letra por letra: si no son las que reviso, se detiene. */
+const ANTES_DE_BORRAR = [
+  ["20261223160000_bitacora_comunidades_y_whatsapp", "public.eliminar_canal_whatsapp"],
+  ["20261223233000_baja_conserva_disputas", "public.delete_user_data"],
+] as const;
+
 export type Fila = Record<string, unknown>;
 
 /** Quien escribe: con su numero, con el identificador que le da Meta, o con los dos. */
@@ -88,7 +100,13 @@ export async function crearBandeja(migraciones: string[]) {
   await db.exec(ENTORNO);
   await db.query("INSERT INTO vault.decrypted_secrets (name, decrypted_secret) VALUES ('whatsapp_app_secret', $1)", [secreto]);
   for (const [archivo, funcion] of PRESTADAS) await db.exec(extraerFuncion(await migracion(archivo), funcion) ?? `falta ${funcion}`);
-  for (const nombre of migraciones) await db.exec(`BEGIN; ${await migracion(nombre)} COMMIT;`);
+  for (const nombre of migraciones) {
+    if (nombre === BORRAR) {
+      for (const [archivo, funcion] of ANTES_DE_BORRAR) await db.exec(extraerFuncionTalCual(await migracion(archivo), funcion) ?? `falta ${funcion}`);
+      await db.exec("REVOKE ALL ON FUNCTION public.delete_user_data(uuid) FROM PUBLIC, anon, authenticated;");
+    }
+    await db.exec(`BEGIN; ${await migracion(nombre)} COMMIT;`);
+  }
 
   const filas = async (sql: string, params: unknown[] = []) => (await db.query<Fila>(sql, params)).rows;
 

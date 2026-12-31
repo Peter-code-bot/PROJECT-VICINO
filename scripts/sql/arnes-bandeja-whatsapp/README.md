@@ -33,8 +33,10 @@ lados toman el mismo candado), ventana de 24 h, ritmo, cuenta suspendida, marcar
 desconectar un canal (cascada), FK compuestas, las cuatro purgas y que borrar el
 perfil del negocio (lo que hace `delete_user_data` al final) no deja nada de su bandeja.
 
-Dos partes tienen ademas su propia prueba, con todos los casos: quien no ensena su numero
-(`pnpm exec tsx scripts/test-whatsapp-sin-numero-sql.ts`) y lo que se contesta desde el
-telefono, lo editado y lo eliminado (`pnpm exec tsx scripts/test-whatsapp-telefono-sql.ts`).
+Tres partes tienen ademas su propia prueba, con todos los casos: quien no ensena su numero
+(`pnpm exec tsx scripts/test-whatsapp-sin-numero-sql.ts`), lo que se contesta desde el
+telefono, lo editado y lo eliminado (`pnpm exec tsx scripts/test-whatsapp-telefono-sql.ts`), y los
+avisos guardados cuando se quita un numero o se borra una conversacion
+(`pnpm exec tsx scripts/test-borrar-avisos-de-whatsapp-sql.ts`).
 
 Hasta el 16-dic-2026 usaba `embedded-postgres` + `pg`, instalados aparte con npm.

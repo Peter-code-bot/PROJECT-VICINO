@@ -32,7 +32,7 @@ async function main(){
   '@/components/auth/auth-link':`export {default} from 'next/link'`,
   'next/image':`import React from 'react';export default function Image({fill,priority,sizes,...p}){return <img {...p}/>}`,
   'next/dynamic':`export default function dynamic(){return ()=>null}`,
-  './actions':`async function send(name,id,fd){const r=await fetch('/action',{method:'POST',body:JSON.stringify({name,id,entries:[...fd.entries()]})});const data=await r.json();window.f.saved=data;return data.result?.error?data.result:undefined;}export const createProduct=fd=>send('createProduct',null,fd);export const updateProductFull=(id,fd)=>send('updateProductFull',id,fd);`,
+  './actions':`async function send(name,id,fd){const r=await fetch('/action',{method:'POST',body:JSON.stringify({name,id,cuenta:window.f.cuenta,entries:[...fd.entries()]})});const data=await r.json();window.f.saved=data;return data.result?.error?data.result:undefined;}export const createProduct=fd=>send('createProduct',null,fd);export const updateProductFull=(id,fd)=>send('updateProductFull',id,fd);`,
   '@/lib/supabase/client':`export const createClient=()=>({storage:{from(){const unexpected=()=>{throw Error('unexpected storage operation')};return {upload:unexpected,remove:unexpected}}}});`,
   '@/lib/haptics':`export const hapticMedium=async()=>{}`,
   '@sentry/nextjs':`export const captureException=e=>{window.f.reports.push(String(e))};export const captureMessage=()=>{}`,
@@ -59,8 +59,9 @@ async function main(){
  const f=window.f;const product={id:'${actions.PRODUCT_ID}',titulo:'Producto de prueba',slug:'prueba',descripcion:'',precio:25,modo_precio:'precio',categoria:'comida',tipo:'producto',estado:null,color:null,estatus:'disponible',created_at:'2026-10-20T12:00:00Z',creador_id:'22222222-2222-4222-8222-222222222222',galeria_imagenes:[],ubicacion:'Zona de prueba'};
  const initial={...product,descripcion:'Texto anterior',estado:'bueno',categories:[{slug:'comida',is_primary:true}],ubicacion_lat:19.04,ubicacion_lng:-98.21,tipo_entrega:'punto_encuentro',precio_negociable:false,allow_appointments:false};
  function Harness(){const [n,setN]=useState(0);f.mount=(next)=>{Object.assign(f,next);setN(x=>x+1)};
- // Aquí publicar no redirige, así que el respaldo se queda: cada formulario es de otra cuenta.
- if(f.view==='form')return <ProductForm key={n} userId={product.creador_id+'-'+n} mode={f.mode} initialValues={{...initial,...f.initial}}/>;
+ // Aquí publicar no redirige, así que el respaldo se queda: cada formulario es de otra cuenta, y la sesión es la de esa cuenta.
+ f.cuenta=product.creador_id+'-'+n;
+ if(f.view==='form')return <ProductForm key={n} userId={f.cuenta} mode={f.mode} initialValues={{...initial,...f.initial}}/>;
  const props={purchaseIntentKey:'local',product:{...product,...f.product},seller:{id:product.creador_id,nombre:'Vendedor de prueba'},reviews:[],coupons:[],extras:{},user:null,isFavorite:false,isOwner:false,deliveryLabel:f.deliveryLabel??'Punto de encuentro seguro',categoryName:'Comida'};
  return <><div id="mobile" className="lg:hidden"><ProductDetailMobile {...props}/></div><div id="desktop" className="hidden lg:block"><ProductDetailDesktop {...props}/></div></>;}
  createRoot(document.getElementById('root')).render(<Harness/>);`},bundle:true,write:false,platform:'browser',format:'iife',jsx:'automatic',tsconfig:path.join(web,'tsconfig.json'),define:{'process.env.NODE_ENV':'"production"','process.env':'{}'},plugins:[{name:'boundaries',setup(b:any){b.onResolve({filter:/.*/},(a:any)=>Object.hasOwn(mocks,a.path)?{path:a.path,namespace:'mock'}:undefined);b.onLoad({filter:/.*/,namespace:'mock'},(a:any)=>({contents:mocks[a.path],loader:'tsx',resolveDir:web}));}}]});
@@ -73,7 +74,7 @@ async function main(){
  const server=createServer(async(r,s)=>{try{
  if(r.url==='/fixture.js'){s.setHeader('Content-Type','text/javascript');s.end(bundle.outputFiles[0].text);return;}
  if(r.url==='/fixture.css'){s.setHeader('Content-Type','text/css');s.end(css+'\n'+fonts.css);return;}
- if(r.url==='/action'){let body='';for await(const part of r)body+=part;const data=JSON.parse(body);const state=actions.reset();const result=await actions.invoke(data.name,...(data.id?[data.id]:[]),actions.form(Object.fromEntries(data.entries)));s.setHeader('Content-Type','application/json');s.end(JSON.stringify({result,record:state.record,writes:state.writes}));return;}
+ if(r.url==='/action'){let body='';for await(const part of r)body+=part;const data=JSON.parse(body);const state=actions.reset();state.userId=state.record.creador_id=data.cuenta;const result=await actions.invoke(data.name,...(data.id?[data.id]:[]),actions.form(Object.fromEntries(data.entries)));s.setHeader('Content-Type','application/json');s.end(JSON.stringify({result,record:state.record,writes:state.writes}));return;}
  s.end(`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><body><main id="root"></main><script>window.f={view:'detail',product:{},reports:[]}</script><script src="/fixture.js"></script></body></html>`);
  }catch(e){s.statusCode=500;s.end(String(e));}});
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));

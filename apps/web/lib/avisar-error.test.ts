@@ -51,7 +51,7 @@ async function abrir(
       },
       ...stubs,
     },
-    globales: { window: { location: { reload: () => { recargas += 1; } } }, confirm: () => true },
+    globales: { window: { location: { reload: () => { recargas += 1; } } } },
   });
   const Componente = modulo[exporta];
   assert.ok(Componente, `${archivo} ya no exporta ${exporta}`);
@@ -239,11 +239,14 @@ test("Google Wallet: si el servidor pide actualizar, trae el boton; sin conexion
 
 test("Cupones: si el cupon ya no existe, deja actualizar la lista", async () => {
   const caduco: Accion = async () => ({ error: CADUCO });
-  const { pantalla, dichos } = await abrir("app/seller/cupones/coupon-actions.tsx", "CouponActions", { id: "c1", activo: true }, {
+  const { pantalla, dichos } = await abrir("app/seller/cupones/coupon-actions.tsx", "CouponActions", { id: "c1", codigo: "PAN10", activo: true }, {
     "./actions": { toggleCoupon: caduco, deleteCoupon: caduco },
   });
   await pantalla.tocar("Desactivar");
   await pantalla.tocar("Eliminar");
+  const [hoja] = buscarPorProp(pantalla.arbol(), "confirmar", "Eliminar");
+  (hoja?.onConfirmar as () => void)();
+  await new Promise((listo) => setImmediate(listo));
   assert.deepEqual(dichos(), [{ texto: CADUCO, boton: "Actualizar" }, { texto: CADUCO, boton: "Actualizar" }]);
 });
 

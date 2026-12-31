@@ -4,7 +4,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@supabase/mcp-server-supabase@latest",
+        "@supabase/mcp-server-supabase@0.23.0",
         "--read-only",
         "--project-ref=oxxdkwywprkfghhbnoto",
         "--features=database,debugging,development,docs,functions,branching"
@@ -17,7 +17,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@sentry/mcp-server@latest",
+        "@sentry/mcp-server@4.9.0",
         "--organization-slug=vicino-5r",
         "--project-slug=vicino-web",
         "--disable-skills=seer,project-management"

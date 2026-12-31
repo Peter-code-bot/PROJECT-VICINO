@@ -35,6 +35,20 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const PROJECT_REF = 'oxxdkwywprkfghhbnoto';
 const DESTINO = path.join(REPO_ROOT, 'apps', 'web', 'types', 'database.types.ts');
 
+/**
+ * Version exacta, no `latest`: una nueva entra cuando alguien la revisa, y la
+ * CI no cambia de color sin que VICINO haya cambiado. 3.8.0 es la que tomaba
+ * `latest` el 28-dic-2026, cuando database-types.yml paso en el PR #532.
+ *
+ * Para subirla: cambiarla aqui y abrir un PR. Tocar este archivo ya hace correr
+ * database-types.yml, que exige que el archivo salga igual; si cambia el
+ * formato, correr `node scripts/gen-types.mjs` y subir el resultado en ese PR.
+ *
+ * Al pasar a la 4: quita --project-id. Las dos piezas de abajo, esa y
+ * PROJECT_REF, se vuelven una sola: --remote= con la referencia pegada.
+ */
+const CLI = 'supabase@3.8.0';
+
 const readToken = () => {
   const fromEnv = process.env.VICINO_SUPABASE_PAT || process.env.SUPABASE_ACCESS_TOKEN;
   if (fromEnv) return fromEnv.trim();
@@ -59,7 +73,7 @@ const generar = () =>
     const token = readToken();
     const hijo = spawn(
       process.platform === 'win32' ? 'npx.cmd' : 'npx',
-      ['--yes', 'supabase@latest', 'gen', 'types', 'typescript',
+      ['--yes', CLI, 'gen', 'types', 'typescript',
        '--project-id', PROJECT_REF, '--schema', 'public,graphql_public'],
       {
         cwd: REPO_ROOT,

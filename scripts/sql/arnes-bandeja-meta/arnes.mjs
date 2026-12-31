@@ -23,13 +23,25 @@ const REVERSION = path.join(RAIZ, "docs", "rollback", "20261222235500_bandeja_me
 // La segunda: cambia dos funciones de la primera.
 const SEGUNDA = "20261223235800_redes_edicion_y_visto.sql";
 const REVERSION_SEGUNDA = path.join(RAIZ, "docs", "rollback", "20261223235800_redes_edicion_y_visto_rollback.sql");
-// Las que siguieron: la ultima vuelve a escribir una funcion de la primera, y necesita la de en medio.
-const SIGUIENTES = ["20261228000000_redes_del_vendedor.sql", "20261228001000_redes_soltar_una_cuenta.sql"];
+// Las que siguieron, en su orden. La de soltar y la de borrar vuelven a escribir funciones de la primera, y necesitan las otras.
+const SIGUIENTES = [
+  "20261228000000_redes_del_vendedor.sql", "20261228001000_redes_soltar_una_cuenta.sql", "20261229000300_avisos_de_meta.sql",
+  "20261231000600_redes_whatsapp_al_dia.sql", "20261231001100_borrar_en_las_redes.sql",
+  "20261231004500_redes_respuestas_automaticas.sql", "20261231006000_bitacora_al_desconectar_una_cuenta.sql",
+];
+// La de borrar cambia tambien la bandeja de WhatsApp, y se detiene si no esta como la dejaron estas.
+const DE_WHATSAPP = [
+  "20261222003000_whatsapp_envio_y_cierre.sql", "20261223235500_whatsapp_estado_por_id_propio.sql",
+  "20261227000700_whatsapp_sin_numero.sql", "20261227000800_whatsapp_telefono_y_ediciones.sql",
+];
 const sinExtension = (archivo) => path.basename(archivo, ".sql");
-// La regla de cuenta que comparte el chat y el nombre con que se ve una tienda, tal cual estan en sus migraciones.
+// La regla de cuenta que comparte el chat, el nombre con que se ve una tienda y la baja de una cuenta, tal cual estan en sus migraciones.
 const DE_OTRAS = [
   funcionDe("20260912120000_suspension_impide_escribir", "vicino_guard.cuenta_suspendida"),
   funcionDe("20261003213000_identidad_publica_modo_tienda", "public.profile_public_name"),
+  funcionDe("20261223233000_baja_conserva_disputas", "public.delete_user_data"),
+  "REVOKE ALL ON FUNCTION public.delete_user_data(uuid) FROM PUBLIC, anon, authenticated;",
+  "GRANT EXECUTE ON FUNCTION public.delete_user_data(uuid) TO service_role;",
 ].join("\n");
 
 const A = "00000000-0000-4000-8000-00000000000a"; // negocio con pagina e Instagram
@@ -131,9 +143,12 @@ async function principal() {
     CREATE TABLE cron.job (jobname text primary key, schedule text not null, command text not null);
     CREATE FUNCTION cron.schedule(job_name text, schedule text, command text) RETURNS bigint LANGUAGE sql AS $f$
       INSERT INTO cron.job VALUES ($1, $2, $3); SELECT 1::bigint $f$;
+    CREATE FUNCTION cron.unschedule(job_name text) RETURNS boolean LANGUAGE sql AS $f$
+      DELETE FROM cron.job WHERE jobname = $1; SELECT true $f$;
     CREATE TABLE public.profiles (id uuid primary key, nombre text not null default '', username text unique, nombre_negocio text, seller_type text,
       es_vendedor boolean default false, is_hidden boolean not null default false, created_at timestamptz default now());
     CREATE TABLE public.user_roles (user_id uuid not null references public.profiles(id) on delete cascade, role public.app_role not null);
+    CREATE TABLE public.audit_log (id uuid primary key default gen_random_uuid(), actor_id uuid, action text not null, target_type text, target_id text, metadata jsonb);
     CREATE FUNCTION public.has_role(_user_id uuid, _role public.app_role) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER AS $f$
       BEGIN RETURN EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _user_id AND role = _role); END $f$;
     CREATE PUBLICATION supabase_realtime;
@@ -171,6 +186,8 @@ async function principal() {
   const cambiadas = JSON.parse(deLaSegunda).filter((f, i) => f.h !== JSON.parse(deLaPrimera)[i].h).map((f) => f.f);
   ok(JSON.stringify(cambiadas) === JSON.stringify(["marcar_leida_conversacion_meta(uuid)", "meta_ingerir_evento(text,text,jsonb)"]), "la segunda cambia el cuerpo de dos funciones", cambiadas);
   ok(sinCuerpo(deLaSegunda) === sinCuerpo(deLaPrimera), "y ni sus permisos ni como se ejecutan");
+  for (const archivo of DE_WHATSAPP) await db.exec(`BEGIN;\n${leerMigracion(archivo)}\nCOMMIT;`);
+  await db.exec(funcionDe("20261223160000_bitacora_comunidades_y_whatsapp", "public.eliminar_canal_whatsapp"));
   for (const archivo of SIGUIENTES) await db.exec(`BEGIN;\n${leerMigracion(archivo)}\nCOMMIT;`);
   // Si otra vuelve a escribir una de estas funciones y no esta en SIGUIENTES, se estaria probando la de antes.
   const suyas = funcionesQueEscribe(sinExtension(MIGRACION));
@@ -377,7 +394,7 @@ async function principal() {
   await q(`UPDATE public.profiles SET is_hidden = false WHERE id = $1`, [A]);
   await como("authenticated", D, `SELECT public.cambiar_estado_canal_meta($1, false)`, [canalIg]);
   await esperaError("authenticated", A, `SELECT public.preparar_envio_meta($1,$2)`, [cIg.id, "hola"], "55000", "con el canal en pausa tampoco");
-  r = await ingerir(aviso("instagram", [mensaje("instagram", { mid: nuevoMid("ig"), text: "sigues ahi?" }, { ts: Date.now() - 1000 })]));
+  r = await ingerir(aviso("instagram", [mensaje("instagram", { mid: nuevoMid("ig"), text: "sigues ahi?" }, { ts: Date.now() - 30_000 })]));
   ok(r.nuevos === 1, "pero lo que llega se guarda", r);
   await como("authenticated", D, `SELECT public.cambiar_estado_canal_meta($1, true)`, [canalIg]);
   await esperaError("authenticated", A, `SELECT public.cambiar_estado_canal_meta($1, true)`, [canalIg], "42501", "el negocio no quita la pausa");
@@ -388,7 +405,7 @@ async function principal() {
   fila = await porMid(desdeLaApp);
   cIg = await conv(CLIENTE_IG);
   ok(r.ecos === 1 && r.nuevos === 0 && fila.direccion === "saliente" && fila.estado === "enviado" && fila.enviado_por === null, "sale como suyo, no como del cliente", fila);
-  ok(cIg.no_leidos === 9 && cIg.ultimo_mensaje_texto === "Te contesto desde el telefono", "no marca nada como leido: puede ser una respuesta automatica", cIg);
+  ok(cIg.no_leidos === 0 && cIg.ultimo_mensaje_texto === "Te contesto desde el telefono", "y la deja leida: contesto un rato despues de lo ultimo que le escribieron", cIg);
   ok((await q(`SELECT count(*)::int n FROM public.conversaciones_meta WHERE contacto_id = $1`, [IG]))[0].n === 0, "ni abre una conversacion consigo mismo");
 
   console.log("== el aviso de Meta y nuestro cierre llegan en cualquier orden");
@@ -610,12 +627,15 @@ async function principal() {
   r = (await como("authenticated", D, quitar, [canalMs]))[0].r;
   ok(r.quedan === false && (await q(`SELECT count(*)::int n FROM public.mensajes_meta`))[0].n === 0, "quitar el ultimo dice que la pagina ya no se usa", r);
   ok((await como("authenticated", D, quitar, [canalMs]))[0].r === null, "quitarlo otra vez no hace nada");
+  const anotadas = await q(`SELECT actor_id, target_id FROM public.audit_log WHERE action = 'disconnect_meta_channel' ORDER BY target_id`);
+  ok(JSON.stringify(anotadas) === JSON.stringify([canalIg, canalMs].sort().map((c) => ({ actor_id: D, target_id: c }))), "y cada una quedo anotada una vez", anotadas);
   await como("authenticated", D, conectar, [B, "messenger", PAGINA_B, PAGINA_B, "Taller"]);
   await ingerir(aviso("messenger", [mensaje("messenger", { mid: nuevoMid(), text: "hola taller" }, { cuenta: PAGINA_B })], PAGINA_B));
   await q(`DELETE FROM public.profiles WHERE id = $1`, [B]);
   ok((await q(`SELECT (SELECT count(*) FROM public.canales_meta) + (SELECT count(*) FROM public.conversaciones_meta) + (SELECT count(*) FROM public.mensajes_meta) AS n`))[0].n == 0, "al borrar la cuenta no queda nada suyo");
   await db.exec(`CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY);
-    INSERT INTO supabase_migrations.schema_migrations VALUES ('20261222210000'), ('20261222235500'), ('20261223235800'), ('20261228000000'), ('20261228001000');`);
+    INSERT INTO supabase_migrations.schema_migrations VALUES ('20261222210000'), ('20261222235500'), ('20261223235800'),
+      ('20261228000000'), ('20261228001000'), ('20261229000300'), ('20261231000600'), ('20261231001100'), ('20261231004500'), ('20261231006000');`);
   // Primero las de las que siguieron, de la ultima a la primera.
   for (const archivo of [...SIGUIENTES].reverse()) await db.exec(fs.readFileSync(path.join(RAIZ, "docs", "rollback", `${sinExtension(archivo)}_rollback.sql`), "utf8"));
   const reversionSegunda = fs.readFileSync(REVERSION_SEGUNDA, "utf8");

@@ -9,7 +9,7 @@ import { after, before, test } from "node:test";
 import { nuevaLlaveDeMeta, type PaginaFalsa } from "../apps/web/lib/pruebas/meta-falso";
 import { leerDelRepo } from "./lib/pglite-moderacion";
 import { ADMIN, avisoDeMeta, avisoDeWhatsApp, como, idDeMeta, llamar, nuevaTienda, usuarioDe, type Fila } from "./lib/pglite-redes";
-import { entrante, texto, wamid } from "./lib/pglite-whatsapp";
+import { entrante, haceMinutos, texto, wamid } from "./lib/pglite-whatsapp";
 import {
   CON_META, abrirBase, canalDe, canalesDe, cerrarBase, cofre, db, filas, llavesDe, nuevaPagina, nuevoInstagram, nuevoNumero, nuevoWhatsApp, preparar,
   type RedConMeta,
@@ -47,6 +47,8 @@ const conLosDatos = (campos: Record<string, string>) => {
   return datos;
 };
 const NADA = { ok: false, mensaje: null };
+/** Se escribe con la cuenta ya conectada: lo de antes no entra. */
+const ahora = () => ({ timestamp: haceMinutos(0) });
 
 /** El equipo con su propio token de Meta, que ve esa pagina. Contesta lo que se le pidio. */
 async function conMetaDelEquipo(pagina: PaginaFalsa) {
@@ -183,7 +185,7 @@ test("el número que su tienda ya soltó lo quita el equipo, con sus conversacio
   const conversaciones = async () => (await filas("select 1 from public.conversaciones_whatsapp where negocio_id = $1", [ana.tienda])).length;
   await ana.desconectar();
   assert.deepEqual(await ana.confirmar(await ana.hastaListo(), nuevo.id), {
-    error: "Tu tienda ya tiene otro número en VICINO. Para cambiarlo, escríbenos a admin@vicinomarket.com.",
+    error: "Ya tienes otro número. Primero quítalo abajo con «Quitar y borrar»: con «Desconectar» no basta.",
   });
   assert.equal(await conversaciones(), 1);
 
@@ -209,7 +211,7 @@ test("la cuenta de Instagram o Messenger que su tienda ya soltó también la qui
     const conversaciones = async () => (await filas("select 1 from public.conversaciones_meta where negocio_id = $1", [ana.tienda])).length;
     await ana.desconectar();
     assert.deepEqual(await ana.confirmar(await ana.hastaListo(), otra.id), {
-      error: "Tu tienda ya tiene otra cuenta de esa red en VICINO. Para cambiarla, escríbenos a admin@vicinomarket.com.",
+      error: "Ya tienes otra cuenta de esa red. Primero quítala abajo con «Quitar y borrar»: con «Desconectar» no basta.",
     }, red);
     assert.equal(await conversaciones(), 1, red);
 
@@ -224,7 +226,7 @@ test("la cuenta de Instagram o Messenger que su tienda ya soltó también la qui
   }
 });
 
-test("quien pidió en Meta que se borre lo suyo: con los pasos de la guía sale el número que conectó, se vacían sus avisos y se quita", async () => {
+test("quien pidió en Meta que se borre lo suyo: con el paso de la guía sale el número que conectó, y al quitarlo se vacían sus avisos", async () => {
   const persona = idDeMeta();
   const [ana, beto] = [await preparar({ red: "whatsapp", deMeta: { usuario: persona } }), await preparar({ red: "whatsapp", deMeta: { usuario: idDeMeta() } })];
   for (const tienda of [ana, beto]) await tienda.conectada();
@@ -232,17 +234,15 @@ test("quien pidió en Meta que se borre lo suyo: con los pasos de la guía sale 
   const clientas = [["5212220000021", "Clara", "¿Hacen roscas?"], ["5212220000022", "Diana", "¿Tienen conchas?"]] as const;
   for (const [i, { cuentas }] of [ana, beto].entries()) {
     const [numero, nombre, dice] = clientas[i]!;
-    const aviso = avisoDeWhatsApp(secreto, [{ numero: cuentas[0]!.id, value: entrante({ numero, nombre }, { id: wamid(`borrado${i}`), ...texto(dice) }) }]);
+    const aviso = avisoDeWhatsApp(secreto, [{ numero: cuentas[0]!.id, value: entrante({ numero, nombre }, { id: wamid(`borrado${i}`), ...ahora(), ...texto(dice) }) }]);
     assert.equal((await llamar<Fila>(db, "anon", null, "ingerir_webhook_whatsapp", { p_firma: aviso.firma, p_cuerpo: aviso.cuerpo })).nuevos, 1);
   }
   const { id } = await canalDe(ana.tienda);
   const [solicitud] = await filas<{ codigo: string }>("select public.pedir_borrado_de_meta($1, now()) ->> 'codigo' as codigo", [persona]);
-  // Los de la guía, tal cual: son los que el equipo va a copiar.
-  const guia = await leerDelRepo("docs/BANDEJA-WHATSAPP-2026-11-08.md");
-  const [consulta, vaciar] = [/SELECT DISTINCT c\.id[^;]+;/, /UPDATE public\.eventos_webhook_whatsapp[^;]+;/].map((paso) => paso.exec(guia)?.[0]);
-  assert.ok(consulta && vaciar, "la guía trae los dos");
+  // La de la guía, tal cual: es la que el equipo va a copiar.
+  const consulta = /SELECT DISTINCT c\.id[^;]+;/.exec(await leerDelRepo("docs/BANDEJA-WHATSAPP-2026-11-08.md"))?.[0];
+  assert.ok(consulta, "la guía la trae");
   assert.deepEqual(await filas(consulta.replace("<código>", solicitud!.codigo)), [{ id, numero_mostrado: "+52 222 555 0101", conexion: "desconectada", retirada_por: "revocada" }]);
-  await filas(vaciar.replace("<id>", id));
 
   assert.equal((await ana.vicino.enElPanel(equipo(), (panel) => panel.eliminarCanalWhatsApp(id))).ok, true);
   assert.deepEqual([await canalesDe(ana.tienda), await llavesDe(ana.tienda)], [[], []]);
@@ -254,16 +254,17 @@ test("quien pidió en Meta que se borre lo suyo: con los pasos de la guía sale 
 
 test("quien pide que se borre lo que le escribió a una tienda: los pasos de la guía encuentran su conversación, y borran solo esa", async () => {
   const guia = await leerDelRepo("docs/BANDEJA-INSTAGRAM-MESSENGER-2026-12-22.md");
-  // Los dos, tal cual: son los que el equipo va a copiar.
+  // Los dos, tal cual: son los que el equipo va a copiar. Borrar es una sola llamada, la misma para las tres redes.
   const pasos = guia.split("## Si alguien pide que se borre lo que le escribió a una tienda")[1]!.split("\n## ")[0]!;
-  const [buscar, borrar] = [...pasos.matchAll(/```sql\r?\n([^`]+)```/g)].map(([, sql]) => sql!) as [string, string];
+  const [buscar, borrar, ...mas] = [...pasos.matchAll(/```sql\r?\n([^`]+)```/g)].map(([, sql]) => sql!.trim()) as [string, string, ...string[]];
+  assert.deepEqual([borrar, mas], ["SELECT redes_privadas.vaciar_conversacion('<red>', '<id>');", []]);
 
   let folio = 0;
   const escribe = (red: RedConMeta, cuenta: string, quien: string, dice: string) => {
     folio += 1;
     if (red !== "whatsapp") return avisoDeMeta(secreto, red, cuenta, [{ sender: { id: quien }, recipient: { id: cuenta }, timestamp: Date.now(), message: { mid: `mid_guia_${folio}`, text: dice } }]);
     const persona = /^\d+$/.test(quien) ? { numero: quien } : { bsuid: quien };
-    return avisoDeWhatsApp(secreto, [{ numero: cuenta, value: entrante(persona, { id: wamid(`guia${folio}`), ...texto(dice) }) }]);
+    return avisoDeWhatsApp(secreto, [{ numero: cuenta, value: entrante(persona, { id: wamid(`guia${folio}`), ...ahora(), ...texto(dice) }) }]);
   };
   const llega = (red: RedConMeta, { firma, cuerpo }: ReturnType<typeof escribe>) =>
     llamar<Fila>(db, "anon", null, red === "whatsapp" ? "ingerir_webhook_whatsapp" : "ingerir_webhook_meta", { p_firma: firma, p_cuerpo: cuerpo });
@@ -282,18 +283,24 @@ test("quien pide que se borre lo que le escribió a una tienda: los pasos de la 
     const suyos = [escribe(red, cuenta, clienta, "¿Tienen pan de muerto?"), escribe(red, cuenta, clienta.replace(/^521/, "52"), "Va la palabra: Jacaranda")];
     for (const aviso of [...suyos, escribe(red, cuenta, otra, "¿A qué hora abren?")]) assert.equal((await llega(red, aviso)).nuevos, 1, `${red} ${clienta}`);
     const guardado = async () => [
-      await filas("select id from public.conversaciones_meta where negocio_id = $1 union all select id from public.conversaciones_whatsapp where negocio_id = $1", [ana.tienda]),
+      await filas("select id from public.conversaciones_meta where negocio_id = $1 union all select id from public.conversaciones_whatsapp where negocio_id = $1 order by id", [ana.tienda]),
       await filas("select texto from public.mensajes_meta where negocio_id = $1 union all select texto from public.mensajes_whatsapp where negocio_id = $1", [ana.tienda]),
     ] as const;
     const [antes] = await guardado();
+    /** Lo que se sabe de quien escribió. */
+    const loQueSeSabe = (id: unknown) => filas(`select nombre_perfil, usuario_perfil, ultimo_mensaje_texto, borrada_hasta is not null as vacia from (
+      select id, nombre_perfil, usuario_perfil, ultimo_mensaje_texto, borrada_hasta from public.conversaciones_meta
+      union all select id, nombre_perfil, usuario_perfil, ultimo_mensaje_texto, borrada_hasta from public.conversaciones_whatsapp) v where id = $1`, [id]);
 
     const encontradas = await filas(buscar.replaceAll("<palabra>", "jacaranda"));
     assert.deepEqual(encontradas.map(({ nombre_negocio, red: enCual }) => [nombre_negocio, enCual]), [["Panadería Ana", red]]);
     const { id } = encontradas[0]!;
-    await db.exec(borrar.replaceAll("<id>", String(id)));
-    const queda = [antes.filter((una) => una.id !== id), [{ texto: "¿A qué hora abren?" }]];
+    await db.exec(borrar.replaceAll("<red>", String(encontradas[0]!.red)).replaceAll("<id>", String(id)));
+    // La fila se queda, sin nada suyo: es lo que impide que un aviso repetido la vuelva a llenar.
+    const queda = [antes, [{ texto: "¿A qué hora abren?" }]];
     assert.equal(antes.length, 2);
     assert.deepEqual(await guardado(), queda, `${red} ${clienta}`);
+    assert.deepEqual(await loQueSeSabe(id), [{ nombre_perfil: null, usuario_perfil: null, ultimo_mensaje_texto: null, vacia: true }]);
 
     // Ni de lo que Meta mando, ni si Meta lo repite.
     const crudo = JSON.stringify(await filas("select cuerpo from public.eventos_webhook_whatsapp"));
@@ -302,6 +309,64 @@ test("quien pide que se borre lo que le escribió a una tienda: los pasos de la 
     for (const aviso of suyos) assert.equal((await llega(red, aviso)).duplicado, true);
     assert.deepEqual(await guardado(), queda);
   }
+});
+
+test("quien pide que se borre lo suyo, desde el panel: se busca, se vacía y se cierra; con la clave, solo el equipo, y todo queda anotado", async () => {
+  const [ana, beto] = [await preparar({ red: "messenger" }), await preparar({ red: "instagram" })];
+  for (const tienda of [ana, beto]) await tienda.conectada();
+  const vicino = await encender(db, cofre, CON_CLAVE);
+  type Panel = Parameters<Parameters<typeof vicino.enElPanel>[1]>[0];
+  const enElPanel = <T>(hacer: (panel: Panel) => Promise<T>, quien = equipo()): Promise<T> => vicino.enElPanel(quien, hacer);
+  let folio = 0;
+  const escribe = async (red: "messenger" | "instagram", cuenta: string, dice: string) => {
+    folio += 1;
+    const quien = "900000000000071";
+    const aviso = avisoDeMeta(secreto, red, cuenta, [{ sender: { id: quien }, recipient: { id: cuenta }, timestamp: Date.now(), message: { mid: `mid_panel_${folio}`, text: dice } }]);
+    assert.equal((await llamar<Fila>(db, "anon", null, "ingerir_webhook_meta", { p_firma: aviso.firma, p_cuerpo: aviso.cuerpo })).nuevos, 1);
+  };
+  await escribe("messenger", ana.cuentas[0]!.id, "¿Hacen roscas?");
+  await escribe("messenger", ana.cuentas[0]!.id, "Tulipanes88");
+  await escribe("instagram", beto.cuentas[0]!.id, "¿Tienen conchas?");
+
+  // Alguien pidió que se borre lo suyo, y aquí no conectó nada. Lleva tres días.
+  await filas("update redes_privadas.llaves set usuario_meta_id = '99999' where estado = 'activa' and usuario_meta_id is null");
+  const [{ codigo }] = (await filas<{ codigo: string }>("select public.pedir_borrado_de_meta($1, now()) ->> 'codigo' as codigo", [idDeMeta()])) as [{ codigo: string }];
+  await filas("update redes_privadas.solicitudes_de_borrado set recibida_at = recibida_at - interval '3 days' where codigo = $1", [codigo]);
+  const suya = async () => (await enElPanel((panel) => panel.solicitudesDeBorrado()))!.abiertas.find((una) => una.codigo === codigo);
+  const abierta = await suya();
+  assert.deepEqual([abierta?.dias, abierta?.falta, abierta?.redes], [3, "cerrar", []]);
+
+  // Ni una tienda ni un moderador, aunque sepan la clave; ni el equipo sin ella.
+  const moderador = await nuevaTienda(db);
+  await filas("insert into public.user_roles values ($1, 'moderator')", [moderador]);
+  for (const persona of [ana.tienda, moderador]) {
+    const otra = new Navegador("web");
+    otra.entrar(persona);
+    const NO_PUEDE = { ok: false, mensaje: "Solo un administrador puede hacer esto." };
+    assert.deepEqual(await enElPanel((panel) => panel.buscarConversacion("tulipanes88", CLAVE), otra), NO_PUEDE);
+    assert.deepEqual(await enElPanel((panel) => panel.cerrarSolicitud(codigo, CLAVE), otra), NO_PUEDE);
+  }
+  assert.deepEqual(await enElPanel((panel) => panel.buscarConversacion("tulipanes88", "otra")), { ok: false, mensaje: "Clave de seguridad incorrecta." });
+
+  const encontrada = await enElPanel((panel) => panel.buscarConversacion("tulipanes88", CLAVE));
+  assert.equal(encontrada.conversaciones?.length, 1, JSON.stringify(encontrada));
+  assert.ok(!/roscas|tulipanes/i.test(JSON.stringify(encontrada)), "lo que escribió no sale");
+  const [{ id, red }] = encontrada.conversaciones as [{ id: string; red: string }];
+  const mensajes = () => Promise.all([ana.tienda, beto.tienda].map(async (tienda) => (await filas("select 1 from public.mensajes_meta where negocio_id = $1", [tienda])).length));
+  assert.equal((await enElPanel((panel) => panel.vaciarConversacion(red, id, "otra"))).ok, false);
+  assert.deepEqual(await mensajes(), [2, 1]);
+  assert.equal((await enElPanel((panel) => panel.vaciarConversacion(red, id, CLAVE))).ok, true);
+  assert.deepEqual(await mensajes(), [0, 1], "la de la otra tienda sigue");
+  assert.equal((await enElPanel((panel) => panel.buscarConversacion("tulipanes88", CLAVE))).ok, false, "ya no sale");
+
+  assert.equal((await enElPanel((panel) => panel.cerrarSolicitud(codigo, CLAVE))).ok, true);
+  assert.equal(await suya(), undefined);
+  assert.equal((await llamar<Fila>(db, "service_role", null, "ver_solicitud_de_borrado", { p_codigo: codigo })).terminada, true);
+  assert.deepEqual(
+    await filas("select actor_id, action, target_id from public.audit_log where action in ('redes.vaciar_conversacion', 'redes.cerrar_solicitud') order by action"),
+    [{ actor_id: ADMIN, action: "redes.cerrar_solicitud", target_id: codigo }, { actor_id: ADMIN, action: "redes.vaciar_conversacion", target_id: id }],
+  );
+  assert.ok(!JSON.stringify(vicino.argumentos).includes(CLAVE), "la clave no llega a la base");
 });
 
 test("al desconectar la última que usa una página, sus avisos se quitan aunque quede una que su tienda ya soltó", async () => {

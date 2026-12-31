@@ -2,14 +2,14 @@
 
 Corte: 26-sep ~23:30 CDMX. Fuente: páginas de Notion de la jornada (3de98e8a…) y Bugs y Tareas Pendientes, conciliadas contra master 4f5577b por un workflow de 44 agentes (lectura por tramos, conciliación con git y código, fusión de duplicados, planes, crítico). Solo lectura: nada se modificó al revisarlo.
 
-Conteo: 21 hecho, 50 pendiente, 19 decision, 4 bloqueado, 14 parcial, 4 informativo. Planes nuevos: 26 (un archivo por plan en esta carpeta).
+Conteo: 22 hecho, 49 pendiente, 19 decision, 4 bloqueado, 14 parcial, 4 informativo. Planes nuevos: 26 (un archivo por plan en esta carpeta).
 
 | Prio | ID | Pendiente | Estado | Responsable | Bloqueo | Plan |
 |---|---|---|---|---|---|---|
 | P0 | ANDROID-prueba-cerrada | PT08 Android: AAB 8 en prueba cerrada, verificación de desarrollador antes del 30-sep y verificadores reales | ⬜ pendiente | Pedro | acceso externo (Play Console) | en Notion/repo |
 | P0 | FIX-cromo-modales | Bug P0 iOS: el formulario '+' de Solicitudes y otras superposiciones no se declaran modales y el cromo nativo las tapa | ⬜ pendiente | Claude | ninguno para el código y la prueba local; subir a master (= prod) requiere OK de Pedro; dispositivo para la validación final | en Notion/repo |
 | P0 | PT04-SMTP | PT04: SMTP propio, límites de Auth, captcha y plantilla OTP en producción | ⬜ pendiente | Pedro | acceso externo (consola Resend/Supabase) + permiso produccion; Claude solo puede hacer la lectura del paso 1 | [PT04-SMTP.md](PT04-SMTP.md) |
-| P0 | SEC-credenciales-repo-publico | PT09: repo público con service_role filtrada: contención, inventario y rotación | ⬜ pendiente | Pedro | permiso produccion + firma de Pedro (privatizar, rotar, apagar legacy); Claude solo hace la parte documental | en Notion/repo |
+| P0 | SEC-credenciales-repo-publico | PT09: retiro de las claves antiguas de la base | ✅ hecho | Pedro | Cerrado el 22-nov-2026 | [Procedimiento general](../RUNBOOK-claves-filtradas.md) |
 | P0 | SMOKE-prod-chat-venta | Smoke de chat y venta en producción con cuentas de prueba dedicadas (cierre de los P0 de chat y confirmar venta) | ⬜ pendiente | Pedro | permiso produccion | [SMOKE-prod-chat-venta.md](SMOKE-prod-chat-venta.md) |
 | P1 | ASC-estado-frontera | A0: estado real en App Store Connect y frontera entre binario iOS y web | 🟣 decisión | Pedro+Javier | acceso externo (App Store Connect) + decision Pedro/Javier | en Notion/repo |
 | P1 | BB03-LG01 | P2 diseño: aprobar el piloto Liquid Glass (BB03) y el contrato nativo/web LG01 | ⬜ pendiente | Javier | diseno Javier | en Notion/repo |

@@ -1,0 +1,81 @@
+diff --git a/dist/client/components/segment-cache/bfcache.js b/dist/client/components/segment-cache/bfcache.js
+index d39176ef1a51a5f334b7307272da24a6b1c2d2d4..e43618effd2cd29f27eb7d830c7d37a08170d46c 100644
+--- a/dist/client/components/segment-cache/bfcache.js
++++ b/dist/client/components/segment-cache/bfcache.js
+@@ -93,22 +93,32 @@ function updateBFCacheEntryFromDynamicResponse(varyPath, cacheNode, newStaleAt)
+         entry.varyParams = cacheNode.varyParams;
+     }
+ }
++// VICINO (scripts/test-regresar-next-real.mjs): una entrada cuya peticion termino sin datos se volvia a
++// usar y la pantalla esperaba para siempre. Cuenta como si no estuviera: Next la vuelve a pedir.
++// Sigue asi en Next 16.5.3: https://github.com/vercel/next.js/issues/102927
++function conDatos(entry) {
++    if (entry === null) {
++        return null;
++    }
++    const rsc = entry.rsc;
++    return rsc === null || rsc?.status === 'fulfilled' && rsc.value === null ? null : entry;
++}
+ function readFromBFCache(varyPath) {
+     if (typeof window === 'undefined') {
+         return null;
+     }
+     const isRevalidation = false;
+-    return (0, _cachemap.getFromCacheMap)(// During a back/forward navigation, it doesn't matter how stale the data
++    return conDatos((0, _cachemap.getFromCacheMap)(// During a back/forward navigation, it doesn't matter how stale the data
+     // might be. Pass -1 instead of the actual current time to bypass
+     // staleness checks.
+-    -1, currentBfCacheVersion, bfcacheMap, varyPath, isRevalidation, false);
++    -1, currentBfCacheVersion, bfcacheMap, varyPath, isRevalidation, false));
+ }
+ function readFromBFCacheDuringRegularNavigation(now, varyPath) {
+     if (typeof window === 'undefined') {
+         return null;
+     }
+     const isRevalidation = false;
+-    return (0, _cachemap.getFromCacheMap)(now, currentBfCacheVersion, bfcacheMap, varyPath, isRevalidation, false);
++    return conDatos((0, _cachemap.getFromCacheMap)(now, currentBfCacheVersion, bfcacheMap, varyPath, isRevalidation, false));
+ }
+ 
+ if ((typeof exports.default === 'function' || (typeof exports.default === 'object' && exports.default !== null)) && typeof exports.default.__esModule === 'undefined') {
+diff --git a/dist/esm/client/components/segment-cache/bfcache.js b/dist/esm/client/components/segment-cache/bfcache.js
+index 54a8c1bcc8d850b1ca5d7af7da1a758a4e8572cb..00902da04e1d001d609c602bdaeb7147a2d6787b 100644
+--- a/dist/esm/client/components/segment-cache/bfcache.js
++++ b/dist/esm/client/components/segment-cache/bfcache.js
+@@ -75,22 +75,32 @@ export function writeToBFCache(now, varyPath, cacheNode, dynamicStaleAt) {
+         entry.varyParams = cacheNode.varyParams;
+     }
+ }
++// VICINO (scripts/test-regresar-next-real.mjs): una entrada cuya peticion termino sin datos se volvia a
++// usar y la pantalla esperaba para siempre. Cuenta como si no estuviera: Next la vuelve a pedir.
++// Sigue asi en Next 16.5.3: https://github.com/vercel/next.js/issues/102927
++function conDatos(entry) {
++    if (entry === null) {
++        return null;
++    }
++    const rsc = entry.rsc;
++    return rsc === null || rsc?.status === 'fulfilled' && rsc.value === null ? null : entry;
++}
+ export function readFromBFCache(varyPath) {
+     if (typeof window === 'undefined') {
+         return null;
+     }
+     const isRevalidation = false;
+-    return getFromCacheMap(// During a back/forward navigation, it doesn't matter how stale the data
++    return conDatos(getFromCacheMap(// During a back/forward navigation, it doesn't matter how stale the data
+     // might be. Pass -1 instead of the actual current time to bypass
+     // staleness checks.
+-    -1, currentBfCacheVersion, bfcacheMap, varyPath, isRevalidation, false);
++    -1, currentBfCacheVersion, bfcacheMap, varyPath, isRevalidation, false));
+ }
+ export function readFromBFCacheDuringRegularNavigation(now, varyPath) {
+     if (typeof window === 'undefined') {
+         return null;
+     }
+     const isRevalidation = false;
+-    return getFromCacheMap(now, currentBfCacheVersion, bfcacheMap, varyPath, isRevalidation, false);
++    return conDatos(getFromCacheMap(now, currentBfCacheVersion, bfcacheMap, varyPath, isRevalidation, false));
+ }
+ 
+ //# sourceMappingURL=bfcache.js.map
+\ No newline at end of file

@@ -12,8 +12,10 @@ import { AccionesCanal } from "../whatsapp/conectar-form";
 import { PestanasDeRedes } from "../whatsapp/pestanas-de-redes";
 import { abiertoATodas } from "./abierto-a-todas";
 import { cambiarEstadoCanalMeta, eliminarCanalMeta } from "./actions";
+import { AtenderBorrados } from "./atender-borrados";
 import { ConectarPaginaForm } from "./conectar-form";
 import { QuienPuedeConectar } from "./quien-puede-conectar";
+import { solicitudesDeBorrado } from "./solicitudes-de-borrado";
 import { tiendasHabilitadas } from "./tiendas-habilitadas";
 
 /** Sin la bandeja de Instagram y Messenger aqui solo queda la lista de quien puede conectar sus redes. */
@@ -25,7 +27,7 @@ export default async function AdminRedesPage() {
   if (!PANEL_DE_REDES_ACTIVO) notFound();
   const { supabase } = await requireAdminPage();
 
-  const [cuentas, habilitadas, aTodas] = await Promise.all([
+  const [cuentas, habilitadas, aTodas, solicitudes] = await Promise.all([
     // La RLS deja al admin ver las cuentas (no las conversaciones ni los mensajes). Con «*»:
     // `origen` y `conexion` llegan con la migracion 20261228000000.
     BANDEJA_META_ACTIVA
@@ -37,6 +39,7 @@ export default async function AdminRedesPage() {
     // Sin esta lista, las cuentas se ven igual.
     LISTA_DE_TIENDAS_ACTIVA ? tiendasHabilitadas(supabase).catch(() => null) : null,
     LISTA_DE_TIENDAS_ACTIVA ? abiertoATodas() : null,
+    solicitudesDeBorrado(),
   ]);
 
   const quienPuede = LISTA_DE_TIENDAS_ACTIVA ? <QuienPuedeConectar tiendas={habilitadas} aTodas={aTodas} /> : null;
@@ -46,6 +49,7 @@ export default async function AdminRedesPage() {
         <PestanasDeRedes activa="/admin/redes" />
         <h1 className="text-xl font-bold">{TITULO}</h1>
         {quienPuede}
+        <AtenderBorrados solicitudes={solicitudes} />
       </div>
     );
   }
@@ -59,13 +63,16 @@ export default async function AdminRedesPage() {
         Qué página de Facebook y qué Instagram profesional están conectados a qué negocio. Los mensajes solo los
         ve el negocio dueño de la cuenta; aquí no se leen. Pausar impide responder (lo que llegue se sigue
         guardando); desconectar borra la cuenta con sus conversaciones. La que conectó su tienda solo la
-        desconecta ella. Si ya la desconectó y quiere conectar otra, primero quítala de aquí: también se
-        borran sus conversaciones.
+        desconecta ella. Si ya la desconectó y quiere conectar otra, la quita ella con «Quitar y borrar», en
+        «Mis redes». Si no le sale ese botón, como cuando está en pausa, quítala de aquí cuando te lo pida:
+        también se borran sus conversaciones.
       </p>
 
       <ConectarPaginaForm />
 
       {quienPuede}
+
+      <AtenderBorrados solicitudes={solicitudes} />
 
       {error ? <p className="text-sm text-[color:var(--danger)]">No se pudieron cargar las cuentas.</p> : null}
 
@@ -91,6 +98,7 @@ export default async function AdminRedesPage() {
                   {red}
                   {c.nombre_mostrado ? ` · ${c.nombre_mostrado}` : ""} · {donde} {c.pagina_id} · la conectó{" "}
                   {delEquipo ? "el equipo" : "su tienda"} el {formatDate(c.conectada_at ?? c.created_at)}
+                  {yaDesconectada && c.estado === "pausado" ? " · sigue en pausa: si la quitas de aquí, la pausa se pierde" : ""}
                 </p>
               </div>
               <AccionesCanal

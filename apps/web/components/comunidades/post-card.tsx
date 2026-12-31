@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { cortarTexto } from "@/lib/cortar-texto";
 import { hapticLight } from "@/lib/haptics";
 import { enlaceAlChat } from "@/lib/chat/entrada-chat";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import { useOptimisticMutation } from "@/hooks/use-optimistic-mutation";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { PublicationOptionsSheet, type PublicationOption } from "@/components/shared/publication-options-sheet";
@@ -135,6 +136,9 @@ export function ImagenesPublicacion({
     return () => document.removeEventListener("keydown", esc);
   }, [abierta]);
 
+  const ventanaRef = useRef<HTMLDivElement>(null);
+  useFocoEnVentana(abierta !== null, ventanaRef);
+
   if (rutas.length === 0) return null;
   const sola = rutas.length === 1;
 
@@ -196,6 +200,7 @@ export function ImagenesPublicacion({
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4"
           onClick={() => setAbierta(null)}
           data-modal-open="true"
+          ref={ventanaRef}
           role="dialog"
           aria-modal="true"
           aria-label="Imagen ampliada"
@@ -204,7 +209,7 @@ export function ImagenesPublicacion({
             type="button"
             onClick={() => setAbierta(null)}
             aria-label="Cerrar"
-            className="absolute right-4 top-[calc(1rem+env(safe-area-inset-top))] rounded-full bg-white/10 p-2 text-white"
+            className="absolute right-4 top-[calc(1rem+env(safe-area-inset-top))] rounded-full bg-white/10 p-2 text-white after:absolute after:-inset-1 after:content-['']"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>

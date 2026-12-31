@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, GraduationCap, LayoutGrid, Search, X, type LucideIcon } from "lucide-react";
 import { UNIVERSITY_CATEGORY, universityStyle } from "@/lib/university";
 import { buscarCategorias, CATEGORIES } from "@vicino/shared";
 import { iconoDeCategoria } from "@/lib/categories/icons";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
+import { useCerrarConEscape } from "@/hooks/use-cerrar-con-escape";
+import { useFocoEnVentana } from "@/hooks/use-foco-en-ventana";
 import { cn } from "@/lib/utils";
 
 /**
@@ -122,7 +124,7 @@ export function FiltroCategoriasDrawer({
   const [borrador, setBorrador] = useState<readonly string[]>(seleccionadas);
   const [busqueda, setBusqueda] = useState("");
   const disparadorRef = useRef<HTMLButtonElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
+  const ventanaRef = useRef<HTMLDivElement | null>(null);
   const tituloId = useId();
 
   useBodyScrollLock(abierto);
@@ -145,18 +147,8 @@ export function FiltroCategoriasDrawer({
     disparadorRef.current?.focus();
   }, []);
 
-  useEffect(() => {
-    if (!abierto) return;
-    const alPulsarTecla = (e: KeyboardEvent) => {
-      if (e.key === "Escape") cerrar();
-    };
-    document.addEventListener("keydown", alPulsarTecla);
-    return () => document.removeEventListener("keydown", alPulsarTecla);
-  }, [abierto, cerrar]);
-
-  useEffect(() => {
-    if (abierto) panelRef.current?.focus();
-  }, [abierto]);
+  useCerrarConEscape(abierto, cerrar);
+  useFocoEnVentana(abierto, ventanaRef);
 
   function alternar(slug: string) {
     setBorrador((prev) => {
@@ -234,12 +226,11 @@ export function FiltroCategoriasDrawer({
             />
 
             <div
-              ref={panelRef}
-              tabIndex={-1}
+              ref={ventanaRef}
               role="dialog"
               aria-modal="true"
               aria-labelledby={tituloId}
-              className="relative flex h-[100dvh] w-full flex-col bg-card shadow-2xl outline-none md:h-auto md:max-h-[85vh] md:max-w-2xl md:rounded-3xl"
+              className="relative flex h-[100dvh] w-full flex-col bg-card shadow-2xl md:h-auto md:max-h-[85vh] md:max-w-2xl md:rounded-3xl"
             >
               <div className="shrink-0 pt-[calc(env(safe-area-inset-top)+0.5rem)] pb-3 md:pt-3">
                 <div className="mx-auto mt-1 mb-3 h-1.5 w-12 rounded-full bg-muted-foreground/30 md:hidden" />
@@ -254,7 +245,7 @@ export function FiltroCategoriasDrawer({
                     type="button"
                     onClick={cerrar}
                     aria-label="Cerrar"
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/80"
+                    className="relative flex h-8 w-8 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/80 after:absolute after:-inset-1.5 after:content-['']"
                   >
                     <X className="h-4 w-4 text-muted-foreground" />
                   </button>
@@ -276,7 +267,7 @@ export function FiltroCategoriasDrawer({
                         type="button"
                         onClick={() => setBusqueda("")}
                         aria-label="Limpiar búsqueda"
-                        className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                        className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground after:absolute after:-inset-2 after:content-['']"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>

@@ -70,7 +70,8 @@ Los probadores internos la reciben sin revisión, solos si su grupo tiene la dis
 no, hay que agregarla al grupo. Cada compilación dura 90 días en TestFlight.
 
 La corrida también guarda 90 días el archivo `app-sin-firma`, con los símbolos (`dSYMs`) de esa
-versión. Son los que Sentry necesita para mostrar con nombres un cierre de la app.
+versión. Son los que Sentry necesita para mostrar con nombres un cierre de la app. No se suben solos:
+cómo hacerlo está en [PUBLICAR-APPS](PUBLICAR-APPS-2026-12-21.md#iphone).
 
 ## Si falla
 

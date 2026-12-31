@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Clock, LocateFixed, Loader2, Plus, Users, MapPin } from "lucide-react";
 import { Button } from "glisse";
@@ -14,6 +14,7 @@ import { conRelacion } from "@/lib/comunidades/relacion";
 import { avisoDeRed, esFalloDeRed } from "@/lib/net/fallo-de-red";
 import { enSegundoPlano } from "@/lib/net/segundo-plano";
 import { replaceCommunityNavigationUrl } from "@/lib/navigation/retorno-comunidad";
+import { invalidateSessionData } from "@/lib/session-events";
 import type {
   PostComunidad,
   ComunidadMia,
@@ -33,8 +34,14 @@ import { toast } from "sonner";
 
 const cargarDescubrir = enSegundoPlano("cargarDescubrir");
 
-/** Lo mas que da descubrir_comunidades de una vez: de ahi en adelante no estan todas. */
-const TOPE_DESCUBRIR = 30;
+/** Vuelve a pedir la pestaña entera: lo que fallo llego junto con lo demas. */
+const pedirDeNuevo = () => invalidateSessionData("/api/session/home");
+
+/** Lo que da descubrir_comunidades de una vez: si llegan todas estas, puede haber mas. */
+const PAGINA_DESCUBRIR = 30;
+
+/** Como va lo que sigue de la lista de Descubrir. */
+type Siguientes = "hay" | "cargando" | "no hay" | { error: string };
 
 interface ComunidadesFeedProps {
   user: { id: string; nombre: string; foto: string | null } | null;
@@ -47,7 +54,9 @@ interface ComunidadesFeedProps {
   /** null = el servidor no tenia ubicacion; se intenta con la del cliente. */
   cercanas: ComunidadCercana[] | null;
   cuota: EstadoCuotaFundacion;
-  errores?: { muro?: string; mias?: string; cercanas?: string };
+  errores?: { muro?: string; mias?: string; cercanas?: string; solicitudes?: string };
+  /** La pestaña entera se esta volviendo a pedir. */
+  pidiendo?: boolean;
 }
 
 /**
@@ -66,6 +75,7 @@ export function ComunidadesFeed({
   cercanas: cercanasIniciales,
   cuota,
   errores,
+  pidiendo,
 }: ComunidadesFeedProps) {
   const [tab, setTab] = useState<SubTabComunidades>(initialTab);
   const [verGuardadas, setVerGuardadas] = useState(false);
@@ -75,6 +85,8 @@ export function ComunidadesFeed({
   const [fundar, setFundar] = useState(false);
   const [cercanas, setCercanas] = useState<ComunidadCercana[] | null>(cercanasIniciales);
   const [errorCercanas, setErrorCercanas] = useState<string | null>(errores?.cercanas ?? null);
+  const [siguientes, setSiguientes] = useState<Siguientes>("hay");
+  const listaDeCercanas = useRef(0);
   const [solicitudes, setSolicitudes] = useState<SolicitudMia[]>(misSolicitudes);
   const { state: geo, request: pedirGeo } = useGeolocation();
 
@@ -87,6 +99,8 @@ export function ComunidadesFeed({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- new server payloads replace the location/membership directory
     setCercanas(cercanasIniciales);
     setErrorCercanas(errores?.cercanas ?? null);
+    setSiguientes("hay");
+    listaDeCercanas.current += 1;
   }, [cercanasIniciales, errores?.cercanas]);
 
   // La sub-pestana viaja en la URL para que un enlace o un refresh vuelvan
@@ -145,6 +159,30 @@ export function ComunidadesFeed({
       vivo = false;
     };
   }, [tab, cercanas, errorCercanas, lat, lng, user]);
+
+  const quedanCercanas = siguientes !== "no hay" && (cercanas?.length ?? 0) >= PAGINA_DESCUBRIR;
+
+  async function verMasCercanas() {
+    if (!cercanas || lat === null || lng === null) return;
+    const lista = listaDeCercanas.current;
+    setSiguientes("cargando");
+    // La base no cuenta aquellas en las que ya entre: se salta solo las demas.
+    const desde = cercanas.filter((c) => !c.soy_miembro).length;
+    let r: Awaited<ReturnType<typeof cargarDescubrir>>;
+    try {
+      r = await alDia(() => cargarDescubrir({ lat, lng, desde }));
+    } catch (err) {
+      r = { items: [], error: avisoDeRed(err) ?? "No se pudieron cargar más comunidades." };
+    }
+    // Mientras tanto llego otra lista, de otra zona: estas no son de esa.
+    if (lista !== listaDeCercanas.current) return;
+    if (r.error) {
+      setSiguientes({ error: r.error });
+      return;
+    }
+    setCercanas((prev) => [...(prev ?? []), ...r.items.filter((c) => !prev?.some((ya) => ya.id === c.id))]);
+    setSiguientes(r.items.length >= PAGINA_DESCUBRIR ? "hay" : "no hay");
+  }
 
   function actualizarRelacion(id: string, estado: EstadoRelacion) {
     setCercanas((prev) => (prev ? conRelacion(prev, id, estado) : prev));
@@ -263,7 +301,10 @@ export function ComunidadesFeed({
 
       <div className="px-4">
         {tab === "muro" && (
-          miasVivas.length === 0 ? (
+          // Primero las mias: sin ellas no se sabe si esta en alguna.
+          errores?.mias ? (
+            <Fallo error={errores.mias} reintentando={pidiendo} onReintentar={pedirDeNuevo} />
+          ) : miasVivas.length === 0 ? (
             <EstadoVacio
               titulo="Aún no perteneces a ninguna comunidad"
               texto="Cuando te unas a una, sus publicaciones aparecerán aquí, todas juntas."
@@ -278,7 +319,7 @@ export function ComunidadesFeed({
               </button>
             </EstadoVacio>
           ) : errores?.muro ? (
-            <p className="py-10 text-center text-sm text-[color:var(--fg-muted)]">{errores.muro}</p>
+            <Fallo error={errores.muro} reintentando={pidiendo} onReintentar={pedirDeNuevo} />
           ) : (
             <MuroComunidad
               communityId={null}
@@ -340,8 +381,10 @@ export function ComunidadesFeed({
               </section>
             )}
 
+            {errores?.solicitudes && <Fallo error={errores.solicitudes} reintentando={pidiendo} onReintentar={pedirDeNuevo} />}
+
             {errores?.mias ? (
-              <p className="py-10 text-center text-sm text-[color:var(--fg-muted)]">{errores.mias}</p>
+              <Fallo error={errores.mias} reintentando={pidiendo} onReintentar={pedirDeNuevo} />
             ) : miasVisibles.length === 0 ? (
               <EstadoVacio
                 titulo="Todavía no estás en ninguna comunidad"
@@ -389,6 +432,9 @@ export function ComunidadesFeed({
               </div>
             ) : errorCercanas ? (
               <Fallo error={errorCercanas} onReintentar={() => setErrorCercanas(null)} />
+            ) : errores?.mias && cercanas?.length === 0 ? (
+              // Faltan aquellas en las que ya esta: sin saber cuales son no se dice que no haya ninguna.
+              <Fallo error={errores.mias} reintentando={pidiendo} onReintentar={pedirDeNuevo} />
             ) : cercanas && cercanas.length === 0 ? (
               // descubrir_comunidades excluye las comunidades donde ya soy
               // miembro: cero filas NO significa "no hay ninguna" si estoy
@@ -413,11 +459,27 @@ export function ComunidadesFeed({
             ) : (
               <>
                 <CommunityCarousel items={cercanas ?? []} conBoton onEstado={actualizarRelacion} />
-                <p className="pt-2 text-center text-xs text-[color:var(--fg-dim)]">
-                  {(cercanas?.length ?? 0) >= TOPE_DESCUBRIR
-                    ? `Se muestran las ${TOPE_DESCUBRIR} comunidades más cercanas a tu zona.`
+                <p role="status" className="pt-2 text-center text-xs text-[color:var(--fg-dim)]">
+                  {quedanCercanas
+                    ? `Se muestran las ${cercanas?.length} comunidades más cercanas a tu zona.`
                     : "Se muestran las comunidades a menos de 5 km de tu zona."}
                 </p>
+                {typeof siguientes === "object" && (
+                  <p role="alert" className="pt-3 text-center text-sm text-[color:var(--fg-muted)]">{siguientes.error}</p>
+                )}
+                {quedanCercanas && (
+                  <div className="flex justify-center pt-3">
+                    <button
+                      type="button"
+                      onClick={verMasCercanas}
+                      disabled={siguientes === "cargando"}
+                      className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[color:var(--card-2)] px-5 text-sm font-semibold text-[color:var(--fg)] shadow-[inset_0_0_0_1px_var(--border)] transition-colors hover:bg-[color:var(--border)]/20 disabled:opacity-60"
+                    >
+                      {siguientes === "cargando" && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                      {typeof siguientes === "object" ? "Reintentar" : "Ver más"}
+                    </button>
+                  </div>
+                )}
               </>
             )}
           </BuscarComunidades>

@@ -78,6 +78,7 @@ test("si la respuesta se pierde, el aviso lo dice y el reintento manda el mismo 
   const [primero, segundo] = formulario.recibidos.map((envio) => String(envio.get("publicacion_id")));
   assert.match(primero ?? "", /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
   assert.equal(segundo, primero);
+  assert.equal(formulario.recibidos[0]?.get("expectedUserId"), "v1", "dice de quién es: en otra pestaña puede entrar otra cuenta");
 });
 
 test("otro formulario es otra publicación", async () => {
