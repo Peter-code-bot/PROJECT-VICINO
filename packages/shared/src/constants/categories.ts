@@ -115,34 +115,34 @@ export type CategorySlug = (typeof CATEGORIES)[number]["slug"];
  */
 const TAMBIEN: Partial<Record<CategorySlug, string>> = {
   comida: "tamales, cemitas, tacos, quesadillas, chalupas, molotes, pizzas, hamburguesas, mole, salsas, carnes, pollo, pescado, quesos, tortillas, pan, aguas, refrescos, chelas, cervezas, botanas, desayunos, antojos, garnachas",
-  postres: "pan de dulce, brownies, galletas, donas, cupcakes, helados, nieves, paletas, flanes, roscas, repostería, mesas de dulces, pastel, dulces",
+  postres: "pan de dulce, brownies, galletas, donas, cupcakes, helados, nieves, paletas, flanes, roscas, repostería, mesas de dulces, pastel, dulces, chocolate, chocolates, pastelito, pastelería, trufas, macarons, cheesecake, carlota, crepas, churros, bombones, alfajores, mazapán, obleas",
   abarrotes: "abarrotes, despensas, frutas, verduras, huevos, miel, semillas, frijol, arroz, leche, aceite de cocina, latas, cereales, especias, tiendita, verdulería, frutería",
-  ropa: "pantalones, sudaderas, chamarras, suéteres, blusas, faldas, trajes típicos, uniformes, disfraces, gorras, cinturones, lentes, lencería, pijamas, calcetines, ropa usada, ropa de paca, hoodies",
-  calzado: "zapatos, sandalias, botas, tenis, tacones, pantuflas, calzado deportivo, chanclas, huaraches, sneakers",
-  joyeria: "relojes, collares, cadenas, dijes, oro, accesorios de plata, anillos",
-  tecnologia: "teléfonos, cel, celular, celulares, celu, fundas, micas, cargadores, computadoras, compu, pc, laptops, tabletas, pantallas, televisiones, teles, tv, bocinas, cámaras, impresoras, audífonos",
-  "videojuegos-consolas": "videojuegos, consolas, playstation, ps4, ps5, xbox, nintendo, switch, gamer, controles, juegos",
+  ropa: "pantalones, sudaderas, chamarras, suéteres, blusas, faldas, trajes típicos, uniformes, disfraces, gorras, cinturones, lentes, lencería, pijamas, calcetines, ropa usada, ropa de paca, hoodies, jeans, mezclilla, camisa, camisas, abrigo, pants, leggings, shorts, bermudas, zara, shein, levis, champion, coach, michael kors, kors, tommy, hilfiger, calvin klein, bershka, stradivarius, ray-ban, rayban, oakley, cartera, billetera, bufanda, sombrero, chaleco, blazer, saco, traje, gabardina",
+  calzado: "zapatos, sandalias, botas, tenis, tacones, pantuflas, calzado deportivo, chanclas, huaraches, sneakers, nike, adidas, jordan, converse, vans, puma, reebok, crocs, skechers, mocasines, new balance, dr martens, martens, timberland, fila, under armour, asics, birkenstock, charly, panam, flexi, steve madden, tachones, alpargatas",
+  joyeria: "relojes, collares, cadenas, dijes, oro, accesorios de plata, anillos, casio, g-shock, gshock, citizen, seiko, fossil, pandora, swarovski, tous, esclava, argollas, semanario, chapa de oro",
+  tecnologia: "teléfonos, cel, celular, celulares, celu, fundas, micas, cargadores, computadoras, compu, pc, laptops, tabletas, pantallas, televisiones, teles, tv, bocinas, cámaras, impresoras, audífonos, iphone, iphones, ipad, ipads, airpods, earpods, earbuds, macbook, imac, smartwatch, samsung, galaxy, xiaomi, redmi, motorola, huawei, oppo, pixel, android, lenovo, thinkpad, dell, asus, acer, chromebook, kindle, monitor, monitores, mouse, router, modem, wifi, ssd, usb, hdmi, powerbank, alexa, roku, chromecast, gopro, apple, watch, hp, lg, sony, jbl, bose, canon, nikon, epson, brother, logitech, razer, corsair, hyperx, garmin, dji, dron, drones, airtag, mac, surface, teclado, teclados, webcam, micrófono, proyector, procesador, ram, disco duro, bocina bluetooth, audífonos inalámbricos",
+  "videojuegos-consolas": "videojuegos, consolas, playstation, ps4, ps5, xbox, nintendo, switch, gamer, controles, juegos, ps3, dualsense, dualshock, joycon, gameboy, wii, ps2, oled, steamdeck, joycons, mario, zelda, halo, fifa, minecraft, fortnite, control inalámbrico, silla gamer",
   hogar: "velas, veladoras, lámparas, cobijas, colchas, sábanas, almohadas, toallas, tapetes, trastes, loza, vajillas, ollas, talavera, árboles, macetas",
   muebles: "salas, comedores, camas, colchones, libreros, escritorios, roperos, cocinas integrales, burós, repisas",
-  electrodomesticos: "estufas, hornos, ventiladores, aspiradoras, planchas, batidoras, cafeteras, calentadores, refri, refrigerador, micro, lavadora",
-  herramientas: "pinzas, martillos, desarmadores, compresores, soldadoras, podadoras, ferretería, tlapalería, taladros",
+  electrodomesticos: "estufas, hornos, ventiladores, aspiradoras, planchas, batidoras, cafeteras, calentadores, refri, refrigerador, micro, lavadora, airfryer, freidora, tostadora, sandwichera, waflera, exprimidor, minisplit, boiler, secadora, lavasecadora, mabe, whirlpool, oster, nespresso, samsung, lg, ninja, dolce gusto, krups, hamilton beach, t-fal, tfal, daewoo, hisense, koblenz, dyson, roomba, parrilla, horno de microondas, dispensador, purificador, calefactor",
+  herramientas: "pinzas, martillos, desarmadores, compresores, soldadoras, podadoras, ferretería, tlapalería, taladros, dewalt, makita, milwaukee, truper, pretul, urrea, stanley, bosch, dremel, stihl, esmeriladora, esmeril, rotomartillo, caladora, sierra, lijadora, cautín, multímetro, brocas",
   "materiales-construccion-menudeo": "cemento, arena, grava, varilla, block, tabique, loseta, pintura, impermeabilizante, madera, tablaroca",
   "productos-limpieza": "cloro, jabón, detergente, suavizante, escobas, trapeadores, cubetas, desinfectante, fabuloso, jarciería",
-  belleza: "esmaltes, labiales, pestañas, shampoo, jabones, cosméticos, extensiones, pelucas, uñas acrílicas, skincare, perfumes",
+  belleza: "esmaltes, labiales, pestañas, shampoo, jabones, cosméticos, extensiones, pelucas, uñas acrílicas, skincare, perfumes, dior, chanel, carolina herrera, versace, lancome, mac, sephora, maybelline, loreal, revlon, nyx, cerave, eucerin, neutrogena, natura, mary kay, gelish, manicura, pedicura, bloqueador, protector solar, serum, loción, fragancia",
   salud: "medicinas, proteínas, hierbas, aceites esenciales, sillas de ruedas, vitaminas, suplementos",
   deportes: "patinetas, guantes, casas de campaña, aparatos de gimnasio, mancuernas, equipo fitness",
-  "bicicletas-movilidad": "bicicletas, bici, bicis, scooters, patín eléctrico, e-bike, cascos, refacciones de bicicleta, bicicleta eléctrica",
-  mascotas: "perros, gatos, alimento, correas, jaulas, peceras, croquetas, arena para gato",
-  bebes: "ropa de niño, biberones, andaderas, sillas para auto, pañales, carriola, cuna",
-  vehiculos: "coches, carros, autos, camionetas, motocicletas, motos, seminuevos",
-  "autopartes-accesorios": "refacciones, refa, refas, llantas, baterías, rines, cascos de moto, frenos, aceites para auto, filtros, autopartes, acumuladores",
+  "bicicletas-movilidad": "bicicletas, bici, bicis, scooters, patín eléctrico, e-bike, cascos, refacciones de bicicleta, bicicleta eléctrica, trek, specialized, giant, benotto, mercurio, alubike, shimano, bmx, mtb, rodada, bicicleta de montaña, bicicleta de ruta, hoverboard",
+  mascotas: "perros, gatos, alimento, correas, jaulas, peceras, croquetas, arena para gato, royal canin, purina, pedigree, whiskas, nupec, pro plan, nexgard, bravecto, rascador, transportadora, arenero, pechera",
+  bebes: "ropa de niño, biberones, andaderas, sillas para auto, pañales, carriola, cuna, pampers, huggies, kleenbebé, evenflo, chicco, graco, avent, portabebé, periquera, esterilizador, tiraleches, corralito, mamelucos, pañalera",
+  vehiculos: "coches, carros, autos, camionetas, motocicletas, motos, seminuevos, nissan, chevrolet, volkswagen, vw, toyota, honda, mazda, kia, hyundai, ford, suzuki, seat, renault, italika, yamaha, vento, bajaj, cuatrimoto, pickup, suv, sedan, versa, sentra, march, tsuru, frontier, kicks, jetta, virtus, tiguan, saveiro, vocho, aveo, spark, beat, onix, cavalier, silverado, chevy, civic, crv, corolla, hilux, yaris, rav4, tacoma, camry, mazda3, cx5, sportage, rio, forte, tucson, ibiza, ranger, lobo, mustang, swift, kwid, duster, ft150, dm200, pulsar, ktm",
+  "autopartes-accesorios": "refacciones, refa, refas, llantas, baterías, rines, cascos de moto, frenos, aceites para auto, filtros, autopartes, acumuladores, michelin, pirelli, bridgestone, goodyear, continental, firestone, lth, gonher, ngk, amortiguadores, balatas, faros, calaveras, facia, salpicadera, parabrisas",
   libros: "novelas, revistas, libros usados, enciclopedias, cómics, manga",
-  papeleria: "útiles escolares, libretas, lápices, cuadernos, plumas, mochilas, material escolar, hojas, colores, oficina, papelería",
-  juguetes: "muñecas, rompecabezas, carritos, legos, juegos de mesa",
+  papeleria: "útiles escolares, libretas, lápices, cuadernos, plumas, mochilas, material escolar, hojas, colores, oficina, papelería, prismacolor, sharpie, bic, scribe, norma, pelikan, crayola, marcadores, plumones, calculadora, carpetas, folders, engrapadora, cartulina, acuarelas, pinceles",
+  juguetes: "muñecas, rompecabezas, carritos, legos, juegos de mesa, barbie, hot wheels, hotwheels, nerf, playmobil, hasbro, mattel, fisher price, pista, figuras de acción, triciclo, monopoly, jenga",
   arte: "pinturas, bordados, tejidos, barro, talavera, velas, taller de pintura, artesanías",
-  "instrumentos-musicales": "instrumentos musicales, guitarras, bajos, teclados, pianos, baterías, ukelele, violín, amplificadores",
-  coleccionables: "figuras de colección, cartas pokemon, monedas, billetes, sellos, antigüedades, vintage, funkos",
-  flores: "flor, flores, florería, floristería, florista, ramos, bouquets, arreglos florales, rosas, girasoles, tulipanes, arreglo floral",
+  "instrumentos-musicales": "instrumentos musicales, guitarras, bajos, teclados, pianos, baterías, ukelele, violín, amplificadores, yamaha, fender, stratocaster, telecaster, squier, gibson, epiphone, ibanez, roland, korg, shure, marshall, saxofón, trompeta, flauta, acordeón, pedalera, cuerdas, baquetas, afinador",
+  coleccionables: "figuras de colección, cartas pokemon, monedas, billetes, sellos, antigüedades, vintage, funkos, hot wheels, hotwheels, funko pop, marvel, star wars, yugioh, colección",
+  flores: "flor, flores, florería, floristería, florista, ramos, bouquets, arreglos florales, rosas, girasoles, tulipanes, arreglo floral, ramo, bouquet, orquídeas, lirios, gerberas, claveles, margaritas, peonías, hortensias, alcatraces",
   regalos: "tazas, sublimación, piñatas, recuerdos, invitaciones, llaveros, regalos personalizados, peluches, globos",
   "empaques-desechables": "cajas, bolsas, vasos, platos desechables, envases, contenedores, unicel, empaques, desechables",
   "servicios-hogar": "plomeros, fontaneros, electricistas, pintores, cerrajeros, fumigación, tapicería, reparación de lavadoras, reparación de refrigeradores, aire acondicionado, niñeras, cuidado de niños, cocineras, chambitas",
@@ -151,11 +151,11 @@ const TAMBIEN: Partial<Record<CategorySlug, string>> = {
   "construccion-remodelacion": "albañiles, albañilería, carpinteros, carpintería, herreros, herrería, impermeabilización, remodelación, obra, yeso, tabla roca, pladur",
   "lavanderia-tintoreria": "lavandería, tintorería, planchado, lavado de ropa, lavado en seco, tintoreria y lavanderia",
   "costura-confeccion": "costura, costureras, sastres, sastrería, modistas, dobladillos, ajustes de ropa, confección, arreglos de ropa",
-  "servicios-belleza": "barber, barberos, barberías, peluqueros, peluqueras, peluquerías, estilistas, estéticas, salón de belleza, corte de pelo, peinados, trenzas, tintes, alaciados, uñas acrílicas, manicure, pedicure, pestañas, cejas, depilación, faciales, maquillistas, cosmetólogas, perforaciones, spa",
+  "servicios-belleza": "barber, barberos, barberías, peluqueros, peluqueras, peluquerías, estilistas, estéticas, salón de belleza, corte de pelo, peinados, trenzas, tintes, alaciados, uñas acrílicas, manicure, pedicure, pestañas, cejas, depilación, faciales, maquillistas, cosmetólogas, perforaciones, spa, gelish, acrigel, polygel, manicura, pedicura, microblading, keratina, balayage, decoloración, fade",
   "servicios-automotriz": "mecánicos, hojalatería y pintura, autolavado, car wash, autoeléctrico, cambio de aceite, alineación, balanceo, suspensión, clutch, vulcanizadora, llantera, polarizado, reparación de coches, reparación de carros, reparación de camionetas, reparación de motos",
   "servicios-mascotas": "paseadores de perros, baño de perros, peluquería canina, cuidado de mascotas, entrenadores caninos, veterinarios, gatos, estética canina",
   profesionistas: "contadoras, abogadas, arquitectas, traductoras, asesoras, contabilidad, contaduría, impuestos, declaraciones, facturación, asesoría fiscal, asesoría legal, trámites, gestoría, gestores, seguros, notarios, ingenieros, peritos, consultores, planos, avalúos",
-  educacion: "clases de inglés, clases de baile, clases de guitarra, clases de natación, clases de manejo, tareas, asesorías, cursos, taller, talleres, maestros, profe, profesor, matemáticas, regularización",
+  educacion: "clases de inglés, clases de baile, clases de guitarra, clases de natación, clases de manejo, tareas, asesorías, cursos, taller, talleres, maestros, profe, profesor, matemáticas, regularización, física, química, biología, cálculo, álgebra, francés, alemán, toefl, tutoría, primaria, secundaria, preparatoria, prepa, excel, español, historia, estadística, programación, conversación, clases en línea, examen de admisión, ceneval, exani, asesoría académica",
   "deportes-aventura": "entrenadores personales, gimnasios, gym, yoga, zumba, natación, futbol, excursiones, coach",
   eventos: "antro, antros, pedas, fiesta, fiestas, vida nocturna, rp, conciertos, festivales, ferias, bazares, congresos, networking, eventos universitarios, beneficencia, voluntariado, tocadas, party",
   "servicios-eventos": "salón, salón de eventos, bodas, bautizos, renta de sillas, renta de mesas, inflables, brincolines, carpas, sonido, luces, taquizas, decoración con globos, invitaciones, organizador de eventos, decoración floral, banquetes",
@@ -163,10 +163,10 @@ const TAMBIEN: Partial<Record<CategorySlug, string>> = {
   transporte: "choferes, taxis, acarreos, traslados, mudanzas, fletes, grúas, viajes privados",
   "paqueteria-mensajeria": "paquetería, mensajería, envíos, reparto local, mandados, mandaditos, moto envíos, entregas",
   "diseno-tech": "diseño gráfico, diseñadores, programación, páginas web, sitios web, logotipos, desarrollo de software, apps, landing",
-  "reparacion-tecnologia": "reparación de celulares, reparación de cel, arreglo de celulares, reparación de computadoras, reparación de compus, reparación de laptops, reparación de consolas, soporte técnico, pantallas rotas, cambio de pantalla",
+  "reparacion-tecnologia": "reparación de celulares, reparación de cel, arreglo de celulares, reparación de computadoras, reparación de compus, reparación de laptops, reparación de consolas, soporte técnico, pantallas rotas, cambio de pantalla, formateo, microsoldadura, desbloqueo, windows, office, bios, drivers, antivirus, liberación, centro de carga, cambio de batería, cambio de display, mantenimiento de pc, mantenimiento de laptops, mantenimiento de computadoras, limpieza interna, pasta térmica, recuperación de datos, instalación de windows, instalación de programas",
   "marketing-publicidad": "publicidad, marketing, redes sociales, community manager, campañas, promoción, pautas, contenido",
   "impresion-rotulacion": "impresiones, imprentas, lonas, tarjetas de presentación, serigrafía, copias, vinil, rotulación, bordado industrial, plotteo",
-  "salud-terapias": "psicólogos, nutriólogos, médicos, doctores, enfermeras, cuidado de adultos mayores, acupuntura, spa, fisioterapia, dentista",
+  "salud-terapias": "psicólogos, nutriólogos, médicos, doctores, enfermeras, cuidado de adultos mayores, acupuntura, spa, fisioterapia, dentista, consulta nutricional, nutricional, plan alimenticio, terapia psicológica, psicológica, psicoterapia, odontología, odontólogo, ortodoncia, brackets, limpieza dental, rehabilitación, quiropráctico, podólogo, podología",
   "cuidado-personas": "niñeras, cuidado de niños, cuidado de adultos mayores, acompañantes, asistencia domiciliaria",
   fotografia: "fotógrafos, camarógrafos, drones, retratos, video, bodas, xv años",
   inmuebles: "casas en venta, departamentos en renta, depa, depas, cuartos, cuartos en renta, locales comerciales, bodegas, habitaciones, traspasos, renta de cuartos",
@@ -336,4 +336,281 @@ export function buscarCategorias(texto: string) {
         idx.tokensCercania.some((t) => distanciaAcotada1(p.raw, t) || distanciaAcotada1(p.sing, t)),
     ),
   );
+}
+
+/** Calificativos, medidas y palabras de relleno frecuentes en títulos que no definen la categoría. */
+const RUIDO_TITULO = new Set([
+  "como", "que", "no", "sin", "mas", "muy", "todo", "toda", "todos", "todas",
+  "otro", "otra", "otros", "otras", "ninguna", "ningun", "encajan", "categoria",
+  "producto", "productos", "servicios", "articulo", "articulos", "diverso",
+  "busco", "ofrezco", "hago", "doy",
+  "nuevo", "nueva", "seminuevo", "seminueva", "usado", "usada", "segunda", "mano",
+  "buen", "bueno", "buena", "excelente", "estado", "original", "sellado", "sellada",
+  "completo", "completa", "barato", "barata", "economico", "economica", "oferta",
+  "promo", "urgente", "urge", "negociable", "precio", "envio", "domicilio",
+  "gratis", "garantia", "calidad", "profesional", "casero", "casera", "artesanal",
+  "natural", "grande", "chico", "chica", "mediano", "mediana", "pequeno", "pequena",
+  "pro", "max", "plus", "mini", "ultra", "lite", "fe", "xl", "xxl", "xs",
+  "gb", "tb", "mb", "mhz", "ghz", "mah", "cm", "mm", "mts", "metro",
+  "kg", "kilo", "gr", "gramo", "ml", "litro", "pulgada", "pz", "pzs", "pieza",
+  "par", "kit", "set", "pack", "combo", "talla", "modelo", "marca", "version",
+  "rojo", "roja", "azul", "negro", "negra", "blanco", "blanca",
+  "amarillo", "amarilla", "gris", "morado", "morada", "beige",
+  "hora", "horas", "dia", "dias", "semana", "mes",
+  "edicion", "limitada", "limitado", "especial",
+  "electrico", "electrica", "manual", "estandar", "automatico", "automatica",
+  "unico", "unica", "dueno", "duena",
+  "mega", "super", "express", "inmediata", "inmediato",
+  "linea", "online", "presencial", "adulto", "medio", "media",
+  "fines", "varios", "varias", "diferentes", "incluye",
+  "generacion", "gen", "serie", "series", "slim",
+  "prueba", "ejemplo", "test",
+]);
+
+/** Tokens ignorados solo en su forma exacta para no perder plurales significativos (ej. «colores» en papelería). */
+const RUIDO_TITULO_EXACTO = new Set(["color"]);
+
+/**
+ * Conserva «uña» / «uñas» antes de quitar acentos: de otro modo slugify("uñas") -> "unas"
+ * singulariza a "una" y queda descartado por SIN_PISTA.
+ */
+function palabrasTitulo(texto: string): string[] {
+  return palabrasBase(texto.replace(/\buñas?\b/giu, "unya"));
+}
+
+function esRuidoTitulo(raw: string, sing: string): boolean {
+  return (
+    raw.length < 2 ||
+    /^\d/.test(raw) ||
+    SIN_PISTA.has(raw) ||
+    SIN_PISTA.has(sing) ||
+    RUIDO_TITULO.has(raw) ||
+    RUIDO_TITULO.has(sing) ||
+    RUIDO_TITULO_EXACTO.has(raw)
+  );
+}
+
+function extraerTokensTituloSet(texto: string): Set<string> {
+  const tokens = new Set<string>();
+  for (const raw of palabrasTitulo(texto)) {
+    const sing = singularEs(raw);
+    if (esRuidoTitulo(raw, sing)) continue;
+    tokens.add(raw);
+    tokens.add(sing);
+  }
+  return tokens;
+}
+
+function extraerFrasesTitulo(segmentos: string[]): string[][] {
+  const frases: string[][] = [];
+  for (const segmento of segmentos) {
+    const unicos: string[] = [];
+    const vistos = new Set<string>();
+    for (const raw of palabrasTitulo(segmento)) {
+      const sing = singularEs(raw);
+      if (esRuidoTitulo(raw, sing) || vistos.has(sing)) continue;
+      vistos.add(sing);
+      unicos.push(sing);
+    }
+    if (unicos.length >= 2) frases.push(unicos);
+  }
+  return frases;
+}
+
+interface IndiceTituloCategoria {
+  categoria: (typeof CATEGORIES)[number];
+  ordenOriginal: number;
+  esComodin: boolean;
+  tokensExactos: Set<string>;
+  tokensNombre: Set<string>;
+  tokensEjemplos: Set<string>;
+  tokensFoneticos: Set<string>;
+  listaExactos: string[];
+  frases: string[][];
+}
+
+const INDICE_TITULO_CATEGORIAS: IndiceTituloCategoria[] = CATEGORIES.filter((c) => !c.hidden_in_form).map(
+  (categoria, ordenOriginal) => {
+    const esComodin = categoria.slug === "otros" || categoria.slug === "otros-servicios";
+    if (esComodin) {
+      return {
+        categoria,
+        ordenOriginal,
+        esComodin: true,
+        tokensExactos: new Set(),
+        tokensNombre: new Set(),
+        tokensEjemplos: new Set(),
+        tokensFoneticos: new Set(),
+        listaExactos: [],
+        frases: [],
+      };
+    }
+    const tokensExactos = extraerTokensTituloSet(CATEGORY_SEARCH_TERMS[categoria.slug]);
+    const tokensNombre = extraerTokensTituloSet(categoria.name);
+    const tokensEjemplos = extraerTokensTituloSet(categoria.ejemplos);
+    const tokensFoneticos = new Set<string>();
+    const listaExactos: string[] = [];
+    for (const token of tokensExactos) {
+      if (token.length >= 3) tokensFoneticos.add(foneticaEs(token));
+      if (token.length >= 4) listaExactos.push(token);
+    }
+    const segmentos = [
+      categoria.name,
+      ...categoria.ejemplos.split(","),
+      ...(TAMBIEN[categoria.slug]?.split(",") ?? []),
+    ];
+    return {
+      categoria,
+      ordenOriginal,
+      esComodin: false,
+      tokensExactos,
+      tokensNombre,
+      tokensEjemplos,
+      tokensFoneticos,
+      listaExactos,
+      frases: extraerFrasesTitulo(segmentos),
+    };
+  },
+);
+
+const FRECUENCIA_TOKEN_TITULO = new Map<string, number>();
+for (const idx of INDICE_TITULO_CATEGORIAS) {
+  if (idx.esComodin) continue;
+  for (const token of idx.tokensExactos) {
+    FRECUENCIA_TOKEN_TITULO.set(token, (FRECUENCIA_TOKEN_TITULO.get(token) ?? 0) + 1);
+  }
+}
+
+/**
+ * Devuelve todas las categorías visibles ordenadas por afinidad con el título de la publicación.
+ * Reutiliza el vocabulario de `CATEGORY_SEARCH_TERMS` y las utilidades de `buscarCategorias`.
+ * Si el título está vacío, solo contiene ruido o es ambiguo, conserva el orden habitual.
+ */
+export function ordenarCategoriasPorTitulo(titulo: string) {
+  const visibles = CATEGORIES.filter((c) => !c.hidden_in_form);
+  if (!titulo.trim()) return visibles;
+
+  const vistos = new Set<string>();
+  const tokens: Array<{ raw: string; sing: string; fonRaw: string; fonSing: string }> = [];
+  for (const raw of palabrasTitulo(titulo)) {
+    const sing = singularEs(raw);
+    if (esRuidoTitulo(raw, sing) || vistos.has(sing)) continue;
+    vistos.add(sing);
+    tokens.push({ raw, sing, fonRaw: foneticaEs(raw), fonSing: foneticaEs(sing) });
+  }
+  if (tokens.length === 0) return visibles;
+
+  const puntajes = new Array<number>(INDICE_TITULO_CATEGORIAS.length).fill(0);
+  const aciertosPorCat: Array<Set<string>> = INDICE_TITULO_CATEGORIAS.map(() => new Set<string>());
+
+  for (const p of tokens) {
+    // Nivel 1: exacto / singular (evita falsos positivos difusos cuando ya existe coincidencia literal).
+    const exactas: number[] = [];
+    for (let i = 0; i < INDICE_TITULO_CATEGORIAS.length; i++) {
+      const idx = INDICE_TITULO_CATEGORIAS[i]!;
+      if (idx.esComodin) continue;
+      if (idx.tokensExactos.has(p.raw) || idx.tokensExactos.has(p.sing)) exactas.push(i);
+    }
+    if (exactas.length > 0) {
+      const k = Math.min(
+        FRECUENCIA_TOKEN_TITULO.get(p.raw) ?? 99,
+        FRECUENCIA_TOKEN_TITULO.get(p.sing) ?? 99,
+      );
+      const bonoEspecificidad = k === 1 ? 6 : k === 2 ? 3 : k >= 4 ? -3 : 0;
+      for (const i of exactas) {
+        const idx = INDICE_TITULO_CATEGORIAS[i]!;
+        let suma = 12 + bonoEspecificidad;
+        if (idx.tokensNombre.has(p.raw) || idx.tokensNombre.has(p.sing)) suma += 8;
+        if (idx.tokensEjemplos.has(p.raw) || idx.tokensEjemplos.has(p.sing)) suma += 5;
+        puntajes[i] = puntajes[i]! + suma;
+        aciertosPorCat[i]!.add(p.sing);
+      }
+      continue;
+    }
+
+    // Nivel 2: coincidencia fonética española (tokens >= 4).
+    if (p.raw.length >= 4) {
+      const foneticas: number[] = [];
+      for (let i = 0; i < INDICE_TITULO_CATEGORIAS.length; i++) {
+        const idx = INDICE_TITULO_CATEGORIAS[i]!;
+        if (idx.esComodin) continue;
+        if (idx.tokensFoneticos.has(p.fonRaw) || idx.tokensFoneticos.has(p.fonSing)) foneticas.push(i);
+      }
+      if (foneticas.length > 0) {
+        const bonoUnico = foneticas.length === 1 ? 3 : 0;
+        for (const i of foneticas) {
+          puntajes[i] = puntajes[i]! + 10 + bonoUnico;
+          aciertosPorCat[i]!.add(p.sing);
+        }
+        continue;
+      }
+    }
+
+    // Nivel 3: prefijo mientras se escribe (tokens >= 4), antes de asumir error de tecleo.
+    if (p.raw.length >= 4) {
+      const prefijos: number[] = [];
+      for (let i = 0; i < INDICE_TITULO_CATEGORIAS.length; i++) {
+        const idx = INDICE_TITULO_CATEGORIAS[i]!;
+        if (idx.esComodin) continue;
+        if (idx.listaExactos.some((t) => t.startsWith(p.raw) || (p.sing.length >= 4 && t.startsWith(p.sing)))) {
+          prefijos.push(i);
+        }
+      }
+      if (prefijos.length > 0) {
+        for (const i of prefijos) {
+          puntajes[i] = puntajes[i]! + 5;
+        }
+        continue;
+      }
+
+      // Nivel 4: error de tecleo acotado Damerau-Levenshtein <= 1 (tokens >= 5 en paridad con SQL 20261230005000).
+      if (p.raw.length >= 5) {
+        const cercanas: number[] = [];
+        for (let i = 0; i < INDICE_TITULO_CATEGORIAS.length; i++) {
+          const idx = INDICE_TITULO_CATEGORIAS[i]!;
+          if (idx.esComodin) continue;
+          if (idx.listaExactos.some((t) => distanciaAcotada1(p.raw, t) || distanciaAcotada1(p.sing, t))) {
+            cercanas.push(i);
+          }
+        }
+        if (cercanas.length > 0) {
+          for (const i of cercanas) {
+            puntajes[i] = puntajes[i]! + 7;
+            aciertosPorCat[i]!.add(p.sing);
+          }
+        }
+      }
+    }
+  }
+
+  let maxPuntaje = 0;
+  let categoriasConPuntaje = 0;
+  for (let i = 0; i < INDICE_TITULO_CATEGORIAS.length; i++) {
+    const idx = INDICE_TITULO_CATEGORIAS[i]!;
+    if (idx.esComodin) continue;
+    const aciertos = aciertosPorCat[i]!;
+    if (aciertos.size >= 2) {
+      puntajes[i] = puntajes[i]! + (aciertos.size - 1) * 15;
+    }
+    if (idx.frases.some((frase) => frase.every((tok) => aciertos.has(tok)))) {
+      puntajes[i] = puntajes[i]! + 12;
+    }
+    if (puntajes[i]! > 0) {
+      categoriasConPuntaje += 1;
+      if (puntajes[i]! > maxPuntaje) maxPuntaje = puntajes[i]!;
+    }
+  }
+
+  if (maxPuntaje === 0 || (maxPuntaje <= 5 && categoriasConPuntaje >= 4)) {
+    return visibles;
+  }
+
+  return [...INDICE_TITULO_CATEGORIAS]
+    .sort((a, b) => {
+      const pa = puntajes[a.ordenOriginal]!;
+      const pb = puntajes[b.ordenOriginal]!;
+      if (pa !== pb) return pb - pa;
+      return a.ordenOriginal - b.ordenOriginal;
+    })
+    .map(({ categoria }) => categoria);
 }

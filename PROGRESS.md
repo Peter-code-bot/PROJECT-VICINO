@@ -32,6 +32,7 @@ Qué puede hacer la gente y qué está apagado a propósito: [README.md](README.
 | Perfil por partes (`PERF-EDIT-20261130`) | Probarlo en un Android y un iPhone reales, y que un enlace de Facebook se resuelva desde el servidor publicado |
 | Mapa con el punto exacto de los locales (`GEO-PRECISION-01`) | Probarlo en teléfonos y cotejarlo con Apple Maps. Reglas: [UBICACION-EXACTA](docs/UBICACION-EXACTA-2026-11-08.md) |
 | Categoría «Cuidado de Personas» | Sigue oculta al publicar hasta tener textos legales, verificación obligatoria y tiempo de respuesta de moderación |
+| Orden de categorías por título (`SEARCH-06`) | En revisión ([PR #524](https://github.com/Peter-code-bot/PROJECT-VICINO/pull/524)); falta aceptación con cuenta autenticada y en Android/iPhone físicos (R7) |
 | WhatsApp, Instagram y Messenger | Apagados. Faltan pasos en Meta y en Vercel: [WhatsApp](docs/BANDEJA-WHATSAPP-2026-11-08.md) · [Instagram y Messenger](docs/BANDEJA-INSTAGRAM-MESSENGER-2026-12-22.md) |
 | Pagos con tarjeta | Apagados. Condiciones y pasos: [pago-al-recibir](openspec/changes/2026-12-06-pago-al-recibir/tasks.md) |
 | Correo propio | [Pasos, en orden](docs/PENDIENTES-PEDRO-2026-09-12.md) |
