@@ -1,0 +1,172 @@
+# Recorre VICINO con la app compilada contra un Supabase desechable: varias personas a la vez, en un
+# telefono de 375 px y en el motor del iPhone. Sin secretos y sin tocar ningun proyecto real.
+# Que recorridos corre cada rama: .github/recorrido/cuales.json. Cada uno es .github/recorrido/<nombre>.mjs
+name: Recorrido temporal
+on:
+  push:
+    branches: ["noche28-recorrido*"]
+permissions:
+  contents: read
+concurrency:
+  group: recorrido-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+  NEXT_PUBLIC_SITE_URL: http://localhost:3000
+  NEXT_TELEMETRY_DISABLED: "1"
+  VICINO_MAPA_RPC: v3
+  CLI_SUPABASE: 3.7.0
+  # "1": red y procesador lentos. Lo cambia robot-recorrer.mjs con --lento.
+  LENTO: "0"
+  # Con LENTO "1": a velocidad normal hasta el paso que empiece asi. Lo cambia robot-recorrer.mjs con --desde=.
+  LENTO_DESDE: ""
+jobs:
+  app:
+    name: Compilar la app una sola vez
+    runs-on: ubuntu-24.04
+    # Topes al doble: en un repo privado la maquina trae la mitad de procesadores.
+    timeout-minutes: 40
+    outputs:
+      llave: ${{ steps.llave.outputs.llave }}
+      cuales: ${{ steps.llave.outputs.cuales }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - id: llave
+        run: |
+          echo "llave=recorrido-app-v3-$CLI_SUPABASE-${{ hashFiles('apps/web/app/**', 'apps/web/components/**', 'apps/web/lib/**', 'apps/web/hooks/**', 'apps/web/types/**', 'apps/web/public/**', 'apps/web/next.config.ts', 'apps/web/proxy.ts', 'packages/shared/src/**', 'pnpm-lock.yaml') }}" >> "$GITHUB_OUTPUT"
+          echo "cuales=$(jq -c . .github/recorrido/cuales.json)" >> "$GITHUB_OUTPUT"
+      - name: Ver si ya esta compilada
+        id: app
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            apps/web/.next
+            !apps/web/.next/cache
+            apps/web/public/sw.js
+            apps/web/public/workbox-*.js
+          key: ${{ steps.llave.outputs.llave }}
+          lookup-only: true
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        if: steps.app.outputs.cache-hit != 'true'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.app.outputs.cache-hit != 'true'
+        with:
+          node-version: "22"
+          cache: pnpm
+      - uses: supabase/setup-cli@v1
+        if: steps.app.outputs.cache-hit != 'true'
+        with:
+          version: ${{ env.CLI_SUPABASE }}
+      - name: La llave publica de la base desechable
+        if: steps.app.outputs.cache-hit != 'true'
+        run: |
+          # Los puertos de Supabase caen entre los que Linux presta a cualquier descarga: sin apartarlos, a veces ya estan ocupados.
+          sudo sysctl -qw net.ipv4.ip_local_reserved_ports=54320-54329
+          rm -rf supabase/migrations supabase/seed.sql && mkdir supabase/migrations
+          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,postgres-meta,supavisor,mailpit,realtime > /dev/null
+          bash .github/recorrido/llaves.sh
+      - name: Compilar
+        if: steps.app.outputs.cache-hit != 'true'
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: |
+          pnpm install --frozen-lockfile
+          # Aqui las fotos viven en http://127.0.0.1:54321 y una solicitud solo acepta https: se acepta tambien esa (y en la base, despues/).
+          regla='value.startsWith("https://")'
+          grep -qF "$regla" packages/shared/src/validators/purchase-request.ts || { echo "::error::cambio la regla de la foto de una solicitud"; exit 1; }
+          sed -i 's#value\.startsWith("https://")#(value.startsWith("https://") || value.startsWith("http://127.0.0.1:54321/"))#' packages/shared/src/validators/purchase-request.ts
+          cd apps/web && pnpm exec next build --webpack
+          echo "$HUELLA_ANON" > .next/huella-anon
+      - uses: actions/cache/save@v4
+        if: steps.app.outputs.cache-hit != 'true'
+        with:
+          path: |
+            apps/web/.next
+            !apps/web/.next/cache
+            apps/web/public/sw.js
+            apps/web/public/workbox-*.js
+          key: ${{ steps.llave.outputs.llave }}
+
+  recorrer:
+    name: ${{ matrix.guion }} en ${{ matrix.motor }}
+    needs: app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        guion: ${{ fromJSON(needs.app.outputs.cuales) }}
+        motor: [chrome, webkit]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: pnpm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.CLI_SUPABASE }}
+      - name: Dependencias
+        run: pnpm install --frozen-lockfile
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            apps/web/.next
+            !apps/web/.next/cache
+            apps/web/public/sw.js
+            apps/web/public/workbox-*.js
+          key: ${{ needs.app.outputs.llave }}
+          fail-on-cache-miss: true
+      # A la vez: la base (un minuto) y el navegador del iPhone.
+      - name: Base con las migraciones, y el navegador
+        run: |
+          # Los puertos de Supabase caen entre los que Linux presta a cualquier descarga: sin apartarlos, a veces ya estan ocupados.
+          sudo sysctl -qw net.ipv4.ip_local_reserved_ports=54320-54329
+          (sudo apt-get update -q && sudo apt-get install -y -q zbar-tools) > "$RUNNER_TEMP/zbar.log" 2>&1 &
+          zbar=$!
+          bash .github/recorrido/base.sh || exit 1
+          bash .github/recorrido/llaves.sh || exit 1
+          wait $zbar || echo "::warning::sin zbar: no se pueden leer codigos QR"
+          if [ "${{ matrix.motor }}" = webkit ]; then (cd apps/web && pnpm exec playwright install --with-deps webkit > /dev/null); fi
+      # La funcion de la baja, de verdad: aqui solo se descarga; la enciende y la apaga su paso en cuenta.mjs.
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        if: matrix.guion == 'cuenta'
+        with:
+          deno-version: 2.9.8
+      - name: Descargar lo que usa la funcion de la baja
+        if: matrix.guion == 'cuenta'
+        env:
+          DENO_NO_PACKAGE_JSON: "1"
+        run: deno cache --no-config --no-lock supabase/functions/delete-account/index.ts
+      - name: Encender la app
+        working-directory: apps/web
+        env:
+          NODE_OPTIONS: --import=file://${{ github.workspace }}/.github/recorrido/baja-de-verdad.mjs
+          FUNCION_DE_BAJA: ${{ runner.temp }}/funcion-de-baja
+          CRON_SECRET: recorrido-local
+          ADMIN_SECURITY_PASSWORD: recorrido-local-clave
+        run: |
+          [ "$(cat .next/huella-anon)" = "$HUELLA_ANON" ] || { echo "::error::la app se compilo con otra llave: cambia la v de la llave de la cache"; exit 1; }
+          nohup pnpm exec next start -p 3000 > "$RUNNER_TEMP/app.log" 2>&1 &
+          for _ in $(seq 60); do curl -sf -o /dev/null http://localhost:3000/terminos && exit 0; sleep 1; done
+          tail -40 "$RUNNER_TEMP/app.log"
+          exit 1
+      - name: Recorrer
+        env:
+          GUION: ${{ matrix.guion }}
+          MOTOR: ${{ matrix.motor }}
+          CRON_SECRET: recorrido-local
+          FUNCION_DE_BAJA: ${{ runner.temp }}/funcion-de-baja
+          SALIDA: ${{ runner.temp }}/recorrido
+        run: node ".github/recorrido/$GUION.mjs"
+      - name: Lo que dijo el servidor
+        if: always()
+        run: grep -v -E "^\s*$|^ *(▲|✓)" "$RUNNER_TEMP/app.log" | cut -c1-400 | sort | uniq -c | sort -rn | head -60 || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: recorrido-${{ matrix.guion }}-${{ matrix.motor }}
+          path: ${{ runner.temp }}/recorrido
+          if-no-files-found: ignore
+          retention-days: 3
