@@ -473,12 +473,13 @@ export async function createProduct(formData: FormData): Promise<AvisoAlGuardar 
       }
       return updateProductFull(publicacionId, formData);
     }
+    // 22023 con detalle «foto» es fotos_del_almacen_propio: no deberia pasar, y sigue abajo para que avise.
     // 22023 es la cobertura de operacion: el trigger
     // exigir_cobertura_products_services rechaza una ubicacion fuera de la
     // zona donde VICINO opera. Se nombra aqui para que no caiga en el
     // `error.message` crudo de abajo, que es la misma leccion del 42501 de
     // modo_precio: un mensaje del motor no le dice nada a quien publica.
-    if (error.code === "22023") {
+    if (error.code === "22023" && error.details !== "foto") {
       return {
         error:
           "Esa ubicación está fuera de la zona donde VICINO opera. Mueve el punto del mapa a una dirección dentro de la zona.",
@@ -849,7 +850,7 @@ export async function updateProductFull(
       return { error: suspendida ?? "No se pudo guardar por un problema de permisos. Ya lo estamos revisando." };
     }
     // Cobertura de operacion: el pin del mapa quedo fuera de la zona.
-    if (updateErr.code === "22023") {
+    if (updateErr.code === "22023" && updateErr.details !== "foto") {
       return {
         error:
           "Esa ubicación está fuera de la zona donde VICINO opera. Mueve el punto del mapa a una dirección dentro de la zona.",

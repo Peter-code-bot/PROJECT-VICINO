@@ -23,14 +23,19 @@ async function conEntorno(valores: Record<string, string | undefined>, fn: () =>
 
 type Correo = { subject: string; html: string; urgent?: boolean };
 
+/** Las cuotas gastadas: cual es, y de que se lleva la cuenta. */
+const LA_DE_TODOS = "por hora webhook:192.0.2.1";
+const LA_URGENTE = "por minuto webhook-urgente:listing:00000000-0000-4000-8000-000000000003";
+
 async function cargarWebhook(emails: unknown[], agotada?: string, sentry = sentryEspia(), sale = true) {
   return cargarReal<RouteModule>("app/api/admin/report-webhook/route.ts", {
     stubs: {
       "@sentry/nextjs": sentry,
       "@/lib/rate-limit": {
-        reportIpRateLimit: null,
+        reportIpRateLimit: "por hora",
+        reportUrgenteRateLimit: "por minuto",
         getClientIp: () => "192.0.2.1",
-        check: async (_limite: unknown, cuota: string) => ({ success: cuota !== agotada }),
+        check: async (limite: unknown, cuota: string) => ({ success: `${limite} ${cuota}` !== agotada }),
       },
       "@/lib/email/resend": {
         escapeHtml: (s: string | null | undefined) => s ?? "",
@@ -220,8 +225,8 @@ test("un aviso que no trae quien reporto tambien se manda", async () => {
 test("los correos de seguridad infantil llevan su propia cuota: los demas no se la gastan", async () => {
   await conEntorno({ SUPABASE_WEBHOOK_SECRET: "secreto-webhook-prueba" }, async () => {
     for (const [agotada, sale, espera] of [
-      ["webhook:192.0.2.1", "child_safety", "spam"],
-      ["webhook-urgente:192.0.2.1", "spam", "child_safety"],
+      [LA_DE_TODOS, "child_safety", "spam"],
+      [LA_URGENTE, "spam", "child_safety"],
     ] as const) {
       const emails: Correo[] = [];
       const route = await cargarWebhook(emails, agotada);
@@ -235,6 +240,17 @@ test("los correos de seguridad infantil llevan su propia cuota: los demas no se 
       assert.equal(frenado.headers.get("Retry-After"), "60");
       assert.equal(emails.length, 1);
     }
+  });
+});
+
+test("muchos reportes urgentes sobre una cosa no dejan sin correo al de otra", async () => {
+  await conEntorno({ SUPABASE_WEBHOOK_SECRET: SECRETO }, async () => {
+    const emails: Correo[] = [];
+    const route = await cargarWebhook(emails, LA_URGENTE);
+    assert.equal((await route.POST(avisoDe("child_safety"))).status, 429);
+    assert.equal((await route.POST(avisoDe("child_safety", "listing", { target_id: "00000000-0000-4000-8000-000000000009" }))).status, 200);
+    assert.equal((await route.POST(avisoDe("child_safety", "user"))).status, 200);
+    assert.deepEqual(emails.map((e) => e.urgent), [true, true]);
   });
 });
 
@@ -254,7 +270,7 @@ test("el correo urgente pide comprobar si el contenido ya se oculto, no lo da po
 test("un correo urgente que no sale se avisa en Sentry con el id del reporte, sea cual sea la causa", async () => {
   await conEntorno({ SUPABASE_WEBHOOK_SECRET: "secreto-webhook-prueba" }, async () => {
     for (const [cuotaAgotada, sale, estado, causa] of [
-      ["webhook-urgente:192.0.2.1", true, 429, "sin_cuota"],
+      [LA_URGENTE, true, 429, "sin_cuota"],
       [undefined, false, 200, "provider_error"],
     ] as const) {
       const sentry = sentryEspia();
@@ -268,7 +284,7 @@ test("un correo urgente que no sale se avisa en Sentry con el id del reporte, se
     }
     // Los demas motivos tienen un resumen y la cola del panel: no son una emergencia.
     const sentry = sentryEspia();
-    const route = await cargarWebhook([], "webhook:192.0.2.1", sentry);
+    const route = await cargarWebhook([], LA_DE_TODOS, sentry);
     assert.equal((await route.POST(avisoDe("spam"))).status, 429);
     assert.equal(sentry.captureMessage.llamadas.length, 0);
   });

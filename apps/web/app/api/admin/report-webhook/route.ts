@@ -10,7 +10,7 @@
  *     (x-webhook-signature y x-webhook-timestamp) o el secreto
  *     (x-webhook-secret). Con cualquiera de las dos basta.
  *   - Si reason === 'child_safety' → email URGENTE inmediato (sin digest y con
- *     su propia cuota por hora).
+ *     su propia cuota, por minuto y por lo reportado).
  *   - Si recientemente (5 min) ya se enviaron >5 emails → coalesce:
  *     1 email "burst" y los siguientes en la ventana se omiten.
  *   - Resto → email normal inmediato.
@@ -35,7 +35,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 
 import { REPORT_TARGET_TYPES } from "@vicino/shared";
-import { check, getClientIp, reportIpRateLimit } from "@/lib/rate-limit";
+import { check, getClientIp, reportIpRateLimit, reportUrgenteRateLimit } from "@/lib/rate-limit";
 import * as Sentry from "@sentry/nextjs";
 import { sendAdminEmail, escapeHtml } from "@/lib/email/resend";
 import { firmaWebhookValida } from "@/lib/whatsapp/firma";
@@ -227,22 +227,23 @@ export async function POST(request: Request): Promise<Response> {
   const record: ReportRecord = parsedRecord.data;
   const urgente = record.reason === "child_safety";
 
-  // 3. Freno por IP, DESPUES del secreto.
+  // 3. Freno, DESPUES del secreto.
   //
   // El orden importa: puesto antes, cualquiera podria agotarle la cuota al
   // webhook legitimo de Supabase sin conocer el secreto, que es una denegacion
   // de servicio sobre las notificaciones de moderacion — justo lo que no
   // conviene apagar.
   //
-  // Cubeta propia y holgada: el emisor legitimo es un solo origen y su
+  // Los demas motivos, en una cubeta propia y holgada: el emisor legitimo es un solo origen y su
   // cadencia la marca cuantos reportes entran. Esto no es la defensa, es el
   // tope que impide que alguien con el secreto en la mano inunde la bandeja.
-  // Los de seguridad infantil llevan la suya, para que los demas no se la gasten.
-  const ipWebhook = getClientIp(request.headers);
-  const cuotaWebhook = await check(
-    reportIpRateLimit,
-    `${urgente ? "webhook-urgente" : "webhook"}:${ipWebhook}`,
-  );
+  //
+  // Todos llegan desde la misma direccion, la de la base. Por eso los de
+  // seguridad infantil se cuentan por lo reportado y por minuto: ni los demas
+  // motivos ni muchos sobre una misma cosa le quitan el correo a otro.
+  const cuotaWebhook = urgente
+    ? await check(reportUrgenteRateLimit, `webhook-urgente:${record.target_type}:${record.target_id}`)
+    : await check(reportIpRateLimit, `webhook:${getClientIp(request.headers)}`);
   if (!cuotaWebhook.success) {
     if (urgente) avisarUrgenteSinEnviar(record, "sin_cuota");
     return new NextResponse("Too Many Requests", {

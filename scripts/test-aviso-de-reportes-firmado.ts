@@ -61,7 +61,7 @@ async function recibir({ url, headers, cuerpo }: Aviso, { sin = [], secreto = SE
   const { POST } = await cargarReal<{ POST: (peticion: Request) => Promise<Response> }>("app/api/admin/report-webhook/route.ts", {
     stubs: {
       "@sentry/nextjs": sentry,
-      "@/lib/rate-limit": { reportIpRateLimit: null, getClientIp: () => "192.0.2.1", check: async () => ({ success: true }) },
+      "@/lib/rate-limit": { reportIpRateLimit: null, reportUrgenteRateLimit: null, getClientIp: () => "192.0.2.1", check: async () => ({ success: true }) },
       "@/lib/email/resend": { escapeHtml: (s: string | null) => s ?? "", sendAdminEmail: async (correo: unknown) => (correos.push(correo), { sent: true }) },
     },
   });

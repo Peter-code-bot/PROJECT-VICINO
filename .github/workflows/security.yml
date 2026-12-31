@@ -853,6 +853,10 @@ jobs:
       - name: Cuantas citas agenda una persona
         run: pnpm exec tsx scripts/test-citas-con-tope-por-persona-sql.ts
 
+      # La foto de una publicacion o de una solicitud vive en el almacen propio (20261231007700).
+      - name: Fotos solo del almacen propio
+        run: pnpm exec tsx scripts/test-fotos-solo-del-almacen-propio-sql.ts
+
       # Los sistemas de coordenadas de PostGIS solo los escribe la base (20261227001200): quien entra
       # por la API los lee, y la reparacion de cada hora sigue funcionando.
       - name: Coordenadas de solo lectura
